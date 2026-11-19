@@ -476,11 +476,13 @@ public sealed partial class Sim
         }
         IReadOnlyList<LoadNote> report;
         var differs = false; // a dev load onto other route tables, which says so and carries on (decision 428)
+        var routesKept = false; // every map's route tables the save's, none a search's that keeps none (decision 475)
         try
         {
             // Decision 428: the maps the systems just built, against what the save holds of the ones it was written
             // with. The same build and data must give the same tables: refused. Across an edit they may differ.
             var tables = MapTablesDiffering(file.Header.MapTables);
+            routesKept = tables is null && RouteTablesKept();
             if (tables is not null && builds is null && !Dev(check))
                 return new SimLoad(SaveRefusal.MapTablesMismatch, tables);
             var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
@@ -554,7 +556,7 @@ public sealed partial class Sim
         // build or other data wrote can break them. Outside the try below: what a game's repair throws is the game's
         // bug, never a forged file.
         if (builds is not null)
-            report = Repaired(report);
+            report = Repaired(report, routesKept);
         try
         {
             // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself, unless its
@@ -623,10 +625,26 @@ public sealed partial class Sim
             : null;
     }
 
-    // Each system that repairs a load, in the order the game added them, then what they said after the load's own lines.
-    private IReadOnlyList<LoadNote> Repaired(IReadOnlyList<LoadNote> report)
+    // Decision 475: whether every kind of every map keeps tables, none under a search that keeps none (decision 433),
+    // so hashes that match the save's say its routes are the save's.
+    private bool RouteTablesKept()
     {
-        var repairs = new LoadRepairs();
+        foreach (var map in _maps)
+        {
+            for (var kind = 0; kind < map.Kinds; kind++)
+            {
+                if (map.TablesHash(kind) == 0)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // Each system that repairs a load, in the order the game added them, then what they said after the load's own lines;
+    // `routesKept`, whether every map's routes are the save's (LoadRepairs.RoutesKept).
+    private IReadOnlyList<LoadNote> Repaired(IReadOnlyList<LoadNote> report, bool routesKept)
+    {
+        var repairs = new LoadRepairs(routesKept);
         Claim();
         try
         {

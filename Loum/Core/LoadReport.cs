@@ -144,7 +144,19 @@ public sealed class LoadRepairs
 {
     private readonly List<LoadNote> _notes = [];
 
-    internal LoadRepairs() { }
+    /// <summary>A load's repairs, none said yet.</summary>
+    /// <param name="routesKept">Whether every map's route tables are the save's (decision 475, <see cref="RoutesKept"/>).</param>
+    internal LoadRepairs(bool routesKept = false) => RoutesKept = routesKept;
+
+    /// <summary>
+    /// True when every map's route tables are the save's (decision 475): each kind's tables hash as the save says the
+    /// run that wrote it built them (decision 428), so the edit changed no cost, no sub-tile a footprint blocks, and no
+    /// piece, portal or edge of the routes. The hash doesn't cover a map object's shape itself: a shape moved or grown
+    /// that flips no sub-tile keeps it, so a repair that keeps what a save holds still tests its lines against the
+    /// shapes. False when one differs, or a map's search keeps no tables (JPSW, decision 433), whose hash tells
+    /// nothing.
+    /// </summary>
+    public bool RoutesKept { get; }
 
     /// <summary>The lines, in the order said, one per component and what it's of.</summary>
     internal IReadOnlyList<LoadNote> Notes => _notes;

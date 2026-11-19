@@ -7657,6 +7657,14 @@ back into C# everywhere.
   points kept) to 0, 0 and 0 (the user's choice, B2, over keeping the held way on any edit, which sent walkers on
   toward a waypoint an edit had made the wrong way). The way on asked is still asked again, as decision 450 has it. A strict load needs no repair and keeps everything. #176's Q1 (a few walks arriving a tick or
   more later than the sharp walk) is decided once #186's held chain is measured on it.
+  Built in #192: Loum's `LoadRepairs.RoutesKept`, set as the load compares the tables' hashes (`MapTablesDiffering`),
+  true when every kind of every map hashes as the save's and none hashes 0; Messy's `Walking.Reroute` keeps the walk
+  when that holds, the goal didn't move and `HeldWayHolds` finds each piece, from the end of the step it goes on with
+  (else where it stands) to `Next` and through `Cut1` to `Cut3`, passing `Straight`. Tests in `MovementSaveTests` and
+  `MovementCutTests`: the hot reload's 8 moments of 6 walkers on seeds 1 to 3, 0 later arrivals pinned; an intact cut
+  kept at delays 2 and 4; a cost edit under the Mosaic, any edit under JPSW, and a tile closed on the cut each letting
+  it go; a changed `turn_cut` keeping a cut that holds; a shape grown across a held line, and a goal cut off its cell's
+  centre, with the masks and tables unchanged, each pulled afresh; `RoutesKept` itself; one checksum at 1 and 4 threads.
 - **Loum's threads wait on a spin, then an OS semaphore, never on a `Monitor`** (decided 2026-11-19, decision 476;
   #191, for decision 472's .NET 11 and decision 49's allocation-free tick). .NET 11 moved CoreCLR's `Monitor` into
   managed code: an object's `Lock` (40 bytes) and the lock's wait event (an `AutoResetEvent`, its `WaitableObject` and

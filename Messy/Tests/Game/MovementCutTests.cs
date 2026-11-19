@@ -344,10 +344,15 @@ public sealed class MovementCutTests
     // Unit 1 of a new sim on `Wall(3, ...)`, its waypoints coming `delay` ticks after they're asked, sent to its goal
     // and stepped until its walk is as `until` says, on its cut, where a save holds the cut's rest: between the cut's
     // first point and its last unless said. The sim, and the goal.
-    private static Sim OnItsCut(out Position goal, Func<Walk, bool>? until = null, int delay = Delay)
+    private static Sim OnItsCut(
+        out Position goal,
+        Func<Walk, bool>? until = null,
+        int delay = Delay,
+        Search search = Search.Mosaic
+    )
     {
         until ??= static walk => walk.CutsLeft == 1;
-        var sim = MovementTests.New(map: Wall(3, out _, out _, out goal), delay: delay, wraps: false);
+        var sim = MovementTests.New(map: Wall(3, out _, out _, out goal), delay: delay, search: search, wraps: false);
         var look = MovementTests.Look.On(sim);
         sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
         for (var tick = 0; tick < 200 && !until(look.Units()[0].Walk); tick++)
@@ -356,9 +361,18 @@ public sealed class MovementCutTests
         return sim;
     }
 
-    // `sim` saved to a file and loaded with `check` on `data`, onto a map of its own, `Wall(3, ...)`, its waypoints
-    // coming `delay` ticks after they're asked, as `sim`'s must.
-    private static SimLoad Saved(Sim sim, GameData data, SaveCheck check, int delay = Delay)
+    // `sim` saved to a file and loaded with `check` on `data`, onto a map of its own, `map` or `Wall(3, ...)`, its
+    // waypoints coming `delay` ticks after they're asked, as `sim`'s must, its turns cut as `cuts` says, the data's
+    // default unless said.
+    private static SimLoad Saved(
+        Sim sim,
+        GameData data,
+        SaveCheck check,
+        int delay = Delay,
+        MessyMap? map = null,
+        TurnCuts? cuts = null,
+        Search search = Search.Mosaic
+    )
     {
         var folder = Directory.CreateTempSubdirectory("messy-cut-");
         try
@@ -370,7 +384,15 @@ public sealed class MovementCutTests
                 path,
                 data,
                 check,
-                loaded => MessySystems.Add(loaded, Wall(3, out _, out _, out _), delay, wraps: false),
+                loaded =>
+                    MessySystems.Add(
+                        loaded,
+                        map ?? Wall(3, out _, out _, out _),
+                        delay,
+                        search,
+                        cuts: cuts,
+                        wraps: false
+                    ),
                 1
             );
         }
@@ -480,27 +502,135 @@ public sealed class MovementCutTests
         Assert.Equal(goal, look.Units()[0].At);
     }
 
-    [Fact]
-    public void A_tolerant_load_lets_a_cut_go_and_the_walker_walks_on_to_its_goal()
+    [Theory]
+    [InlineData(Delay)]
+    [InlineData(4)]
+    public void A_tolerant_load_keeps_a_cut_that_still_holds_and_walks_on_as_the_sim_never_reloaded_does(int delay)
     {
-        // Decision 469: across a data edit the repair asks each walker's way again, and lets its cut go with what it
-        // asked from the cut's last point: pulled again from the end of the step it's on, past the corner, it walks
-        // straight to its goal, and gets there.
-        using var played = OnItsCut(out var goal);
-        var edited = GameDataFileTests.Edited(
-            "traits.yaml",
-            static text =>
-                text.Replace(
-                    "    cheerful:",
-                    "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
-                    StringComparison.Ordinal
-                )
+        // Decision 475: across a data edit that changes nothing a walk reads, the cut's rest still passes the line
+        // test, so the repair keeps it, and what the walk asked from its last point is asked again on its tick: the
+        // same walk, the same ticks. At a delay of 4 the save holds that ask too.
+        using var played = OnItsCut(
+            out var goal,
+            delay == Delay ? null : static walk => walk.CutsLeft == 1 && walk.Due != 0,
+            delay
         );
-        var load = Saved(played, edited, SaveCheck.Tolerant);
+        var load = Saved(played, MovementSaveTests.TraitAdded(), SaveCheck.Tolerant, delay);
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+        Assert.Equal(MovementTests.Look.On(played).Units(), MovementTests.Look.On(loaded).Units());
+        Assert.Equal(1, MovementTests.Look.On(loaded).Units()[0].Walk.CutsLeft);
+        Assert.Equal((UntilStill(played).Ticks, goal), UntilStill(loaded));
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic, true)]
+    [InlineData(Search.Jpsw, false)]
+    public void A_tolerant_load_whose_routes_may_have_changed_lets_a_cut_go_and_the_walker_walks_on(
+        Search search,
+        bool dearer
+    )
+    {
+        // Decision 475 keeps a held way only where the routes are the save's (LoadRepairs.RoutesKept). Grass made to
+        // cost 3 changes the Mosaic's tables; JPSW keeps none, so whether its routes changed is never known. Either
+        // way the repair asks the walker's way again, as before decision 475, and lets the cut go with what it asked
+        // from the cut's last point: pulled again from the end of the step it's on, past the corner, it walks straight
+        // to its goal, and gets there.
+        using var played = OnItsCut(out var goal, search: search);
+        var data = dearer
+            ? GameDataFileTests.Edited(
+                "map.yaml",
+                static text =>
+                    text.Replace(
+                        "grass: { look: { name: Grass }, cost: { walk: 1 } }",
+                        "grass: { look: { name: Grass }, cost: { walk: 3 } }",
+                        StringComparison.Ordinal
+                    )
+            )
+            : MovementSaveTests.TraitAdded();
+        var wall = Wall(3, out _, out _, out _);
+        var walks = wall.Terrains.Kind(MessyTerrains.Walk);
+        var map = MovementTests.Map(
+            64,
+            (x, y) => wall.Cost(walks, x, y) == 0 ? "rock" : "grass",
+            MessyTerrains.Of(data)
+        );
+        var load = Saved(played, data, SaveCheck.Tolerant, map: map, search: search);
         using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
 
         var walk = MovementTests.Look.On(loaded).Units()[0].Walk;
         Assert.Equal((0, 0L, goal, goal), (walk.CutsLeft, walk.Due, walk.Next, walk.Goal));
+        Assert.Equal(goal, UntilStill(loaded).At);
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_tolerant_load_closing_a_cuts_piece_lets_the_cut_go_and_the_walker_routes_on(Search search)
+    {
+        // A cut 1,000 back along each leg of the right angle round a wall 5 tiles deep, its last point the centre of
+        // the tile east of the corner's, saved on the cut's first piece and loaded with that tile rock, the cut's last
+        // point on it: the map's routes are no longer the save's (or, under JPSW, never known to be), so the repair
+        // lets the cut go with what it asked, and pulls the walker afresh, which walks round the rock to its goal, on
+        // no tick on rock.
+        var cuts = new TurnCuts(TurnCuts.MostShare, 1_000);
+        var map = Wall(5, out _, out var turn, out var goal);
+        using var played = MovementTests.New(map: map, search: search, cuts: cuts, wraps: false);
+        var look = MovementTests.Look.On(played);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        for (var tick = 0; tick < 200 && look.Units()[0].Walk.CutsLeft != 1; tick++)
+            played.Step();
+        var east = turn with { X = turn.X + 1_000 };
+        Assert.Equal((1, east), (look.Units()[0].Walk.CutsLeft, look.Units()[0].Walk.Cut1));
+        int tx = turn.X / MessyMap.TileSize,
+            ty = turn.Y / MessyMap.TileSize;
+        var walks = map.Terrains.Kind(MessyTerrains.Walk);
+        var rocky = MovementTests.Grid(64, (x, y) => map.Cost(walks, x, y) == 0 || (x, y) == (tx + 1, ty));
+
+        var load = Saved(
+            played,
+            MovementSaveTests.TraitAdded(),
+            SaveCheck.Tolerant,
+            map: rocky,
+            cuts: cuts,
+            search: search
+        );
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+        var after = MovementTests.Look.On(loaded);
+        var walk = after.Units()[0].Walk;
+        Assert.Equal((0, goal), (walk.CutsLeft, walk.Goal));
+        Assert.NotEqual(east, walk.Next);
+        for (var tick = 0; tick < 2_000 && after.Units()[0].At != goal; tick++)
+        {
+            loaded.Step();
+            Assert.NotEqual(0, rocky.Cost(walks, after.Units()[0].At));
+        }
+        Assert.Equal(goal, after.Units()[0].At);
+    }
+
+    [Fact]
+    public void A_tolerant_load_changing_turn_cut_keeps_a_held_cut_that_still_holds()
+    {
+        // Decision 475 as built: the cut's settings aren't saved, so a load doesn't ask whether they changed. A cut held
+        // through a load whose turns are no longer cut still holds, so it's kept as it was made, and the walker gets to
+        // its goal.
+        var map = MovementTests.Zigzag();
+        using var played = MovementTests.New(map: map, wraps: false);
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        var goal = origin with { Y = origin.Y + 10_000 };
+        played.Send(0, new MoveUnit(unit, goal));
+        for (var tick = 0; tick < 200 && look.Units()[0].Walk.CutsLeft == 0; tick++)
+            played.Step();
+        var held = look.Units()[0].Walk;
+        Assert.NotEqual(0, held.CutsLeft);
+
+        var load = Saved(played, MovementSaveTests.TraitAdded(), SaveCheck.Tolerant, map: map, cuts: TurnCuts.None);
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+        var after = MovementTests.Look.On(loaded);
+        Assert.Equal(held, after.Units()[0].Walk);
         Assert.Equal(goal, UntilStill(loaded).At);
     }
 

@@ -1665,11 +1665,14 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     /// where it may be that walks has its goal moved where an order onto it goes, on a point its kind no longer
     /// crosses or one a shape cuts off from its cell's centre, a terrain's doing or a shape's, under the Mosaic and
     /// under JPSW alike (decision 467), uncounted; a goal walled off on open ground stays, and the walker stands, as an
-    /// order there is refused. It asks its way again, from the end of the step it's on when that's still open to it,
+    /// order there is refused. Where the edit left every route as the save's (<see cref="LoadRepairs.RoutesKept"/>), a
+    /// walker keeps the way it holds, its waypoint and a cut's or a wrap's points after it, while each piece still
+    /// passes the line test on the loaded map and its goal didn't move (decision 475); else it asks
+    /// its way again, from the end of the step it's on when that's still open to it,
     /// else from where it stands, so no step leads it onto a tile the edit closed; it stands when no route is left. A
     /// load of the same build and data, strict or not, runs none of it: what the save holds is the sim's own.
-    /// That's one search for each walker, on the load's thread: about 17 µs each on a 64×64 map (decision 420's note),
-    /// so some 17 ms at 1,000 walkers and 17 s at a million.
+    /// That's one search for each walker asking again, on the load's thread: about 17 µs each on a 64×64 map (decision
+    /// 420's note), so some 17 ms at 1,000 walkers and 17 s at a million.
     /// </summary>
     public void Repair(LoadRepairs repairs)
     {
@@ -1690,7 +1693,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 var to = OnItsStep(at, walks[row], moves) ? at : _map.Reachable(moves, at);
                 if (to == at)
                 {
-                    Reroute(at, ref walks[row], moves);
+                    Reroute(at, ref walks[row], moves, repairs.RoutesKept);
                     continue;
                 }
                 if (to is not { } place)
@@ -1724,27 +1727,35 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // A walk a data edit may have cut, from `at`, a point of the map its kind crosses: its goal moved where an order
     // onto it goes (decisions 464 and 467: every goal is asked, one on a terrain the edit closed or under a shape, or
     // a shape now between it and its cell's centre, moved, under the Mosaic and under JPSW alike; one walled off on
-    // open ground stays, and the walker stands for want of a route, as an order there is refused), its waypoint asked
-    // again of the new map, now, as an order's was before the path workers. On a step onto a tile
+    // open ground stays, and the walker stands for want of a route, as an order there is refused). Where `routesKept`
+    // says every route is the save's, the way it holds, its waypoint and the cut's or the wrap's points after it, is
+    // kept while each piece still passes the line test, its goal unmoved (decision 475); otherwise, a cost or a
+    // footprint changed or a search that keeps no tables, its waypoint is asked again of the new map, now, as an
+    // order's was before the path workers, and a cut let go. On a step onto a tile
     // its kind still crosses, it walks the step out at the effort it set off with, and asks from the step's end (#112),
     // so a load keeps the tick it lands there on; a step onto a tile the edit closed, or off the map, is let go, and it
     // sets off again from `at` at the new costs. It stands when no route leads to its goal from where it would ask, or
     // its goal is off the map. So no step leads onto a tile the edit closed. What it had asked of the way on stays
     // asked when it's still asked from the same point: the answer comes on its tick, of the new map (decision 415);
     // from another point, it's asked again in time.
-    private void Reroute(Position at, ref Walk walk, int moves)
+    private void Reroute(Position at, ref Walk walk, int moves, bool routesKept)
     {
         if (!_map.Holds(walk.Goal) || _map.Reachable(moves, walk.Goal) is not { } goal)
         {
             walk = Standing(at);
             return;
         }
+        // Decision 475: the way it holds, its waypoint and a cut's or a wrap's points after it, kept while it still
+        // holds, the routes and the goal where they were; what it asked from the last is asked again, on the sim's
+        // first tick (AskAgain).
+        if (routesKept && goal == walk.Goal && HeldWayHolds(at, ref walk, moves))
+            return;
         // What it had asked is asked again with the goal as it now is, on the sim's first tick (AskAgain).
         walk.Goal = goal;
         if (walk.CutsLeft != 0)
         {
-            // Decision 469: a cut is let go, and what it asked from the cut's last point with it: the walk asks again
-            // in time, from `Next`, of the new map.
+            // Decision 469: a cut that no longer holds is let go, and what it asked from the cut's last point with it:
+            // the walk asks again in time, from `Next`, of the new map.
             walk = Uncut(walk) with
             {
                 Due = 0,
@@ -1771,6 +1782,37 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         walk.Next = next;
         if (!stepping)
             SetStep(at, ref walk, moves);
+    }
+
+    // Decision 475: whether a load keeps the way `walk` holds, a walker on a step at `at`, a point of the map its kind
+    // crosses: its waypoint `Next`, a wrap's bend or a cut's point as often as a pulled turn, and the cut's or the
+    // wrap's points held after it. Kept when every piece it has left to walk with no search, from where it goes on
+    // (the end of the step it's on when it goes on with that step, else `at`) to `Next` and through each held point,
+    // still passes the line test (`Straight`) on the loaded map. Called only where the route tables are the save's,
+    // whose hash covers costs and the sub-tiles footprints block but not a shape itself: the line test is what finds a
+    // map object's shape moved or grown across a held piece with no sub-tile flipped, a footprint edit under `--watch`,
+    // and, once units have one (#172), a radius changed. Where the step's rest is cut but the line to `Next` holds, it
+    // sets off again from `at`, as a re-pulled walk does. The cut's settings aren't asked: a held cut walks out as it
+    // was made, the next turn cut as the loaded data says. A load across builds with the same data keeps held points
+    // too: a change of what `Walk`'s fields mean bumps its [State] version, a save format change, so the points mean
+    // the same to every build that loads them. False changes nothing, and the walk is pulled afresh.
+    private bool HeldWayHolds(Position at, ref Walk walk, int moves)
+    {
+        if (walk.Left == 0 || (uint)walk.CutsLeft > 3)
+            return false; // standing, or a count no build wrote: as before, it pulls afresh
+        var stepping = Stepping(walk, moves) && _map.LineClear(moves, at, walk.StepEnd);
+        if (!stepping && at == walk.Next)
+            return false; // nothing left to walk to `Next`: pulled afresh
+        var from = stepping ? walk.StepEnd : at;
+        if (!Straight(_map, moves, from, walk.Next, out _))
+            return false;
+        for (var place = 1; place <= walk.CutsLeft; place++)
+        {
+            var to = CutPoint(walk, place);
+            if (!Straight(_map, moves, place == 1 ? walk.Next : CutPoint(walk, place - 1), to, out _))
+                return false;
+        }
+        return stepping || SetStep(at, ref walk, moves);
     }
 
     // The squared distance between two points, in milli-tiles.

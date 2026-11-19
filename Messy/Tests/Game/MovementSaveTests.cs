@@ -376,16 +376,9 @@ public sealed class MovementSaveTests
         Assert.DoesNotContain(SimColumns.Of(loaded).Rows, static r => r.Column == "StatsDirty" && r.Values[0] != 0);
     }
 
-#if LOUM_NAMES
-    // Decision 422: a reload across a data edit is a load (its searches asked again on the first tick, decision 415),
-    // so a walker in flight walks on and arrives when the sim never reloaded does. Its turns sharp and unwrapped: a
-    // reload's repair pulls its waypoint afresh, letting a cut go (decision 469), which MovementCutTests checks, and a
-    // wrap's bend with it (decision 470).
-    [Fact]
-    public void A_reload_across_a_data_edit_walks_on_and_arrives_when_the_sim_never_reloaded_does()
-    {
-        using var played = OnItsFirstLeg(out _, out var goal, out _, cuts: TurnCuts.None, wraps: false);
-        var edited = GameDataFileTests.Edited(
+    // The game's data with a trait added that nothing uses: a data edit that changes nothing a walk reads.
+    internal static GameData TraitAdded() =>
+        GameDataFileTests.Edited(
             "traits.yaml",
             static text =>
                 text.Replace(
@@ -395,10 +388,17 @@ public sealed class MovementSaveTests
                 )
         );
 
-        var load = played.Reload(
-            edited,
-            sim => MessySystems.Add(sim, MovementTests.Lake(), cuts: TurnCuts.None, wraps: false)
-        );
+#if LOUM_NAMES
+    // Decision 422: a reload across a data edit is a load (its searches asked again on the first tick, decision 415),
+    // so a walker in flight walks on and arrives when the sim never reloaded does. Its turns cut and wrapped, as the
+    // game's: a wrap's held bends that still hold are kept (decision 475), what it asked from the last asked again.
+    [Fact]
+    public void A_reload_across_a_data_edit_walks_on_and_arrives_when_the_sim_never_reloaded_does()
+    {
+        using var played = OnItsFirstLeg(out _, out var goal, out _);
+        var edited = TraitAdded();
+
+        var load = played.Reload(edited, sim => MessySystems.Add(sim, MovementTests.Lake()));
 
         using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
         Assert.Contains(
@@ -410,6 +410,98 @@ public sealed class MovementSaveTests
         Assert.Equal((goal, goal), (left.At, after.At));
         Assert.Equal(left.Ticks, after.Ticks);
         Assert.True(left.Ticks > 60, $"{left.Ticks} ticks");
+    }
+
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(2UL)]
+    [InlineData(3UL)]
+    public void A_hot_reload_mid_walk_lets_no_walker_arrive_later_than_the_sim_never_reloaded(ulong seed)
+    {
+        // Decision 475: 6 walkers sent across the seed's generated map, its terrains, trees and boulders, and the sim
+        // reloaded across a trivial data edit at 8 moments of their walks. Each keeps the way it holds, its waypoint,
+        // a wrap's bend or a cut's point as often as not, and the points after it, which all still hold, so it walks on
+        // as the sim never reloaded does. Pulled afresh, every cut let go, 4, 7 and 9 of the 48 arrivals of seeds 1, 2
+        // and 3 came later; keeping held points after the waypoint alone, 4, 7 and 6.
+        var edited = TraitAdded();
+        var later = 0;
+        for (var moment = 0; moment < 8; moment++)
+        {
+            using var played = SentAcross(seed, 1);
+            MovementTests.Steps(played, 4 + (moment * 10)); // 5 + 10 × moment ticks in
+            var load = played.Reload(edited, sim => MessySystems.Add(sim, edited));
+            using var loaded =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+            var never = Arrivals(played);
+            var after = Arrivals(loaded);
+            for (var i = 0; i < Walkers; i++)
+                later += Late(after[i]) > Late(never[i]) ? 1 : 0;
+        }
+        Assert.True(later == 0, $"{later} of {8 * Walkers} arrivals later");
+        static int Late(int tick) => tick < 0 ? int.MaxValue : tick; // never: the latest of all
+    }
+
+    [Fact]
+    public void A_hot_reload_mid_walk_gives_one_sim_at_1_and_4_threads()
+    {
+        // Decision 475's kept ways, and the ways pulled afresh, the same whatever the threads: a reload 25 ticks into
+        // the walks, then 200 ticks walked, gives one checksum.
+        var edited = TraitAdded();
+        var sums = new ulong[2];
+        int[] threads = [1, 4];
+        for (var i = 0; i < threads.Length; i++)
+        {
+            using var played = SentAcross(1, threads[i]);
+            MovementTests.Steps(played, 24);
+            var load = played.Reload(edited, sim => MessySystems.Add(sim, edited));
+            using var loaded =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+            MovementTests.Steps(loaded, 200);
+            sums[i] = loaded.Checksum();
+        }
+        Assert.Equal(sums[0], sums[1]);
+    }
+
+    // A new sim of `seed` on its generated map, at `threads` threads, its first `Walkers` units, by id, sent across
+    // the map to the point mirroring theirs, or the nearest each crosses, and stepped once, every order taken.
+    private static Sim SentAcross(ulong seed, int threads)
+    {
+        var played = MovementTests.New(out var map, seed, threads);
+        var look = MovementTests.Look.On(played);
+        var walks = map.Terrains.Kind(MessyTerrains.Walk);
+        var side = map.Size * MessyMap.TileSize;
+        foreach (var (unit, at, _) in look.Units()[..Walkers])
+        {
+            var across = map.Reachable(walks, new Position(side - 1 - at.X, side - 1 - at.Y));
+            played.Send(0, new MoveUnit(unit, across ?? at));
+        }
+        played.Step();
+        Assert.Empty(look.Rejected);
+        return played;
+    }
+
+    // How many walkers `SentAcross` sends.
+    private const int Walkers = 6;
+
+    // The tick each of `sim`'s first `Walkers` units, by id, stands still on its goal from now, 3,000 at most, -1 never.
+    private static int[] Arrivals(Sim sim)
+    {
+        var look = MovementTests.Look.On(sim);
+        var ticks = new int[Walkers];
+        Array.Fill(ticks, -1);
+        for (var tick = 0; tick < 3_000 && ticks.AsValueEnumerable().Contains(-1); tick++)
+        {
+            var units = look.Units();
+            for (var i = 0; i < Walkers; i++)
+            {
+                var (_, at, walk) = units[i];
+                if (ticks[i] < 0 && at == walk.Goal && at == walk.Next && walk.Left == 0)
+                    ticks[i] = tick;
+            }
+            sim.Step();
+        }
+        return ticks;
     }
 #endif
 
@@ -531,6 +623,186 @@ public sealed class MovementSaveTests
         {
             folder.Delete(recursive: true);
         }
+    }
+
+    // A system that keeps what a load's repairs are told of the routes (decision 475).
+    private sealed class RoutesProbe : ISystem, ILoadRepair
+    {
+        public bool? Kept { get; private set; }
+
+        public void Run(in Tick tick) { }
+
+        public void Repair(LoadRepairs repairs) => Kept = repairs.RoutesKept;
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic, false, true)]
+    [InlineData(Search.Mosaic, true, false)]
+    [InlineData(Search.Jpsw, false, false)]
+    public void A_load_across_a_data_edit_tells_its_repairs_whether_the_routes_are_the_saves(
+        Search search,
+        bool dearer,
+        bool kept
+    )
+    {
+        // Decision 475 (LoadRepairs.RoutesKept): an edit of a terrain's look leaves the Mosaic's tables as the save
+        // holds them; dirt made dearer, on a map with dirt, changes them; JPSW keeps none, so whether its routes
+        // changed is never known.
+        string Ground(int x, int y) => x < 20 ? "dirt" : "grass";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground), search: search);
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = dearer
+                    ? Edited(
+                        folder,
+                        "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                        "dirt:  { look: { name: Dirt },  cost: { walk: 5 } }"
+                    )
+                    : Edited(folder, "{ look: { name: Dirt },", "{ look: { name: Mud },");
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                RoutesProbe? probe = null;
+                var load = Sim.Load(
+                    path,
+                    edited,
+                    SaveCheck.Tolerant,
+                    loaded =>
+                    {
+                        MessySystems.Add(loaded, map, search: search);
+                        loaded.Add(_ => probe = new RoutesProbe());
+                    },
+                    1
+                );
+                using var sim = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                Assert.Equal(kept, probe!.Kept); // !: Add ran the factory
+            }
+        );
+    }
+
+    // Grass, 64 tiles a side, a tile cut into 5 sub-tiles a side, with one map object standing at `at`, of `shapes`.
+    private static MessyMap WithPost(Position at, Loum.Values.Shapes shapes)
+    {
+        var bare = MovementTests.Grid(64);
+        return new MessyMap(
+            bare.Terrains,
+            bare.Size,
+            bare.Tiles.ToArray(),
+            new MessyObjects(5, [("post", shapes)]),
+            [new PlacedObject(at, 0)]
+        );
+    }
+
+    // `played` saved, and loaded across a data edit that changes nothing a walk reads onto `map`: `use` given the
+    // loaded sim and what its repairs were told of the routes.
+    private static void ReloadedOnto(Sim played, MessyMap map, Action<Sim, bool?> use) =>
+        Saved(
+            played,
+            (path, _) =>
+            {
+                RoutesProbe? probe = null;
+                var load = Sim.Load(
+                    path,
+                    TraitAdded(),
+                    SaveCheck.Tolerant,
+                    loaded =>
+                    {
+                        MessySystems.Add(loaded, map);
+                        loaded.Add(_ => probe = new RoutesProbe());
+                    },
+                    1
+                );
+                using var sim = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                use(sim, probe!.Kept); // !: Add ran the factory
+            }
+        );
+
+    [Fact]
+    public void A_load_onto_a_shape_grown_across_a_held_line_with_the_same_sub_tiles_pulls_the_walker_afresh()
+    {
+        // Decision 475's line test, where the route tables are the save's: a post 3 tiles east of unit 1, on its row,
+        // two shapes, one blocking the sub-tile 200 milli-tiles south of the row and one beside it covering no
+        // sub-tile's centre, 30 milli-tiles off the row. Sent 8 tiles east, it walks straight along the row, its
+        // waypoint its goal. Saved there and loaded with the second shape grown 60 milli-tiles north, across the row:
+        // still no sub-tile's centre covered, so the same masks and tables, but the held line now crosses a shape, so
+        // the repair pulls it afresh, round the post, and it gets to its goal. Onto the post as it was, it keeps it.
+        using var bare = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(bare).Units()[0].At;
+        var post = start with { X = start.X + 3_000 };
+        (int, int)[] blocking = [(-50, 150), (50, 150), (50, 250), (-50, 250)];
+        Loum.Values.Shapes Post(int top) =>
+            new([
+                [blocking],
+                [
+                    [(60, top), (90, top), (90, 140), (60, 140)],
+                ],
+            ]);
+        var map = WithPost(post, Post(30));
+        using var played = MovementTests.New(map: map);
+        var look = MovementTests.Look.On(played);
+        var goal = start with { X = start.X + 8_000 };
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 3);
+        var walk = look.Units()[0].Walk;
+        Assert.Equal((goal, 0), (walk.Next, walk.CutsLeft));
+
+        ReloadedOnto(
+            played,
+            map,
+            (loaded, kept) => Assert.Equal((true, walk), (kept, MovementTests.Look.On(loaded).Units()[0].Walk))
+        );
+        ReloadedOnto(
+            played,
+            WithPost(post, Post(-30)),
+            (loaded, kept) =>
+            {
+                var after = MovementTests.Look.On(loaded);
+                Assert.True(kept);
+                Assert.NotEqual(goal, after.Units()[0].Walk.Next);
+                Assert.Equal(goal, UntilStill(loaded, after).At);
+            }
+        );
+    }
+
+    [Fact]
+    public void A_load_that_cuts_a_goal_off_its_cells_centre_with_the_same_sub_tiles_moves_it_and_pulls_afresh()
+    {
+        // Decisions 464, 467 and 475: a goal 260 milli-tiles west of a tile's centre, 5 tiles east of unit 1 on its
+        // row, in a tile a post masks (a sub-tile 400 south and 200 east of the centre blocked), a thin wall west of
+        // the goal's sub-tile's centre. Saved on the way there, its waypoint its goal, and loaded with the wall grown
+        // to stand between the goal and that centre: no sub-tile's centre covered, so the same masks and tables, but
+        // the goal is cut off its cell's centre, so the repair moves it as an order onto it goes, and the walker, its
+        // goal moved, is pulled afresh and gets there.
+        using var bare = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(bare).Units()[0].At;
+        var post = start with { X = start.X + 5_000 };
+        var goal = post with { X = post.X - 260 };
+        (int, int)[] blocking = [(150, 350), (250, 350), (250, 450), (150, 450)];
+        Loum.Values.Shapes Post(int top) =>
+            new([
+                [blocking],
+                [
+                    [(-240, top), (-220, top), (-220, 90), (-240, 90)],
+                ],
+            ]);
+        using var played = MovementTests.New(map: WithPost(post, Post(50)));
+        var look = MovementTests.Look.On(played);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 3);
+        Assert.Equal((goal, goal), (look.Units()[0].Walk.Next, look.Units()[0].Walk.Goal));
+
+        ReloadedOnto(
+            played,
+            WithPost(post, Post(-90)),
+            (loaded, kept) =>
+            {
+                var after = MovementTests.Look.On(loaded);
+                var moved = after.Units()[0].Walk.Goal;
+                Assert.True(kept);
+                Assert.NotEqual(goal, moved);
+                Assert.Equal(moved, UntilStill(loaded, after).At);
+            }
+        );
     }
 
     [Fact]
@@ -1482,12 +1754,10 @@ public sealed class MovementSaveTests
 
     // A sim on open grass saved by `played` with a search in flight, loaded across an edit of a terrain's look, a
     // load that asks every walker's way again (the repair): the ticks the loaded sim and the one never saved take
-    // until unit 1 stands still, and where. The loaded sim cuts its turns as `cuts` says and wraps them as `wraps`
-    // says, as `played` must.
+    // until unit 1 stands still, and where. Both walk as the game does, their turns cut and wrapped.
     private static ((int Ticks, Position At) Loaded, (int Ticks, Position At) Played) AcrossAnEdit(
         Sim played,
-        TurnCuts? cuts = null,
-        bool wraps = true
+        Func<int, int, string>? ground = null
     )
     {
         ((int, Position), (int, Position)) both = default;
@@ -1496,16 +1766,11 @@ public sealed class MovementSaveTests
             (path, folder) =>
             {
                 var edited = Edited(folder, "{ look: { name: Dirt },", "{ look: { name: Mud },");
-                var map = MovementTests.Grid(64);
-                var same = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
+                ground ??= static (_, _) => "grass";
+                var map = MovementTests.Map(64, ground);
+                var same = MovementTests.Map(64, ground, MessyTerrains.Of(edited));
                 Assert.True(map.Tiles.SequenceEqual(same.Tiles));
-                var load = Sim.Load(
-                    path,
-                    edited,
-                    SaveCheck.Tolerant,
-                    loaded => MessySystems.Add(loaded, same, cuts: cuts, wraps: wraps),
-                    1
-                );
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, same), 1);
                 using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
                 var after = MovementTests.Look.On(loaded);
                 Assert.Equal(MovementTests.Look.On(played).Units(), after.Units()); // the repair changed nothing
@@ -1573,34 +1838,31 @@ public sealed class MovementSaveTests
     [Fact]
     public void A_tolerant_load_with_the_way_on_asked_as_a_walker_nears_its_waypoint_keeps_the_tick_it_arrives_on()
     {
-        // Sent 1 tile down then 2 across round a rock: the first leg is the step down, 4,000 effort, 8 ticks. Saved 7
-        // ticks into it, the way on from the turn asked a tick before, due the tick it gets there. The repair asks
-        // its waypoint again, the same turn, so what it asked from there stays asked: no tick lost at the turn. The
-        // turn sharp and unwrapped, so the leg ends on it: a repair pulls afresh, letting a cut go (decision 469), which
-        // MovementCutTests checks, and a wrap's bend (decision 470).
+        // Sent 1 tile down then 2 across round a rock, its turn wrapped round the rock's corner (decision 470): saved
+        // on its first leg, the way on asked a tick or so before it gets to where it asked from, due the tick it gets
+        // there. The repair keeps the way it holds, which still holds (decision 475), and what it asked from its last
+        // point is asked again on its tick: no tick lost at the turn.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var rock = ((start.X / 1000) + 1, start.Y / 1000);
-        using var played = MovementTests.New(
-            map: MovementTests.Grid(64, (x, y) => (x, y) == rock),
-            cuts: TurnCuts.None,
-            wraps: false
-        );
+        string Ground(int x, int y) => (x, y) == rock ? "rock" : "grass";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         Assert.Equal(start, origin);
         var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
-        var turn = new Position(origin.X, origin.Y + 1_000);
         played.Send(0, new MoveUnit(unit, goal));
-        MovementTests.Steps(played, MovementTests.Delay + 7);
+        MovementTests.Steps(played, MovementTests.Delay);
+        for (var tick = 0; tick < 50 && look.Units()[0].Walk is not { Left: > 0, Due: > 0 }; tick++)
+            played.Step();
         var walk = look.Units()[0].Walk;
-        Assert.Equal((turn, 500), (walk.Next, walk.Left));
-        Assert.True(walk.Due > played.Tick, $"due {walk.Due} at tick {played.Tick}");
+        Assert.True(walk.Left > 0 && walk.Due > played.Tick, $"{walk} at tick {played.Tick}");
+        Assert.NotEqual(goal, walk.Next);
 
-        var (loaded, never) = AcrossAnEdit(played, TurnCuts.None, wraps: false);
+        var (loaded, never) = AcrossAnEdit(played, Ground);
 
         Assert.Equal(never, loaded);
-        Assert.Equal((24 - 7, goal), loaded); // 8 ticks down, 16 across
+        Assert.Equal(goal, loaded.At);
     }
 
     [Fact]

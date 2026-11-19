@@ -1,6 +1,9 @@
-# Builds and tests every push to master and every PR's commits, on our own runners
-# (.forgejo/runners/): this Linux machine and a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs the
-# tests in Debug (names on) and Release (names off).
+# Builds and tests every push to master and every PR's commits, on our own runners (.forgejo/runners/): this Linux
+# machine and a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs its part.
+# Linux's work is split into jobs that share only the checkout (decision 473): `fast`, the gate, answers in about
+# 3 minutes; `coverage`, `native-debug`, `release` and `sanitize` follow, two jobs at a time on this machine (the
+# runner's capacity, .forgejo/runners/linux.sh), and every one must be green before a merge. A new push to a PR
+# cancels every job of its older run (Forgejo's own).
 #
 # Normal runs reuse the repo's .NET SDK (cached), the native toolchain (the runner's own cache) and
 # the dependencies' mirrors, so they download next to nothing. Every Monday, or by hand with "fresh"
@@ -47,46 +50,307 @@ on:
         type: boolean
         default: false
 
+env:
+  FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
+  # No build server outlives a step: a job's servers can't hold its work folder open, nor another
+  # job's `dotnet` reach them.
+  MSBUILDDISABLENODEREUSE: "1"
+  DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+  UseSharedCompilation: "false"
+
+# Decision 384, on Messy/Data: each configuration's run of 1,200 ticks, at 1 and 4 threads, writes its checksums (`run
+# --checksums`), each right after its tests, from what they built (`--no-build`): the native debug build replaces the
+# Debug folder's library. At 4 threads, 2 rows a worker, so the start's few units split, the run failing if no pass did.
+# In each, a unit is sent across the map and a wall put across its way while it walks (decision 432): its ways on are
+# searched on a path worker, and the edit takes its turn among them, so the checksums, which cover the hash of the map's
+# route tables, also compare the edit across builds and threads. Each job's files must be alike (its "Checksums
+# alike"), `checksums` checks every Linux job's together, and `compare` Linux's against Windows'. One command a step:
+# PowerShell, Windows' shell, carries on past a command that fails. Two more Debug runs: one with 3 path workers
+# (decision 415), compared with the others, its searches and the edit's turn among them on other threads; and one under
+# JPSW (decision 433), whose checksums differ from the Mosaic's by design (its tables hash is 0), so it's written to
+# `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in `compare`.
+#
+# Every Linux job starts the same way, as a new teammate does: the checkout, the cached SDK, the mirrors, ./setup.sh
+# (which builds in Debug). A fresh run gives each its own empty toolchain folder and no mirrors.
 jobs:
-  build:
-    name: ${{ matrix.os }}${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux, windows]
-    runs-on: ${{ matrix.os }}
-    env:
-      FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
-      # No build server outlives a step: a job's servers can't hold its work folder open, nor another
-      # job's `dotnet` reach them.
-      MSBUILDDISABLENODEREUSE: "1"
-      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
-      UseSharedCompilation: "false"
+  # The gate a reviewer reads first (decision 473): formatting, the Debug build, its tests and its checksums, about
+  # 3 minutes. Every job below must pass too before a merge.
+  fast:
+    name: fast${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    runs-on: linux
     steps:
       - uses: actions/checkout@v4
-
-      # Linux caches .dotnet with the cache action. Windows keeps the SDK in a folder of the runner
-      # instead (Prepare, below): the action packs with Git's tar there, which fails.
       - name: Restore the repo's .NET SDK
-        if: env.FRESH != 'true' && matrix.os == 'linux'
+        if: env.FRESH != 'true'
         uses: actions/cache@v4
         with:
           path: .dotnet
-          key: dotnet-${{ matrix.os }}-${{ hashFiles('global.json') }}
-
-      # .dotnet first on PATH: on a machine with no dotnet at all (the VM), the SDK setup installs
-      # is then the `dotnet` of every later step. A fresh run also gets an empty toolchain folder.
-      - name: Prepare (Linux)
-        if: matrix.os == 'linux'
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      # .dotnet first on PATH, so the SDK setup installs is every later step's `dotnet`.
+      - name: Prepare
         run: |
           echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
           if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
-      # Windows: the SDK lives outside the work folder (LOUM_DOTNET_DIR, read by setup.ps1), kept by
-      # the runner between runs, so it's installed once and dotnet.exe never locks the work folder.
-      # One folder per version: a job with a new global.json never writes where a job beside it runs
-      # (setup.ps1 holds a lock while it installs). A fresh run gets an empty one.
-      - name: Prepare (Windows)
-        if: matrix.os == 'windows'
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
+        run: bash .forgejo/ci/mirrors.sh
+      - name: Setup
+        run: ./setup.sh
+
+      # The build already ran clang-tidy on our C++ (Loum/Native/.clang-tidy); this checks its
+      # layout. Linux only: the pinned clang-format comes with Linux's LLVM.
+      - name: C++ formatted
+        run: dotnet run --file Loum/Tools/Format/Format.cs -- --check
+      # The build already enforced C#'s style and analyzers (decisions 133 and 134); this checks
+      # its layout, CSharpier's (decisions 122 and 135). setup restored the pinned tool.
+      - name: C# laid out
+        run: dotnet csharpier check .
+
+      - name: Test, Debug
+        run: dotnet test Messy.slnx
+      - name: Checksums folder
+        run: mkdir -p artifacts/checksums/jpsw
+      - name: Checksums, Debug, 1 thread
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-debug-1.txt
+      - name: Checksums, Debug, 4 threads
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-debug-4.txt
+      - name: Checksums, Debug, 4 threads, 3 path workers
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/linux-debug-4-paths-3.txt
+      - name: Checksums, Debug, 1 thread, JPSW
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
+      - name: Checksums alike
+        run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
+      # Kept for `checksums` and `compare`, below, and to read when one fails.
+      - name: Keep the checksums
+        if: always()
+        # v3: our Forgejo refuses v4's artifact protocol (see the coverage report's).
+        uses: actions/upload-artifact@v3
+        with:
+          name: checksums-linux-fast
+          path: artifacts/checksums
+
+  # Coverage of C# and of our C++, each against its floor (decision 126): a run that leaves either below 95 % of its
+  # lines fails. Linux only: the native coverage is the pinned clang's. On every PR, its floors gating (decision 473).
+  # Listed second: it's the longest job, so it starts beside `fast` and the run's wall time is about its own.
+  coverage:
+    name: coverage${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        if: env.FRESH != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      - name: Prepare
+        run: |
+          echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+          if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
+        run: bash .forgejo/ci/mirrors.sh
+      - name: Setup
+        run: ./setup.sh
+
+      - name: Coverage (C# and native, 95 % floors)
+        run: dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95
+      # The HTML report is kept with master's runs only: this action sends its 223 files one by one,
+      # about a minute of the job, and nobody opens a green PR's (decision 126). A PR below a floor
+      # still fails above, its log giving each class's and each native file's coverage; Coverage.cs,
+      # run locally, writes the report.
+      - name: Keep the coverage report
+        if: always() && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        # v3: our Forgejo refuses v4's artifact protocol ("not currently supported on GHES", run 99).
+        uses: actions/upload-artifact@v3
+        with:
+          name: coverage
+          path: artifacts/coverage/report
+
+  # Both `release` runs load an optimised native library (`clang`, and `clang-release`, what a release ships: Flecs'
+  # core, OS layer and reflection, stripped, decisions 363, 365 and 366), where Flecs' own asserts are compiled out and
+  # only our checks guard it. This one loads the debug one: a call our checks let through but Flecs rejects aborts the
+  # run.
+  native-debug:
+    name: native-debug${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        if: env.FRESH != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      - name: Prepare
+        run: |
+          echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+          if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
+        run: bash .forgejo/ci/mirrors.sh
+      - name: Setup
+        run: ./setup.sh
+
+      - name: Test, native debug (Flecs asserts on)
+        run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
+      - name: Checksums folder
+        run: mkdir -p artifacts/checksums
+      - name: Checksums, native debug, 1 thread
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-native-debug-1.txt
+      - name: Checksums, native debug, 4 threads
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-native-debug-4.txt
+      - name: Checksums alike
+        run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
+      - name: Keep the checksums
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: checksums-linux-native-debug
+          path: artifacts/checksums
+
+  # Release (names off), Profile (decision 369: optimised like Release, names kept, Tracy's client built in, collecting
+  # only while a viewer is connected; every test runs there too, the allocation ones with Tracy's zones in every tick),
+  # and the game's Release build.
+  release:
+    name: release${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        if: env.FRESH != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      - name: Prepare
+        run: |
+          echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+          if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
+        run: bash .forgejo/ci/mirrors.sh
+      - name: Setup
+        run: ./setup.sh
+
+      # Its build also checks THIRD_PARTY_NOTICES.md against what Messy/Cli ships (#57).
+      - name: Test, Release
+        run: dotnet test Messy.slnx -c Release
+      - name: Checksums folder
+        run: mkdir -p artifacts/checksums
+      - name: Checksums, Release, 1 thread
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-release-1.txt
+      - name: Checksums, Release, 4 threads
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-release-4.txt
+      # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
+      # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
+      - name: Build the game, Release
+        run: dotnet build Messy.csproj -c Release
+      - name: Test, Profile (Tracy)
+        run: dotnet test Messy.slnx -c Profile
+      - name: Checksums, Profile, 1 thread
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-profile-1.txt
+      - name: Checksums, Profile, 4 threads
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-profile-4.txt
+      - name: Checksums alike
+        run: dotnet run --project Messy/Cli --no-build -c Release -- checksums artifacts/checksums
+      - name: Keep the checksums
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: checksums-linux-release
+          path: artifacts/checksums
+
+  # The tests against the library built with AddressSanitizer and UBSan, Flecs included (decision 53): an out-of-bounds
+  # access, a use after free, an overflow or a misaligned access aborts the run with its stack. Linux only: the
+  # sanitizers barely exist for llvm-mingw. And RandN's ChaCha on its other paths.
+  sanitize:
+    name: sanitize${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        if: env.FRESH != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      - name: Prepare
+        run: |
+          echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+          if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
+        run: bash .forgejo/ci/mirrors.sh
+      - name: Setup
+        run: ./setup.sh
+
+      - name: Test, native sanitized (ASan, UBSan)
+        run: dotnet run --file Loum/Tools/Sanitize/Sanitize.cs
+      # RandN's ChaCha picks a Vector256, Vector128 (ARM's NEON) or plain path by CPU (decision 63):
+      # the pinned random values must come out the same on each, or machines would disagree. The
+      # other jobs take Vector256; these take the other two.
+      - name: Random numbers, Vector128 path
+        env:
+          DOTNET_EnableAVX2: "0"
+        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
+      - name: Random numbers, plain path
+        env:
+          DOTNET_EnableHWIntrinsic: "0"
+        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
+
+  # Every Linux job's checksums together, each job's already alike within itself: Debug, Release, Profile and native
+  # debug, at 1 and 4 threads, must all agree. Only the `checksums` command is built, with no native library, so no
+  # submodule is needed; the SDK is the one the jobs cached.
+  checksums:
+    name: checksums (Linux jobs alike)
+    needs: [fast, native-debug, release]
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+          fail-on-cache-miss: true
+      - name: Prepare
+        run: echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+      - name: The jobs' checksums, Debug
+        uses: actions/download-artifact@v3
+        with:
+          name: checksums-linux-fast
+          path: checksums/linux
+      - name: The jobs' checksums, native debug
+        uses: actions/download-artifact@v3
+        with:
+          name: checksums-linux-native-debug
+          path: checksums/linux
+      - name: The jobs' checksums, Release and Profile
+        uses: actions/download-artifact@v3
+        with:
+          name: checksums-linux-release
+          path: checksums/linux
+      - name: Checksums alike
+        run: dotnet run --project Messy/Cli -p:LoumBuildNative=false -- checksums checksums/linux
+
+  # Windows, the VM on this machine: what Linux's jobs run but the sanitizers and coverage, in one job. Not on PRs while
+  # the VM is off (ignored since 2026-11-14, decision 473): on master pushes, the weekly fresh run and a run by hand.
+  # Put `pull_request` back by deleting the `if` once it's on again.
+  windows:
+    name: windows${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    if: github.event_name != 'pull_request'
+    runs-on: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      # Windows keeps the SDK in a folder of the runner instead of the cache action, which packs with Git's tar there
+      # and fails. The SDK lives outside the work folder (LOUM_DOTNET_DIR, read by setup.ps1), kept by the runner
+      # between runs, so it's installed once and dotnet.exe never locks the work folder. One folder per version: a job
+      # with a new global.json never writes where a job beside it runs (setup.ps1 holds a lock while it installs). A
+      # fresh run gets an empty one, and an empty toolchain folder.
+      - name: Prepare
         shell: powershell
         run: |
           $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
@@ -95,48 +359,9 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
 
-      # Flecs, Tracy, Blosc2, zstd and lz4 come from mirrors the runner keeps (~/.cache/loum/<name>.git, or
-      # %LOCALAPPDATA%\Loum\<name>.git) instead of GitHub (Flecs ~15 s, Tracy 15 to 194 s). A mirror
-      # goes to GitHub only when it lacks the commit this checkout pins, so an outage there fails
-      # only a run with a new pin or a new mirror, and that run fails here, saying so. Git's
-      # environment config sends each submodule's URL there for every later step, so setup runs as
-      # it does for anyone; protocol.file.allow lets a submodule clone a local path. A fresh run skips
-      # them and clones from GitHub, as a new machine does. A repository's name is its folder under
-      # Loum/Native/extern. One left out of these lists still works, cloned from GitHub each run.
-      # Two jobs share the mirrors: each holds a lock through this step, so one clones or fetches
-      # while the other waits, then finds it done. Git's readers are safe beside a fetch, and
-      # gc.autoDetach=false leaves no maintenance running once the step is over. A transfer stalled
-      # for two minutes fails the step, since it would otherwise keep the job beside it waiting.
-      - name: Dependency mirrors (Linux)
-        if: env.FRESH != 'true' && matrix.os == 'linux'
-        run: |
-          mkdir -p "$HOME/.cache/loum"
-          exec 9> "$HOME/.cache/loum/mirrors.lock"
-          flock 9
-          export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=120
-
-          {
-            echo "GIT_CONFIG_KEY_0=protocol.file.allow"
-            echo "GIT_CONFIG_VALUE_0=always"
-          } >> "$GITHUB_ENV"
-          count=1
-          for repository in SanderMertens/flecs wolfpld/tracy Blosc/c-blosc2 facebook/zstd lz4/lz4; do
-            name="${repository##*/}"
-            source="https://github.com/$repository.git"
-            mirror="$HOME/.cache/loum/$name.git"
-            pinned="$(git rev-parse "HEAD:Loum/Native/extern/$name")"
-            if [ ! -d "$mirror" ]; then git clone --mirror --quiet "$source" "$mirror"
-            elif ! git -C "$mirror" cat-file -e "$pinned"; then git -c gc.autoDetach=false -C "$mirror" fetch --prune --quiet; fi
-            git -C "$mirror" config uploadpack.allowReachableSHA1InWant true   # fetch the pinned commit alone
-            {
-              echo "GIT_CONFIG_KEY_$count=url.file://$mirror.insteadOf"
-              echo "GIT_CONFIG_VALUE_$count=$source"
-            } >> "$GITHUB_ENV"
-            count=$((count + 1))
-          done
-          echo "GIT_CONFIG_COUNT=$count" >> "$GITHUB_ENV"
-      - name: Dependency mirrors (Windows)
-        if: env.FRESH != 'true' && matrix.os == 'windows'
+      # The mirrors, as Linux's (.forgejo/ci/mirrors.sh says why), under %LOCALAPPDATA%\Loum\<name>.git.
+      - name: Dependency mirrors
+        if: env.FRESH != 'true'
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\Loum" | Out-Null
@@ -169,151 +394,66 @@ jobs:
           $lines += "GIT_CONFIG_COUNT=$count"
           Add-Content -LiteralPath $env:GITHUB_ENV -Value $lines
 
-      - name: Setup (Linux)
-        if: matrix.os == 'linux'
-        run: ./setup.sh
-      - name: Setup (Windows)
-        if: matrix.os == 'windows'
+      - name: Setup
         shell: powershell
         run: ./setup.ps1
 
-      # The build already ran clang-tidy on our C++ (Loum/Native/.clang-tidy); this checks its
-      # layout. Linux only: the pinned clang-format comes with Linux's LLVM.
-      - name: C++ formatted
-        if: matrix.os == 'linux'
-        run: dotnet run --file Loum/Tools/Format/Format.cs -- --check
-
-      # The build already enforced C#'s style and analyzers (decisions 133 and 134); this checks
-      # its layout, CSharpier's (decisions 122 and 135). setup restored the pinned tool.
-      - name: C# laid out
-        if: matrix.os == 'linux'
-        run: dotnet csharpier check .
-
       - name: Test, Debug
         run: dotnet test Messy.slnx
-      # Decision 384, on Messy/Data: each configuration's run of 1,200 ticks, at 1 and 4 threads, writes its checksums
-      # (`run --checksums`), each right after its tests, from what they built (`--no-build`): the native debug build
-      # replaces the Debug folder's library. At 4 threads, 2 rows a worker, so the start's few units split, the run
-      # failing if no pass did. In each, a unit is sent across the map and a wall put across its way while it walks
-      # (decision 432): its ways on are searched on a path worker, and the edit takes its turn among them, so the
-      # checksums, which cover the hash of the map's route tables, also compare the edit across builds and threads.
-      # Below, the job's files must all be alike, and `compare` checks Linux's against Windows'. One command a step:
-      # PowerShell, Windows' shell, carries on past a command that fails. Two more Debug runs: one with 3 path workers
-      # (decision 415), compared with the others, its searches and the edit's turn among them on other threads; and
-      # one under JPSW (decision 433), whose checksums differ from the Mosaic's by design (its tables hash is 0), so
-      # it's written to `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in
-      # `compare`.
       - name: Checksums folder
         run: mkdir artifacts/checksums
       - name: Checksums folder, JPSW
         run: mkdir artifacts/checksums/jpsw
       - name: Checksums, Debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-debug-1.txt
       - name: Checksums, Debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-debug-4.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/${{ matrix.os }}-debug-4-paths-3.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/windows-debug-4-paths-3.txt
       - name: Checksums, Debug, 1 thread, JPSW
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/${{ matrix.os }}-debug-1.txt
-      # Its build also checks THIRD_PARTY_NOTICES.md against what Messy/Cli ships (#57).
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/windows-debug-1.txt
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-release-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-release-1.txt
       - name: Checksums, Release, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-release-4.txt
-      # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
-      # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-release-4.txt
       - name: Build the game, Release
         run: dotnet build Messy.csproj -c Release
-      # The Profile build (decision 369): optimised like Release, names kept, Tracy's client built
-      # in, collecting only while a viewer is connected. Every test runs there too, the allocation
-      # ones with Tracy's zones in every tick.
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-profile-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-profile-1.txt
       - name: Checksums, Profile, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-profile-4.txt
-      # Both runs above load an optimised native library (`clang`, and `clang-release`, what a
-      # release ships: Flecs' core, OS layer and reflection, stripped, decisions 363, 365 and 366),
-      # where Flecs' own asserts are compiled out and only
-      # our checks guard it. This one loads the debug one: a call our checks let through but Flecs
-      # rejects aborts the run.
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-profile-4.txt
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
       - name: Checksums, native debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-native-debug-1.txt
       - name: Checksums, native debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-4.txt
-      # Every configuration and thread count alike, or the step names two that differ and the first tick they part at.
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-native-debug-4.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
-      # Kept for `compare`, below, and to read when this job's or that one fails.
       - name: Keep the checksums
         if: always()
-        # v3: our Forgejo refuses v4's artifact protocol (see the coverage report's).
         uses: actions/upload-artifact@v3
         with:
-          name: checksums-${{ matrix.os }}
+          name: checksums-windows
           path: artifacts/checksums
-      # RandN's ChaCha picks a Vector256, Vector128 (ARM's NEON) or plain path by CPU (decision 63):
-      # the pinned random values must come out the same on each, or machines would disagree. The
-      # normal runs above take Vector256; these take the other two.
-      - name: Random numbers, Vector128 path
-        if: matrix.os == 'linux'
-        env:
-          DOTNET_EnableAVX2: "0"
-        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
-      - name: Random numbers, plain path
-        if: matrix.os == 'linux'
-        env:
-          DOTNET_EnableHWIntrinsic: "0"
-        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
-      # The tests again, against the library built with AddressSanitizer and UBSan, Flecs included
-      # (decision 53): an out-of-bounds access, a use after free, an overflow or a misaligned access
-      # aborts the run with its stack. Linux only: the sanitizers barely exist for llvm-mingw.
-      - name: Test, native sanitized (ASan, UBSan)
-        if: matrix.os == 'linux'
-        run: dotnet run --file Loum/Tools/Sanitize/Sanitize.cs
-
-      # Coverage of C# and of our C++, each against its floor (decision 126): a run that leaves
-      # either below 95 % of its lines fails. Linux only, like the sanitizers: the native coverage
-      # is the pinned clang's.
-      - name: Coverage (C# and native, 95 % floors)
-        if: matrix.os == 'linux'
-        run: dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95
-      # The HTML report is kept with master's runs only: this action sends its 223 files one by one,
-      # about a minute of the job, and nobody opens a green PR's (decision 126). A PR below a floor
-      # still fails above, its log giving each class's and each native file's coverage; Coverage.cs,
-      # run locally, writes the report.
-      - name: Keep the coverage report
-        if: matrix.os == 'linux' && always() && github.ref == 'refs/heads/master'
-        continue-on-error: true
-        # v3: our Forgejo refuses v4's artifact protocol ("not currently supported on GHES", run 99).
-        uses: actions/upload-artifact@v3
-        with:
-          name: coverage
-          path: artifacts/coverage/report
 
       # Tracy's viewer on Windows, whose build no one else runs (decision 370): TracyMingw.hpp stands
       # in for what llvm-mingw lacks, so a Tracy or toolchain bump can break it. Too long for every
       # push, so only in a fresh run, which fetches everything anyway.
       - name: Tracy's viewer builds
-        if: env.FRESH == 'true' && matrix.os == 'windows'
+        if: env.FRESH == 'true'
         run: dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --build
 
-  # Decision 384: Linux's checksums against Windows', each job's already alike within itself (its "Checksums alike").
-  # Only the `checksums` command is built, with no native library, so no submodule is needed; the SDK is the one the
-  # Linux job cached.
+  # Decision 384: Linux's checksums against Windows', each side's already alike within itself. Skipped with `windows`
+  # on PRs.
   compare:
     name: compare (Linux against Windows)
-    needs: build
+    needs: [checksums, windows]
     runs-on: linux
-    env:
-      MSBUILDDISABLENODEREUSE: "1"
-      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
-      UseSharedCompilation: "false"
     steps:
       - uses: actions/checkout@v4
       - name: Restore the repo's .NET SDK
@@ -324,10 +464,20 @@ jobs:
           fail-on-cache-miss: true
       - name: Prepare
         run: echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
-      - name: Linux's checksums
+      - name: Linux's checksums, Debug
         uses: actions/download-artifact@v3
         with:
-          name: checksums-linux
+          name: checksums-linux-fast
+          path: checksums/linux
+      - name: Linux's checksums, native debug
+        uses: actions/download-artifact@v3
+        with:
+          name: checksums-linux-native-debug
+          path: checksums/linux
+      - name: Linux's checksums, Release and Profile
+        uses: actions/download-artifact@v3
+        with:
+          name: checksums-linux-release
           path: checksums/linux
       - name: Windows' checksums
         uses: actions/download-artifact@v3

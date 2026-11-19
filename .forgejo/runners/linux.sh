@@ -38,6 +38,9 @@ fi
 ln -sfn "$binary" forgejo-runner
 
 # The connection lives in config.yml, readable by you only: the token is the runner's password.
+# `capacity: 2`, two jobs at once: CI's Linux jobs (ci.yml, decision 473) then run two at a time, the machine's
+# rule of two heavy builders at most. A config.yml written before keeps its own value: to change it, edit
+# `runner: capacity:` there and `systemctl --user restart forgejo-runner`.
 if [[ ! -f config.yml ]]; then
     read -rp "Runner UUID (from $instance, the repo's Settings → Actions → Runners): " uuid
     read -rsp "Runner token: " token

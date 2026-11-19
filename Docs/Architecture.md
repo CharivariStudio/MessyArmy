@@ -7604,6 +7604,19 @@ back into C# everywhere.
   build or the tests reads a `.md`. Chosen over `paths-ignore` with a guard job, which could only fail a change to an
   excepted file, never build it. Master requires no status, so no stand-in job: a docs-only PR shows no run and is
   merged on its review. `schedule` and `workflow_dispatch` have no filter.
+  Built in (2026-11-19, #180): `ci.yml`'s Linux job is `fast` (C++ and C# formatting, Debug tests, the four Debug
+  checksum runs), `coverage`, `native-debug`, `release` (Release and Profile tests and checksums, the game's Release
+  build) and `sanitize` (the sanitized tests, then RandN's Vector128 and plain paths), in that order so the longest
+  starts beside `fast`; each runs the checkout, the cached SDK, the mirrors (`.forgejo/ci/mirrors.sh`, one copy) and
+  `./setup.sh` itself, and each checks its own checksums alike and uploads them (`checksums-linux-fast`,
+  `-native-debug`, `-release`). `checksums` puts the three together and checks all 9 alike, as the one job did;
+  `compare` reads them and `checksums-windows`. `windows` is one job with what it ran before, `if:` not a
+  `pull_request`, so `compare` is skipped with it on PRs. The runner already took 2 jobs at once (`capacity: 2`, which
+  `linux.sh` writes; seen in the logs, two jobs overlapping and never three), so nothing on the machine changes.
+  Measured on PR #212, with master's old single job holding the other slot the whole time, so one job at a time:
+  `fast` 3.9 min, `coverage` 11.1, `native-debug` 8.8, `release` 7.0, `sanitize` 4.9 (setup about 1 min of each);
+  a failing C# test failed `fast` in 3.2 min, a leak only LeakSanitizer sees failed `sanitize` alone, and a push
+  cancelled every job of the older run.
 - **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
   2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
   (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point

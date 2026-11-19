@@ -7633,10 +7633,17 @@ back into C# everywhere.
 - **A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
   decision 469's "a tolerant load's `Reroute` drops a cut"). Dropping it, with the way on it had asked, made a walker wait
   at its next waypoint after most hot reloads (`--watch`): with cuts, 11 to 24 of 48 arrivals came later than the run
-  that never reloaded, sharp turns 2 to 9. Now a tolerant load keeps a walk's cut points, and the bends of a wrap's
-  chain held with them (decisions 470 and 471), when the cut settings are unchanged and every remaining piece still
-  passes the line test on the loaded map; otherwise it lets them go as before. The way on asked is still asked again,
-  as decision 450 has it. A strict load needs no repair and keeps everything. #176's Q1 (a few walks arriving a tick or
+  that never reloaded, sharp turns 2 to 9. Now a tolerant load keeps a walker's whole held way, the point it walks to
+  and the cut points and wrap bends held with it (decisions 470 and 471), when every map's route tables hash as the
+  save's (decision 428; none hashing 0, so under JPSW it always lets them go), its goal didn't move (decision 467), and
+  every remaining piece still passes the line test on the loaded map, which covers what the hash doesn't (a shape moved
+  without flipping a sub-tile, a body's radius); otherwise it is pulled afresh as before, so an edit of the map's routes
+  repairs as decisions 464 and 467 have it. The cut settings aren't compared, a save not holding them: a changed
+  `turn_cut` takes effect from the next turn, the points held, at most 3, having been clear when taken and still clear.
+  Keeping the point walked to as well, not the cut points alone, is what removes the waits: across 8 reload moments
+  with 6 walkers, seeds 1, 2 and 3, later arrivals went from 4, 7 and 9 of 48 (cuts dropped) and 4, 7 and 6 (cut
+  points kept) to 0, 0 and 0 (the user's choice, B2, over keeping the held way on any edit, which sent walkers on
+  toward a waypoint an edit had made the wrong way). The way on asked is still asked again, as decision 450 has it. A strict load needs no repair and keeps everything. #176's Q1 (a few walks arriving a tick or
   more later than the sharp walk) is decided once #186's held chain is measured on it.
 - **Loum's threads wait on a spin, then an OS semaphore, never on a `Monitor`** (decided 2026-11-19, decision 476;
   #191, for decision 472's .NET 11 and decision 49's allocation-free tick). .NET 11 moved CoreCLR's `Monitor` into

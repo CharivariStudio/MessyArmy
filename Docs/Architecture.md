@@ -7596,6 +7596,14 @@ back into C# everywhere.
   two at a time on this machine (the two-heavy-builders rule), every job green before a merge as today, a new push
   cancelling all of an older run's jobs. Windows leaves PR runs until its VM is back (ignored since 2026-11-14), staying
   on master pushes and the weekly fresh run. Coverage stays on every PR, its floors gating.
+  Built in (2026-11-19, #179): `ci.yml`'s `push` and `pull_request` triggers take a `paths:` list, everything (`**`)
+  but `!Docs/**` and `!**/*.md`, then the Markdown a build reads taken back, the last pattern a file matches deciding
+  (Forgejo's `paths-ignore` has no exceptions): `THIRD_PARTY_NOTICES.md` (every Release build checks it, #57),
+  `**/AnalyzerReleases.*.md` (the analyzers' and generators' release tracking, AdditionalFiles of their builds),
+  `Messy/Data/**` (the data, `GD.backlog.md` among it) and `Messy/Art/**` (the bake's assets); nothing else in the
+  build or the tests reads a `.md`. Chosen over `paths-ignore` with a guard job, which could only fail a change to an
+  excepted file, never build it. Master requires no status, so no stand-in job: a docs-only PR shows no run and is
+  merged on its review. `schedule` and `workflow_dispatch` have no filter.
 - **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
   2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
   (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point

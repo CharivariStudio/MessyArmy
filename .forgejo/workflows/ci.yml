@@ -8,10 +8,36 @@
 # the run that catches first-time bugs, like a stamp read before anything was installed.
 name: ci
 
+# A push or PR whose every changed file is documentation runs nothing (#179, decision 473): `paths` lists what
+# runs, everything (`**`) but `Docs/**` and Markdown, then takes back the Markdown a build reads, the last pattern a
+# file matches deciding. The exceptions, each run like code:
+#   THIRD_PARTY_NOTICES.md      every Release build checks it against what ships (Loum/Tools/Notices, #57);
+#   **/AnalyzerReleases.*.md    the analyzers' and generators' release tracking, AdditionalFiles of their builds;
+#   Messy/Data/**               the game data, GD.backlog.md among it: data is never documentation;
+#   Messy/Art/**                the bake's assets folder (Messy.Content's LoumBakeAssets), read whole.
+# Nothing else in the build or the tests reads a .md (searched in *.targets, *.props, *.csproj and every .cs). Master
+# requires no status, so a docs-only PR, showing no run, is merged as it is. The weekly fresh run and a run by hand
+# have no filter: they run everything.
 on:
   push:
     branches: [master]   # a branch's commits are tested by its PR: once, not twice
+    paths:
+      - '**'
+      - '!Docs/**'
+      - '!**/*.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - '**/AnalyzerReleases.*.md'
+      - 'Messy/Data/**'
+      - 'Messy/Art/**'
   pull_request:
+    paths:   # the same list as push's
+      - '**'
+      - '!Docs/**'
+      - '!**/*.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - '**/AnalyzerReleases.*.md'
+      - 'Messy/Data/**'
+      - 'Messy/Art/**'
   schedule:
     - cron: '0 5 * * 1'
   workflow_dispatch:

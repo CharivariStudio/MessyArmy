@@ -34,7 +34,9 @@ in the body, `decision` issues for design questions, and the `status/*` labels (
 (`tea api` for what it lacks). No work starts before its plan is approved (`status/ready`). A worker
 takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer,
 pushes its branch and opens a PR with `Closes #N`, as early as it wants CI, which runs on PRs and on
-master, never on a branch alone; it never merges, and nothing reaches master
+master, never on a branch alone (a PR or push that changes only `Docs/**` or Markdown gets no run, except the
+Markdown a build reads, listed beside `paths:` in `.forgejo/workflows/ci.yml`; master requires no status, so such a
+PR is merged on its review alone, decision 473); it never merges, and nothing reaches master
 without the user's go. A design choice it meets is a `decision` issue, not the worker's to make: it
 stops and reports it, as it does when a pinned download fails, never fetching from another source. A
 decision reaches master as soon as it's answered, so a branch never adds

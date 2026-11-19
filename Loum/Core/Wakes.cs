@@ -38,9 +38,10 @@ internal sealed class Wakes : IDisposable
 
     /// <summary>
     /// Makes the calling thread's wait state now, which its first OS wait or sleep makes otherwise, once a thread, at a
-    /// moment nothing bounds (#191): 32 to 136 bytes on .NET 10 (136 with tiered compilation on, as a game runs), 224
-    /// on .NET 11, where <c>Thread.Sleep</c> and waits are managed code, a spin's <c>Sleep(0)</c> and a spin lock's
-    /// back-off included. It waits, without sleeping, on a semaphore no one releases, so it takes no thread's wake.
+    /// moment nothing bounds (#191): 192 bytes on .NET 11 at a fresh thread's first <c>WaitOne(0)</c>, <c>Sleep(0)</c>
+    /// or blocking wait, measured in Loum.Tests with tiered compilation on and off (#189; none on .NET 10 there). On
+    /// .NET 11 <c>Thread.Sleep</c> and waits are managed code, so a spin's <c>Sleep(0)</c> and a spin lock's back-off
+    /// make it too. It waits, without sleeping, on a semaphore no one releases, so it takes no thread's wake.
     /// Each of Loum's threads calls it as it starts, and a <see cref="Wakes"/>' constructor on the thread that makes
     /// it: a worker would otherwise first sleep in its own wait, or in a spin lock's back-off inside a search a tick
     /// counts.

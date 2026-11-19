@@ -67,7 +67,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`
   (`'*Tick*'` for some, `'*Routes*'` for the Mosaic against JPSW on a 512 by 512 map; add `--job short` for a
-  quick run). What an edit of the map costs (decision 432), a table's rows, each in its own process: `dotnet run -c
+  quick run; BenchmarkDotNet starts each case with the `dotnet` on `PATH`, so where the system's has no .NET 11
+  runtime, put the repo's first: `export PATH="$PWD/.dotnet:$PATH"`). What an edit of the map costs (decision 432), a table's rows, each in its own process: `dotnet run -c
   Release --project Loum/Tools/Loum.Benchmarks -- edits mosaic 512` (then `2048`, the same generator's map, and
   `-- edits jpsw 512`): a wall of 20 tiles sealing a corridor and one tile shut in the middle of a piece, each and
   its undoing, with the storage tiles rebuilt, what their tables took and what's rebuilt whole took. Cache misses, Linux:
@@ -76,7 +77,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   package: `sudo pacman -S heaptrack`, `sudo apt install heaptrack heaptrack-gui`) on a benchmark
   run kept in one process (heaptrack doesn't follow child processes, and `dotnet test` runs the
   tests in one): `heaptrack dotnet artifacts/bin/Loum.Benchmarks/release/Loum.Benchmarks.dll
-  --filter '*Spawn*' --inProcess --job dry`, after a Release build. Its "leaks" in libcoreclr,
+  --filter '*Spawn*' --inProcess --job dry`, after a Release build (the `dotnet` it runs must have the .NET 11
+  runtime: `.dotnet/dotnet` where the system's hasn't). Its "leaks" in libcoreclr,
   libclrjit or ICU are the .NET runtime's, freed by the OS at exit: only `loum_native.so` is ours.
 - Profiling (decisions 369 to 373): `-c Profile` is optimised like Release, keeps names and builds
   Tracy in. Open its viewer first, `dotnet run --file Loum/Tools/Tracy/Tracy.cs` (built from the
@@ -95,7 +97,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the tests under AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs`
   (CI runs it). A change to its MSBuild files alone (`Native.targets`, `Native.props`) is C#'s
   side: the `csharp-reviewer` reviews it.
-- Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
+- Build: `dotnet build Legacy/Messy.sln` (net11.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
@@ -194,8 +196,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
 - The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
   `dotnet build Messy.csproj` once, then `godot-mono --path .` and F5, or straight into the game,
-  `godot-mono --path . res://Messy/Presenter/Main.tscn`. The Godot project's root is the repo's, so
-  the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
+  `godot-mono --path . res://Messy/Presenter/Main.tscn`. Godot must load the repo's .NET 11: start it with
+  `DOTNET_ROOT="$PWD/.dotnet"` (or `.dotnet` first on `PATH`) unless the system's .NET has an 11 runtime; with a .NET 10
+  alone it can't load the game (`Could not load ... System.Runtime, Version=11.0.0.0`). The Godot project's root is
+  the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
   `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the generator
   snapshots. Godot rewrites `project.godot`'s header on every save: keep its own. The map is 2:1
   isometric, the sim keeping its square grid: `Loum.Presentation.Isometric` is the one conversion

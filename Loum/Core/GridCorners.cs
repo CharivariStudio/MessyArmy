@@ -180,7 +180,7 @@ public static class GridCorners
     }
 
     // Tile (tx, ty)'s byte from `row`, the cache of row `ty` from `from` to `to`; read anew where it isn't cached there.
-    private static byte Cached<TCells>(ref TCells cells, Span<byte> row, int ty, int from, int to, int tx)
+    private static byte Cached<TCells>(ref TCells cells, ReadOnlySpan<byte> row, int ty, int from, int to, int tx)
         where TCells : struct, IGridCells => tx >= from && tx <= to ? row[tx] : Read(ref cells, tx, ty);
 
     // Tile (tx, ty) as a row caches it: its corners' cells' obstacles and whether it's cut; off the map, all obstacles.

@@ -487,7 +487,7 @@ public static partial class SaveKit
     private static string Plain(string field)
     {
         const string Backing = ">k__BackingField";
-        return field.StartsWith('<') && field.EndsWith(Backing, StringComparison.Ordinal)
+        return field.StartsWith('<', StringComparison.Ordinal) && field.EndsWith(Backing, StringComparison.Ordinal)
             ? field[1..^Backing.Length]
             : field;
     }

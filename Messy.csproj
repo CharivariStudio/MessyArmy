@@ -5,7 +5,7 @@
        else is its own project, referenced below; DefaultItemExcludes keeps their sources out. -->
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Messy.Presenter</RootNamespace>
     <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Legacy/**;Samples/**;artifacts/**</DefaultItemExcludes>

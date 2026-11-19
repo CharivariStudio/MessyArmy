@@ -70,7 +70,7 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 | Project | Language | Holds |
 |---|---|---|
 | `Loum/Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries, map generation with WFC; Box2D as a candidate) |
-| `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
+| `Loum` | C#, `net11` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
 | `Loum.Generators` | C# (Roslyn, `netstandard2.0`) | the generators: a game's constants from its data, queries, component registration |
 | `Messy.Content` | C# (generated) | our content, baked from `Messy/Data` by the build (`BakedContent.Data`, decisions 115 and 123) and its handles (`Factions.Goblin`, decisions 117 and 129 to 132); then typed commands and command/event kinds |
@@ -186,7 +186,7 @@ Messy/                             the repo, and the Godot project root (res://)
   `.profraw`, merged by `llvm-profdata` and exported as lcov for ReportGenerator (pinned in
   `dotnet-tools.json`). `-- --no-native` skips the native part. No threshold yet: a gate on
   `Loum` comes once `Loum.Core` exists.
-- **`net10` everywhere but the two compiler plugins:** `Loum.Analyzers` and
+- **`net11` everywhere but the two compiler plugins:** `Loum.Analyzers` and
   `Loum.Generators` target `netstandard2.0`, since they're loaded by whichever process
   hosts the compiler (Visual Studio runs it on .NET Framework). They still use the latest C#,
   and they never ship.
@@ -215,7 +215,7 @@ Messy/                             the repo, and the Godot project root (res://)
   matching SDK is already found), checks the Linux system libraries (naming the package command
   for Arch, Debian/Ubuntu, Fedora or openSUSE) and runs the first `dotnet build`. Nothing goes
   into the home folder or the shell profile: `global.json`'s `sdk.paths` (`.dotnet`, then
-  `$host$`) makes any .NET 10 `dotnet` on the machine, such as a distro's, use the repo's SDK,
+  `$host$`) makes any `dotnet` on the machine from .NET 10 on, such as a distro's, use the repo's SDK,
   and its `errorMessage` points to the script when none is found. With no `dotnet` at all, the
   script says to run `.dotnet/dotnet` or put it on `PATH`. Run again, it skips what's done.
 - **CI runs on our own runners, both OSes, on every push to master and every PR's commits** (decided
@@ -357,7 +357,7 @@ inside both, since `Loum.Ecs` turns Flecs pointers into spans).
 Chosen over Flecs.NET, which lags Flecs (4.0.4 against 4.1.6), has no Android natives, and calls
 back into C# everywhere.
 
-- **`net10`**, like the rest of the C# (decided 2026-10-26), so it can use `LibraryImport`
+- **`net11`** (`net10` until decision 472), like the rest of the C# (decided 2026-10-26), so it can use `LibraryImport`
   (source-generated P/Invoke). P/Invoke into the native library only; **no delegate or function
   pointer crosses into native code**. That keeps the binding simple, NativeAOT-friendly, and
   ready for Unity's IL2CPP should Unity ever be a target. The trial's version targets
@@ -7558,6 +7558,34 @@ back into C# everywhere.
   POPCNT, SSE3 to SSE4.2), which Windows 11 already requires, with x86-64-v3 (AVX2) only for its ready-to-run code,
   older CPUs jitting that code at start; on Arm64, as Microsoft's compatibility page states it, the build that moves
   recording it here. The sim's checksums must be byte-identical to .NET 10's (integers only), a difference a bug.
+  Built in #189 as: SDK 11.0.100 (runtime 11.0.0), the latest in Microsoft's `release-metadata/11.0/releases.json`,
+  its linux-x64 archive's SHA-512 checked against that file's; `net11.0` in every project, `Legacy/` and `Samples/`
+  among them. No `Microsoft.*` or `System.*` package was at 10.x; what changed: BenchmarkDotNet 0.15.8 to
+  0.16.0-preview.2, a preview until 0.16.0 ships (#201), since 0.15.8 has no .NET 11 moniker and ran no benchmark out
+  of process, its runs building in a `.bdn/` beside the project, now ignored by git; the analyzer tests' Roslyn
+  override 5.9.0 to 5.12.0, the SDK's own compiler (C# 15); and Legacy's `Microsoft.Extensions.Logging.Abstractions`
+  from 11.0.0-rc.1 to 11.0.0. Roslyn stays at 4.14.0 for our generators (Godot.NET.Sdk 4.7.2's generators reference
+  Roslyn 3.11), and CSharpier 1.3.0 and ReportGenerator, with no `net11.0` build, roll forward to the 11 runtime by
+  their own runtimeconfig (CSharpier 1.4.0 has one, but lays out 69 files differently). .NET 11's analyzers asked for `StringComparison.Ordinal` on the char overloads of
+  `StartsWith`, `EndsWith`, `IndexOf` and `LastIndexOf` (CA1307, which now has those overloads) and a
+  `ReadOnlySpan` for two spans only read (CA1517): fixed in code, no rule turned off. .NET 11's Monitor, moved into
+  managed code, allocates on a contended wait, which `SemaphoreSlim` made in Loum's threads: decision 476 (#191) took
+  them off it first. With EventSource off, as file-based apps (`dotnet run --file`), trimmed and AOT builds have it,
+  .NET 11's first wait in a process that blocks in the OS allocates 184 bytes more, on whichever thread blocks first, a
+  prepared one included; with it on, as every build here has it, nothing: a trimmed or AOT export must revisit
+  `Wakes.Prepare`. The checksums of CI's runs came out byte-identical to .NET 10's. Microsoft's compatibility page
+  ("Minimum hardware requirements updated", .NET 11), exactly: on x86/x64, Apple, Linux and Windows alike, the
+  baseline rises from x86-64-v1 to x86-64-v2, adding `CX16`, `POPCNT`, `SSE3`, `SSSE3`, `SSE4.1` and `SSE4.2` to
+  `CMOV`, `CX8`, `SSE` and `SSE2`, and the ready-to-run target becomes x86-64-v3 on Windows and Linux (`AVX`, `AVX2`,
+  `BMI1`, `BMI2`, `F16C`, `FMA`, `LZCNT`, `MOVBE`), unchanged on Apple; on hardware below x86-64-v2 ".NET fails to
+  run" and "might print a message similar to: The current CPU is missing one or more of the baseline instruction
+  sets", so the game doesn't start. On Arm64 the minimum doesn't change (Apple M1; armv8.0-a on Linux and Windows);
+  the ready-to-run target becomes armv8.0-a + LSE on Linux and armv8.2-a + RCPC on Windows, a device below it jitting
+  those images at start. This machine (Ryzen 9 7950X) supports x86-64-v4; the Windows CI VM's logs name no CPU, but
+  it is a Quickemu VM on this machine. A fresh thread's wait state, measured in Loum.Tests: 192 bytes on .NET 11 at
+  its first `WaitOne(0)`, `Sleep(0)` or blocking wait, none on .NET 10. Benchmarks against .NET 10, out of process on
+  a busy machine: level but for `Tick.Needs` at 1,000,000 units, ×1.30 in both rounds (1.10 ms against 1.44 and
+  1.47), to measure on a quiet machine (#203).
 - **CI skips documentation-only pushes and runs as parallel jobs, a fast gate first** (decided 2026-11-19, decision 473;
   #179 and #180). A push or PR that changes only `Docs/**` or Markdown runs no build, except where a build reads the
   file (`THIRD_PARTY_NOTICES.md`, the data, any Markdown the bake, a generator or a test reads), with a small job reporting
@@ -7735,7 +7763,7 @@ back into C# everywhere.
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
   a stable engine service can move to C++ the same way (see "Moving parts to native").
 - One repo for now (see "Repo layout"). When the RTS starts, Loum moves to its own repo.
-- **All C# targets `net10`** (decided 2026-10-26): modern C# everywhere. Unity compatibility is
+- **All C# targets `net11`** (decided 2026-10-26 for `net10`; `net11` since decision 472): modern C# everywhere. Unity compatibility is
   deferred until Unity runs modern .NET; a port would then mostly be retargeting, since the
   architecture already keeps Godot and Unity out of the sim and callbacks out of the binding.
 
@@ -8317,7 +8345,7 @@ back into C# everywhere.
 - **Our content ships baked into generated C#; mods are YAML** (decided 2026-10-31, decision
   82). Players make mods but don't edit our content. A build step before compilation (as
   decision 60, not a Roslyn generator: a generator runs in the compiler on `netstandard2.0`,
-  so it couldn't run the `net10` loader, YamlDotNet or the game's own `Bake` functions) runs the
+  so it couldn't run the `net11` loader, YamlDotNet or the game's own `Bake` functions) runs the
   real loader on our YAML and writes `.g.cs` files that fill the same data structs with
   literals and call the same `Bake` functions:
   ```csharp
@@ -8748,7 +8776,7 @@ runs and answers `CommandRejected` if it no longer holds.
 
 ## Presenter layers: making the traps hard to hit
 
-1. **`Loum.Presentation`** (`net10`, shared by every C# presenter, for any game on Loum) hands
+1. **`Loum.Presentation`** (`net11`, shared by every C# presenter, for any game on Loum) hands
    out values in presenter units (`SimTime` and `TimeSpan` from ticks, interpolated fractional
    tiles from `Position(id, alpha)`, `0.5f` from basis points), reads the snapshot, channels and
    presentation events through their handles, builds the generic command envelope (tick,

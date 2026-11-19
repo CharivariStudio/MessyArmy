@@ -1320,7 +1320,7 @@ internal sealed class DataReader
         var message = $"`{id}` isn't in `{key}`";
         if (Suggestions.Closest(id, table.Keys) is { } closest)
             message += $": did you mean `{key}.{closest}`?";
-        Unbound(value.Range, message + (message.EndsWith('?') ? "" : "."), leftOut); // decision 306: the section is code's, the entry data
+        Unbound(value.Range, message + (message.EndsWith('?', StringComparison.Ordinal) ? "" : "."), leftOut); // decision 306: the section is code's, the entry data
         return null;
     }
 
@@ -1535,7 +1535,7 @@ internal sealed class DataReader
         var message = $"`{value.Text}` isn't in `{table.Shape.Key}`";
         if (Suggestions.Closest(value.Text, table.Keys) is { } closest)
             message += $": did you mean `{closest}`?";
-        message += message.EndsWith('?') ? "" : ".";
+        message += message.EndsWith('?', StringComparison.Ordinal) ? "" : ".";
         if (leftOut is null)
             Diagnostics.Error(value.Range, message);
         else

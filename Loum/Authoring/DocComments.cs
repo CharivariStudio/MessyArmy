@@ -75,7 +75,7 @@ internal sealed class DocComments
                     break;
                 case XElement { Name.LocalName: "see" or "seealso" } see:
                     var cref = see.Attribute("cref")?.Value ?? see.Attribute("langword")?.Value ?? "";
-                    text.Append('`').Append(cref[(cref.LastIndexOf('.') + 1)..]).Append('`');
+                    text.Append('`').Append(cref[(cref.LastIndexOf('.', StringComparison.Ordinal) + 1)..]).Append('`');
                     break;
                 case XElement { Name.LocalName: "paramref" or "typeparamref" } reference:
                     text.Append('`').Append(reference.Attribute("name")?.Value).Append('`');

@@ -25,6 +25,8 @@ Loum/Native/cmake-build-*/
 # Build outputs of the new layout, and Godot's cache
 artifacts/
 .godot/
+# BenchmarkDotNet 0.16 builds each run's benchmark project in a .bdn/ beside the project's
+.bdn/
 
 # Godot writes a .uid next to every .cs it sees. Only scripts that scenes attach need one in git.
 *.cs.uid

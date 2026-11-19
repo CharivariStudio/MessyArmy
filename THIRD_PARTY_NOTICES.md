@@ -449,16 +449,16 @@ SOFTWARE.
 
 ## .NET
 
-Checked: runtime Microsoft.NETCore.App 10.0.14
+Checked: runtime Microsoft.NETCore.App 11.0.0
 
-.NET's runtime 10.0.14 (the SDK's `BundledNETCoreAppPackageVersion`, for `global.json`'s SDK
-10.0.403), MIT, shipped whole by a self-contained publish: the language server's
+.NET's runtime 11.0.0 (the SDK's `BundledNETCoreAppPackageVersion`, for `global.json`'s SDK
+11.0.100), MIT, shipped whole by a self-contained publish: the language server's
 (`artifacts/server/<platform>/`, which holds `libcoreclr.so` and the rest) and Godot's export (not
 checked here: no export template on this machine). Text: `LICENSE.TXT` of the runtime pack,
-`~/.nuget/packages/microsoft.netcore.app.runtime.linux-x64/10.0.14/`.
+`~/.nuget/packages/microsoft.netcore.app.runtime.linux-x64/11.0.0/`.
 
 **Not here: the runtime's own third-party notices**, its `THIRD-PARTY-NOTICES.TXT` beside that
-licence (1,418 lines, from zlib-ng, Brotli, musl, mimalloc, the LLVM project's libunwind and some
+licence (1,699 lines, from zlib-ng, Brotli, musl, mimalloc, the LLVM project's libunwind and some
 forty others the runtime carries). They aren't copied here; they reach a player with these notices,
 verbatim from the runtime pack of the version shipped, however those are shown (#57).
 

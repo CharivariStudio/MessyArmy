@@ -109,7 +109,7 @@ public sealed class WakesTests
     [Fact]
     public void A_prepared_thread_allocates_nothing_the_first_time_it_sleeps_in_the_OS()
     {
-        // #191: a thread's first OS wait makes its wait state, 32 to 136 bytes on .NET 10 and 224 on .NET 11, unless
+        // #191: a thread's first OS wait makes its wait state, 192 bytes on .NET 11 (none on .NET 10, #189), unless
         // Prepare made it first. A fresh thread, prepared, then asleep in the OS (far past its spin) until woken: its
         // own count is all the wait's, and the wakes are made on this thread, so their making prepares no other.
         using var wakes = new Wakes();

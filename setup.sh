@@ -3,7 +3,7 @@
 #
 #  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, and Tracy for the Profile build);
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
-#     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet/);
+#     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet/);
 #  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
 #     and, as a warning only, what Tracy's viewer needs (its GUI development libraries);
 #  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);

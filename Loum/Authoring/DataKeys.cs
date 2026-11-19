@@ -49,7 +49,7 @@ internal static partial class DataKeys
     /// </summary>
     internal static string Singular(string key)
     {
-        var cut = key.LastIndexOf('_') + 1;
+        var cut = key.LastIndexOf('_', StringComparison.Ordinal) + 1;
         var last = key[cut..];
         if (last.Length > 3 && last.EndsWith("ies", StringComparison.Ordinal))
             return string.Concat(key.AsSpan(0, key.Length - 3), "y");
@@ -57,7 +57,7 @@ internal static partial class DataKeys
             last.EndsWith("ss", StringComparison.Ordinal)
             || last.EndsWith("us", StringComparison.Ordinal)
             || last.EndsWith("is", StringComparison.Ordinal);
-        return last.Length > 1 && last.EndsWith('s') && !kept ? key[..^1] : key;
+        return last.Length > 1 && last.EndsWith('s', StringComparison.Ordinal) && !kept ? key[..^1] : key;
     }
 
     /// <summary>

@@ -24,10 +24,10 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Verify.Xunit" />   <!-- a game's schema snapshot (decision 376) -->
-    <!-- The analyzer tests compile sources with the pinned SDK's own compiler version (C# 14), so
-         they see the constructs game code can write; Loum.Analyzers itself builds against the
-         older Roslyn of Directory.Packages.props, which any newer compiler runs. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.9.0" />
+    <!-- The analyzer tests compile sources with the pinned SDK's own compiler version (5.12, C# 15,
+         SDK 11.0.100), so they see the constructs game code can write; Loum.Analyzers itself builds
+         against the older Roslyn of Directory.Packages.props, which any newer compiler runs. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
     <!-- The presenter profile's test (#104) runs BannedApiAnalyzers itself, from the package's folder,
          on the profile's own list. -->
     <PackageReference Update="Microsoft.CodeAnalysis.BannedApiAnalyzers" GeneratePathProperty="true" />

@@ -590,7 +590,7 @@ public sealed partial class World : IDisposable
     }
 
     // One value of a per-unit component an instance: what a spawn with values takes.
-    private void CheckSpawnValues<T>(Span<Entity> into, ReadOnlySpan<T> values)
+    private void CheckSpawnValues<T>(ReadOnlySpan<Entity> into, ReadOnlySpan<T> values)
         where T : unmanaged
     {
         if (values.Length != into.Length)

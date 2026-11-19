@@ -29,7 +29,8 @@
     <PackageVersion Include="Verify.Xunit" Version="31.12.5" />
     <PackageVersion Include="Verify.SourceGenerators" Version="2.5.0" />
     <!-- Benchmarks (Loum.Benchmarks): time and allocations per call, decision 49 -->
-    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <!-- 0.16.0-preview.2: preview until 0.16.0 ships; .NET 11 moniker (0.15.8 has none, so it can't run net11 out of process). -->
+    <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
   </ItemGroup>
 
 </Project>

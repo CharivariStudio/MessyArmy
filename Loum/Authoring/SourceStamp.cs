@@ -27,14 +27,14 @@ internal static class SourceStamp
     {
         var excluded = entries
             .AsValueEnumerable()
-            .Where(static e => e.StartsWith('!'))
+            .Where(static e => e.StartsWith('!', StringComparison.Ordinal))
             .Select(static e => e[1..].TrimEnd('/') + "/")
             .ToArray();
         var lines = new SortedSet<string>(StringComparer.Ordinal); // D2: the paths' order, never the file system's
         var found = false;
         foreach (var entry in entries)
         {
-            if (entry.StartsWith('!'))
+            if (entry.StartsWith('!', StringComparison.Ordinal))
                 continue;
             var path = Path.Combine(root, entry);
             if (File.Exists(path))

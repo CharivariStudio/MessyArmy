@@ -189,7 +189,7 @@ internal static class YamlCursor
             switch (c)
             {
                 case '"' or '\'':
-                    var close = text.IndexOf(c, i + 1);
+                    var close = text.IndexOf(c, i + 1, StringComparison.Ordinal);
                     if (close < 0)
                         return null;
                     i = close;

@@ -7623,10 +7623,10 @@ back into C# everywhere.
   handle, 120 bytes) are made the first time a thread must sleep to enter it, a moment no warm-up bounds (seen up to
   1.4 s into a run and after 900,000 warm-up rounds), and `SemaphoreSlim` waits through it; traced with EventPipe and
   each byte tied to its call, nothing from the JIT, the thread pool or timers. On Unix .NET 11 also runs waits and
-  `Thread.Sleep` through its managed wait subsystem, a thread's first sleep or wait making its wait state, 224 bytes
-  once. `Workers` and `PathSearches` now wake their threads through `Wakes`: a spin as long as `SemaphoreSlim`'s, then
+  `Thread.Sleep` through its managed wait subsystem, a thread's first sleep or wait making its wait state, 192 bytes
+  once in the test project (more in a file-based app, whose EventSource is off; none on .NET 10). `Workers` and `PathSearches` now wake their threads through `Wakes`: a spin as long as `SemaphoreSlim`'s, then
   an OS `System.Threading.Semaphore`, which allocates nothing on either runtime; each Loum thread calls
-  `Wakes.Prepare()` (a `Sleep(0)`) as it starts, so its wait state is made then. Measured on .NET 10, three rounds
+  `Wakes.Prepare()` (a `WaitOne(0)` on a semaphore never released) as it starts, so its wait state is made then. Measured on .NET 10, three rounds
   interleaved on a busy machine (load 3 to 17): it, `SemaphoreSlim` and a native counting semaphore (a futex behind the
   C ABI) within each other's spread on the path workers' tick, the 4-thread `sim.Step` and the split pass (for example
   25,375, 25,857 and 24,984 µs for 300 asks with 3 path workers). It allocates 0 on .NET 10 and, on a net11.0 build,
@@ -7639,7 +7639,8 @@ back into C# everywhere.
   the places of `Release` and `Wait` in `Workers` (`_start`, `_done`) and `PathSearches` (`_work`,
   `PathSearchesCheck.cs` too), the same handoffs in the same order, the CLI's checksums byte for byte those of the build
   before. `Wakes.Prepare()` makes the calling thread's wait state, which its first OS wait or sleep makes otherwise at a
-  moment nothing bounds (32 to 136 bytes on .NET 10, 136 with tiered compilation on; 224 on .NET 11): a wait without
+  moment nothing bounds (192 bytes on .NET 11, none on .NET 10, measured in the test project with EventSource on, as
+  #189 did; a file-based app, EventSource off, measures more): a wait without
   sleeping on a semaphore no one releases, which takes no thread's wake. A `Wakes`' constructor calls it on the making
   thread, the sim's, and each worker's and path worker's loop before its first wait; without it, on .NET 11, a path
   worker whose wakes never ran out first slept in a spin lock's back-off inside a counted search (192 bytes, 2 runs of

@@ -123,7 +123,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   answers are due: the result is the same whatever either is;
   `--search`, which search answers the walk's routes (decision 433): `mosaic` unless said, the Mosaic (decisions 426
   to 434: the map cut into pieces of one cost, searched over their portals), or `jpsw`, JPSW on the tile grid, kept
-  frozen to compare the two; a save holds a hash of the Mosaic's tables (decision 428), which `save info` prints,
+  frozen to compare the two, which refuses a unit with a body (decision 474), so its runs on Messy's data take the
+  copy `dotnet run --project Messy/Cli -- points Messy/Data artifacts/data-points` writes, its units points (#213: the
+  `bodies:` section and every `body` key dropped, the copy refused unless it's the data but for them); a save holds a
+  hash of the Mosaic's tables (decision 428), which `save info` prints,
   so one made under a search is refused under the other, and loads with `--dev` and a warning;
   `--save-at`, a save after that many of the run's ticks written to that file, the run going on;
   `--load`, the save's sim run on for `--ticks` more, its seed, units and tick its own, so `--seed` and `--factions`
@@ -160,8 +163,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails), and every one of them a `--move` and an `--edit` across its way,
   so the builds are compared through an edit of the map too (decision 432), one Debug run with `--path-workers 3`
-  among them, and one under `--search jpsw` compared apart, Linux's against Windows' (its checksums aren't the
-  Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
+  among them, and one under `--search jpsw`, on `points`' copy, compared apart, Linux's against Windows' (its
+  checksums aren't the Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
   such files, a folder's `.txt` ones among them, and fails naming two that differ and the first tick they part at, as CI
   does with its builds' (decision 384);
   `--explorer`, dev builds only, serves the Flecs Explorer read-only on 127.0.0.1 (decisions 261
@@ -262,12 +265,19 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare (m5b), the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
   own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
-  the Mosaic unless said, JPSW showing F3 the tile grid alone. The kit's nodes are in
+  the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
+  the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
+  plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
   `Messy.Content` and `Messy.Game`'s command and data types (the presenter profile's
   `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
-  runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path . -- --smoke`, and again with `--search jpsw` after
-  `--smoke`, loads the main scene, checks the map's cells lie on the projection's tiles, selects a
+  runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path . -- --smoke`,
+  and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from
+  `points`' copy (JPSW refuses bodies, #213), runs `-- --smoke --search jpsw`, and bakes Messy/Data back, failing,
+  on Ctrl+C, and on Linux and macOS on SIGTERM or SIGHUP too (after a hangup its output in
+  `artifacts/smoke-jpsw-bake-back.log`); a hard kill can't, nor a Ctrl+C during the bake back, which says so: the game
+  stays baked from the copy until the next `dotnet build`. CI builds the tool, never runs it. The smoke run
+  loads the main scene, checks the map's cells lie on the projection's tiles, selects a
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,

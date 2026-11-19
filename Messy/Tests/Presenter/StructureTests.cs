@@ -1,6 +1,7 @@
 using Loum.Presentation;
 using Messy.Content;
 using Messy.Game;
+using Messy.Tests.Data;
 #if LOUM_NAMES
 using Loum.Core;
 using Loum.Values;
@@ -52,7 +53,9 @@ public sealed class StructureTests
     [InlineData("jpsw")]
     public void Either_search_s_word_makes_a_game(string word)
     {
-        var game = MessyGame.New(BakedContent.Data, 1, word, Factions.Goblin, Factions.Orc);
+        // JPSW on the data with its units as points, as it refuses a body (decision 474, #213).
+        var data = word == "jpsw" ? GameDataFileTests.Points : BakedContent.Data;
+        var game = MessyGame.New(data, 1, word, Factions.Goblin, Factions.Orc);
         using var session = new SimSession(game.Sim);
 
         session.Step(1);
@@ -115,9 +118,10 @@ public sealed class StructureTests
     [Fact]
     public void The_word_mosaic_picks_the_Mosaic_and_the_word_jpsw_JPSW()
     {
-        var mosaic = MessyGame.New(BakedContent.Data, 1, "mosaic", Factions.Goblin, Factions.Orc);
+        // On the data with its units as points (#213), as JPSW refuses a body: `Walk` is their kind.
+        var mosaic = MessyGame.New(GameDataFileTests.Points, 1, "mosaic", Factions.Goblin, Factions.Orc);
         using var first = new SimSession(mosaic.Sim);
-        var jpsw = MessyGame.New(BakedContent.Data, 1, "jpsw", Factions.Goblin, Factions.Orc);
+        var jpsw = MessyGame.New(GameDataFileTests.Points, 1, "jpsw", Factions.Goblin, Factions.Orc);
         using var second = new SimSession(jpsw.Sim);
 
         Assert.True(first.Structure(Walk)!.Pieced); // !: the game has a map and walkers

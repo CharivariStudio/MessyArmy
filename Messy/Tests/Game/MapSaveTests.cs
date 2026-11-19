@@ -17,7 +17,8 @@ public sealed class MapSaveTests
     private const string GridRow = MessyMapSave.GridRow;
     private const string PlacedRow = MessyMapSave.PlacedRow;
 
-    private static GameData Data => GameDataFileTests.Data;
+    // The real data with its units as points (#213), as MovementTests', under either search.
+    private static GameData Data => GameDataFileTests.Points;
 
     // On the sim's thread: an await would come back on another, which the sim refuses.
     private static void Write(Sim sim, string path)
@@ -170,7 +171,7 @@ public sealed class MapSaveTests
     {
         // Decision 449: a tile's terrain gone is the data's first terrain, its place 0 (dirt: entries are in ordinal
         // order, decision 70), with a warning naming it and how many tiles; a tolerant load refuses, as for a template.
-        var withLava = GameDataFileTests.Edited(
+        var withLava = GameDataFileTests.EditedPoints(
             "map.yaml",
             static text =>
                 text.Replace(
@@ -290,7 +291,7 @@ public sealed class MapSaveTests
     {
         // No build writes none in a table (decision 449): a forged one, whatever load reads it.
         using var played = Edited(1, Search.Mosaic, out _, out _);
-        var edited = GameDataFileTests.Edited(
+        var edited = GameDataFileTests.EditedPoints(
             "map.yaml",
             static text => text.Replace("{ name: Dirt }", "{ name: Mud }", StringComparison.Ordinal)
         );

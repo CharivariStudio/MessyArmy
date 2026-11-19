@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Loum.Authoring;
 using Loum.Values;
+using Messy.Cli;
 using Messy.Content;
 using Messy.Game;
 
@@ -25,17 +26,26 @@ public sealed partial class GameDataFileTests
     internal static string Text(string file) => File.ReadAllText(Path.Combine(Folder, file));
 
     /// <summary>
+    /// The text of one of the data's files as <c>points</c> copies it (#213), its bodies dropped: what an edit of the
+    /// points copy (<see cref="Edited"/> with <c>points</c>) starts from.
+    /// </summary>
+    internal static string PointsText(string file) => PointsCommand.WithoutBodies(Text(file)).Text;
+
+    /// <summary>
     /// A folder of the data with <paramref name="file"/>'s text edited by <paramref name="edit"/>, for a test of a
     /// load or a reload across a data edit (s5a); the caller deletes it. An edit that leaves the text as it was fails
-    /// here.
+    /// here. With <paramref name="points"/>, of <see cref="Points"/>' copy, the edit given <see cref="PointsText"/>.
     /// </summary>
-    internal static DirectoryInfo EditedFolder(string file, Func<string, string> edit)
+    internal static DirectoryInfo EditedFolder(string file, Func<string, string> edit, bool points = false)
     {
-        var text = Text(file);
+        var text = points ? PointsText(file) : Text(file);
         var edited = edit(text);
         Assert.NotEqual(text, edited);
         var folder = Directory.CreateTempSubdirectory("messy-edited-");
-        WriteData(folder.FullName, (file, edited));
+        if (points)
+            WritePoints(folder.FullName, (file, edited));
+        else
+            WriteData(folder.FullName, (file, edited));
         return folder;
     }
 
@@ -52,6 +62,21 @@ public sealed partial class GameDataFileTests
             _ = Directory.CreateDirectory(Path.GetDirectoryName(to)!); // !: a file's folder
             File.Copy(file, to, overwrite: true);
         }
+        WriteEdited(folder, edited);
+    }
+
+    /// <summary>
+    /// Writes <see cref="Points"/>' copy of the real data into <paramref name="folder"/>, as <c>points</c> writes it
+    /// (#213), each of <paramref name="edited"/> written with its text instead (from <see cref="PointsText"/>).
+    /// </summary>
+    internal static void WritePoints(string folder, params ReadOnlySpan<(string File, string Text)> edited)
+    {
+        _ = PointsCommand.Write(Folder, folder);
+        WriteEdited(folder, edited);
+    }
+
+    private static void WriteEdited(string folder, ReadOnlySpan<(string File, string Text)> edited)
+    {
         foreach (var (file, text) in edited)
         {
             Assert.True(File.Exists(Path.Combine(Folder, file)), $"`{file}` isn't one of the data's files.");
@@ -59,12 +84,32 @@ public sealed partial class GameDataFileTests
         }
     }
 
-    /// <summary>The data as <see cref="EditedFolder"/> edits it, loaded, which must load.</summary>
-    internal static GameData Edited(string file, Func<string, string> edit)
+    /// <summary>
+    /// The real data with its units as points, as <c>points</c> writes it (#213), loaded once: the data of JPSW, which
+    /// refuses a body (decisions 433 and 474), and of the tests of a point's walk, Messy's units having bodies.
+    /// </summary>
+    internal static GameData Points => PointsLoad.Value;
+
+    private static readonly Lazy<GameData> PointsLoad = new(static () =>
+        Loaded(Directory.CreateTempSubdirectory("messy-points-"), static folder => WritePoints(folder))
+    );
+
+    /// <summary>
+    /// The data as <see cref="EditedFolder"/> edits it, loaded, which must load: with <paramref name="points"/>,
+    /// <see cref="Points"/>' copy edited.
+    /// </summary>
+    internal static GameData Edited(string file, Func<string, string> edit, bool points = false) =>
+        Loaded(EditedFolder(file, edit, points), static _ => { });
+
+    /// <summary><see cref="Points"/>' copy as <see cref="Edited"/> edits it: the data of the tests of a point's walk.</summary>
+    internal static GameData EditedPoints(string file, Func<string, string> edit) => Edited(file, edit, points: true);
+
+    // The data `write` writes into `folder`, loaded, which must load; the folder deleted after.
+    private static GameData Loaded(DirectoryInfo folder, Action<string> write)
     {
-        var folder = EditedFolder(file, edit);
         try
         {
+            write(folder.FullName);
             var load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
             Assert.True(load.Data is not null, string.Join("\n", load.Diagnostics));
             return load.Data;

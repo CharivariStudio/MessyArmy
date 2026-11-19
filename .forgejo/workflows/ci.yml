@@ -68,7 +68,8 @@ env:
 # PowerShell, Windows' shell, carries on past a command that fails. Two more Debug runs: one with 3 path workers
 # (decision 415), compared with the others, its searches and the edit's turn among them on other threads; and one under
 # JPSW (decision 433), whose checksums differ from the Mosaic's by design (its tables hash is 0), so it's written to
-# `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in `compare`.
+# `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in `compare`. JPSW refuses
+# a unit with a body (decision 474), so it runs on `points`' copy of the data, its units points (#213).
 #
 # Every Linux job starts the same way, as a new teammate does: the checkout, the cached SDK, the mirrors, ./setup.sh
 # (which builds in Debug). A fresh run gives each its own empty toolchain folder and no mirrors.
@@ -105,6 +106,10 @@ jobs:
       # its layout, CSharpier's (decisions 122 and 135). setup restored the pinned tool.
       - name: C# laid out
         run: dotnet csharpier check .
+      # The JPSW smoke run's tool (#213), a file of its own no project builds: compiled here so it can't rot, its run
+      # local only, as Godot isn't on the runners.
+      - name: The JPSW smoke tool builds
+        run: dotnet build Messy/Tools/SmokeJpsw/SmokeJpsw.cs
 
       - name: Test, Debug
         run: dotnet test Messy.slnx
@@ -116,8 +121,10 @@ jobs:
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-debug-4.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/linux-debug-4-paths-3.txt
+      - name: The data with its units as points, for JPSW
+        run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       # Kept for `checksums` and `compare`, below, and to read when one fails.
@@ -410,8 +417,10 @@ jobs:
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-debug-4.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/windows-debug-4-paths-3.txt
+      - name: The data with its units as points, for JPSW
+        run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/windows-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/windows-debug-1.txt
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread

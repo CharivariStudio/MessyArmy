@@ -100,15 +100,18 @@ public sealed class SaveSchemaTests
         }
     }
 
-    // Decision 388: Messy's systems, as a new game adds them.
-    private static readonly Action<Sim> AddSystems = static sim => MessySystems.Add(sim, GameDataFileTests.Data);
+    // Decision 388: Messy's systems, as a new game adds them, on the data the units played on, `MovementTests`': the real
+    // data with its units as points (#213); RealDataBodyTests saves and loads the real data's bodies.
+    private static readonly Action<Sim> AddSystems = static sim => MessySystems.Add(sim, GameDataFileTests.Points);
 
     [Theory]
     [InlineData(1)]
     [InlineData(600)]
     public void The_real_data_continues_across_a_load_as_saved_and_reversed(int ticks)
     {
-        Assert.Empty(SaveKit.Continuation(GameDataFileTests.Data, threads => Played(threads, ticks), AddSystems, 100));
+        Assert.Empty(
+            SaveKit.Continuation(GameDataFileTests.Points, threads => Played(threads, ticks), AddSystems, 100)
+        );
     }
 
     [Fact]
@@ -116,7 +119,7 @@ public sealed class SaveSchemaTests
     {
         using var sim = Played(threads: 1, ticks: 600);
 
-        Assert.Empty(SaveKit.RoundTrip(sim, GameDataFileTests.Data, AddSystems));
+        Assert.Empty(SaveKit.RoundTrip(sim, GameDataFileTests.Points, AddSystems));
     }
 
     // A note of the report, whatever it counts.

@@ -7734,6 +7734,34 @@ back into C# everywhere.
   past 0 is in, so a reload that changes a body's radius alone pulls its walkers afresh (tested, and not so with the
   radius taken out of the hash); where it keeps one, each held piece passes the walk's own line test (`Straight`), the
   radius and the way out in it.
+  Built in #213: Messy's own units have bodies, placeholders marked `TODO` in `units.yaml`'s `bodies:` (`small`, 0.2
+  tile: skeletons and goblins; `large`, 0.4: orcs and trolls), so its walkers use 2 route kinds, `walk with large` and
+  `walk with small`, and no point kind (`check`'s note). JPSW stays frozen and refuses them, so its runs on Messy's data
+  take a copy whose units are points (the user's option 1): Messy's CLI command `points <data> <copy>` (`PointsCommand`)
+  writes every `*.yaml` with the top-level `bodies:` section and every `body` key of a block or flow map dropped, a line
+  scanner that tracks flow depth across lines and keeps comments, quoted text and every other line, then loads both
+  folders and refuses the copy unless its `GameData.Dump` is the data's without the bodies' lines; it writes over an
+  empty folder or a former copy only (its `.points` marker), deleting the copy's own `*.yaml`, never in a linked folder.
+  CI's JPSW checksums run on `artifacts/data-points`; the JPSW smoke run is `Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which
+  bakes the game from the copy (`-p:LoumBakeData`), runs `-- --smoke --search jpsw` and bakes Messy/Data back, failing,
+  on Ctrl+C, and on Unix on SIGTERM or SIGHUP too, a hangup's bake back logged to a file (a hard kill leaves the copy's
+  bake until the next `dotnet build`); CI builds it.
+  The tests take `GameDataFileTests.Points`. The tests of a point's walk (MovementTests and the suites on it, the
+  footprints', edits', saves', wraps', cuts', the structure's) take the points copy under both searches, keeping
+  master's expectations; BodyTests keeps its own bodies on the copy (skeletons points beside goblins small and orcs and
+  trolls large), the real data having no point left. `RealDataBodyTests` walks the real data itself under the Mosaic,
+  seeds 1 to 6, goblins and trolls on odd seeds, skeletons and orcs on even ones: every unit sent to a tile's centre its
+  body has room at and a route leads to; a 3 by 3 block of rock put across the way of a walker asking nothing, which
+  must turn it, stand it asking again, or stop it; a strict save and load, every tick after as the sim never saved; a tolerant reload across a
+  trivial data edit, every walker keeping the whole way it held (decision 475's amendment on bodies); and every unit
+  sent again. At 1 and 4 threads alike every tick, the 4 threads' passes split; no order refused; none within its
+  radius past the walk's drift (the deepest 0.21 milli-tile); every unit ending on its last order's goal. JPSW's
+  checksums on the copy are master's on its data; the Mosaic's change once and are alike across CI's runs. A JPSW that
+  keeps a body's radius would retire the copy: the command, its test, the tool, CI's steps and `Points` in the tests.
+  Measured (`-- bodies [woods] 200 400`, the report now taking each kind's radius, on a busy machine): on the 512 map,
+  wooded, one point kind built in 1.6 s and 15.8 MB, the two bodies' kinds 3.3 s and 25.6 MB, a whole route's median
+  6.5 ms for the point and 9.3 and 8.5 ms for the bodies; bare, 0.29 s and 3.9 MB against 0.59 s and 7.7 MB, 0.41 ms
+  against 0.44.
 - **A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
   decision 469's "a tolerant load's `Reroute` drops a cut"). Dropping it, with the way on it had asked, made a walker wait
   at its next waypoint after most hot reloads (`--watch`): with cuts, 11 to 24 of 48 arrivals came later than the run

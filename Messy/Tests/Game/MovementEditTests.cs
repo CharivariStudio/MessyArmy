@@ -17,7 +17,8 @@ public sealed class MovementEditTests
 {
     private const int Delay = MovementTests.Delay;
 
-    private static GameData Data => GameDataFileTests.Data;
+    // The real data with its units as points (#213), as MovementTests', under either search.
+    private static GameData Data => GameDataFileTests.Points;
 
     private static SetTerrain Rock(int x, int y, int width, int height) =>
         SetTerrain.Of(Data, Terrains.Rock, x, y, width, height);
@@ -887,7 +888,7 @@ public sealed class MovementEditAllocationTests
                 MovementTests.Steps(sim, 120);
             }
             var rock = Rock(left, top, right - left + 1, bottom - top + 1);
-            var grass = rock with { Terrain = GameDataFileTests.Data.Id(Terrains.Grass).AsRef };
+            var grass = rock with { Terrain = GameDataFileTests.Points.Id(Terrains.Grass).AsRef };
             Home();
 
             var cycled = Allocated.By(
@@ -915,5 +916,5 @@ public sealed class MovementEditAllocationTests
     }
 
     private static SetTerrain Rock(int x, int y, int width, int height) =>
-        SetTerrain.Of(GameDataFileTests.Data, Terrains.Rock, x, y, width, height);
+        SetTerrain.Of(GameDataFileTests.Points, Terrains.Rock, x, y, width, height);
 }

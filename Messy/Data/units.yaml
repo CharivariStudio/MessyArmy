@@ -124,6 +124,11 @@ factions:
           - kill: { building: any, count: 1, scope: camp, pick: weakest }
           - leave: { chance: 50 }
 
+bodies:                           # the sizes units come in, a disc of `radius` tiles each (decision 474); a unit's `mobile` names one
+  types:
+    small: { radius: 0.2 }        # skeleton, goblin; TODO: placeholder
+    large: { radius: 0.4 }        # orc, troll; TODO: placeholder
+
 units:
   look_schema:                    # what each entry shows (decision 97)
     name: text
@@ -144,7 +149,7 @@ units:
       is: skeleton
       traits:
         destructible: { health: 100, defense: 10 }
-        mobile: { speed: 2.5 }                      # tiles per second on a terrain costing 1; moves: walk unless written; TODO: value
+        mobile: { speed: 2.5, body: small }         # tiles per second on a terrain costing 1; moves: walk unless written; TODO: value
         respawn: { max_deaths: 3 }
         happiness: { stats: { value: { start: 100 } } }
         joy: { stats: { value: { decay: { amount: 1, every: 5s } } } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
@@ -157,7 +162,7 @@ units:
       is: goblin
       traits:
         destructible: { health: 100, defense: 10 }
-        mobile: { speed: 2.5 }
+        mobile: { speed: 2.5, body: small }
         include: [hunger, sleep, heat]
         hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
         sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
@@ -177,7 +182,7 @@ units:
       traits:
         destructible: { health: 200, defense: 20 }
         combatant: { stats: { attack: { start: 15 } } }
-        mobile: { speed: 1.5 }
+        mobile: { speed: 1.5, body: large }
         include: [hunger, sleep, heat]
         hunger: { stats: { value: { decay: { amount: 1, every: 5s } } } }      # eats twice as fast
         sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
@@ -194,7 +199,7 @@ units:
       traits:
         destructible: { health: 200, defense: 20 }
         combatant: { stats: { attack: { start: 15 } } }
-        mobile: { speed: 1.5 }
+        mobile: { speed: 1.5, body: large }
         include: [hunger, sleep, heat]
         hunger: { stats: { value: { decay: { amount: 1, every: 5s } } } }      # eats twice as fast
         sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }

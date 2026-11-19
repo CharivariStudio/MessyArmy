@@ -75,15 +75,25 @@ if (args is ["routes", var woodsSearch, "woods"])
         wooded: true
     );
 }
-if (args is ["bodies", .. var bodies] && bodies.Length <= 2)
+if (args is ["bodies", .. var bodies])
 {
-    // Decision 474: `bodies [woods] [radius]`, a body of 400 milli-tiles unless said.
+    // Decision 474: `bodies [woods] [radius...]`, the route kinds' radii in milli-tiles: a point beside a body of 400
+    // unless said, one radius alone a body beside a point, several each a kind (Messy's: `200 400`, #213).
     var wooded = bodies.Length > 0 && bodies[0] == "woods";
-    var radius =
-        bodies.Length > (wooded ? 1 : 0)
-            ? int.Parse(bodies[^1], System.Globalization.CultureInfo.InvariantCulture)
-            : 400;
-    return Loum.Benchmarks.BodiesReport.Run(wooded, radius, Console.Out);
+    int[] radii =
+    [
+        .. bodies
+            .AsValueEnumerable()
+            .Skip(wooded ? 1 : 0)
+            .Select(static r => int.Parse(r, System.Globalization.CultureInfo.InvariantCulture)),
+    ];
+    radii = radii.Length switch
+    {
+        0 => [0, 400],
+        1 => [0, radii[0]],
+        _ => radii,
+    };
+    return Loum.Benchmarks.BodiesReport.Run(wooded, radii, Console.Out);
 }
 if (args is ["edits", var editsSearch, var editsSide])
 {

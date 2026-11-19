@@ -451,7 +451,7 @@ public sealed class RunCommandTests
             const string Shared =
                 "      shared:                        # the faction's own side, one for all its skeletons (decisions 271 and 287)\n";
             const string Hunger = "    hunger:\n      look: { name: Hunger";
-            const string Goblin = "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat]";
+            const string Goblin = "        mobile: { speed: 2.5, body: small }\n        include: [hunger, sleep, heat]";
             var units = GameDataFileTests.Text("units.yaml");
             var traits = GameDataFileTests.Text("traits.yaml");
             foreach (var place in new[] { Shared, Goblin })
@@ -465,7 +465,7 @@ public sealed class RunCommandTests
                 )
                 .Replace(
                     Goblin,
-                    "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat, pride]",
+                    "        mobile: { speed: 2.5, body: small }\n        include: [hunger, sleep, heat, pride]",
                     StringComparison.Ordinal
                 );
             traits = traits.Replace(
@@ -498,8 +498,8 @@ public sealed class RunCommandTests
             var units = GameDataFileTests
                 .Text("units.yaml")
                 .Replace(
-                    "mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat]",
-                    "mobile: { speed: 2.5 }\n        include: [hunger, sleep, chill]",
+                    "mobile: { speed: 2.5, body: small }\n        include: [hunger, sleep, heat]",
+                    "mobile: { speed: 2.5, body: small }\n        include: [hunger, sleep, chill]",
                     StringComparison.Ordinal
                 )
                 .Replace(
@@ -574,8 +574,8 @@ public sealed class RunCommandTests
             var text = GameDataFileTests
                 .Text("units.yaml")
                 .Replace(
-                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n",
-                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 4 } } }\n",
+                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5, body: large }\n        include: [hunger, sleep, heat]\n",
+                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5, body: large }\n        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 4 } } }\n",
                     StringComparison.Ordinal
                 );
             GameDataFileTests.WriteData(folder.FullName, ("units.yaml", text));
@@ -922,6 +922,15 @@ public sealed class RunCommandTests
         {
             folder.Delete(recursive: true);
         }
+    }
+
+    // `points`' copy of the real data written into `folder`, its units points, for a run under JPSW, which refuses a
+    // body (decisions 433 and 474, #213): the copy's folder.
+    private static string Points(string folder)
+    {
+        var points = Path.Combine(folder, "points");
+        _ = PointsCommand.Write(GameDataFileTests.Folder, points);
+        return points;
     }
 
     [Fact]
@@ -1401,7 +1410,8 @@ public sealed class RunCommandTests
     public void The_search_switch_picks_what_answers_the_walks_routes_the_mosaic_unless_said()
     {
         // The same order under each search: the unit arrives under both, by its own route; and a save says which
-        // tables its map's routes were built with (decision 428), the Mosaic's hash, or none under JPSW.
+        // tables its map's routes were built with (decision 428), the Mosaic's hash, or none under JPSW, which runs on
+        // the data with its units as points (#213).
         InFolder(static folder =>
         {
             string[] moved = ["--ticks", "400", "--every", "400", "--move", "1", "40,30.5"];
@@ -1420,15 +1430,7 @@ public sealed class RunCommandTests
                 "400",
                 paths.Mosaic,
             ]);
-            var (_, jpsw) = Run([
-                GameDataFileTests.Folder,
-                .. moved,
-                "--search",
-                "jpsw",
-                "--save-at",
-                "400",
-                paths.Jpsw,
-            ]);
+            var (_, jpsw) = Run([Points(folder), .. moved, "--search", "jpsw", "--save-at", "400", paths.Jpsw]);
 
             Assert.Equal(0, code);
             Assert.Equal(unsaid[..^1], mosaic[..^1]); // but the line naming the save's file
@@ -1438,7 +1440,8 @@ public sealed class RunCommandTests
                 Info(path)
                     .Lines.AsValueEnumerable()
                     .Single(static line => line.StartsWith("map tables ", StringComparison.Ordinal));
-            Assert.Matches("^map tables [0-9a-f]{16}$", Tables(paths.Unsaid));
+            // A hash a route kind (decision 474): the real data's two bodies', and JPSW's none for its points' one.
+            Assert.Matches("^map tables [0-9a-f]{16} [0-9a-f]{16}$", Tables(paths.Unsaid));
             Assert.Equal(Tables(paths.Unsaid), Tables(paths.Mosaic));
             Assert.Equal("map tables 0000000000000000", Tables(paths.Jpsw));
         });
@@ -1447,23 +1450,16 @@ public sealed class RunCommandTests
     [Fact]
     public void A_save_made_under_one_search_is_refused_under_the_other_and_loaded_with_dev_and_a_warning()
     {
+        // On the data with its units as points, which JPSW takes (#213).
         InFolder(static folder =>
         {
+            var points = Points(folder);
             var path = Path.Combine(folder, "a.sav");
-            Run(GameDataFileTests.Folder, "--ticks", "20", "--move", "1", "40,30.5", "--save-at", "20", path);
+            Run(points, "--ticks", "20", "--move", "1", "40,30.5", "--save-at", "20", path);
 
-            var (same, _) = Run(GameDataFileTests.Folder, "--load", path, "--ticks", "5");
-            var (code, lines) = Run(GameDataFileTests.Folder, "--load", path, "--ticks", "5", "--search", "jpsw");
-            var (dev, told) = Run(
-                GameDataFileTests.Folder,
-                "--load",
-                path,
-                "--ticks",
-                "5",
-                "--search",
-                "jpsw",
-                "--dev"
-            );
+            var (same, _) = Run(points, "--load", path, "--ticks", "5");
+            var (code, lines) = Run(points, "--load", path, "--ticks", "5", "--search", "jpsw");
+            var (dev, told) = Run(points, "--load", path, "--ticks", "5", "--search", "jpsw", "--dev");
 
             Assert.Equal((0, 1), (same, code));
             Assert.StartsWith(
@@ -1745,10 +1741,15 @@ public sealed class RunCommandTests
     {
         // Decisions 425 and 432, seed 1's map: a wall of rock top to bottom at column 36, put up while unit 1 walks
         // east to column 45. It stops where its next way on finds no route, said so, and never arrives; sent again
-        // once the wall stands, its order is rejected the tick it runs.
+        // once the wall stands, its order is rejected the tick it runs. JPSW on the data with its units as points (#213).
+        InFolder(folder => Walled(search, search == "jpsw" ? Points(folder) : GameDataFileTests.Folder));
+    }
+
+    private static void Walled(string search, string data)
+    {
         string[] wall = ["--edit", "36,0,1,64", "rock", "--search", search];
         var (code, walked) = Run([
-            GameDataFileTests.Folder,
+            data,
             "--ticks",
             "120",
             "--move",
@@ -1760,19 +1761,7 @@ public sealed class RunCommandTests
             "--at",
             "22",
         ]);
-        var (_, ordered) = Run([
-            GameDataFileTests.Folder,
-            "--ticks",
-            "12",
-            "--move",
-            "1",
-            "45,32.5",
-            "--at",
-            "4",
-            .. wall,
-            "--at",
-            "2",
-        ]);
+        var (_, ordered) = Run([data, "--ticks", "12", "--move", "1", "45,32.5", "--at", "4", .. wall, "--at", "2"]);
 
         Assert.Equal(0, code);
         Assert.Contains("  tick 22  edit 36,0 1x64 rock", walked);

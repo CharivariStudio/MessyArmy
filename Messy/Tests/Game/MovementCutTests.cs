@@ -175,7 +175,7 @@ public sealed class MovementCutTests
         var sharp = Wall(5, out _, out _, out _);
         using var none = MovementTests.New(map: sharp, cuts: TurnCuts.None, wraps: false);
         Assert.Equal([turn, goal], Walk(none, sharp, goal).Points);
-        Assert.Equal(TurnCuts.Default, GameDataFileTests.Data.Settings<MapSettings>().Cuts);
+        Assert.Equal(TurnCuts.Default, GameDataFileTests.Points.Settings<MapSettings>().Cuts);
     }
 
     [Theory]
@@ -429,7 +429,7 @@ public sealed class MovementCutTests
             delay == Delay ? null : static walk => walk.CutsLeft == 1 && walk.Due != 0,
             delay
         );
-        var load = Saved(played, GameDataFileTests.Data, SaveCheck.Strict, delay);
+        var load = Saved(played, GameDataFileTests.Points, SaveCheck.Strict, delay);
         using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
 
         Assert.Equal(MovementTests.Look.On(played).Units(), MovementTests.Look.On(loaded).Units());
@@ -488,7 +488,7 @@ public sealed class MovementCutTests
         Assert.Equal(1, look.Units()[0].Walk.CutsLeft);
         Assert.Equal(turn with { X = turn.X + 1_000 }, look.Units()[0].Walk.Cut1);
 
-        sim.Send(0, SetTerrain.Of(GameDataFileTests.Data, Terrains.Rock, (turn.X / 1000) + 1, turn.Y / 1000, 1, 1));
+        sim.Send(0, SetTerrain.Of(GameDataFileTests.Points, Terrains.Rock, (turn.X / 1000) + 1, turn.Y / 1000, 1, 1));
         var stood = false;
         for (var tick = 0; tick < 2_000 && look.Units()[0].At != goal; tick++)
         {
@@ -538,7 +538,7 @@ public sealed class MovementCutTests
         // to its goal, and gets there.
         using var played = OnItsCut(out var goal, search: search);
         var data = dearer
-            ? GameDataFileTests.Edited(
+            ? GameDataFileTests.EditedPoints(
                 "map.yaml",
                 static text =>
                     text.Replace(

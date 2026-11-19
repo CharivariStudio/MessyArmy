@@ -18,9 +18,11 @@ public readonly partial struct LookQuery;
 /// </summary>
 public sealed class MovementTests
 {
-    private static GameData Data => GameDataFileTests.Data;
+    // The real data with its units as points (#213): these tests are of a point's walk, under either search; bodies
+    // are BodyTests' and RealDataBodyTests'.
+    private static GameData Data => GameDataFileTests.Points;
 
-    /// <summary>The real data's terrains: grass, dirt, water and rock, and the one kind of movement, walk.</summary>
+    /// <summary>The real data's terrains: grass, dirt, water and rock, and the one kind of movement, walk, as a point.</summary>
     internal static readonly MessyTerrains Terrains = MessyTerrains.Of(Data);
 
     private static readonly int ByFoot = Terrains.Kind("walk");

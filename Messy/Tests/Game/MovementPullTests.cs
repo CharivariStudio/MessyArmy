@@ -136,7 +136,7 @@ public sealed class MovementPullTests
     [Fact]
     public void A_sim_of_one_thread_has_a_path_worker_unless_told_otherwise_and_a_test_sim_none()
     {
-        using var game = new Loum.Core.Sim(1, GameDataFileTests.Data, Loum.Core.SimStart.Empty, threads: 1);
+        using var game = new Loum.Core.Sim(1, GameDataFileTests.Points, Loum.Core.SimStart.Empty, threads: 1);
         using var test = MovementTests.New(threads: 1);
         using var more = MovementTests.New(threads: 1, workers: 5);
 

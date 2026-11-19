@@ -164,7 +164,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
             Save(played, path);
             var load = Sim.Load(
                 path,
-                GameDataFileTests.Data,
+                GameDataFileTests.Points,
                 SaveCheck.Strict,
                 sim => MessySystems.Add(sim, Water((1, 1)), radius: radius),
                 1

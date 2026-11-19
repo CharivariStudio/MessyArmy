@@ -26,8 +26,11 @@ public sealed class BodyTests(ITestOutputHelper output)
     internal const int SmallRadius = 200,
         LargeRadius = 400;
 
-    /// <summary>The real data with bodies: goblins small, orcs and trolls large, skeletons a point.</summary>
-    internal static readonly GameData Bodied = GameDataFileTests.Edited("units.yaml", WithBodies);
+    /// <summary>
+    /// The real data with bodies of the test's own, on its points copy (#213): goblins small, orcs and trolls large,
+    /// skeletons a point, so a point walks beside bodies.
+    /// </summary>
+    internal static readonly GameData Bodied = GameDataFileTests.EditedPoints("units.yaml", WithBodies);
 
     /// <summary>Its terrains and route kinds.</summary>
     internal static readonly MessyTerrains Terrains = MessyTerrains.Of(Bodied);
@@ -622,9 +625,9 @@ public sealed class BodyTests(ITestOutputHelper output)
             using (var capture = played.Capture())
                 Write(capture, path);
             var data = Directory.CreateDirectory(Path.Combine(folder.FullName, "data"));
-            var text = WithBodies(GameDataFileTests.Text("units.yaml"))
+            var text = WithBodies(GameDataFileTests.PointsText("units.yaml"))
                 .Replace("large: { radius: 0.4 }", "large: { radius: 0.5 }", StringComparison.Ordinal);
-            GameDataFileTests.WriteData(data.FullName, ("units.yaml", text));
+            GameDataFileTests.WritePoints(data.FullName, ("units.yaml", text));
             var edited = GameData
                 .LoadFolder(data.FullName, LoumGame.Definition, Path.Combine(GameDataFileTests.Root, "Messy", "Art"))
                 .Data!; // !: it loads, as the data with bodies does

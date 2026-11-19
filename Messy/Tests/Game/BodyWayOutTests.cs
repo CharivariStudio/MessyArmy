@@ -291,8 +291,8 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
         )
         {
             var data = Directory.CreateDirectory(Path.Combine(under, name));
-            var mapText = GameDataFileTests.Text("map.yaml");
-            var unitsText = BodyTests.WithBodies(GameDataFileTests.Text("units.yaml"));
+            var mapText = GameDataFileTests.PointsText("map.yaml");
+            var unitsText = BodyTests.WithBodies(GameDataFileTests.PointsText("units.yaml"));
             if (map is { } m)
             {
                 Assert.Contains(m.From, mapText, StringComparison.Ordinal);
@@ -303,7 +303,7 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
                 Assert.Contains(u.From, unitsText, StringComparison.Ordinal);
                 unitsText = unitsText.Replace(u.From, u.To, StringComparison.Ordinal);
             }
-            GameDataFileTests.WriteData(data.FullName, ("map.yaml", mapText), ("units.yaml", unitsText));
+            GameDataFileTests.WritePoints(data.FullName, ("map.yaml", mapText), ("units.yaml", unitsText));
             var edited = GameData
                 .LoadFolder(data.FullName, LoumGame.Definition, Path.Combine(GameDataFileTests.Root, "Messy", "Art"))
                 .Data!; // !: it loads, as the data with bodies does

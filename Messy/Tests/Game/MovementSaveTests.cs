@@ -64,7 +64,7 @@ public sealed class MovementSaveTests
                 Write(capture, path);
             var load = Sim.Load(
                 path,
-                GameDataFileTests.Data,
+                GameDataFileTests.Points,
                 check,
                 loaded => MessySystems.Add(loaded, map, search: search),
                 threads: 1
@@ -162,7 +162,7 @@ public sealed class MovementSaveTests
                 );
                 var load = Sim.Load(
                     path,
-                    GameDataFileTests.Data,
+                    GameDataFileTests.Points,
                     SaveCheck.Dev,
                     loaded => MessySystems.Add(loaded, map),
                     1
@@ -251,7 +251,7 @@ public sealed class MovementSaveTests
     public void A_load_walks_on_to_its_waypoint_asks_again_and_arrives_when_the_sim_never_saved_does()
     {
         using var played = OnItsFirstLeg(out _, out var goal, out _);
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, MovementTests.Lake());
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, MovementTests.Lake());
 
         var left = UntilStill(played, MovementTests.Look.On(played));
         var after = UntilStill(loaded, MovementTests.Look.On(loaded));
@@ -284,8 +284,8 @@ public sealed class MovementSaveTests
         using var played = MovementTests.New(threads: threads);
         MovementTests.Steps(left, 3);
         MovementTests.Steps(played, 3);
-        var spawned = SimUnits.Spawn(left, GameDataFileTests.Data.Id(Units.Goblin));
-        Assert.Equal(spawned, SimUnits.Spawn(played, GameDataFileTests.Data.Id(Units.Goblin)));
+        var spawned = SimUnits.Spawn(left, GameDataFileTests.Points.Id(Units.Goblin));
+        Assert.Equal(spawned, SimUnits.Spawn(played, GameDataFileTests.Points.Id(Units.Goblin)));
         var folder = Directory.CreateTempSubdirectory("messy-walk-");
         try
         {
@@ -318,7 +318,7 @@ public sealed class MovementSaveTests
     {
         // Decision 451 (#122): the saving sim's checksum is of a unit that has computed nothing yet. The load leaves
         // it so, still marked, and its first tick computes it and places it (#108), as in the run that never saved.
-        var (unsaved, load, spawned) = SavedUnticked(threads, GameDataFileTests.Data, SaveCheck.Strict);
+        var (unsaved, load, spawned) = SavedUnticked(threads, GameDataFileTests.Points, SaveCheck.Strict);
         using var left = unsaved;
         using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
         var (leftLook, loadedLook) = (MovementTests.Look.On(left), MovementTests.Look.On(loaded));
@@ -348,7 +348,7 @@ public sealed class MovementSaveTests
         // computes every unit still marked (decision 451's note): the goblin's stats by the load, all of them cleared
         // by the end of the first tick, and the goblin placed by it on the tile of the run that never saved, a
         // placing drawn by its id and the tick.
-        var edited = GameDataFileTests.Edited(
+        var edited = GameDataFileTests.EditedPoints(
             "traits.yaml",
             static text =>
                 text.Replace(
@@ -378,7 +378,7 @@ public sealed class MovementSaveTests
 
     // The game's data with a trait added that nothing uses: a data edit that changes nothing a walk reads.
     internal static GameData TraitAdded() =>
-        GameDataFileTests.Edited(
+        GameDataFileTests.EditedPoints(
             "traits.yaml",
             static text =>
                 text.Replace(
@@ -520,7 +520,7 @@ public sealed class MovementSaveTests
                 : lake.Cost(lake.Terrains.Kind(MessyTerrains.Walk), x, y) == 0 ? "water"
                 : "grass"
         );
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, walled);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, walled);
         var look = MovementTests.Look.On(loaded);
 
         var (ticks, at) = UntilStill(loaded, look);
@@ -539,7 +539,7 @@ public sealed class MovementSaveTests
         // tolerant load across a data edit moves it back (below); here its step is gone, and it stands.
         using var played = OnItsFirstLeg(out _, out _, out _, Search.Jpsw);
         var small = MovementTests.Grid(16);
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, small);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, small);
         var look = MovementTests.Look.On(loaded);
         var (unit, saved, _) = look.Units()[0];
         Assert.False(small.Holds(saved));
@@ -562,7 +562,7 @@ public sealed class MovementSaveTests
         using var played = OnItsFirstLeg(out var origin, out _, out var turn, Search.Jpsw);
         var size = (Math.Max(origin.X, origin.Y) / 1000) + 2;
         var small = MovementTests.Grid(size);
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, small);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, small);
         var look = MovementTests.Look.On(loaded);
         var (_, saved, walking) = look.Units()[0];
         Assert.True(small.Holds(saved) && small.Holds(walking.StepEnd) && !small.Holds(turn));
@@ -821,7 +821,7 @@ public sealed class MovementSaveTests
         var (_, at, walk) = look.Units()[0];
         Assert.Equal((1_500, 8_000, origin.X + 1_312), (walk.Left, walk.Effort, at.X)); // 187.5 short of the stretch's end
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, map);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, map);
         var after = MovementTests.Look.On(loaded);
 
         Assert.Equal(look.Units(), after.Units());
@@ -856,9 +856,9 @@ public sealed class MovementSaveTests
 
         Assert.Empty(
             SaveKit.Continuation(
-                GameDataFileTests.Data,
+                GameDataFileTests.Points,
                 Played,
-                static loaded => MessySystems.Add(loaded, GameDataFileTests.Data),
+                static loaded => MessySystems.Add(loaded, GameDataFileTests.Points),
                 ticks: 300
             )
         );
@@ -912,9 +912,9 @@ public sealed class MovementSaveTests
         // loaded sim keeps up with the one never saved, every column and the checksum, tick by tick.
         Assert.Empty(
             SaveKit.Continuation(
-                GameDataFileTests.Data,
+                GameDataFileTests.Points,
                 static threads => PlayedWithSearchesInFlight(threads),
-                static loaded => MessySystems.Add(loaded, GameDataFileTests.Data),
+                static loaded => MessySystems.Add(loaded, GameDataFileTests.Points),
                 ticks: 300
             )
         );
@@ -933,7 +933,7 @@ public sealed class MovementSaveTests
             .AsValueEnumerable()
             .Count(unit => unit.Walk.Due == played.Tick + 1);
         Assert.True(dueNow > 0, "No unit's answer is due on the load's first tick.");
-        using var loaded = LoadedWith(played, GameDataFileTests.Data, pathWorkers: 1);
+        using var loaded = LoadedWith(played, GameDataFileTests.Points, pathWorkers: 1);
 
         loaded.Step();
         Assert.Equal(dueNow, SimColumns.UnaskedAnswers(loaded));
@@ -952,7 +952,7 @@ public sealed class MovementSaveTests
         // count. Saved with searches in flight by a sim of 3, loaded by one of `pathWorkers`: tick by tick, the same
         // checksum as the sim played on.
         using var played = PlayedWithSearchesInFlight(threads: 1, workers: 3);
-        using var loaded = LoadedWith(played, GameDataFileTests.Data, pathWorkers);
+        using var loaded = LoadedWith(played, GameDataFileTests.Points, pathWorkers);
         Assert.Equal(pathWorkers, loaded.PathWorkers);
         Assert.Equal(3, played.PathWorkers);
 
@@ -986,7 +986,7 @@ public sealed class MovementSaveTests
         var tile = (before.At.X / 1000, before.At.Y / 1000);
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == tile);
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, rocky);
         var look = MovementTests.Look.On(loaded);
         Assert.Equal(before, look.Units()[0]); // as the save holds it: a strict load repairs nothing
         loaded.Step();
@@ -1017,7 +1017,7 @@ public sealed class MovementSaveTests
         var byFoot = rocky.Terrains.Kind(MessyTerrains.Walk);
         var stood = new Position((rock.Item1 - 1) * 1000, origin.Y); // the last step's end: the tile before the rock
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, rocky);
         var look = MovementTests.Look.On(loaded);
         var waited = 0;
         for (var tick = 0; tick < 120; tick++)
@@ -1059,7 +1059,7 @@ public sealed class MovementSaveTests
             MovementTests.Look.On(played).Units()[0].Walk
         );
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, MovementTests.Grid(64));
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, MovementTests.Grid(64));
         var look = MovementTests.Look.On(loaded);
         loaded.Step(); // tick 2
 
@@ -1102,7 +1102,7 @@ public sealed class MovementSaveTests
         MovementTests.Steps(played, 2);
         Assert.True(look.Units()[0].Walk.Due - played.Tick > MovementTests.Delay, "not further off than the game asks");
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, map, wraps: false);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, map, wraps: false);
         var after = MovementTests.Look.On(loaded);
         loaded.Step();
 
@@ -1200,9 +1200,9 @@ public sealed class MovementSaveTests
             {
                 var load = Sim.Load(
                     path,
-                    GameDataFileTests.Data,
+                    GameDataFileTests.Points,
                     SaveCheck.Strict,
-                    loaded => made = MessySystems.Add(loaded, GameDataFileTests.Data),
+                    loaded => made = MessySystems.Add(loaded, GameDataFileTests.Points),
                     threads: 1
                 );
                 using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
@@ -1218,10 +1218,10 @@ public sealed class MovementSaveTests
     // Messy's data with `from` replaced by `to` in map.yaml's text, checked, from a folder of its own under `folder`.
     private static GameData Edited(string folder, string from, string to)
     {
-        var text = GameDataFileTests.Text("map.yaml");
+        var text = GameDataFileTests.PointsText("map.yaml");
         Assert.Contains(from, text, StringComparison.Ordinal);
         var data = Directory.CreateDirectory(Path.Combine(folder, "data"));
-        GameDataFileTests.WriteData(data.FullName, ("map.yaml", text.Replace(from, to, StringComparison.Ordinal)));
+        GameDataFileTests.WritePoints(data.FullName, ("map.yaml", text.Replace(from, to, StringComparison.Ordinal)));
         var edited = GameData.LoadFolder(
             data.FullName,
             LoumGame.Definition,
@@ -2063,7 +2063,7 @@ public sealed class MovementSaveTests
         var at = before[0].At;
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (at.X / 1000, at.Y / 1000));
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, rocky);
 
         Assert.Equal(before, MovementTests.Look.On(loaded).Units());
         Assert.Equal(0, rocky.Cost(rocky.Terrains.Kind(MessyTerrains.Walk), at.X / 1000, at.Y / 1000));
@@ -2085,7 +2085,7 @@ public sealed class MovementSaveTests
         Assert.Equal(goal, before[0].Walk.Goal);
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (goal.X / 1000, goal.Y / 1000));
 
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, rocky);
 
         Assert.Equal(before, MovementTests.Look.On(loaded).Units());
         Assert.Equal(0, rocky.Cost(rocky.Terrains.Kind(MessyTerrains.Walk), goal.X / 1000, goal.Y / 1000));
@@ -2109,7 +2109,7 @@ public sealed class MovementSaveTests
         Assert.Equal(new Position(origin.X + 500, origin.Y + 150), end); // the line's first stretch, to its tile's edge
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (end.X / 1000, end.Y / 1000));
         var walk = rocky.Terrains.Kind(MessyTerrains.Walk);
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        using var loaded = LoadedOn(played, GameDataFileTests.Points, rocky);
         var look = MovementTests.Look.On(loaded);
         var goal = origin with { Y = origin.Y + 5_000 };
 

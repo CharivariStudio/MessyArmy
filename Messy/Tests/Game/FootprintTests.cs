@@ -604,7 +604,7 @@ public sealed class FootprintTests
         // to its goal past the slab's far side. It walks to tile (9, 5)'s centre, the nearest it sees, never through
         // the slab, and asks on from there. Before, it walked to the tile's centre through the slab.
         var map = With(Walls, MovementTests.Grid(64), At(10_340, 5_500, 0));
-        using var sim = new Sim(1, GameDataFileTests.Data, SimStart.Empty, 1);
+        using var sim = new Sim(1, GameDataFileTests.Points, SimStart.Empty, 1);
         var walk = WalkOn(sim, map);
         var from = new Position(10_320, 5_500);
 
@@ -621,7 +621,7 @@ public sealed class FootprintTests
         // Decision 463: a pen round a unit standing in its hole, every line out of it crossing its walls: no way on,
         // so the walk stands it where it is, its goal let go, rather than walk it through.
         var map = With(Walls, MovementTests.Grid(64), At(10_200, 5_200, 1));
-        using var sim = new Sim(1, GameDataFileTests.Data, SimStart.Empty, 1);
+        using var sim = new Sim(1, GameDataFileTests.Points, SimStart.Empty, 1);
         var walk = WalkOn(sim, map);
 
         Assert.Null(walk.NextWaypoint(new Position(10_200, 5_200), new Position(20_500, 5_500), Walk));
@@ -694,7 +694,7 @@ public sealed class FootprintTests
         sim.Send(0, new MoveUnit(look.Units()[0].Id, west));
         Assert.True(Arrives(sim, look, west) > 0, "It never reached tile (39, 32).");
 
-        sim.Send(0, SetTerrain.Of(GameDataFileTests.Data, Terrains.Rock, 39, 31, 1, 3));
+        sim.Send(0, SetTerrain.Of(GameDataFileTests.Points, Terrains.Rock, 39, 31, 1, 3));
         sim.Step();
 
         var moved = new Position(40_000, 32_250);
@@ -774,7 +774,7 @@ public sealed class FootprintTests
         var terrains = MovementTests.Terrains;
         var lacking = new MessyObjects(5, [("tree", Objects.Shapes(Tree))]);
         var bare = new MessyObjects(5, [("tree", null), ("boulder", null)]);
-        using var sim = new Sim(1, GameDataFileTests.Data, SimStart.Empty, 1);
+        using var sim = new Sim(1, GameDataFileTests.Points, SimStart.Empty, 1);
         Drawing? drawing = null;
         sim.Add(setup => drawing = new Drawing(setup));
         var random = drawing!.Random; // !: Add ran the factory

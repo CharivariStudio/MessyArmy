@@ -351,8 +351,11 @@ with a `radius` in tiles, from 0 to 0.5:
 bodies:
   types:
     small: { radius: 0.2 }   # goblins, skeletons
-    large: { radius: 0.4 }   # ogres, trolls
+    large: { radius: 0.4 }   # orcs, trolls
 ```
+
+These are Messy's own, placeholders until they're tuned: skeletons and goblins `small`, orcs and
+trolls `large`, so Messy's walkers use two sets of routes, `walk with large` and `walk with small`.
 
 - **A body keeps the unit clear.** Its centre stays at least the radius from every tile it can't
   cross (water, rock) and from the map's edge, and more than the radius from every tree's and
@@ -373,7 +376,8 @@ bodies:
   while you test, the unit walks as a point. A radius above 0.5 or below 0 is an error.
 - The terrains don't change: a body walks at its kind of movement's costs.
 - The routes of a body are the default search's alone: `--search jpsw`, kept to compare routes,
-  refuses units with a body.
+  refuses units with a body. To compare on Messy's data anyway, run it on a copy whose units are
+  points, which `dotnet run --project Messy/Cli -- points Messy/Data artifacts/data-points` writes.
 
 A host has at most one of each trait. Keys starting with `on_` (`on_enter_starving`, `on_die`)
 are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).

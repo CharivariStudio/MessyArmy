@@ -154,7 +154,7 @@ public sealed class MovementSearchTests
         // the way on as it sets off, tick 21, due on tick 41; it's on the turn on tick 28, and stands there 13 ticks.
         // The turn sharp (decision 468), so the unit waits on it: a cut's waits are MovementCutTests'.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None);
+        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None, wraps: false);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         Assert.Equal(origin, look.Units()[0].At);
@@ -191,7 +191,7 @@ public sealed class MovementSearchTests
         // As above: on the turn from tick 28, waiting for the way on due on tick 41. Sent back to its start on tick
         // 31: it waits on, for the new way, on the old tick (#114's rule, the user's answer), then walks the tile up.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None);
+        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None, wraps: false);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
@@ -267,7 +267,8 @@ public sealed class MovementSearchTests
         MessySystems.Add(
             sim,
             MovementTests.Map(8, (x, y) => (x, y) == rock ? "rock" : "grass", terrains),
-            cuts: TurnCuts.None
+            cuts: TurnCuts.None,
+            wraps: false
         );
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;

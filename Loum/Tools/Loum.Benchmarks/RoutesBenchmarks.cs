@@ -426,7 +426,9 @@ public class RoutesBenchmarks
 /// "—" on a wooded one, whose stretches between sub-tiles' centres the tiles' prices don't price). Last, decision
 /// 468's cuts: the 300 routes walked as a game's walk goes, each answer pulled straight and on from the turn it
 /// reached, its turns sharp and then cut (<see cref="TurnCuts"/>), each walk's own time, how many turns a route has,
-/// the share cut, and what the cuts take off the walk's effort.
+/// the share cut, and what the cuts take off the walk's effort; and decision 470's wraps: the same walks with each turn
+/// wrapped round the obstacle corners it bends at where it can be (<see cref="TurnWraps"/>, the cut where it isn't),
+/// against the cut walk, the walk before them, with how many times a route asks its way on.
 /// </summary>
 internal static class RoutesReport
 {
@@ -505,29 +507,46 @@ internal static class RoutesReport
         return 0;
     }
 
-    // Decision 468's table: the routes walked as a walk goes (`Walk`), sharp then cut, at a goblin's pace, 125.
+    // Decision 468's table: the routes walked as a walk goes (`Walk`), sharp then cut, at a goblin's pace, 125; and
+    // decision 470's: wrapped round the corners they bend at, the cut where a turn isn't, against the cut alone, the
+    // walk as it was before (+5 % at most at the median, its plan says).
     private static void Cut(TextWriter output, Search search, bool wooded, RouteMap routes, Map map)
     {
         var count = routes.Routes.Length;
         double[] sharp = new double[count],
-            cut = new double[count];
+            cut = new double[count],
+            wrap = new double[count];
         long turns = 0,
-            cuts = 0;
-        double saved = 0;
+            cuts = 0,
+            wrapTurns = 0,
+            wraps = 0,
+            cutAsks = 0,
+            wrapAsks = 0;
+        double saved = 0,
+            wrapSaved = 0;
         var line = new Priced(map, routes);
+        var corners = new Cornered(new RouteCorners(routes, search));
         for (var pair = 0; pair < count; pair++)
         {
             var (from, goal) = routes.Routes[pair];
-            sharp[pair] = Best(() => _ = Walk(map, ref line, from, goal, TurnCuts.None));
-            cut[pair] = Best(() => _ = Walk(map, ref line, from, goal, TurnCuts.Default));
-            var straight = Walk(map, ref line, from, goal, TurnCuts.None);
-            var walked = Walk(map, ref line, from, goal, TurnCuts.Default);
+            sharp[pair] = Best(() => _ = Walk(map, ref line, ref corners, from, goal, TurnCuts.None, false));
+            cut[pair] = Best(() => _ = Walk(map, ref line, ref corners, from, goal, TurnCuts.Default, false));
+            wrap[pair] = Best(() => _ = Walk(map, ref line, ref corners, from, goal, TurnCuts.Default, true));
+            var straight = Walk(map, ref line, ref corners, from, goal, TurnCuts.None, false);
+            var walked = Walk(map, ref line, ref corners, from, goal, TurnCuts.Default, false);
+            var wrapped = Walk(map, ref line, ref corners, from, goal, TurnCuts.Default, true);
             turns += walked.Turns;
             cuts += walked.Cut;
+            wrapTurns += wrapped.Turns;
+            wraps += wrapped.Wrapped;
+            cutAsks += walked.Asks;
+            wrapAsks += wrapped.Asks;
             saved += 100.0 * (straight.Effort - walked.Effort) / straight.Effort;
+            wrapSaved += 100.0 * (walked.Effort - wrapped.Effort) / walked.Effort;
         }
         Array.Sort(sharp);
         Array.Sort(cut);
+        Array.Sort(wrap);
         output.WriteLine(
             "| turns cut | search | walked sharp µs median | p95 | walked cut µs median | p95 | median, cut over sharp | turns a route | cut, % | effort taken off, mean % |"
         );
@@ -538,19 +557,33 @@ internal static class RoutesReport
                 $"| {(wooded ? "wooded" : "bare")} | {search} | {Percentile(sharp, 50):F0} | {Percentile(sharp, 95):F0} | {Percentile(cut, 50):F0} | {Percentile(cut, 95):F0} | {Percentile(cut, 50) / Percentile(sharp, 50):F2}× | {(double)turns / count:F1} | {100.0 * cuts / Math.Max(1, turns):F1} | {saved / count:F2} |"
             )
         );
+        output.WriteLine();
+        output.WriteLine(
+            "| turns wrapped | search | walked cut µs median | p95 | walked wrapped µs median | p95 | median, wrapped over cut | p95, wrapped over cut | asks a route, cut | wrapped | turns a route | wrapped, % | effort taken off the cut walk, mean % |"
+        );
+        output.WriteLine("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {(wooded ? "wooded" : "bare")} | {search} | {Percentile(cut, 50):F0} | {Percentile(cut, 95):F0} | {Percentile(wrap, 50):F0} | {Percentile(wrap, 95):F0} | {Percentile(wrap, 50) / Percentile(cut, 50):F3}× | {Percentile(wrap, 95) / Percentile(cut, 95):F3}× | {(double)cutAsks / count:F1} | {(double)wrapAsks / count:F1} | {(double)wrapTurns / count:F1} | {100.0 * wraps / Math.Max(1, wrapTurns):F1} | {wrapSaved / count:F2} |"
+            )
+        );
     }
 
-    // A route walked as a game's walk goes (decisions 415, 420 and 468), from `from` to `goal`: the way on asked from
-    // where it is, pulled to the furthest turn a clear line reaches at no more effort than the route's legs, that turn
-    // cut by `cuts` toward the one the walk pulls to from it, and the way on asked again from the cut's last point, or
-    // the turn when it stays sharp. Its effort as `line` prices it, how many turns it pulled to that weren't the goal
-    // with a turn after them in the answer, and how many of those it cut.
-    private static (double Effort, int Turns, int Cut) Walk(
+    // A route walked as a game's walk goes (decisions 415, 420, 468 and 470), from `from` to `goal`: the way on asked
+    // from where it is, pulled to the furthest turn a clear line reaches at no more effort than the route's legs, that
+    // turn wrapped round the corners it bends at where `wrap` and it can be, else cut by `cuts`, toward the one the walk
+    // pulls to from it, and the way on asked again from the wrap's or the cut's last point, or the turn when it stays
+    // sharp. Its effort as `line` prices it, how many turns it pulled to that weren't the goal with a turn after them in
+    // the answer, how many of those it cut and how many it wrapped, and how many times it asked its way on.
+    private static (double Effort, int Turns, int Cut, int Wrapped, int Asks) Walk(
         Map map,
         ref Priced line,
+        ref Cornered corners,
         MapPoint from,
         MapPoint goal,
-        TurnCuts cuts
+        TurnCuts cuts,
+        bool wrap
     )
     {
         Span<MapPoint> turns = stackalloc MapPoint[PathSearches.MostTurns];
@@ -558,13 +591,15 @@ internal static class RoutesReport
         var at = from;
         double effort = 0;
         int seen = 0,
-            cut = 0;
-        for (var asks = 0; at != goal && asks < 10_000; asks++)
+            cut = 0,
+            wrapped = 0,
+            asks = 0;
+        for (; at != goal && asks < 10_000; asks++)
         {
             var count = map.WayOn(0, at, goal, turns);
             if (count == 0)
                 break;
-            var (next, reached) = Pull(ref line, at, turns[..count]);
+            var (next, reached, into) = Pull(ref line, at, turns[..count]);
             if (next == goal || reached + 1 >= count)
             {
                 effort += line.Price(at, next);
@@ -572,30 +607,202 @@ internal static class RoutesReport
                 continue;
             }
             seen++;
-            var (after, _) = Pull(ref line, next, turns[(reached + 1)..count]);
-            var made = cuts.Cut(ref line, at, next, after, 125, points);
+            var (after, _, onto) = Pull(ref line, next, turns[(reached + 1)..count]);
+            // The two sharp legs as the pull priced them, as a game's walk hands them on; walked as they are where one
+            // isn't clear.
+            var sharp = into < 0 || onto < 0 ? -1 : into + onto;
+            var made =
+                wrap && sharp >= 0 ? TurnWraps.Wrap(ref line, ref corners, at, next, after, sharp, 0, 125, points) : 0;
+            var byWrap = made > 0;
+            if (!byWrap && sharp >= 0)
+                made = cuts.Cut(ref line, at, next, after, sharp, 125, points);
             if (made == 0)
             {
                 effort += line.Price(at, next);
                 at = next;
                 continue;
             }
-            cut++;
+            if (byWrap)
+                wrapped++;
+            else
+                cut++;
             effort += line.Price(at, points[0]);
             for (var i = 1; i < made; i++)
                 effort += line.Price(points[i - 1], points[i]);
             at = points[made - 1];
         }
-        return (effort, seen, cut);
+        return (effort, seen, cut, wrapped, asks);
+    }
+
+    // The benchmark's obstacle corners, near enough a game's (decision 470): its map's cells as Messy's map has them, a
+    // tile under a footprint cut into its sub-tiles under the Mosaic and blocked whole under JPSW, an obstacle where
+    // nothing crosses it or it costs more than the dearest of a turn's three points'; and under the Mosaic the trees'
+    // and boulders' shapes' vertices that bend outward.
+    private readonly struct Cornered(RouteCorners corners) : IObstacleCorners
+    {
+        public ReadOnlySpan<MapPoint> Corners(MapPoint walker, MapPoint turn, MapPoint after) =>
+            corners.Find(walker, turn, after);
+    }
+
+    // What `Cornered` reads: the map, its objects sorted by row with their shapes' bending vertices, and a scratch the
+    // size of Messy's.
+    private sealed class RouteCorners
+    {
+        private readonly RouteMap _routes;
+        private readonly bool _bySubTile;
+        private readonly MapObject[] _objects;
+        private readonly (int X, int Y)[][] _bends;
+        private readonly int _reach;
+        private readonly MapPoint[] _scratch = new MapPoint[TurnWraps.MostCorners];
+        private readonly byte[] _rows;
+
+        public RouteCorners(RouteMap routes, Search search)
+        {
+            _routes = routes;
+            var woods = routes.Standing;
+            _bySubTile = search == Search.Mosaic && woods is not null;
+            _rows = new byte[GridCorners.RowsRoom(routes.Tiles)];
+            _objects = woods is null ? [] : [.. woods.Objects];
+            Array.Sort(_objects, static (a, b) => (a.At.Y, a.At.X, a.Kind).CompareTo((b.At.Y, b.At.X, b.Kind)));
+            var kinds = woods?.Ground.Kinds ?? [];
+            _bends = new (int X, int Y)[kinds.Count][];
+            for (var kind = 0; kind < kinds.Count; kind++)
+            {
+                var kept = new List<(int X, int Y)>();
+                for (var shape = 0; shape < kinds[kind].Count; shape++)
+                {
+                    foreach (var ring in kinds[kind][shape])
+                    {
+                        long area = 0;
+                        for (var i = 0; i < ring.Count; i++)
+                            area += Turn((0, 0), ring[i], ring[(i + 1) % ring.Count]);
+                        for (var i = 0; area != 0 && i < ring.Count; i++)
+                        {
+                            var at = Turn(ring[(i + ring.Count - 1) % ring.Count], ring[i], ring[(i + 1) % ring.Count]);
+                            if (Math.Sign(at) != Math.Sign(area))
+                                continue;
+                            kept.Add(ring[i]);
+                            _reach = Math.Max(_reach, Math.Max(Math.Abs(ring[i].X), Math.Abs(ring[i].Y)));
+                        }
+                    }
+                }
+                _bends[kind] = [.. kept];
+            }
+        }
+
+        private static long Turn((int X, int Y) a, (int X, int Y) b, (int X, int Y) c) =>
+            (((long)b.X - a.X) * ((long)c.Y - b.Y)) - (((long)b.Y - a.Y) * ((long)c.X - b.X));
+
+        public ReadOnlySpan<MapPoint> Find(MapPoint walker, MapPoint turn, MapPoint after)
+        {
+            var dearest = Math.Max(Cost(walker), Math.Max(Cost(turn), Cost(after)));
+            var cells = new Cells(_routes, _bySubTile, dearest);
+            var count = GridCorners.Add(ref cells, walker, turn, after, _scratch, 0, _rows);
+            if (count < 0)
+                return [];
+            if (!_bySubTile)
+                return _scratch.AsSpan(0, count);
+            int left = Math.Min(walker.X, Math.Min(turn.X, after.X)) - _reach,
+                right = Math.Max(walker.X, Math.Max(turn.X, after.X)) + _reach,
+                top = Math.Min(walker.Y, Math.Min(turn.Y, after.Y)) - _reach,
+                bottom = Math.Max(walker.Y, Math.Max(turn.Y, after.Y)) + _reach;
+            int low = 0,
+                high = _objects.Length;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (_objects[middle].At.Y < top)
+                    low = middle + 1;
+                else
+                    high = middle;
+            }
+            for (var i = low; i < _objects.Length && _objects[i].At.Y <= bottom; i++)
+            {
+                var at = _objects[i].At;
+                if (at.X < left || at.X > right)
+                    continue;
+                foreach (var (x, y) in _bends[_objects[i].Kind])
+                {
+                    var vertex = new MapPoint(at.X + x, at.Y + y);
+                    if (!In(walker, turn, after, vertex))
+                        continue; // the triangle's alone, as Messy's are
+                    if (count == _scratch.Length)
+                        return [];
+                    _scratch[count++] = vertex;
+                }
+            }
+            return _scratch.AsSpan(0, count);
+        }
+
+        // True when `point` is in or on the triangle of `a`, `b` and `c`.
+        private static bool In(MapPoint a, MapPoint b, MapPoint c, MapPoint point)
+        {
+            var orientation = Math.Sign(Cross(a, b, c));
+            return orientation != 0
+                && Math.Sign(Cross(a, b, point)) * orientation >= 0
+                && Math.Sign(Cross(b, c, point)) * orientation >= 0
+                && Math.Sign(Cross(c, a, point)) * orientation >= 0;
+        }
+
+        private static long Cross(MapPoint a, MapPoint b, MapPoint c) =>
+            (((long)b.X - a.X) * ((long)c.Y - a.Y)) - (((long)b.Y - a.Y) * ((long)c.X - a.X));
+
+        // What crossing where `point` is costs: its sub-tile's under the Mosaic where a footprint stands, 0 blocked;
+        // its tile's, 0 under a footprint under JPSW.
+        private int Cost(MapPoint point)
+        {
+            int tx = point.X / Map.PerTile,
+                ty = point.Y / Map.PerTile;
+            var tile = (ty * _routes.Tiles) + tx;
+            var mask = _routes.Standing?.Masks[tile] ?? 0;
+            if (mask == 0)
+                return _routes.Costs[tile];
+            if (!_bySubTile)
+                return 0;
+            var n = _routes.Standing!.Ground.SubTiles; // !: a mask is a wooded map's
+            var side = Map.PerTile / n;
+            var bit = TileMasks.Bit(n, (point.X % Map.PerTile) / side, (point.Y % Map.PerTile) / side);
+            return (mask & bit) != 0 ? 0 : _routes.Costs[tile];
+        }
+    }
+
+    // The benchmark map's cells as `RouteCorners` reads them.
+    private readonly struct Cells(RouteMap routes, bool bySubTile, int dearest) : IGridCells
+    {
+        public int Width => routes.Tiles;
+
+        public int Height => routes.Tiles;
+
+        public int SubTiles => routes.Standing?.Ground.SubTiles ?? 5;
+
+        public bool Cut(int x, int y, out ulong blocked)
+        {
+            blocked = bySubTile ? routes.Standing!.Masks[(y * routes.Tiles) + x] : 0; // !: bySubTile is a wooded map's
+            return blocked != 0;
+        }
+
+        public bool Obstacle(int x, int y)
+        {
+            var tile = (y * routes.Tiles) + x;
+            if (!bySubTile && routes.Standing is { } woods && woods.Masks[tile] != 0)
+                return true; // JPSW blocks a tile under a footprint whole
+            return Over(routes.Costs[tile]);
+        }
+
+        private bool Over(int cost) => cost == 0 || cost > dearest;
     }
 
     // The furthest of `turns` a walker at `at` pulls to, and its place among them: the first, then each the straight
     // line from `at` reaches clear at no more effort than the turns' legs to it, stopping at the first that fails.
-    private static (MapPoint Turn, int Place) Pull(ref Priced line, MapPoint at, ReadOnlySpan<MapPoint> turns)
+    private static (MapPoint Turn, int Place, long Effort) Pull(
+        ref Priced line,
+        MapPoint at,
+        ReadOnlySpan<MapPoint> turns
+    )
     {
         if (!line.Line(at, turns[0], out var legs))
-            return (turns[0], 0); // the route's own first leg from an off-centre point: walked as it is
-        var place = 0;
+            return (turns[0], 0, -1); // the route's own first leg from an off-centre point: walked as it is
+        var (place, effort) = (0, legs);
         for (var i = 1; i < turns.Length; i++)
         {
             if (!line.Line(turns[i - 1], turns[i], out var leg))
@@ -603,9 +810,9 @@ internal static class RoutesReport
             legs += leg;
             if (!line.Line(at, turns[i], out var straight) || straight > legs)
                 break;
-            place = i;
+            (place, effort) = (i, straight);
         }
-        return (turns[place], place);
+        return (turns[place], place, effort);
     }
 
     // The benchmark's rule for a line, near enough a game's: clear when the map says so (Map.Clear, decision 459), its

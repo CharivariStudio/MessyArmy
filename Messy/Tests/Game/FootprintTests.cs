@@ -409,16 +409,22 @@ public sealed class FootprintTests
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(8)]
-    public void At_every_sub_tiles_a_side_walkers_cut_their_turns_between_posts_touching_none(int n)
+    [InlineData(2, false)]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(8, false)]
+    [InlineData(2, true)]
+    [InlineData(4, true)]
+    [InlineData(5, true)]
+    [InlineData(8, true)]
+    public void At_every_sub_tiles_a_side_walkers_cut_or_wrap_their_turns_between_posts_touching_none(int n, bool wrap)
     {
         // Decision 468 under the Mosaic: posts 180 milli-tiles a side on every other tile of a block round the start,
         // each off its tile's centre, so the routes through the block turn round them at sub-tiles' centres. A unit
         // sent to points across the block, each from where the last left it: every line it walks, its turns' cuts
-        // among them, sampled every milli-tile, and each tick's point, touches no post; and it cuts turns.
+        // among them, sampled every milli-tile, and each tick's point, touches no post; and it cuts turns. Wrapped
+        // round the posts and their sub-tiles' corners (decision 470), the same, and it bends hugging them, a point it
+        // walks to within 2 milli-tiles of a post or a blocked sub-tile each way.
         var objects = new MessyObjects(n, [("post", Shape((-90, -90), (90, -90), (90, 90), (-90, 90)))]);
         var posts = new List<PlacedObject>();
         for (var y = 26; y <= 40; y++)
@@ -431,10 +437,12 @@ public sealed class FootprintTests
         }
         PlacedObject[] placed = [.. posts];
         var map = With(objects, MovementTests.Grid(64), placed);
-        using var sim = MovementTests.New(map: map, search: Search.Mosaic);
+        using var sim = MovementTests.New(map: map, search: Search.Mosaic, wraps: wrap);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
-        var cuts = 0;
+        var walks = map.Terrains.Kind(MessyTerrains.Walk);
+        int cuts = 0,
+            hugs = 0;
         foreach (
             var to in new Position[]
             {
@@ -462,6 +470,18 @@ public sealed class FootprintTests
                     break;
             }
             Assert.Equal(look.Units()[0].Walk.Goal, look.Units()[0].At);
+            foreach (var point in points)
+            {
+                foreach (var (x, y) in new[] { (-2, -2), (2, -2), (-2, 2), (2, 2) })
+                {
+                    var near = new Position(point.X + x, point.Y + y);
+                    if (map.Cost(walks, near) == 0 || Covers(objects, placed, near))
+                    {
+                        hugs++;
+                        break;
+                    }
+                }
+            }
             for (var i = 1; i < points.Count; i++)
             {
                 var (from, onto) = (points[i - 1], points[i]);
@@ -479,7 +499,10 @@ public sealed class FootprintTests
             }
         }
         Assert.Empty(look.Rejected);
-        Assert.True(cuts > 0, "No turn cut.");
+        if (wrap)
+            Assert.True(hugs > 0, "No turn wrapped.");
+        else
+            Assert.True(cuts > 0, "No turn cut.");
     }
 
     // True when a shape of `objects`' standing as `placed` covers `point`.
@@ -783,19 +806,22 @@ public sealed class FootprintTests
         );
 
     [Theory]
-    [InlineData(Search.Mosaic, false, 13_409_793_173_460_752_595UL)]
-    [InlineData(Search.Jpsw, false, 16_039_886_670_712_569_711UL)]
-    [InlineData(Search.Mosaic, true, 8_561_046_267_361_833_085UL)]
-    [InlineData(Search.Jpsw, true, 8_078_654_490_942_198_221UL)]
-    public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, ulong expected)
+    [InlineData(Search.Mosaic, false, false, 13_409_793_173_460_752_595UL)]
+    [InlineData(Search.Jpsw, false, false, 16_039_886_670_712_569_711UL)]
+    [InlineData(Search.Mosaic, true, false, 8_561_046_267_361_833_085UL)]
+    [InlineData(Search.Jpsw, true, false, 8_078_654_490_942_198_221UL)]
+    [InlineData(Search.Mosaic, true, true, 14_772_764_865_787_010_083UL)]
+    [InlineData(Search.Jpsw, true, true, 9_419_843_075_399_479_609UL)]
+    public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, bool wrap, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
         // number, written here from the build before m4: a map with no mask on it is walked exactly as before. (The
         // sim's own checksum holds the data's sections too, which m4 adds one to.) Under the Mosaic, written again
         // when short routes came to be searched in the box round their goal (decision 447), which changed them. With
         // its turns sharp, the walk before decision 468's cuts, still exactly; and with them, as they were written
-        // when they came.
-        using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None);
+        // when they came. Each unwrapped, the walk before decision 470's wraps; and wrapped, as they were written when
+        // they came.
+        using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None, wraps: wrap);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();
         for (var i = 0; i < units.Length; i++)

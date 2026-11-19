@@ -71,16 +71,18 @@ public sealed class MovementPullTests
         Assert.Equal(8_944, MovementTests.Line(grass, from, to));
         Assert.Equal(11_180, MovementTests.Line(dirt, from, to));
         // Walking it, a goblin at 500 a tick arrives on the 18th tick on grass. Past the dirt the line, 11,180, costs
-        // more than the route's turns, a diagonal to (1, 1) and a step east, 9,656: the unit walks those, 20 ticks.
+        // more than the route's turns, a diagonal to (1, 1) and a step east, 9,656: the unit walks those, 20 ticks,
+        // its turn unwrapped; wrapped round the dirt's corner (decision 470), a milli-tile off it, 19.
         Assert.Equal(Delay + 18, Arrives(grass, from, to));
-        Assert.Equal(Delay + 20, Arrives(dirt, from, to));
+        Assert.Equal(Delay + 20, Arrives(dirt, from, to, wraps: false));
+        Assert.Equal(Delay + 19, Arrives(dirt, from, to));
     }
 
     // The tick unit 1, put at `from` on `map` and sent to `to`, stands on it: through a map of 4 a side, where the
-    // start is a tile the unit is moved to by an order first.
-    private static int Arrives(MessyMap map, Position from, Position to)
+    // start is a tile the unit is moved to by an order first; its turns wrapped unless `wraps` says not.
+    private static int Arrives(MessyMap map, Position from, Position to, bool wraps = true)
     {
-        using var sim = MovementTests.New(map: map);
+        using var sim = MovementTests.New(map: map, wraps: wraps);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         sim.Send(0, new MoveUnit(unit, from));

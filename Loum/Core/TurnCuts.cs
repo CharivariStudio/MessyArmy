@@ -2,9 +2,10 @@ namespace Loum.Core;
 
 /// <summary>
 /// A game's rule for a walked line (decision 468): whether a unit walks the straight line between two points clear,
-/// and what walking it costs, in the game's own effort. What <see cref="TurnCuts.Cut"/> tests and prices a turn's cut
-/// by, the same rule the game's walk pulls its route straight by (decision 420's note), so a cut is open and no
-/// dearer exactly when the walk would find it so. A struct, so a cut calls it with no delegate and allocates nothing.
+/// and what walking it costs, in the game's own effort. What
+/// <see cref="TurnCuts.Cut{TLine}(ref TLine, MapPoint, MapPoint, MapPoint, int, Span{MapPoint})"/>
+/// tests and prices a turn's cut by, the same rule the game's walk pulls its route straight by (decision 420's note),
+/// so a cut is open and no dearer exactly when the walk would find it so. A struct, so a cut calls it with no delegate and allocates nothing.
 /// </summary>
 public interface ILineCost
 {
@@ -111,6 +112,41 @@ public readonly record struct TurnCuts
         int pace,
         Span<MapPoint> points
     )
+        where TLine : struct, ILineCost => Cutting(ref line, from, corner, after, -1, pace, points);
+
+    /// <summary>
+    /// As <see cref="Cut{TLine}(ref TLine, MapPoint, MapPoint, MapPoint, int, Span{MapPoint})"/>, the two sharp legs'
+    /// effort given, <paramref name="sharp"/>, where the walk priced them already as it pulled to
+    /// <paramref name="corner"/> and on to <paramref name="after"/> by the same <paramref name="line"/>, both clear: the
+    /// cut tests neither again.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As the other, or <paramref name="sharp"/> is below 0.</exception>
+    /// <exception cref="ArgumentException">As the other.</exception>
+    public int Cut<TLine>(
+        ref TLine line,
+        MapPoint from,
+        MapPoint corner,
+        MapPoint after,
+        long sharp,
+        int pace,
+        Span<MapPoint> points
+    )
+        where TLine : struct, ILineCost
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sharp);
+        return Cutting(ref line, from, corner, after, sharp, pace, points);
+    }
+
+    // The cut, `sharp` the two legs' effort, or below 0 for them to be tested and priced here.
+    private int Cutting<TLine>(
+        ref TLine line,
+        MapPoint from,
+        MapPoint corner,
+        MapPoint after,
+        long sharp,
+        int pace,
+        Span<MapPoint> points
+    )
         where TLine : struct, ILineCost
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pace);
@@ -166,7 +202,7 @@ public readonly record struct TurnCuts
         // A turn nearly straight back, its ends rounded onto one point: a piece of no length, no cut.
         if (Shortest(points[..count]) == 0)
             return 0;
-        return Kept(ref line, from, corner, after, points[..count]) ? count : 0;
+        return Kept(ref line, from, corner, after, sharp, points[..count]) ? count : 0;
     }
 
     // True when `point` is one of a map's: 0 to MostMilli each way.
@@ -219,19 +255,24 @@ public readonly record struct TurnCuts
         return shortest;
     }
 
-    // Decision 468's rule: every line of the cut clear, and its effort no more than the two sharp legs'.
+    // Decision 468's rule: every line of the cut clear, and its effort no more than the two sharp legs', `sharp`, or
+    // where that's below 0, as they're tested and priced here.
     private static bool Kept<TLine>(
         ref TLine line,
         MapPoint from,
         MapPoint corner,
         MapPoint after,
+        long sharp,
         ReadOnlySpan<MapPoint> points
     )
         where TLine : struct, ILineCost
     {
-        if (!line.Line(from, corner, out var into) || !line.Line(corner, after, out var onto))
-            return false;
-        var sharp = into + onto;
+        if (sharp < 0)
+        {
+            if (!line.Line(from, corner, out var into) || !line.Line(corner, after, out var onto))
+                return false;
+            sharp = into + onto;
+        }
         if (!line.Line(from, points[0], out var cut) || cut > sharp)
             return false;
         for (var i = 1; i < points.Length; i++)

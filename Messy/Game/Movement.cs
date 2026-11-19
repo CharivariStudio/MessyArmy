@@ -46,8 +46,9 @@ public record struct Position(int X, int Y)
 /// <see cref="Next"/> to <see cref="Goal"/>, and takes the answer on tick <see cref="Due"/>. So a save holds it, and a
 /// load asks again and takes the same answer on the same tick, of the map the save holds (decision 449): one asked
 /// before an edit of the map (<see cref="SetTerrain"/>) and due after it is the edited map's, the edit asking it again
-/// (decision 450). Where a turn is cut (decision 468), the way on is asked from the cut's last point instead, the
-/// points before it being walked through with no search (decision 469).
+/// (decision 450). Where a turn is cut (decision 468), or wrapped round the obstacle corners it bends at (decisions 470
+/// and 471), the way on is asked from the cut's or the wrap's last point instead, the points before it being walked
+/// through with no search (decision 469).
 /// </para>
 /// </remarks>
 [State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114); decision 469 adds the cut's points and `CutsLeft`, fields added with no meaning changed, so still 5, a save from before loading with no cut
@@ -59,10 +60,11 @@ public struct Walk
     /// <summary>
     /// Where it walks straight to now, in milli-tiles: the centre of the furthest tile its route turns at that the
     /// straight line reaches at no more effort than the route, or the goal itself; or, off its tile's centre with no
-    /// open line to the route's first turn, that centre; or, where its walk cuts that turn (decision 468), a point of
-    /// the cut, <see cref="CutsLeft"/> more to come. While <see cref="Due"/> says an answer is coming and no cut is
-    /// left, also where the way on was asked from, and where it waits for it: after an order, the end of the step it
-    /// was on, or where it stood.
+    /// open line to the route's first turn, that centre; or, where its walk wraps that turn round the obstacle corners
+    /// it bends at (decisions 470 and 471), a bend a milli-tile off one, or a point of a corner's arc; or, where its walk
+    /// cuts that turn (decision 468), a point of the cut; <see cref="CutsLeft"/> more to come. While <see cref="Due"/>
+    /// says an answer is coming and none is left, also where the way on was asked from, and where it waits for it: after
+    /// an order, the end of the step it was on, or where it stood.
     /// </summary>
     public Position Next;
 
@@ -100,21 +102,23 @@ public struct Walk
     public long Due;
 
     /// <summary>
-    /// The cut's point it walks to after <see cref="Next"/> (decisions 468 and 469), when <see cref="CutsLeft"/> is 1
-    /// or more; (0, 0) otherwise, as a save from before holds it.
+    /// The point it walks to after <see cref="Next"/>, when <see cref="CutsLeft"/> is 1 or more: a cut's (decisions 468
+    /// and 469), or a wrap's, its next bend or arc's point (decisions 470 and 471); (0, 0) otherwise, as a save from
+    /// before holds it.
     /// </summary>
     public Position Cut1;
 
-    /// <summary>The cut's point after <see cref="Cut1"/>, when <see cref="CutsLeft"/> is 2 or more; (0, 0) otherwise.</summary>
+    /// <summary>The point after <see cref="Cut1"/>, when <see cref="CutsLeft"/> is 2 or more; (0, 0) otherwise.</summary>
     public Position Cut2;
 
-    /// <summary>The cut's point after <see cref="Cut2"/>, when <see cref="CutsLeft"/> is 3; (0, 0) otherwise.</summary>
+    /// <summary>The point after <see cref="Cut2"/>, when <see cref="CutsLeft"/> is 3; (0, 0) otherwise.</summary>
     public Position Cut3;
 
     /// <summary>
-    /// How many of the cut's points it walks through after <see cref="Next"/>, <see cref="Cut1"/> first, 0 to 3
-    /// (decision 469): 0 where its turn is sharp, no cut is left, or a save from before held none. It asks the way on
-    /// from the last of them, and walks to each in turn with no search.
+    /// How many points it walks through after <see cref="Next"/>, <see cref="Cut1"/> first, 0 to 3 (decision 469): a
+    /// cut's, or a wrap's bends and arcs, as many corners whole as fit (decision 471); 0 where its turn is sharp, none is
+    /// left, or a save from before held none. It asks the way on from the last of them, and walks to each in turn with
+    /// no search.
     /// </summary>
     public int CutsLeft;
 }
@@ -283,7 +287,9 @@ public static class MessySystems
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data, and no table
     /// of a save's (decision 449), the test giving its grid again to a load. Its turns are cut as <paramref name="cuts"/>
-    /// says, <see cref="TurnCuts.Default"/> as the data's are unless it says otherwise (decision 469).
+    /// says, <see cref="TurnCuts.Default"/> as the data's are unless it says otherwise (decision 469), and wrapped round
+    /// the corners they bend at unless <paramref name="wraps"/> says not, on arcs of <paramref name="radius"/> for every
+    /// kind of movement (decision 470: units have no radius yet, #172, so 0 as the game's unless a test says).
     /// </summary>
     internal static MessyMap Add(
         Sim sim,
@@ -291,8 +297,10 @@ public static class MessySystems
         int delay = Walking.SearchDelay,
         Search search = Search.Mosaic,
         int patch = Walking.PatchBytes,
-        TurnCuts? cuts = null
-    ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch);
+        TurnCuts? cuts = null,
+        bool wraps = true,
+        int radius = 0
+    ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch, wraps: wraps, radius: radius);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
     // `Walking.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
@@ -304,7 +312,9 @@ public static class MessySystems
         Search search,
         TurnCuts cuts,
         int patch = Walking.PatchBytes,
-        bool saved = false
+        bool saved = false,
+        bool wraps = true,
+        int radius = 0
     )
     {
         ArgumentNullException.ThrowIfNull(sim);
@@ -313,7 +323,7 @@ public static class MessySystems
         Mapping? mapping = null;
         sim.Add(setup => mapping = new Mapping(setup, map(setup), saved));
         var made = mapping!.Map; // !: Add ran the factory
-        sim.Add(setup => new Walking(setup, made, delay, search, cuts, patch));
+        sim.Add(setup => new Walking(setup, made, delay, search, cuts, patch, wraps, radius));
         return made;
     }
 }
@@ -437,6 +447,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private readonly int _delay; // decision 415's k, in ticks
     private readonly int _patchBytes; // about what an edit hands the routes at once: `PatchBytes`, but in a test
     private readonly TurnCuts _cuts; // decision 468: how a turn's corner is cut, the data's (decision 469)
+    private readonly bool _wraps; // decision 470: whether a turn is wrapped round the corners it bends at, but in a test
+
+    [NotSimState(
+        "fixed at setup, by kind of movement: the radius a turn's arcs keep (decision 470), 0 until units have one (#172), a test's otherwise"
+    )]
+    private readonly int[] _radii;
 
     [NotSimState(
         "the routes of each kind of movement, derived from the map: made from it at setup and edited with it (SetTerrain), a load building them again from the map it has; none when the data has no kind"
@@ -501,12 +517,17 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         int delay = SearchDelay,
         Search search = Search.Mosaic,
         TurnCuts? cuts = null,
-        int patch = PatchBytes
+        int patch = PatchBytes,
+        bool wraps = true,
+        int radius = 0
     )
     {
         _map = map;
         _delay = delay;
         _cuts = cuts ?? TurnCuts.Default; // the data's way unless said, as MessySystems.Add's
+        _wraps = wraps;
+        _radii = new int[map.Terrains.Moves.Count];
+        Array.Fill(_radii, radius);
         _patchBytes = patch;
         _walkers = WalkerQuery.Build(setup.World);
         _still = StillQuery.Build(setup.World);
@@ -969,7 +990,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     // The answer due this tick taken (decision 415): the route's next turns after `walk.Next`, where it stands or its
     // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`; or where that turn is
-    // cut (decision 468), the cut's first point, the rest of it held for after (decision 469). No route from there,
+    // wrapped (decisions 470 and 471) or cut (decision 468), the wrap's or the cut's first point, the rest of it held
+    // for after (decision 469). No route from there,
     // which an edit of the map (decision 432) or a load onto another one makes, or no clear line to anywhere it could
     // go on from (decision 463), and that point is its goal: it stands there.
     private void Take(SimId unit, ref Walk walk, in Mobile mobile)
@@ -993,29 +1015,59 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     // Where a unit at `from`, a point of the map, walks next on its way to `goal`, given its route's next `turns`
     // from there, into `way`, room for TurnCuts.MostPoints: the waypoint it pulls to (`Pull`), or where it pulled to
-    // one of the turns and that turn is cut (decision 468), the cut's points in its place, the walk going on from the
-    // last. A turn is cut toward the one the walk would pull to from it over the same turns, so the cut is tested
-    // against the walk's own next leg: not the goal, and not the answer's last turn, whose leg on the answer doesn't
-    // say. How many, 0 when it stands: `Pull`'s null. A pure function of the map, the two points, the turns and the
-    // unit's kind and speed, so the debug view traces what the walk takes.
+    // one of the turns and that turn is wrapped round the obstacle corners it bends at (decision 470), the chain's
+    // first corners' bends or arcs' points in its place, as many corners whole as the walk holds (decision 471), or
+    // where it isn't, cut (decision 468), the cut's points in its place, the walk going on from the last. A turn is wrapped or cut toward the one the walk would pull to from it
+    // over the same turns, so it's tested against the walk's own next leg: not the goal, and not the answer's last turn,
+    // whose leg on the answer doesn't say. How many, 0 when it stands: `Pull`'s null. A pure function of the map, the
+    // two points, the turns and the unit's kind, radius and speed, so the debug view traces what the walk takes.
     private int Way(Position from, Position goal, in Mobile mobile, ReadOnlySpan<MapPoint> turns, Span<Position> way)
     {
-        if (Pull(from, goal, mobile.Moves, turns, out var reached) is not { } next)
+        if (Pull(from, goal, mobile.Moves, turns, out var reached, out var into) is not { } next)
             return 0;
         way[0] = next;
-        if (reached < 0 || next == goal || reached + 1 >= turns.Length || !_cuts.Cuts)
+        if (reached < 0 || next == goal || reached + 1 >= turns.Length || !(_wraps || _cuts.Cuts))
             return 1;
-        if (PullOn(next, mobile.Moves, turns[(reached + 1)..]) is not { } after)
+        if (PullOn(next, mobile.Moves, turns[(reached + 1)..], out var onto) is not { } after)
             return 1;
+        // The two sharp legs as the pull priced them (the same line rule), so neither the wrap nor the cut tests them
+        // again.
+        var sharp = into + onto;
         Span<MapPoint> cut = stackalloc MapPoint[TurnCuts.MostPoints];
         var line = new WalkedLine(_map, mobile.Moves);
         var pace = Math.Max(1, mobile.Speed); // a tick's walk on terrain costing 1: no piece shorter, when it has more
-        var count = _cuts.Cut(ref line, Point(from), Point(next), Point(after), pace, cut);
+        var count = 0;
+        if (_wraps)
+        {
+            // Decisions 470 and 471: round the obstacle corners it bends at, the first ones' bends or arcs in its place.
+            var corners = new WalkedCorners(_map, mobile.Moves);
+            var radius = (uint)mobile.Moves < (uint)_radii.Length ? _radii[mobile.Moves] : 0;
+            count = TurnWraps.Wrap(
+                ref line,
+                ref corners,
+                Point(from),
+                Point(next),
+                Point(after),
+                sharp,
+                radius,
+                pace,
+                cut
+            );
+        }
+        if (count == 0)
+            count = _cuts.Cut(ref line, Point(from), Point(next), Point(after), sharp, pace, cut);
         if (count == 0)
             return 1; // decision 468: a cut through what the kind can't cross, or dearer, leaves the turn sharp
         for (var i = 0; i < count; i++)
             way[i] = new Position(cut[i].X, cut[i].Y);
         return count;
+    }
+
+    // Decision 470's corners for a wrap: the obstacles the map has for a walker of the kind, where it bends round them.
+    private readonly struct WalkedCorners(MessyMap map, int moves) : IObstacleCorners
+    {
+        public ReadOnlySpan<MapPoint> Corners(MapPoint walker, MapPoint turn, MapPoint after) =>
+            map.Corners(moves, walker, turn, after);
     }
 
     // Decision 468's line rule for a cut: a straight line the walk takes (`Straight`) and what it costs it, between
@@ -1085,7 +1137,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     {
         Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         var count = Turns(default, from, goal, moves, turns);
-        return count == 0 ? null : Pull(from, goal, moves, turns[..count], out _);
+        return count == 0 ? null : Pull(from, goal, moves, turns[..count], out _, out _);
     }
 
     // The way on from `from` to `goal`, its next turns into `turns`, room for the most an answer carries: for `unit`
@@ -1116,16 +1168,26 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // the line to it isn't open from there, a shape near it under the Mosaic, the goal's cell's centre, which the
     // route's own steps reach. `from` itself only when it's its tile's centre and the route's first leg isn't open
     // from there: a route of the map as it was before an edit (decision 432), or of another map than a load's, which
-    // the caller asks again. `reached`: the place among `turns` of the one returned, -1 when it's none of them.
-    private Position? Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns, out int reached)
+    // the caller asks again. `reached`: the place among `turns` of the one returned, -1 when it's none of them;
+    // `effort`: what the straight line from `from` to the one returned costs, -1 when it's none of them.
+    private Position? Pull(
+        Position from,
+        Position goal,
+        int moves,
+        ReadOnlySpan<MapPoint> turns,
+        out int reached,
+        out long effort
+    )
     {
         reached = -1;
+        effort = -1;
         var first = new Position(turns[0].X, turns[0].Y);
         Position best;
         if (Straight(_map, moves, from, first, out var legs))
         {
             best = first;
             reached = 0;
+            effort = legs;
         }
         else
         {
@@ -1141,26 +1203,30 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             }
             legs += leg;
         }
-        best = Furthest(from, moves, best, first, legs, turns[1..], out var further);
+        best = Furthest(from, moves, best, first, legs, turns[1..], out var further, ref effort);
         if (further >= 0)
             reached = 1 + further;
         return best;
     }
 
     // Decision 468: where a walker pulls on to from `at`, a turn of its route, over `rest`, the route's turns after
-    // it, as `Pull` does from a turn: the furthest the straight line reaches at no more effort than the route's legs;
-    // null when the route's own first leg from it isn't open, an answer of the map before an edit.
-    private Position? PullOn(Position at, int moves, ReadOnlySpan<MapPoint> rest)
+    // it, as `Pull` does from a turn: the furthest the straight line reaches at no more effort than the route's legs,
+    // with what that line costs, `effort`; null when the route's own first leg from it isn't open, an answer of the map
+    // before an edit.
+    private Position? PullOn(Position at, int moves, ReadOnlySpan<MapPoint> rest, out long effort)
     {
         var first = new Position(rest[0].X, rest[0].Y);
+        effort = -1;
         if (!Straight(_map, moves, at, first, out var legs))
             return null;
-        return Furthest(at, moves, first, first, legs, rest[1..], out _);
+        effort = legs;
+        return Furthest(at, moves, first, first, legs, rest[1..], out _, ref effort);
     }
 
     // The furthest of `rest`, the route's turns after `at`, that the straight line from `from` reaches at no more
     // effort than the route's legs, `legs` theirs from `from` to `at`, stopping at the first that fails; `best` when
-    // none. `reached`: the place in `rest` of the one returned, -1 for `best`.
+    // none. `reached`: the place in `rest` of the one returned, -1 for `best`; `line`: what the straight line from
+    // `from` to the one returned costs, left as given for `best`.
     private Position Furthest(
         Position from,
         int moves,
@@ -1168,7 +1234,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         Position at,
         long legs,
         ReadOnlySpan<MapPoint> rest,
-        out int reached
+        out int reached,
+        ref long line
     )
     {
         reached = -1;
@@ -1178,11 +1245,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             if (!Straight(_map, moves, at, point, out var leg))
                 break; // the route's own leg, as above
             legs += leg;
-            if (!Straight(_map, moves, from, point, out var line) || line > legs)
+            if (!Straight(_map, moves, from, point, out var straight) || straight > legs)
                 break;
             best = point;
             at = point;
             reached = i;
+            line = straight;
         }
         return best;
     }
@@ -1247,7 +1315,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     /// nearest point of its tile to a pond, say; each stands on a tile the kind crosses already. Under the Mosaic
     /// (decisions 459 and 460) the routes say whether the line passes through leaves the kind crosses alone, along
     /// their edges and through their corners as here, and clear of every map object's shape; and each stretch, a
-    /// sub-tile's where a footprint stands, is in a cell the kind crosses, its effort its tile's terrain's.
+    /// sub-tile's where a footprint stands, is in a cell the kind crosses, its effort its tile's terrain's; and no
+    /// stretch but the last ends on a point of a cell the kind can't cross, rounded there to the milli-tile beside a
+    /// corner, where a step may not end (<c>SetStep</c>), so what this lets a walker take, it walks (decision 460: points
+    /// judged by their sub-tiles where the walk goes by them).
     /// </summary>
     internal static bool Straight(MessyMap map, int moves, Position from, Position to, out long effort)
     {
@@ -1273,7 +1344,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             effort += Math.Max(1, (long)EffortPerSpeed * cost * Rounded(Squared(end, at)));
             if (bySubTile)
             {
-                at = end; // its edges and corners the routes' line test took, leaf by leaf, exactly
+                // Its edges and corners the routes' line test took, leaf by leaf, exactly; but a stretch's end is
+                // rounded to the milli-tile, and a line passing a closed cell's corner by under half of one ends a
+                // stretch on it, a point of that cell, where `SetStep` lets no step end: the walker would stand short
+                // of it asking the same line for ever. So such a line isn't open, as JPSW's corner rule has it.
+                if (end != to && map.Cost(moves, end) == 0)
+                    return false;
+                at = end;
                 continue;
             }
             int x = cell.Left / MessyMap.TileSize,

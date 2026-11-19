@@ -205,6 +205,34 @@ public sealed class TurnCutsTests
         Assert.Equal(6, plane.Asked);
     }
 
+    [Fact]
+    public void Given_the_sharp_legs_effort_a_cut_asks_neither_leg_and_keeps_to_that_effort()
+    {
+        // The legs priced as the walk priced them pulling: the cut's own four lines asked alone. Given less than the
+        // legs cost, the cut that would be kept is dearer than that, and the turn stays sharp.
+        var plane = new Plane();
+        var points = new MapPoint[TurnCuts.MostPoints];
+        MapPoint from = new(0, 0),
+            corner = new(4_000, 0),
+            after = new(4_000, 2_000);
+        Assert.True(plane.Line(from, corner, out var into));
+        Assert.True(plane.Line(corner, after, out var onto));
+        plane = new Plane();
+
+        Assert.Equal(3, TurnCuts.Default.Cut(ref plane, from, corner, after, into + onto, Pace, points));
+        Assert.Equal(4, plane.Asked);
+        Assert.Equal(0, TurnCuts.Default.Cut(ref plane, from, corner, after, (into + onto) / 2, Pace, points));
+    }
+
+    [Fact]
+    public void A_cut_given_a_negative_effort_for_its_sharp_legs_is_refused()
+    {
+        var plane = new Plane();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            TurnCuts.Default.Cut(ref plane, new(0, 0), new(4_000, 0), new(4_000, 2_000), -1L, Pace, new MapPoint[4])
+        );
+    }
+
     [Theory]
     [InlineData(4_000, 0)] // straight on
     [InlineData(-4_000, 0)] // straight back

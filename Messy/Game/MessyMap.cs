@@ -26,6 +26,12 @@ namespace Messy.Game;
 /// </remarks>
 public sealed class MessyMap
 {
+    /// <summary>
+    /// The most obstacle corners a turn's wrap looks at (decision 470): a turn whose triangle holds more is cut as decision
+    /// 468 does, as if it had none, so the scratch they're found in is sized once and never grown in play.
+    /// </summary>
+    internal const int MostCorners = TurnWraps.MostCorners;
+
     /// <summary>The largest side a map can have: a point in milli-tiles then fits an int.</summary>
     public const int MaxSize = 32_768;
 
@@ -51,6 +57,10 @@ public sealed class MessyMap
     private readonly int[] _maskedTiles; // decisions 437 and 465: the tiles a footprint cuts, sorted, each once
     private readonly ulong[] _masks; // each one's mask, beside it
     private readonly ulong[] _masked; // a bit a tile, row by row: whether it has a mask, read on every step of a walk
+    private readonly (int X, int Y)[][] _bends; // by map object, its shapes' vertices that bend outward (decision 470)
+    private readonly int _reach; // the furthest any of those lies from its object's point, either way
+    private readonly MapPoint[] _corners = new MapPoint[MostCorners]; // scratch: a turn's obstacle corners (decision 470)
+    private readonly byte[] _cornerRows; // scratch: the two rows of tiles a scan for them reads at a time
     private Map? _routes; // the routes the walk made of it, set once at setup: whose line test it asks (decision 459)
 
     /// <summary>
@@ -101,6 +111,136 @@ public sealed class MessyMap
         }
         _crossable = new bool[terrains.Moves.Count];
         Count();
+        (_bends, _reach) = Bends(objects);
+        _cornerRows = new byte[GridCorners.RowsRoom(size)];
+    }
+
+    // Each map object's shapes' vertices where a ring bends outward, by its place, and the furthest any lies from the
+    // object's point either way (decision 470): what a turn wraps round where it stands. A ring's vertex in line with
+    // its two neighbours bends nothing; a ring read as an outline, its holes none of Messy's.
+    private static ((int X, int Y)[][] Bends, int Reach) Bends(MessyObjects objects)
+    {
+        var bends = new (int X, int Y)[objects.Count][];
+        var reach = 0;
+        var kept = new List<(int X, int Y)>();
+        for (var place = 0; place < bends.Length; place++)
+        {
+            kept.Clear();
+            var shapes = objects.Shapes(place) ?? Shapes.None;
+            for (var shape = 0; shape < shapes.Count; shape++)
+            {
+                foreach (var ring in shapes[shape])
+                {
+                    long area = 0; // twice the ring's signed area: its turning sense
+                    for (var i = 0; i < ring.Count; i++)
+                        area += Turn((0, 0), ring[i], ring[(i + 1) % ring.Count]);
+                    for (var i = 0; area != 0 && i < ring.Count; i++)
+                    {
+                        var turn = Turn(ring[(i + ring.Count - 1) % ring.Count], ring[i], ring[(i + 1) % ring.Count]);
+                        if (Math.Sign(turn) != Math.Sign(area))
+                            continue;
+                        kept.Add(ring[i]);
+                        reach = Math.Max(reach, Math.Max(Math.Abs(ring[i].X), Math.Abs(ring[i].Y)));
+                    }
+                }
+            }
+            bends[place] = [.. kept];
+        }
+        return (bends, reach);
+    }
+
+    // (b - a) × (c - b): the sense a ring turns at b.
+    private static long Turn((int X, int Y) a, (int X, int Y) b, (int X, int Y) c) =>
+        (((long)b.X - a.X) * ((long)c.Y - b.Y)) - (((long)b.Y - a.Y) * ((long)c.X - b.X));
+
+    /// <summary>
+    /// The obstacle corners a walker of the kind at <paramref name="moves"/> bends round between <paramref name="walker"/>,
+    /// <paramref name="turn"/> and <paramref name="after"/>, three points of the map (decision 470): in or about their
+    /// triangle, where a cell it can't cross, or crosses dearer than the dearest cell of the three points (where it
+    /// walks, decision 471), bends outward, a tile's corner or a sub-tile's where a footprint cuts its tile under the Mosaic; and
+    /// there, each placed map object's shape's vertices that bend outward, the shapes the line test keeps clear of
+    /// (decision 459). Under JPSW a tile under a footprint is an obstacle whole, as its line test has it (decision 433).
+    /// None when they're more than <see cref="MostCorners"/>. Read until the next call; on the sim's thread, as the walk
+    /// is.
+    /// </summary>
+    internal ReadOnlySpan<MapPoint> Corners(int moves, MapPoint walker, MapPoint turn, MapPoint after)
+    {
+        var dearest = 0;
+        foreach (var point in (ReadOnlySpan<MapPoint>)[walker, turn, after])
+            dearest = Math.Max(dearest, Cost(moves, new Position(point.X, point.Y)));
+        var bySubTile = BySubTile;
+        var cells = new WalkCells(this, moves, dearest, bySubTile);
+        var count = GridCorners.Add(ref cells, walker, turn, after, _corners, 0, _cornerRows);
+        if (count < 0)
+            return []; // more than it looks at: no wrap
+        if (!bySubTile)
+            return _corners.AsSpan(0, count);
+        // The shapes' vertices in or on the triangle alone, the only ones a wrap looks at: others would fill the scratch
+        // for nothing, and a thin triangle among trees would lose its wrap to trees beside it.
+        var orientation = Math.Sign(Turn((walker.X, walker.Y), (turn.X, turn.Y), (after.X, after.Y)));
+        int left = Math.Min(walker.X, Math.Min(turn.X, after.X)) - _reach,
+            right = Math.Max(walker.X, Math.Max(turn.X, after.X)) + _reach,
+            top = Math.Min(walker.Y, Math.Min(turn.Y, after.Y)) - _reach,
+            bottom = Math.Max(walker.Y, Math.Max(turn.Y, after.Y)) + _reach;
+        // The placed objects are sorted by row of milli-tiles: the first whose point is at or past the box's top.
+        int low = 0,
+            high = _placed.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_placed[middle].At.Y < top)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        for (var i = low; i < _placed.Length && _placed[i].At.Y <= bottom; i++)
+        {
+            var at = _placed[i].At;
+            if (at.X < left || at.X > right)
+                continue;
+            foreach (var (x, y) in _bends[_placed[i].Entry])
+            {
+                var vertex = new MapPoint(at.X + x, at.Y + y);
+                if (!In(walker, turn, after, orientation, vertex))
+                    continue;
+                if (count == _corners.Length)
+                    return []; // more than it looks at: no wrap
+                _corners[count++] = vertex;
+            }
+        }
+        return _corners.AsSpan(0, count);
+    }
+
+    // True when `point` is in or on the triangle of `a`, `b` and `c`, turning `orientation` round (Turn's sense).
+    private static bool In(MapPoint a, MapPoint b, MapPoint c, int orientation, MapPoint point) =>
+        orientation != 0
+        && Math.Sign(Turn((a.X, a.Y), (b.X, b.Y), (point.X, point.Y))) * orientation >= 0
+        && Math.Sign(Turn((b.X, b.Y), (c.X, c.Y), (point.X, point.Y))) * orientation >= 0
+        && Math.Sign(Turn((c.X, c.Y), (a.X, a.Y), (point.X, point.Y))) * orientation >= 0;
+
+    // The map's cells as a wrap sees them for a walker of the kind at `moves` (decision 470): an obstacle where it can't
+    // cross, or crosses dearer than `dearest` (decision 471); a tile with a mask cut into its sub-tiles under the Mosaic
+    // where objects stand (`bySubTile`, decision 460), whole otherwise, as `CellCost` has it.
+    private readonly struct WalkCells(MessyMap map, int moves, int dearest, bool bySubTile) : IGridCells
+    {
+        public int Width => map.Size;
+
+        public int Height => map.Size;
+
+        public int SubTiles => map.SubTiles;
+
+        public bool Cut(int x, int y, out ulong blocked)
+        {
+            var tile = (y * map.Size) + x;
+            blocked = bySubTile && map.Masked(tile) ? map.MaskOf(tile) : 0;
+            return bySubTile && map.Masked(tile);
+        }
+
+        // Its terrain's cost, or 0 where it's crossed by nothing whole (under JPSW a tile with a mask, decision 433) or
+        // every sub-tile is blocked.
+        public bool Obstacle(int x, int y) => Over(map.TileCost(moves, (y * map.Size) + x));
+
+        private bool Over(int cost) => cost == 0 || cost > dearest;
     }
 
     // Which kinds of movement cross some tile, from how many tiles each terrain has with no sub-tile blocked, and

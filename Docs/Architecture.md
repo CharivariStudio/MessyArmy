@@ -7463,6 +7463,48 @@ back into C# everywhere.
   time, else the plan comes back with the profile. Routes, arrival times and checksums change once. Chosen over a native
   call for the corners (the Mosaic only, more ABI), the lab's slide along the bisector (no corner to centre an arc on),
   only impassable corners (the user's map bent round dirt as much as water), and a minimum arc at radius 0.
+  Built in #186, with decision 471: `Loum/Core/TurnWraps.cs` and `GridCorners.cs`. `IObstacleCorners`, beside
+  `ILineCost`, gives the corners in or about a turn's triangle as a span read until its next call;
+  `TurnWraps.Wrap<TLine, TCorners>(ref line, ref corners, from, turn, after, radius, pace, points)` keeps those in or on
+  the triangle, 4,096 at most (more is no wrap), and gift-wraps the chain round them, each corner the one furthest round
+  toward the turn as seen from the last, a nearer one first where two are in line, 16 at most (a longer chain is no
+  wrap). At radius 0 a corner's bend is a milli-tile off it along the outward bisector of its lines in and out, each
+  coordinate rounded away from it, so a tile's corner is bent round (−1, −1) off it; past 0 its arc is met and left at
+  tangents (from a point, or across from the last corner's arc), its points between them the rational quadratic
+  `TurnCuts` draws with, counted and paced as decision 468 counts them. Whole numbers only, 128 bits where a product
+  needs them. Kept when every line of the whole chain, from the walker to the turn after, passes the game's line test
+  and its effort is no more than the two sharp legs'; none when a point would be the walker's own or off a map. An
+  overload takes the two legs' effort as the walk priced them pulling, as `TurnCuts.Cut` gains one, so neither tests
+  them again. `GridCorners.Add<TCells>` finds the convex corners of a map's obstacle cells over an `IGridCells` struct,
+  a tile or a cut tile's sub-tile, band by band in a fixed order: one obstacle of the four cells round a point, or two
+  facing across it, off the map an obstacle, a point on the triangle's edge among them; each tile it meets read once
+  into two rolling rows of its corners' cells (a caller's scratch), a row of points with no obstacle round it passed
+  over; into a caller's span, −1 when it's full. Messy: `MessyMap.Corners` (decision 471's cells, and under the Mosaic
+  the placed shapes' vertices in or on the triangle where their rings bend outward; under JPSW a tile under a footprint
+  is an obstacle whole, as its line test has it), into a scratch of 4,096 corners, a turn with more not wrapped, so the
+  walk allocates nothing; `Walking.Way` wraps the turn before it cuts it, both given the legs' effort the pull found,
+  the switch and the radius a test's (`MessySystems.Add`), the game's radius 0 until #172. A tolerant load's `Reroute`
+  pulls afresh, letting a wrap's bends go as it lets a cut go. The F1 route traces the bends. Under the Mosaic
+  `Straight` refuses a line a stretch of which would end, rounded to the milli-tile, on a cell the kind can't cross, as
+  `SetStep` refuses that step (PR #190's review): a line passing a closed tile's corner by under half a milli-tile,
+  which the routes' exact test passes, stood a walker short of the corner asking it again every two ticks for ever, on
+  master too, and wraps bending a milli-tile off corners met it often; JPSW's corner rule already refused it. Tested:
+  the geometry on planes (`TurnWrapsTests`: the cases' bends exactly, a chain's corners held whole, an arc's lines all r
+  off its corner, 2,000 random turns round a block each clear and no dearer, a wall or dear ground the corners don't say
+  leaving no wrap; `GridCornersTests`, 600 random triangles at 2, 4, 5 and 8 sub-tiles a side against every point found
+  one by one); the four agreed cases walked under both searches, bends exactly as the user's diagram puts them, (1999,
+  1999) off the water's corner, (999, 999) then (999, 2001), (2001, 999) then (999, 999) from the grid's first corner,
+  and at a radius of 250 arcs 259 and 262 off the corners, no line nearer than 250 (`MovementWrapTests`); a strict save
+  mid-wrap, at radius 0 and 250, walking on as never saved, checksum alike; the review's two walkers a closed corner
+  stopped (seed 1's unit 6 off a wrap's bend, seed 6's unit 2 on a line pulled straight) arriving; seeds 1 to 6 under
+  both searches, every unit arriving and every line a tick shows a walker on (its stretch, the rest to its next point,
+  and on through the points it holds) open by the walk's exact test and sampled at its exact points every milli-tile on
+  no cell it can't cross nor in a shape, some turns wrapped; and posts at 2, 4, 5 and 8 sub-tiles a side, wrapped round
+  touching none (`FootprintTests`). Tests that pin sharp or cut turns, the delay's waits or a load's repair walk
+  unwrapped; the seed's route arrives 3 ticks sooner under JPSW (389) and 5 under the Mosaic (362). The smoke run walks
+  a right angle round a wall, bent a milli-tile off its corner, and the second case on the map's grass, hugging the
+  water's side a milli-tile off it, under each search. `TurnWraps` keeps an arc's lines r off the chain's own corners
+  alone, another corner beside a line in or out unlooked at: moot at radius 0, a TODO for #172.
 - **A wrap's chain is held in the walk, its obstacles judged against the dearest ground it stands on** (decided
   2026-11-18, decision 471; #186's questions and its benchmark gate, it amends decision 470). A cell is an obstacle for
   a wrap when its kind can't cross it or it costs more than the dearest of the cells under the walker, the turn and the
@@ -7475,6 +7517,34 @@ back into C# everywhere.
   the last. Its cost is then judged on both the routes benchmark and Messy's own seeds (on which the wrap already arrives
   2.6 to 4.4 % sooner), after a profile of why the Mosaic's search from a bend costs about 9 % more than from a cell's
   centre; the +5 % budget is revisited with those numbers, not applied to the benchmark alone.
+  Built in #186: `TurnWraps.Wrap` gives the walk as many of the chain's corners whole as its next point and its cut's
+  three fields hold (`Held`: at radius 0 up to four bends, past it each corner's arc of 2 to 4 points), and the walk
+  asks its way on from the last; the cells are judged so in `MessyMap.Corners` and the benchmark's `RouteCorners` alike.
+  The arc's radius is the least whose chords keep r off the corner, found as the arcs are worked out (grown by what the
+  nearest chord lacks, then halved down), since α turns with the radius: r / cos(α/2) to the milli-tile, 259 and 262
+  round the second case's corners at r = 250. The wrap is on whatever `turn_cut` says; tests that pin sharp or cut turns
+  pass `wraps: false`. The profile (the routes benchmark's walk, each search timed): a Mosaic search asked at a bend
+  costs what the same search asked at its cell's centre does, the kernel searching from the leaf (162 and 163 µs on the
+  bare map, 3,106 and 3,106 on the wooded); searches asked at bends cost more than those asked at cells' centres for two
+  reasons. They're asked beside the obstacle the route still goes round, where a search costs more: from the turn the
+  wrap stood in for, 161 µs on the bare map, against 98 for a search asked at a cell's centre on average. And a bend's
+  leaf has no portal on it, so its search neither starts from a node of the portal graph nor recalls the route just
+  found to the same goal (decision 427's memo, kept by node): 211 µs against the turn's 161. Through the portals at a
+  like distance (about 200 tiles), 184 µs asked at a bend against 101 at a centre on the bare map, and 3,579 against
+  1,536 on the wooded; in the box round the goal, 98 against 76 and 1,377 against 1,575. No defect of the wrap's: a memo
+  a search from any leaf of a piece could recall from would be the kernel's, and is left as it is. Measured, the routes
+  benchmark's 300 routes walked wrapped against cut, the walk before decision 470, a route's own time at the median (the
+  95th percentile), searches a route and the effort: on the bare map the Mosaic 1.075× (1.201×), 8.0 searches become
+  8.3, 0.42 % less effort, JPSW 1.035× (0.969×), 12.9 and 12.9, 0.72 % less; on the wooded map the Mosaic 1.122×
+  (1.084×), 21.8 become 22.9, 1.02 % less, JPSW 0.977× (0.980×), 30.8 become 29.7, 1.09 % less; 33 to 77 % of turns
+  wrapped. PR #190's review then cut what a take costs (each tile the scan meets read once into two rolling rows, the
+  shapes' vertices of the triangle alone, the corners told in or out once, the sharp legs priced by the pull not tested
+  again): the wrap's own time a route, its corner scan among it, fell from about 13 to 10 µs on the bare map under the
+  Mosaic and 37 to 19 under JPSW, from 250 to 340 to 185 on the wooded under the Mosaic and 57 to 29 under JPSW, about 1
+  % of a walk, so the same rows measured again are alike within their noise: 1.085×, 1.031×, 1.122× and 0.983×. On
+  Messy's own maps, seeds 1 to 6, every walker sent near a corner of the map: under the Mosaic 19,987 ticks to arrive,
+  summed, became 19,367 (−3.1 %) and its searches 547 became 484 (−11.5 %); under JPSW 20,651 became 19,724 (−4.5 %) and
+  519 became 470 (−9.4 %).
 - **The repo's .NET is .NET 11** (decided 2026-11-18, decision 472; #189). Moved from .NET 10 before the code grows
   further: every project in `Messy.slnx`, the Godot project, `Samples/` and `Legacy/` (a Legacy project that needs more
   than its target framework changed stays on .NET 10, Legacy retiring), the SDK pinned in `global.json` to the current

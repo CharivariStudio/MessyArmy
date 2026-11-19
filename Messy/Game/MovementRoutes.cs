@@ -6,7 +6,8 @@ namespace Messy.Game;
 /// <summary>
 /// The walk's routes for a presenter's debug view (#111), dev builds only: a unit's waypoints asked now, from its
 /// next to its goal, each as the walk will ask it on reaching the one before (a pure function of the map and the two
-/// points), its turns' cuts among them (decision 468), so the route is the one it walks while no order replaces it,
+/// points), its turns' wraps and cuts among them (decisions 468, 470 and 471), so the route is the one it walks while no
+/// order replaces it,
 /// under either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
 /// of its structure (decision 434, <see cref="IMapSource"/>). Nothing is written.
 /// </summary>
@@ -56,9 +57,9 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
         return false;
     }
 
-    // The waypoints of `walk`, a unit's of `mobile`'s kind and speed: its next and its cut's points left (decision
-    // 469), then each the walk asks at the one before, pulled straight as the walk pulls it (decision 420's note), its
-    // turns cut as the walk cuts them (decision 468), until its goal; until a waypoint no route leaves, where the walk
+    // The waypoints of `walk`, a unit's of `mobile`'s kind and speed: its next and the points it holds after it
+    // (decision 469), then each the walk asks at the one before, pulled straight as the walk pulls it (decision 420's
+    // note), its turns wrapped and cut as the walk wraps and cuts them (decisions 468, 470 and 471), until its goal; until a waypoint no route leaves, where the walk
     // would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision 415), that point
     // first, then the way it will be given.
     private void Trace(in Walk walk, in Mobile mobile, List<Position> waypoints)

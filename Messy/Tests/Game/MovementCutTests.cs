@@ -11,7 +11,9 @@ namespace Messy.Tests.Game;
 /// A walk's turns cut into short straight pieces (decisions 468 and 469): the cut a walker takes at a turn of its
 /// pulled route, held in its walk and walked point by point with no search, the way on asked from the cut's last
 /// point; a cut through what the walker can't cross left sharp; and on routes of every kind, each cut within its
-/// settings and no route dearer for its cuts. The cut's own geometry is Loum's (<c>TurnCutsTests</c>).
+/// settings and no route dearer for its cuts. The cut's own geometry is Loum's (<c>TurnCutsTests</c>). Each walk here
+/// unwrapped (decision 470), so the turn round the wall's corner is the cut's, as it is where no corner is in its way;
+/// the wraps have tests of their own (<c>MovementWrapTests</c>).
 /// </summary>
 public sealed class MovementCutTests
 {
@@ -20,7 +22,7 @@ public sealed class MovementCutTests
     // What a walk went through until the unit stood still: the ticks it took, where it ended, the points it walked
     // straight between, its waypoints and its cuts' points, in order, as its walk held them tick by tick (`Walk.Next`,
     // then `Cut1` to `Cut3`), and each cut it took, with the point it took it at.
-    private sealed record Walked(
+    internal sealed record Walked(
         int Ticks,
         Position At,
         List<Position> Points,
@@ -29,7 +31,7 @@ public sealed class MovementCutTests
 
     // Unit 1 of `sim` sent to `goal` and watched until it stands still. Fails when it ever stands on a point a walker
     // can't, or a line between two points it walks isn't open.
-    private static Walked Walk(Sim sim, MessyMap map, Position goal)
+    internal static Walked Walk(Sim sim, MessyMap map, Position goal)
     {
         var look = MovementTests.Look.On(sim);
         var (unit, origin, _) = look.Units()[0];
@@ -128,8 +130,8 @@ public sealed class MovementCutTests
         // no tick lost there.
         var sharpMap = Wall(3, out var origin, out var turn, out var goal);
         var map = Wall(3, out _, out _, out _);
-        using var sharp = MovementTests.New(map: sharpMap, search: search, cuts: TurnCuts.None);
-        using var cut = MovementTests.New(map: map, search: search);
+        using var sharp = MovementTests.New(map: sharpMap, search: search, cuts: TurnCuts.None, wraps: false);
+        using var cut = MovementTests.New(map: map, search: search, wraps: false);
 
         var straight = Walk(sharp, sharpMap, goal);
         var walked = Walk(cut, map, goal);
@@ -164,14 +166,14 @@ public sealed class MovementCutTests
         // Half the shorter leg at most a tile: 1,000 back along each leg of a right angle with legs of 5 and 6 tiles;
         // and no cut at all. The data's own settings are the default, which every other walk here takes.
         var map = Wall(5, out _, out var turn, out var goal);
-        using var wide = MovementTests.New(map: map, cuts: new TurnCuts(TurnCuts.MostShare, 1_000));
+        using var wide = MovementTests.New(map: map, cuts: new TurnCuts(TurnCuts.MostShare, 1_000), wraps: false);
 
         var cut = Walk(wide, map, goal).Points;
 
         Assert.Equal(turn with { Y = turn.Y - 1_000 }, cut[0]);
         Assert.Equal(turn with { X = turn.X + 1_000 }, cut[^2]);
         var sharp = Wall(5, out _, out _, out _);
-        using var none = MovementTests.New(map: sharp, cuts: TurnCuts.None);
+        using var none = MovementTests.New(map: sharp, cuts: TurnCuts.None, wraps: false);
         Assert.Equal([turn, goal], Walk(none, sharp, goal).Points);
         Assert.Equal(TurnCuts.Default, GameDataFileTests.Data.Settings<MapSettings>().Cuts);
     }
@@ -229,7 +231,12 @@ public sealed class MovementCutTests
         // Cut back 2,000 along each leg, the arc's middle would be 586 milli-tiles inside the corner each way, on the
         // wall's last tile: the walk turns on the corner as it would with no cut.
         var map = Wall(5, out _, out var turn, out var goal);
-        using var sim = MovementTests.New(map: map, search: search, cuts: new TurnCuts(TurnCuts.MostShare, 2_000));
+        using var sim = MovementTests.New(
+            map: map,
+            search: search,
+            cuts: new TurnCuts(TurnCuts.MostShare, 2_000),
+            wraps: false
+        );
 
         var walked = Walk(sim, map, goal);
 
@@ -271,8 +278,8 @@ public sealed class MovementCutTests
         foreach (var (x, y) in route == "seed" ? new[] { (4, 5), (57, 59) } : [(0, 0)])
         {
             var (sharpMap, map) = (made(), made()); // a map a sim: its routes are the sim's
-            using var sharp = MovementTests.New(map: sharpMap, search: search, cuts: TurnCuts.None);
-            using var sim = MovementTests.New(map: map, search: search);
+            using var sharp = MovementTests.New(map: sharpMap, search: search, cuts: TurnCuts.None, wraps: false);
+            using var sim = MovementTests.New(map: map, search: search, wraps: false);
             var origin = MovementTests.Look.On(sim).Units()[0].At;
             var goal = route switch
             {
@@ -340,7 +347,7 @@ public sealed class MovementCutTests
     private static Sim OnItsCut(out Position goal, Func<Walk, bool>? until = null, int delay = Delay)
     {
         until ??= static walk => walk.CutsLeft == 1;
-        var sim = MovementTests.New(map: Wall(3, out _, out _, out goal), delay: delay);
+        var sim = MovementTests.New(map: Wall(3, out _, out _, out goal), delay: delay, wraps: false);
         var look = MovementTests.Look.On(sim);
         sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
         for (var tick = 0; tick < 200 && !until(look.Units()[0].Walk); tick++)
@@ -363,7 +370,7 @@ public sealed class MovementCutTests
                 path,
                 data,
                 check,
-                loaded => MessySystems.Add(loaded, Wall(3, out _, out _, out _), delay),
+                loaded => MessySystems.Add(loaded, Wall(3, out _, out _, out _), delay, wraps: false),
                 1
             );
         }
@@ -444,7 +451,12 @@ public sealed class MovementCutTests
         // cut's middle point the way to its last is closed: it stands there and asks its way on (decision 432), then
         // walks round the rock to its goal, on no tick on rock.
         var map = Wall(5, out _, out var turn, out var goal);
-        using var sim = MovementTests.New(map: map, search: search, cuts: new TurnCuts(TurnCuts.MostShare, 1_000));
+        using var sim = MovementTests.New(
+            map: map,
+            search: search,
+            cuts: new TurnCuts(TurnCuts.MostShare, 1_000),
+            wraps: false
+        );
         var look = MovementTests.Look.On(sim);
         var walks = map.Terrains.Kind(MessyTerrains.Walk);
         sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));

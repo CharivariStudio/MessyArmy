@@ -56,10 +56,16 @@ public sealed partial class UnitsView : Node2D
 
     /// <summary>
     /// How long a unit's drawn pace takes to ease in as it sets off, and out as it stops, in the sim's ticks (#171); 0
-    /// draws it at the sim's pace throughout, as the sim interpolates. At most <see cref="MostEase"/>.
+    /// draws it at the sim's moment throughout, on the curve through its positions. At most <see cref="MostEase"/>.
     /// </summary>
     [Export(PropertyHint.Range, "0,3,0.25")]
     public float Ease { get; set; } = DefaultEase;
+
+    /// <summary>
+    /// The share of the tick the frame is drawn at, 0 to 1, instead of the host's clock's while set: for the smoke run,
+    /// whose paused clock stands still, to draw a tick in several frames (#187).
+    /// </summary>
+    internal double? Phase { get; set; }
 
     /// <summary>The selected unit's slot, or -1.</summary>
     public int Selected { get; private set; } = -1;
@@ -188,7 +194,7 @@ public sealed partial class UnitsView : Node2D
         if (!Shown)
             return;
         Record();
-        var now = _tick - 1 + (double)_host.Alpha;
+        var now = _tick - 1 + (Phase ?? _host.Alpha);
         var frame = Math.Max(now - _now, 0);
         _now = now;
         Check();
@@ -210,12 +216,17 @@ public sealed partial class UnitsView : Node2D
         var first = _tick - Track + 1; // the tick of track[0]
         DrawnTrack.Order(_tracks.AsSpan(slot * Track, Track), _tick, track);
         ref var drawn = ref _drawn[slot];
-        var unit = drawn with { Time = drawn.Time - first, Stop = drawn.Stop - first };
+        var unit = drawn with
+        {
+            Time = drawn.Time - first,
+            Stop = drawn.Stop - first,
+            PieceTick = drawn.PieceTick - first,
+        };
         DrawnMotion.Advance(ref unit, track, _now - first, frame, Math.Clamp(Ease, 0, MostEase));
-        if (frame > 0 && DrawnMotion.Travel(track, unit.Time) is { } travel) // standing or paused, it keeps its heading
+        if (frame > 0 && DrawnMotion.Travel(track, unit) is { } travel) // standing or paused, it keeps its heading
             unit.Heading = DrawnMotion.Turn(unit.Heading, travel, Mathf.DegToRad(TurnRate) * seconds);
-        drawn = unit with { Time = unit.Time + first, Stop = unit.Stop + first };
-        var (x, y) = DrawnMotion.At(track, unit.Time);
+        drawn = unit with { Time = unit.Time + first, Stop = unit.Stop + first, PieceTick = unit.PieceTick + first };
+        var (x, y) = DrawnMotion.At(track, unit);
         var position = Projection.TilesToScreen(x, y).ToVector2();
         marker.Stride = shown ? position.DistanceTo(marker.Position) : 0; // none on (re)appearing
         marker.Position = position;

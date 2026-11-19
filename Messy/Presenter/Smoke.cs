@@ -40,6 +40,8 @@ namespace Messy.Presenter;
 /// water's side a milli-tile off it, bending a milli-tile off its two corners, under either search.
 /// Then a walker turned round (#181): on such a block, sent back behind itself as it walks, a tick a frame, it's
 /// drawn easing onto the corner the sim turns at with no stand, slowing near it, and setting off again.
+/// Then a walker round a cut turn (#187), ten frames a tick: its drawn path turns by little from a frame to the next,
+/// drawn along a curve through the sim's positions where their polyline turns at each joint at once.
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
@@ -187,6 +189,7 @@ public sealed partial class Smoke : Node
                 && Turned(host)
                 && Hugged(host)
                 && await TurnedRound(host, units, projection)
+                && await Curved(host, units)
                 && await Sealed(host, units, mapView, camera, walk);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
@@ -635,6 +638,101 @@ public sealed partial class Smoke : Node
             return false;
         }
         return true;
+    }
+
+    // A walker round a cut turn, drawn along a curve (#187). Turned's block and wall: unit 0 sent from tile (1, 2) of
+    // the block round the wall to (5, 5), its cut turn bending 45° at most at each joint, ten frames a tick from its
+    // order on until it's drawn at rest on its goal. Its drawn path, on screen, turns by at most 20° from one frame's
+    // move to the next, and by a third at most of the most the sim's positions turn from a tick to the next (frames
+    // that move it under a tenth of a pixel, easing at rest, left out): drawn linearly, a joint's whole bend came in
+    // one frame, the sim's own. The projection widens a turn: the cut's 45° turn some 60° on screen, which the curve
+    // spreads over the frames of its tick or so, 12° at most (measured). A block whose start no route reaches is let
+    // go for the next nearest, a few at most.
+    private async Task<bool> Curved(MessySimHost host, UnitsView units)
+    {
+        const int FramesPerTick = 10;
+        const double MostTurn = 20; // degrees
+        var map = host.Map;
+        var unit = host.Session.Snapshot.IdOf(0);
+        var tries = 0;
+        foreach (var (left, top) in Blocks(map, host.Positions.Current(0)))
+        {
+            if (tries++ == 5)
+                break;
+            host.Session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Grass, left, top, 6, 7));
+            host.Session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, left + 2, top, 1, 5));
+            host.StepNow(1);
+            var (start, goal) = (MessyMap.Centre(left + 1, top + 2), MessyMap.Centre(left + 5, top + 5));
+            host.Session.Send(new MoveUnit(unit, start));
+            if (host.Positions.Current(0) != start && !SetsOff(host, host.Positions.Current(0)))
+                continue; // no route there from where it stands
+            if (!Stands(host, start, null))
+                return false;
+            host.StepNow(1 + (int)UnitsView.MostEase); // its drawn unit at rest on the start
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            host.Session.Send(new MoveUnit(unit, goal));
+            var (sim, drawn) = (new List<Vector2>(), new List<Vector2>());
+            try
+            {
+                var rested = 0; // ticks the sim has stood on the goal, its drawn unit easing onto it
+                for (var tick = 0; tick < MostTicks && rested <= UnitsView.MostEase + 1; tick++)
+                {
+                    host.StepNow(1);
+                    var at = host.Positions.Current(0);
+                    rested = at == goal ? rested + 1 : 0;
+                    sim.Add(new Vector2(at.X - at.Y, (at.X + at.Y) / 2f)); // on screen, to scale
+                    for (var frame = 0; frame < FramesPerTick; frame++)
+                    {
+                        units.Phase = (double)frame / FramesPerTick;
+                        _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        drawn.Add(units.At(0));
+                    }
+                }
+            }
+            finally
+            {
+                units.Phase = null;
+            }
+            if (host.Positions.Current(0) != goal)
+            {
+                GD.PrintErr($"smoke: sent round the wall to {goal}, unit 0 stays at {host.Positions.Current(0)}");
+                return false;
+            }
+            var (curve, polyline) = (MostTurned(drawn, 0.1f), MostTurned(sim, 1));
+            GD.Print(
+                $"smoke: round the wall to {goal}, {FramesPerTick} frames a tick: drawn turning {curve:F2}° at most from a frame to the next, the sim's positions {polyline:F2}° from a tick to the next"
+            );
+            if (curve > MostTurn || curve > polyline / 3)
+            {
+                GD.PrintErr(
+                    $"smoke: the walk round a cut turn should be drawn along a curve, turning {MostTurn}° at most a frame, a third of the sim's turn"
+                );
+                return false;
+            }
+            return true;
+        }
+        GD.PrintErr($"smoke: no block of grass round a wall that a route leads to, in {tries} tries");
+        return false;
+    }
+
+    // The most a path through `points` turns from one move to the next, in degrees, moves shorter than `least` left
+    // out, and the turn across them with them.
+    private static double MostTurned(List<Vector2> points, float least)
+    {
+        var (most, before) = (0.0, (Vector2?)null);
+        for (var i = 1; i < points.Count; i++)
+        {
+            var move = points[i] - points[i - 1];
+            if (move.Length() < least)
+            {
+                before = null;
+                continue;
+            }
+            if (before is { } previous)
+                most = Math.Max(most, Mathf.RadToDeg(Math.Abs(previous.AngleTo(move))));
+            before = move;
+        }
+        return most;
     }
 
     // How far apart two points are, in tiles.

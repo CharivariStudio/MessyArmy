@@ -43,6 +43,21 @@ internal struct DrawnUnit
     /// <summary>Where it heads on screen, in radians clockwise from east, the screen's y pointing down.</summary>
     public double Heading;
 
+    /// <summary>
+    /// The tick of the piece of its track it's drawn on, whose shape is held while it's drawn on it (#187): −∞ for
+    /// none. Its shape is <see cref="Leave"/>, <see cref="Reach"/> and <see cref="Curved"/>.
+    /// </summary>
+    public double PieceTick;
+
+    /// <summary>The held piece's tangent where it leaves its first tick, in tiles over the piece.</summary>
+    public (double X, double Y) Leave;
+
+    /// <summary>The held piece's tangent where it reaches its second tick, in tiles over the piece.</summary>
+    public (double X, double Y) Reach;
+
+    /// <summary>Whether the held piece is drawn as a curve, or straight along its chord.</summary>
+    public bool Curved;
+
     /// <summary>A unit standing at <paramref name="time"/>, heading <paramref name="heading"/>.</summary>
     public static DrawnUnit Standing(double time, double heading) =>
         new()
@@ -52,13 +67,15 @@ internal struct DrawnUnit
             Stop = double.PositiveInfinity,
             Rise = 1,
             Heading = heading,
+            PieceTick = double.NegativeInfinity,
         };
 }
 
 /// <summary>
 /// The pure part of drawing a unit between ticks (#171), on its track, its position at each of the last few ticks:
-/// the drawn point stays on the sim's line, linear between two ticks, at a moment of the sim that eases off the sim's
-/// pace as it sets off and eases back to rest as it stops, never ahead of the sim and never more than the ease behind.
+/// the drawn point stays on a curve through the sim's positions (#187,
+/// <see cref="At(ReadOnlySpan{Position}, double)"/>), at a moment of the sim that eases off the sim's pace as it sets
+/// off and eases back to rest as it stops, never ahead of the sim and never more than the ease behind.
 /// <list type="bullet">
 /// <item>Setting off, its pace eases in by a smoothstep over the ease: it then walks half the ease behind the sim, the
 /// room it needs to ease out before a stop it sees coming.</item>
@@ -135,14 +152,29 @@ internal static class DrawnMotion
     /// Moves <paramref name="unit"/> on along <paramref name="track"/> (its position at ticks 0, 1, ... in order) by a
     /// frame of <paramref name="frame"/> ticks, the last tick drawn now <paramref name="now"/> (between the track's
     /// last two), easing over <paramref name="ease"/> ticks as the class says. Standing, it's drawn at
-    /// <paramref name="now"/>, on the sim's position. An ease of 0 draws it at <paramref name="now"/>, linear as the
-    /// sim.
+    /// <paramref name="now"/>, on the sim's position. An ease of 0 draws it at <paramref name="now"/>, the sim's
+    /// moment, on the curve through its positions.
     /// </summary>
     public static void Advance(ref DrawnUnit unit, ReadOnlySpan<Position> track, double now, double frame, double ease)
     {
+        Move(ref unit, track, now, frame, ease);
+        Hold(ref unit, track);
+    }
+
+    // Advance's move of the drawn moment, the piece it's drawn on held after.
+    private static void Move(ref DrawnUnit unit, ReadOnlySpan<Position> track, double now, double frame, double ease)
+    {
         if (ease <= 0)
         {
-            unit = DrawnUnit.Standing(now, unit.Heading);
+            // At the sim's moment, the piece it's drawn on kept held: drawn at once on each piece, whose next tick
+            // the sim hasn't run yet, it's still drawn along one curve.
+            unit = DrawnUnit.Standing(now, unit.Heading) with
+            {
+                PieceTick = unit.PieceTick,
+                Leave = unit.Leave,
+                Reach = unit.Reach,
+                Curved = unit.Curved,
+            };
             return;
         }
         // No further than the sim has gone since it was drawn, which a track started anew after a hitch brings forward;
@@ -282,8 +314,13 @@ internal static class DrawnMotion
     }
 
     /// <summary>
-    /// The point of <paramref name="track"/> at <paramref name="time"/>, in fractional tiles: linear between the two
-    /// ticks round it, in the sim's space, as the sim's interpolation draws it.
+    /// The point of <paramref name="track"/> at <paramref name="time"/>, in fractional tiles, in the sim's space
+    /// (#187): on a centripetal Catmull-Rom curve through the track's positions, each tick's on it, so a cut turn is
+    /// drawn as the curve it stands for, not its facets. A piece between two ticks is a cubic Hermite curve; at each
+    /// end its tangent is the Catmull-Rom one through the ticks either side, or its own chord's, the mirrored point's,
+    /// where that end is a stand, a turnaround, or the track's last tick known (its next not run yet), so the unit
+    /// eases straight onto a corner and off it. A piece that would stray more than <see cref="Stray"/> from its chord's
+    /// line is drawn straight, so a curve never visibly enters what the sim walked round.
     /// </summary>
     public static (double X, double Y) At(ReadOnlySpan<Position> track, double time)
     {
@@ -291,22 +328,232 @@ internal static class DrawnMotion
         var tick = (int)Math.Clamp(Math.Floor(time), 0, last);
         if (tick == last)
             return (Space.Tiles(track[last].X), Space.Tiles(track[last].Y));
-        var alpha = (float)(time - tick);
-        var (from, to) = (track[tick], track[tick + 1]);
-        return (Space.Tiles(from.X, to.X, alpha), Space.Tiles(from.Y, to.Y, alpha));
+        return Piece.Of(track, tick, null).Point(time - tick);
+    }
+
+    /// <summary>
+    /// Where <paramref name="unit"/> is drawn on <paramref name="track"/>, at its moment: on the piece of the curve it
+    /// holds (<see cref="Hold"/>), as <see cref="At(ReadOnlySpan{Position}, double)"/> draws it otherwise.
+    /// </summary>
+    public static (double X, double Y) At(ReadOnlySpan<Position> track, in DrawnUnit unit)
+    {
+        var tick = Math.Floor(unit.Time);
+        return tick == unit.PieceTick && tick >= 0 && tick < track.Length - 1
+            ? Piece.Held(track, unit).Point(unit.Time - tick)
+            : At(track, unit.Time);
     }
 
     /// <summary>
     /// The heading on screen of the step of <paramref name="track"/> at <paramref name="time"/>, in radians clockwise
-    /// from east, as <see cref="Isometric.Facing"/> turns a move; none for a unit standing then.
+    /// from east, as <see cref="Isometric.Facing"/> turns a move: the tangent of the curve
+    /// <see cref="At(ReadOnlySpan{Position}, double)"/> draws (#187); none for a unit standing then.
     /// </summary>
     public static double? Travel(ReadOnlySpan<Position> track, double time)
     {
         if (!Moving(track, time))
             return null;
         var tick = (int)Math.Floor(time);
-        var (x, y) = ((long)track[tick + 1].X - track[tick].X, (long)track[tick + 1].Y - track[tick].Y);
-        return Math.Atan2(x + y, 2.0 * (x - y)); // the move's direction on screen, (2(x − y), x + y)
+        return Piece.Of(track, tick, null).Heading(time - tick);
+    }
+
+    /// <summary>
+    /// The heading on screen <paramref name="unit"/> walks at its moment on <paramref name="track"/>, the tangent of
+    /// the piece it holds (<see cref="Hold"/>), as <see cref="Travel(ReadOnlySpan{Position}, double)"/> gives it
+    /// otherwise; none standing.
+    /// </summary>
+    public static double? Travel(ReadOnlySpan<Position> track, in DrawnUnit unit)
+    {
+        if (!Moving(track, unit.Time))
+            return null;
+        var tick = Math.Floor(unit.Time);
+        return tick == unit.PieceTick ? Piece.Held(track, unit).Heading(unit.Time - tick) : Travel(track, unit.Time);
+    }
+
+    // Holds the shape of the piece `unit` is drawn on, from the first frame drawn on it until it leaves it (#187), so
+    // a tick the sim runs meanwhile never moves the point drawn: its far end along its chord, the mirrored point's,
+    // while the tick after it isn't known, and still once it is. A piece following the one held leaves its tick along
+    // the tangent that one reached it with, so the curve turns on smoothly, but at a stand or a turnaround (Sharp).
+    private static void Hold(ref DrawnUnit unit, ReadOnlySpan<Position> track)
+    {
+        var tick = Math.Floor(unit.Time);
+        if (tick == unit.PieceTick)
+            return;
+        if (tick < 0 || tick >= track.Length - 1 || track[(int)tick] == track[(int)tick + 1])
+        {
+            unit.PieceTick = double.NegativeInfinity; // on a stand or past the track: nothing to hold
+            return;
+        }
+        var at = (int)tick;
+        (double X, double Y)? lean = null;
+        if (unit.PieceTick == tick - 1 && !Piece.Sharp(track, at, leaving: true))
+        {
+            // The tangent the held piece reached this tick with, per unit of the curve's parameter.
+            var (dx, dy) = (Space.Tiles(track[at].X - track[at - 1].X), Space.Tiles(track[at].Y - track[at - 1].Y));
+            var span = Math.Sqrt(Math.Sqrt((dx * dx) + (dy * dy)));
+            var (x, y) = unit.Curved ? unit.Reach : (dx, dy);
+            lean = (x / span, y / span);
+        }
+        var piece = Piece.Of(track, at, lean);
+        (unit.PieceTick, unit.Leave, unit.Reach, unit.Curved) = (tick, piece.Leave, piece.Reach, piece.Curved);
+    }
+
+    /// <summary>
+    /// The most a piece of the drawn curve may stray from its chord, the straight line between its two ticks, in
+    /// tiles, its chord <paramref name="length"/> long: an eighth of it, at most 40 milli-tiles (#187, Q2).
+    /// </summary>
+    public static double Stray(double length) => Math.Min(length / 8, 0.04);
+
+    // A piece of the drawn curve, from tick `tick` of a track to the next, in tiles: a cubic Hermite curve from From to
+    // To over 0 to 1, leaving From along Leave and reaching To along Reach, each scaled to that parameter.
+    private readonly record struct Piece(
+        (double X, double Y) From,
+        (double X, double Y) To,
+        (double X, double Y) Leave,
+        (double X, double Y) Reach,
+        bool Curved
+    )
+    {
+        public (double X, double Y) Chord => (To.X - From.X, To.Y - From.Y);
+
+        // The piece from the track's tick `tick`, leaving it along `lean` (a tangent per unit of the curve's
+        // parameter) where there's one, else as the class says, reaching the next as the class says; straight where
+        // it would stray past the bound.
+        public static Piece Of(ReadOnlySpan<Position> track, int tick, (double X, double Y)? lean)
+        {
+            var (from, to) = (Tiles(track[tick]), Tiles(track[tick + 1]));
+            var chord = (X: to.X - from.X, Y: to.Y - from.Y);
+            if (track[tick] == track[tick + 1])
+                return new Piece(from, to, chord, chord, Curved: false); // a stand: its position throughout
+            var length = Math.Sqrt((chord.X * chord.X) + (chord.Y * chord.Y));
+            var (leaveSharp, reachSharp) = (
+                lean is null && Sharp(track, tick, leaving: true),
+                Sharp(track, tick + 1, leaving: false)
+            );
+            var leave = leaveSharp ? chord : Capped(Scaled(lean ?? Tangent(track, tick), length), chord, length);
+            var reach = reachSharp ? chord : Capped(Scaled(Tangent(track, tick + 1), length), chord, length);
+            var piece = new Piece(from, to, leave, reach, Curved: !leaveSharp || !reachSharp);
+            return piece.Curved && piece.Strays(length) ? piece with { Curved = false } : piece;
+        }
+
+        // The piece `unit` holds, from its tick of `track`.
+        public static Piece Held(ReadOnlySpan<Position> track, in DrawnUnit unit)
+        {
+            var tick = (int)unit.PieceTick;
+            return new Piece(Tiles(track[tick]), Tiles(track[tick + 1]), unit.Leave, unit.Reach, unit.Curved);
+        }
+
+        // The point at `u`, 0 to 1, of the piece: on its curve, or its chord where it's straight.
+        public (double X, double Y) Point(double u)
+        {
+            u = Math.Clamp(u, 0, 1);
+            return Curved ? At(u) : (From.X + ((To.X - From.X) * u), From.Y + ((To.Y - From.Y) * u));
+        }
+
+        // The heading on screen at `u`, 0 to 1, of the piece, its tangent's, or its chord's where it's straight.
+        public double Heading(double u)
+        {
+            var (x, y) = Curved ? Tangent(Math.Clamp(u, 0, 1)) : Chord;
+            return Math.Atan2(x + y, 2.0 * (x - y)); // the move's direction on screen, (2(x − y), x + y)
+        }
+
+        // The point at `u` of the curve: the cubic Hermite basis on its ends and tangents.
+        private (double X, double Y) At(double u)
+        {
+            var (u2, u3) = (u * u, u * u * u);
+            var (from, leave, to, reach) = ((2 * u3) - (3 * u2) + 1, u3 - (2 * u2) + u, (3 * u2) - (2 * u3), u3 - u2);
+            return (
+                (from * From.X) + (leave * Leave.X) + (to * To.X) + (reach * Reach.X),
+                (from * From.Y) + (leave * Leave.Y) + (to * To.Y) + (reach * Reach.Y)
+            );
+        }
+
+        // The curve's derivative at `u`, the way it goes there.
+        private (double X, double Y) Tangent(double u)
+        {
+            var u2 = u * u;
+            var (from, leave, to, reach) = (
+                (6 * u2) - (6 * u),
+                (3 * u2) - (4 * u) + 1,
+                (6 * u) - (6 * u2),
+                (3 * u2) - (2 * u)
+            );
+            return (
+                (from * From.X) + (leave * Leave.X) + (to * To.X) + (reach * Reach.X),
+                (from * From.Y) + (leave * Leave.Y) + (to * To.Y) + (reach * Reach.Y)
+            );
+        }
+
+        // Whether the curve strays further from the line of its chord, `length` long, than Stray allows, at its
+        // furthest. Across the chord, the curve is f(u) = u(1 − u)((1 − u)a − ub), a and b its tangents' parts across
+        // it: a cubic, at its furthest where its derivative, a quadratic, is 0, so it's measured there exactly.
+        private bool Strays(double length)
+        {
+            var (dx, dy) = (Chord.X / length, Chord.Y / length);
+            var (a, b) = ((Leave.X * dy) - (Leave.Y * dx), (Reach.X * dy) - (Reach.Y * dx));
+            // f(u) = au − (2a + b)u² + (a + b)u³, f′(u) = a − 2(2a + b)u + 3(a + b)u².
+            var (square, linear, constant) = (3 * (a + b), -2 * ((2 * a) + b), a);
+            var bound = Stray(length);
+            if (Math.Abs(square) < 1e-12)
+                return linear != 0 && Off(-constant / linear) > bound;
+            var discriminant = (linear * linear) - (4 * square * constant);
+            if (discriminant < 0)
+                return false; // f′ never 0: f rises or falls from 0 at u = 0 to 0 at u = 1, so it's 0 throughout
+            var root = Math.Sqrt(discriminant);
+            return Off((-linear - root) / (2 * square)) > bound || Off((-linear + root) / (2 * square)) > bound;
+
+            // How far the curve is from its chord's line at `u`, 0 off the piece.
+            double Off(double u) => u is > 0 and < 1 ? Math.Abs(u * (1 - u) * (((1 - u) * a) - (u * b))) : 0;
+        }
+
+        // Whether the curve, at the track's tick `tick`, goes along its own chord there, `leaving` it or reaching it:
+        // where the tick on its other side is a stand's or not known yet, and at a turnaround (#181).
+        public static bool Sharp(ReadOnlySpan<Position> track, int tick, bool leaving)
+        {
+            var other = leaving ? tick - 1 : tick + 1;
+            return other < 0 || other >= track.Length || track[other] == track[tick] || Turns(track, tick);
+        }
+
+        // The centripetal Catmull-Rom tangent at the track's tick `tick`, through the ticks either side of it, which
+        // differ from it (Sharp), each piece's parameter its chord's length to the power ½ (alpha 0.5: no cusp nor
+        // loop, even with uneven ticks), per unit of that parameter.
+        private static (double X, double Y) Tangent(ReadOnlySpan<Position> track, int tick)
+        {
+            var (before, at, after) = (Tiles(track[tick - 1]), Tiles(track[tick]), Tiles(track[tick + 1]));
+            var (inX, inY, outX, outY) = (at.X - before.X, at.Y - before.Y, after.X - at.X, after.Y - at.Y);
+            var came = Math.Sqrt(Math.Sqrt((inX * inX) + (inY * inY)));
+            var goes = Math.Sqrt(Math.Sqrt((outX * outX) + (outY * outY)));
+            var both = came + goes;
+            return (
+                (inX / came) - ((inX + outX) / both) + (outX / goes),
+                (inY / came) - ((inY + outY) / both) + (outY / goes)
+            );
+        }
+
+        // `tangent`, over a piece whose chord is `chord`, `length` long, shortened where it goes further along the
+        // chord than twice its length, its way kept. No Catmull-Rom tangent does, but one a held piece hands on (Hold)
+        // does where the piece after it is far shorter, an arrival's remainder after a whole step: its curve would then
+        // go past its tick along the chord and back, its travel swinging round as it comes to rest. With both its
+        // tangents within twice the chord along it, a Hermite curve never goes back along it (Fritsch and Carlson's
+        // bound, α² + β² ≤ 9).
+        private static (double X, double Y) Capped(
+            (double X, double Y) tangent,
+            (double X, double Y) chord,
+            double length
+        )
+        {
+            var along = ((tangent.X * chord.X) + (tangent.Y * chord.Y)) / length;
+            var most = 2 * length;
+            return along <= most ? tangent : (tangent.X * most / along, tangent.Y * most / along);
+        }
+
+        // A tangent per unit of a piece's parameter as a tangent over the piece's 0 to 1, its chord `length` long.
+        private static (double X, double Y) Scaled((double X, double Y) tangent, double length)
+        {
+            var span = Math.Sqrt(length);
+            return (tangent.X * span, tangent.Y * span);
+        }
+
+        private static (double X, double Y) Tiles(Position at) => (Space.Tiles(at.X), Space.Tiles(at.Y));
     }
 
     /// <summary>

@@ -6,8 +6,9 @@ namespace Messy.Tests.Presenter;
 
 /// <summary>
 /// How the Godot presenter draws a unit between ticks (#171, <see cref="DrawnMotion"/> and <see cref="DrawnTrack"/>):
-/// on the sim's line, eased in as it sets off and out as it stops, never more than the ease behind the sim, on the
-/// sim's own position once it stands; its heading turning toward the way it walks at a bounded rate.
+/// on a curve through the sim's positions (#187), eased in as it sets off and out as it stops, never more than the
+/// ease behind the sim, on the sim's own position once it stands; its heading turning toward the way it walks at a
+/// bounded rate.
 /// </summary>
 public sealed class DrawnMotionTests
 {
@@ -36,8 +37,14 @@ public sealed class DrawnMotionTests
 
     // The drawn moment at each frame of `frame` ticks (at most a tick), the sim drawn up to `now`, from rest at 0:
     // driven as UnitsView drives it, the track recorded a tick at a time into a ring of DrawnTrack.Length ticks, which
-    // is all Advance sees, its times relative to the ring's first tick.
-    private static List<(double Now, double Time)> Draw(Position[] track, double ease, double frame = Smooth)
+    // is all Advance sees, its times relative to the ring's first tick. With `seen`, where each frame draws the unit
+    // and its travel, from the ring as UnitsView does, so the curve's last piece knows no tick the sim hasn't run.
+    private static List<(double Now, double Time)> Draw(
+        Position[] track,
+        double ease,
+        double frame = Smooth,
+        List<((double X, double Y) At, double? Travel)>? seen = null
+    )
     {
         const int Offset = DrawnTrack.Length; // the ring's tick of the track's tick 0, so it never reads before 0
         var ring = new Position[DrawnTrack.Length];
@@ -65,10 +72,21 @@ public sealed class DrawnMotionTests
             }
             DrawnTrack.Order(ring, recorded, ordered);
             var first = recorded - DrawnTrack.Length + 1;
-            var relative = unit with { Time = unit.Time - first, Stop = unit.Stop - first };
+            var relative = unit with
+            {
+                Time = unit.Time - first,
+                Stop = unit.Stop - first,
+                PieceTick = unit.PieceTick - first,
+            };
             DrawnMotion.Advance(ref relative, ordered, now + Offset - first, step == 0 ? 0 : frame, ease);
-            unit = relative with { Time = relative.Time + first, Stop = relative.Stop + first };
+            unit = relative with
+            {
+                Time = relative.Time + first,
+                Stop = relative.Stop + first,
+                PieceTick = relative.PieceTick + first,
+            };
             drawn.Add((now, unit.Time - Offset));
+            seen?.Add((DrawnMotion.At(ordered, relative), DrawnMotion.Travel(ordered, relative)));
         }
         return drawn;
     }
@@ -620,9 +638,10 @@ public sealed class DrawnMotionTests
             Assert.True(paces[frame] > 0.5, $"slowed to {paces[frame]} at frame {frame}");
     }
 
-    // A frame as Drive draws it, in ticks of its track: the moment the sim is drawn at, the drawn moment, and whether
-    // the drawn point is off the track's position where the ring has stood still for the ease up to its last tick.
-    private readonly record struct Driven(double Now, double Time, bool Astray);
+    // A frame as Drive draws it, in ticks of its track: the moment the sim is drawn at, the drawn moment, whether the
+    // drawn point is off the track's position where the ring has stood still for the ease up to its last tick, and
+    // whether it strays from the chord of its piece further than the bound (#187).
+    private readonly record struct Driven(double Now, double Time, bool Astray, bool Strays);
 
     // The frames of a run along `track`, each as long as `frames` says in the sim's ticks (a hitch of several ticks
     // among them), driven as UnitsView drives it: each tick the sim ran recorded into a ring, those a frame skipped
@@ -651,20 +670,32 @@ public sealed class DrawnMotionTests
             var now = tick - 1 + (clock - last);
             var first = tick - DrawnTrack.Length + 1;
             DrawnTrack.Order(ring, tick, ordered);
-            var relative = unit with { Time = unit.Time - first, Stop = unit.Stop - first };
+            var relative = unit with
+            {
+                Time = unit.Time - first,
+                Stop = unit.Stop - first,
+                PieceTick = unit.PieceTick - first,
+            };
             DrawnMotion.Advance(ref relative, ordered, now - first, Math.Max(now - shown, 0), ease);
             shown = now;
-            unit = relative with { Time = relative.Time + first, Stop = relative.Stop + first };
+            unit = relative with
+            {
+                Time = relative.Time + first,
+                Stop = relative.Stop + first,
+                PieceTick = relative.PieceTick + first,
+            };
             var stood = (int)Math.Floor(now - first - ease - 1e-9); // the ring's tick the ease before now
             var astray = false;
             if (stood >= 0 && ordered.AsSpan(stood).IndexOfAnyExcept(ordered[stood]) < 0)
             {
-                var (x, y) = DrawnMotion.At(ordered, relative.Time);
+                var (x, y) = DrawnMotion.At(ordered, relative);
                 astray =
                     Math.Abs(x - Space.Tiles(ordered[stood].X)) > 1e-9
                     || Math.Abs(y - Space.Tiles(ordered[stood].Y)) > 1e-9;
             }
-            driven.Add(new Driven(now - Offset, unit.Time - Offset, astray));
+            var strays =
+                Off(ordered, relative.Time, DrawnMotion.At(ordered, relative)) > Bound(ordered, relative.Time) + 1e-9;
+            driven.Add(new Driven(now - Offset, unit.Time - Offset, astray, strays));
         }
         return driven;
     }
@@ -683,11 +714,13 @@ public sealed class DrawnMotionTests
     ];
 
     // A random walk: 2 to 8 legs, walks of 1 to 4 ticks between stands of 0 to 3 (none, a turn with no stand), each
-    // walk often back the way the one before came, a right angle from it or on the same way.
+    // walk often back the way the one before came, a right angle from it or on the same way (the walk before its cut,
+    // if it cut one); a third of the walks then cut a turn (#173, #187), 2 to 4 more walks of 1 or 2 ticks with no
+    // stand, each bent 15° to 45° from the last, the same way round.
     private static Position[] Fuzzed(Random random)
     {
         var count = random.Next(2, 9);
-        var legs = new ((int X, int Y) Move, int Ticks)[count];
+        var legs = new List<((int X, int Y) Move, int Ticks)>();
         var ways = new int[count];
         for (var leg = 0; leg < count; leg++)
         {
@@ -699,15 +732,34 @@ public sealed class DrawnMotionTests
                 ways[leg] = ways[leg - 2] ^ (ways[leg - 2] < 4 ? 2 : 3); // back the way it came
             else if (leg > 1 && pick == 3)
                 ways[leg] = ways[leg - 2];
-            legs[leg] = leg % 2 == 0 ? (Moves[ways[leg]], random.Next(1, 5)) : ((0, 0), random.Next(0, 4));
+            if (leg % 2 != 0)
+            {
+                legs.Add(((0, 0), random.Next(0, 4)));
+                continue;
+            }
+            var move = Moves[ways[leg]];
+            legs.Add((move, random.Next(1, 5)));
+            if (random.Next(3) != 0)
+                continue;
+            var (heading, side) = (Math.Atan2(move.Y, move.X), random.Next(2) == 0 ? -1 : 1);
+            for (var piece = random.Next(2, 5); piece > 0; piece--)
+            {
+                heading += side * (15 + (random.NextDouble() * 30)) * Math.PI / 180;
+                legs.Add((Toward(heading), random.Next(1, 3)));
+            }
         }
-        return Walked(legs);
+        return Walked([.. legs]);
     }
+
+    // A move of 100 milli-tiles a tick toward `heading`, in radians from x toward y, rounded to the milli-tile.
+    private static (int X, int Y) Toward(double heading) =>
+        ((int)Math.Round(100 * Math.Cos(heading)), (int)Math.Round(100 * Math.Sin(heading)));
 
     // #174's review's fuzz (#181), its seed fixed: random walks with and without stands at their turns, turned back,
     // aside or on, at 2 to 100 frames a tick, some uneven, some with hitches of up to 12 ticks; the drawn unit is never
     // ahead of the sim nor more than the ease behind, never drawn backward along its track, and on the sim's position
-    // once the track has stood still the ease.
+    // once the track has stood still the ease; with cut turns among them (#187), never further from the chord of the
+    // piece it's drawn on than the bound.
     [Fact]
     public void Random_walks_are_drawn_within_the_ease_never_backward_and_at_rest_on_the_sim()
     {
@@ -725,7 +777,7 @@ public sealed class DrawnMotionTests
                     var jitter = new Random((trial * 31) + framesPerTick);
                     var before = double.NegativeInfinity;
                     foreach (
-                        var (now, time, astray) in Drive(
+                        var (now, time, astray, strays) in Drive(
                             track,
                             ease,
                             frame =>
@@ -736,11 +788,13 @@ public sealed class DrawnMotionTests
                     )
                     {
                         var behind = now < 0 || (now - time >= -1e-9 && now - time <= ease + 1e-9);
-                        if (!behind || time < before - 1e-12 || astray) // the message built only for a failure
+                        // The message built only for a failure.
+                        if (!behind || time < before - 1e-12 || astray || strays)
                         {
                             Assert.Fail(
                                 $"trial {trial}, ease {ease}, {framesPerTick} frames a tick, at {now}: drawn at {time}"
                                     + $" after {before}, {(astray ? "off the sim's position at rest" : "")}"
+                                    + $"{(strays ? "; past the bound off its chord" : "")}"
                             );
                         }
                         before = time;
@@ -748,6 +802,447 @@ public sealed class DrawnMotionTests
                 }
             }
         }
+    }
+
+    // How far the point drawn at `time` is from the line of the chord of the piece of `track` that holds it, across
+    // it, in tiles: a stand's, from its point.
+    private static double Off(ReadOnlySpan<Position> track, double time) =>
+        Off(track, time, DrawnMotion.At(track, time));
+
+    // How far `point`, drawn at `time`, is from the line of the chord of the piece of `track` that holds it.
+    private static double Off(ReadOnlySpan<Position> track, double time, (double X, double Y) point)
+    {
+        var tick = (int)Math.Clamp(Math.Floor(time), 0, track.Length - 1);
+        if (tick == track.Length - 1)
+            return 0;
+        var (x, y) = point;
+        var (fromX, fromY) = (Space.Tiles(track[tick].X), Space.Tiles(track[tick].Y));
+        var (dx, dy) = (Space.Tiles(track[tick + 1].X) - fromX, Space.Tiles(track[tick + 1].Y) - fromY);
+        var length = Math.Sqrt((dx * dx) + (dy * dy));
+        return length == 0
+            ? Math.Sqrt(Math.Pow(x - fromX, 2) + Math.Pow(y - fromY, 2))
+            : Math.Abs(((x - fromX) * dy) - ((y - fromY) * dx)) / length;
+    }
+
+    // The most the piece of `track` that holds `time` may stray from its chord (DrawnMotion.Stray), in tiles.
+    private static double Bound(ReadOnlySpan<Position> track, double time)
+    {
+        var tick = (int)Math.Clamp(Math.Floor(time), 0, track.Length - 1);
+        if (tick == track.Length - 1)
+            return 0;
+        var (dx, dy) = ((double)track[tick + 1].X - track[tick].X, (double)track[tick + 1].Y - track[tick].Y);
+        return DrawnMotion.Stray(Space.Tiles(1) * Math.Sqrt((dx * dx) + (dy * dy)));
+    }
+
+    // A cut turn as the sim walks one (#173): 600 milli-tiles along x, then after each bend of `bends`, in degrees
+    // clockwise on the map, a straight of 200 milli-tiles, the last one 600; its ticks every `step` milli-tiles along
+    // it, wherever they fall, the turn's joints between them; 3 ticks standing before and 12 after.
+    private static Position[] Cut(int step, params ReadOnlySpan<double> bends)
+    {
+        var corners = new List<(double X, double Y)> { (5000, 5000), (5600, 5000) };
+        var heading = 0.0;
+        for (var bend = 0; bend < bends.Length; bend++)
+        {
+            heading += bends[bend] * Math.PI / 180;
+            var length = bend == bends.Length - 1 ? 600 : 200;
+            var (x, y) = corners[^1];
+            corners.Add((x + (length * Math.Cos(heading)), y + (length * Math.Sin(heading))));
+        }
+        var track = new List<Position> { new(5000, 5000), new(5000, 5000), new(5000, 5000) };
+        var (leg, start) = (0, 0.0); // the straight the next tick falls on, and how far along the walk it starts
+        for (var walked = (double)step; ; walked += step)
+        {
+            while (leg < corners.Count - 1 && walked > start + Length(corners[leg], corners[leg + 1]))
+            {
+                start += Length(corners[leg], corners[leg + 1]);
+                leg++;
+            }
+            if (leg == corners.Count - 1)
+                break;
+            var share = (walked - start) / Length(corners[leg], corners[leg + 1]);
+            var (fromX, fromY) = corners[leg];
+            var (toX, toY) = corners[leg + 1];
+            track.Add(
+                new Position(
+                    (int)Math.Round(fromX + ((toX - fromX) * share)),
+                    (int)Math.Round(fromY + ((toY - fromY) * share))
+                )
+            );
+        }
+        var end = new Position((int)Math.Round(corners[^1].X), (int)Math.Round(corners[^1].Y));
+        for (var tick = 0; tick < 13; tick++)
+            track.Add(end);
+        return [.. track];
+
+        static double Length((double X, double Y) a, (double X, double Y) b) =>
+            Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
+    }
+
+    // A right angle cut in four bends of 22.5°, and in two of 45°, at the sim's walk, 125 milli-tiles a tick.
+    private static readonly Position[] Quarter = Cut(125, 22.5, 22.5, 22.5, 22.5);
+    private static readonly Position[] Halves = Cut(125, 45, 45);
+
+    // Cut turns, and random walks with cut turns among them (the fuzz's), for the curve's own tests.
+    private static IEnumerable<Position[]> Curves()
+    {
+        yield return Quarter;
+        yield return Halves;
+        yield return Cut(60, 15, 30, 45);
+        var random = new Random(187);
+        for (var trial = 0; trial < 200; trial++)
+            yield return Fuzzed(random);
+    }
+
+    [Fact]
+    public void The_curve_passes_through_every_tick_position()
+    {
+        foreach (var track in Curves())
+        {
+            for (var tick = 0; tick < track.Length; tick++)
+            {
+                var at = (Space.Tiles(track[tick].X), Space.Tiles(track[tick].Y));
+                Assert.Equal(at, DrawnMotion.At(track, tick)); // the piece from it
+                if (tick > 0)
+                    Near(at, DrawnMotion.At(track, tick - 1e-9)); // and the piece to it
+            }
+        }
+    }
+
+    // Asserts `point` is within a micro-tile of `expected`.
+    private static void Near((double X, double Y) expected, (double X, double Y) point) =>
+        Assert.True(
+            Math.Abs(point.X - expected.X) + Math.Abs(point.Y - expected.Y) < 1e-6,
+            $"{point} is off {expected}"
+        );
+
+    [Fact]
+    public void The_curve_never_strays_from_a_pieces_chord_past_the_bound()
+    {
+        foreach (var track in Curves())
+        {
+            for (var time = 0.0; time < track.Length - 1; time += 0.01)
+                Assert.InRange(Off(track, time), 0, Bound(track, time) + 1e-12);
+        }
+    }
+
+    // Its pieces bulge off their chords, by some milli-tiles: drawn on the curve, not the sim's polyline.
+    [Fact]
+    public void A_cut_turn_is_drawn_curved()
+    {
+        var most = 0.0;
+        for (var time = 0.0; time < Quarter.Length - 1; time += 0.01)
+            most = Math.Max(most, Off(Quarter, time));
+        Assert.InRange(most, 0.001, 0.04);
+    }
+
+    // A piece of 990 milli-tiles between two bends of 45° the same way round would bulge some 95 milli-tiles off its
+    // chord, past the bound's 40: it's drawn straight, its heading its chord's.
+    [Fact]
+    public void A_piece_that_would_stray_past_the_bound_is_drawn_straight()
+    {
+        var track = new Position[] { new(5000, 5000), new(6000, 5000), new(6700, 5700), new(6700, 6700) };
+        for (var time = 1.0; time < 2; time += 0.01)
+        {
+            Assert.InRange(Off(track, time), 0, 1e-12);
+            Assert.Equal(Math.Atan2(1400, 0), DrawnMotion.Travel(track, time)!.Value, 12); // !: it moves
+        }
+    }
+
+    // The heading on screen, in radians, of a move of (x, y) milli-tiles or tiles, as Travel gives it.
+    private static double Heading(double x, double y) => Math.Atan2(x + y, 2 * (x - y));
+
+    // Away from stands and turnarounds, the pieces either side of a tick leave it as the one before reaches it.
+    [Fact]
+    public void The_curves_heading_turns_smoothly_through_each_tick_of_a_cut_turn()
+    {
+        foreach (var track in (ReadOnlySpan<Position[]>)[Quarter, Halves])
+        {
+            for (var tick = 4; tick < track.Length - 13; tick++) // from the first tick after setting off to the last
+            {
+                var (before, after) = (DrawnMotion.Travel(track, tick - 1e-9), DrawnMotion.Travel(track, tick));
+                Assert.Equal(before!.Value, after!.Value, 6); // !: it walks on through
+            }
+        }
+    }
+
+    // At a stand and at a turnaround (#181), a piece reaches the tick and leaves it along its own chord, the mirrored
+    // point's tangent; it bends where it leaves the tick before, a cut's bend, so its chord isn't its tangent there.
+    [Theory]
+    [InlineData("stand")]
+    [InlineData("turnaround")]
+    public void At_a_stop_the_curve_reaches_it_and_leaves_it_along_each_pieces_chord(string stop)
+    {
+        var track =
+            stop == "stand"
+                ? Walked(((100, 0), 3), ((71, 71), 1), ((0, 0), 2), ((100, 0), 1), ((71, 71), 2))
+                : Walked(((100, 0), 3), ((71, 71), 1), ((-100, 0), 1), ((-71, -71), 2));
+        const int Reached = 6; // the tick the stand begins at, or the corner turned at
+        var (left, leaving) = stop == "stand" ? (8, Heading(100, 0)) : (6, Heading(-100, 0)); // the tick it leaves
+        // !: each moment is in a piece it walks
+        Assert.Equal(Heading(71, 71), DrawnMotion.Travel(track, Reached - 1e-9)!.Value, 6);
+        Assert.Equal(leaving, DrawnMotion.Travel(track, left)!.Value, 6);
+        Assert.True(Math.Abs(DrawnMotion.Travel(track, Reached - 1)!.Value - Heading(71, 71)) > 0.01);
+        Assert.True(Math.Abs(DrawnMotion.Travel(track, left + 1 - 1e-9)!.Value - leaving) > 0.01);
+    }
+
+    // The most a path through `points` turns on screen from one move to the next, in degrees; moves under a
+    // micro-tile, at rest, left out.
+    private static double MostTurn(List<(double X, double Y)> points)
+    {
+        var (most, previous) = (0.0, (double?)null);
+        for (var frame = 1; frame < points.Count; frame++)
+        {
+            var ((x, y), (fromX, fromY)) = (points[frame], points[frame - 1]);
+            if (Math.Abs(x - fromX) + Math.Abs(y - fromY) < 1e-6)
+            {
+                previous = null;
+                continue;
+            }
+            var heading = Heading(x - fromX, y - fromY);
+            if (previous is { } before)
+                most = Math.Max(most, Math.Abs(Math.IEEERemainder(heading - before, Math.Tau)) * 180 / Math.PI);
+            previous = heading;
+        }
+        return most;
+    }
+
+    // The sim's polyline, linear between ticks, as the units were drawn before #187.
+    private static (double X, double Y) Linear(Position[] track, double time)
+    {
+        var tick = (int)Math.Clamp(Math.Floor(time), 0, track.Length - 2);
+        var share = Math.Clamp(time - tick, 0, 1);
+        var (from, to) = (track[tick], track[tick + 1]);
+        return (
+            Space.Tiles(from.X) + ((Space.Tiles(to.X) - Space.Tiles(from.X)) * share),
+            Space.Tiles(from.Y) + ((Space.Tiles(to.Y) - Space.Tiles(from.Y)) * share)
+        );
+    }
+
+    // Through a right angle cut in four bends of 22.5° or two of 45°, at 100 frames a tick, the drawn path's heading on
+    // screen turns by 2.5° at most from a frame to the next, and by a tenth at most of what it turns drawn linearly,
+    // the sim's polyline, which turns at each joint at once (36° to 55°, the projection widening it). Measured: 0.66°
+    // and 0.98° at the default ease, 1.7° and 2.0° at an ease of 1, where the unit runs less than a tick behind the sim
+    // and draws pieces whose next tick isn't known yet (Q1). Drawn from the ring as UnitsView draws it; without each
+    // piece's shape held, at an ease of 1, it turned by 89° to 102°, more than drawn linearly.
+    [Theory]
+    [InlineData(22.5, 0)]
+    [InlineData(22.5, 1)]
+    [InlineData(22.5, 2)]
+    [InlineData(45, 0)]
+    [InlineData(45, 1)]
+    [InlineData(45, 2)]
+    public void A_cut_turn_is_drawn_turning_a_little_each_frame(double bend, double ease)
+    {
+        var track = bend == 45 ? Halves : Quarter;
+        var seen = new List<((double X, double Y) At, double? Travel)>();
+        var drawn = Draw(track, ease, Smooth, seen);
+        var curved = MostTurn(seen.ConvertAll(static frame => frame.At));
+        var linear = MostTurn(drawn.ConvertAll(frame => Linear(track, frame.Time)));
+        Assert.InRange(curved, 0, 2.5);
+        Assert.InRange(curved, 0, linear / 10);
+    }
+
+    // The way the unit faces follows the curve's tangent (#187, Q3): through the same cut turns, the travel it turns
+    // toward changes by 2.5° at most from one frame to the next (measured: 1.0° at the default ease, 2.0° at 1; 6°
+    // without each piece's shape held), where the chord's jumped by each joint's bend.
+    [Theory]
+    [InlineData(22.5, 0)]
+    [InlineData(22.5, 1)]
+    [InlineData(22.5, 2)]
+    [InlineData(45, 0)]
+    [InlineData(45, 1)]
+    [InlineData(45, 2)]
+    public void Through_a_cut_turn_the_travel_turns_a_little_each_frame(double bend, double ease)
+    {
+        var track = bend == 45 ? Halves : Quarter;
+        var seen = new List<((double X, double Y) At, double? Travel)>();
+        _ = Draw(track, ease, Smooth, seen);
+        var (most, previous) = (0.0, (double?)null);
+        foreach (var (_, travel) in seen)
+        {
+            if (previous is { } before && travel is { } after)
+                most = Math.Max(most, Math.Abs(Math.IEEERemainder(after - before, Math.Tau)) * 180 / Math.PI);
+            previous = travel;
+        }
+        Assert.InRange(most, 0, 2.5);
+    }
+
+    // The most a frame's move of `points` goes sideways of the move before it, in tiles; moves under a micro-tile,
+    // at rest, left out.
+    private static double MostSideways(List<(double X, double Y)> points)
+    {
+        var most = 0.0;
+        for (var frame = 2; frame < points.Count; frame++)
+        {
+            var (bx, by) = (points[frame - 1].X - points[frame - 2].X, points[frame - 1].Y - points[frame - 2].Y);
+            var (mx, my) = (points[frame].X - points[frame - 1].X, points[frame].Y - points[frame - 1].Y);
+            var length = Math.Sqrt((bx * bx) + (by * by));
+            if (length >= 1e-6)
+                most = Math.Max(most, Math.Abs((mx * by) - (my * bx)) / length);
+        }
+        return most;
+    }
+
+    // Below the default ease the drawn moment runs less than a tick behind the sim, on pieces whose next tick the sim
+    // hasn't run yet, each ending along its chord (Q1). Each piece's shape is held from the first frame drawn on it,
+    // so a tick that arrives meanwhile never moves the point drawn: through the cut turns, a frame's move goes sideways
+    // of the move before by a tenth of a milli-tile at most at 100 frames a tick, and a milli-tile at most at 20, the
+    // curve's own turning (measured: 0.03 and 0.69); re-shaped as each tick arrived, it jumped several milli-tiles.
+    [Theory]
+    [InlineData(0.5, 100)]
+    [InlineData(1, 100)]
+    [InlineData(1.5, 100)]
+    [InlineData(0.5, 20)]
+    [InlineData(1, 20)]
+    [InlineData(1.5, 20)]
+    public void The_drawn_point_never_jumps_when_a_tick_arrives(double ease, int framesPerTick)
+    {
+        var most = 0.0;
+        foreach (var track in (ReadOnlySpan<Position[]>)[Quarter, Halves, Cut(60, 15, 30, 45)])
+        {
+            var seen = new List<((double X, double Y) At, double? Travel)>();
+            _ = Draw(track, ease, 1.0 / framesPerTick, seen);
+            most = Math.Max(most, MostSideways(seen.ConvertAll(static frame => frame.At)));
+        }
+        Assert.InRange(most, 0, framesPerTick == 100 ? 1e-4 : 1e-3);
+    }
+
+    // A tick the sim runs, recorded into the ring, never moves the point drawn at the moment drawn: before it and after
+    // it, the unit rebased onto the ring's new first tick, it's the same point, at eases from 0 to the longest.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.5)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void A_tick_that_arrives_leaves_the_point_drawn_where_it_was(double ease)
+    {
+        const int Offset = DrawnTrack.Length; // the ring's tick of the track's tick 0, as Draw's
+        foreach (var track in (ReadOnlySpan<Position[]>)[Quarter, Halves, Cut(60, 15, 30, 45)])
+        {
+            var ring = new Position[DrawnTrack.Length];
+            ring.AsSpan().Fill(track[0]);
+            var ordered = new Position[DrawnTrack.Length];
+            var recorded = (long)Offset;
+            var unit = DrawnUnit.Standing(Offset, DrawnMotion.South);
+            (double X, double Y)? drawn = null; // where the last frame drew it
+            for (var step = 0; step <= (track.Length - 2) / Smooth; step++)
+            {
+                var now = step * Smooth;
+                var known = Math.Min((int)Math.Floor(now) + 1, track.Length - 1);
+                var ran = recorded - Offset < known;
+                while (recorded - Offset < known)
+                {
+                    var tick = (int)(recorded - Offset) + 1;
+                    _ = DrawnTrack.Record(
+                        ring,
+                        ref unit,
+                        ref recorded,
+                        recorded,
+                        recorded + 1,
+                        track[tick - 1],
+                        track[tick]
+                    );
+                }
+                DrawnTrack.Order(ring, recorded, ordered);
+                var first = recorded - DrawnTrack.Length + 1;
+                if (ran && drawn is { } before)
+                    Near(before, DrawnMotion.At(ordered, Relative(unit, first))); // but the rebasing's rounding
+                var relative = Relative(unit, first);
+                DrawnMotion.Advance(ref relative, ordered, now + Offset - first, step == 0 ? 0 : Smooth, ease);
+                unit = Relative(relative, -first);
+                drawn = DrawnMotion.At(ordered, relative);
+            }
+        }
+
+        static DrawnUnit Relative(in DrawnUnit unit, long first) =>
+            unit with
+            {
+                Time = unit.Time - first,
+                Stop = unit.Stop - first,
+                PieceTick = unit.PieceTick - first,
+            };
+    }
+
+    // Walks along x of 1, 2 or 6 ticks of 200 milli-tiles, then a last step of 1 to 10, the arrival's remainder: a
+    // piece held with its far end mirrored hands the short one after it a tangent far longer than its chord.
+    public static TheoryData<int, int, double> ShortLastSteps()
+    {
+        var data = new TheoryData<int, int, double>();
+        foreach (var walk in (ReadOnlySpan<int>)[1, 2, 6])
+        {
+            foreach (var last in (ReadOnlySpan<int>)[1, 2, 5, 10])
+            {
+                foreach (var ease in (ReadOnlySpan<double>)[1, 2])
+                    data.Add(walk, last, ease);
+            }
+        }
+        return data;
+    }
+
+    // A walk along x of `walk` ticks of 200 milli-tiles, then a last step of `last`.
+    private static Position[] ShortLastStep(int walk, int last) => Walked(((200, 0), walk), ((last, 0), 1));
+
+    // The drawn point goes on along the walk, never past a tick and back: from one frame to the next its x never
+    // falls, nor passes the goal's. The short piece's tangent capped at twice its chord (as no Catmull-Rom tangent
+    // is longer), its Hermite curve can't overshoot; uncapped, it went past by up to 1.4 milli-tiles and back.
+    [Theory]
+    [MemberData(nameof(ShortLastSteps))]
+    public void After_a_short_last_step_the_drawn_point_never_goes_back(int walk, int last, double ease)
+    {
+        var track = ShortLastStep(walk, last);
+        var goal = Space.Tiles(track[^1].X);
+        var seen = new List<((double X, double Y) At, double? Travel)>();
+        _ = Draw(track, ease, Smooth, seen);
+        for (var frame = 1; frame < seen.Count; frame++)
+        {
+            var (from, to) = (seen[frame - 1].At.X, seen[frame].At.X);
+            Assert.True(to >= from - 1e-12 && to <= goal + 1e-12, $"x {from} then {to}, the goal's {goal}");
+        }
+    }
+
+    // The unit at rest after such a walk faces the way it walked, its heading within a degree of east on the map, well
+    // within its sector of the eight, as linear drawing leaves it exactly; its travel turning at the view's 540° a
+    // second, 20 ticks a second, at 6 frames a tick. Uncapped, the overshoot's way back turned it 4.5° to 18° off.
+    [Theory]
+    [MemberData(nameof(ShortLastSteps))]
+    public void After_a_short_last_step_the_unit_rests_facing_the_way_it_walked(int walk, int last, double ease)
+    {
+        const double Frame = 1.0 / 6;
+        var seen = new List<((double X, double Y) At, double? Travel)>();
+        _ = Draw(ShortLastStep(walk, last), ease, Frame, seen);
+        var east = Heading(1, 0);
+        var heading = east;
+        foreach (var (_, travel) in seen)
+        {
+            if (travel is { } target)
+                heading = DrawnMotion.Turn(heading, target, 540 * Math.PI / 180 * Frame / 20);
+        }
+        Assert.InRange(Math.Abs(Math.IEEERemainder(heading - east, Math.Tau)) * 180 / Math.PI, 0, 1);
+    }
+
+    // At the default ease, once eased in, the drawn moment runs a tick behind the sim, and the tick after each piece is
+    // known by the time it's drawn on: holding each piece's shape changes nothing, the curve drawn being the one
+    // through the whole track's ticks (measured: 3e-15 tiles apart at most). Setting off, its first two pieces are
+    // drawn before the tick after them has run, and end along their chords, so they're left out: these walks set off
+    // along a straight of five ticks, where it's the same.
+    [Fact]
+    public void At_the_default_ease_the_curve_is_the_catmull_rom()
+    {
+        var most = 0.0;
+        foreach (var track in (ReadOnlySpan<Position[]>)[Quarter, Halves, Cut(60, 15, 30, 45)])
+        {
+            var seen = new List<((double X, double Y) At, double? Travel)>();
+            var drawn = Draw(track, Ease, Smooth, seen);
+            for (var frame = 0; frame < drawn.Count; frame++)
+            {
+                if (drawn[frame].Time < 4)
+                    continue; // set off from tick 2: its first two pieces
+                var (x, y) = DrawnMotion.At(track, drawn[frame].Time);
+                most = Math.Max(most, Math.Abs(x - seen[frame].At.X) + Math.Abs(y - seen[frame].At.Y));
+            }
+        }
+        Assert.InRange(most, 0, 1e-9);
     }
 
     [Fact]
@@ -839,7 +1334,7 @@ public sealed class DrawnMotionTests
         var unit = DrawnUnit.Standing(0, 1);
         var recorded = -1L; // a track not started
         _ = DrawnTrack.Record(ring, ref unit, ref recorded, 0, 10, new Position(1000, 0), new Position(1100, 0));
-        unit = unit with { Time = 9.5, Pace = 1 };
+        unit = unit with { Time = 9.5, Pace = 1, PieceTick = 9, Curved = true }; // its piece held: dropped too
         _ = DrawnTrack.Record(ring, ref unit, ref recorded, 10, 30, new Position(2900, 0), new Position(3000, 0));
         Assert.Equal(DrawnUnit.Standing(29, 1) with { Pace = 1 }, unit);
         var track = new Position[DrawnTrack.Length];
@@ -944,7 +1439,7 @@ public sealed class DrawnMotionTests
     [Fact]
     public void Drawing_a_frame_allocates_nothing()
     {
-        var track = Legs(10, -1, 4);
+        var track = Walked(((100, 0), 4), ((92, 38), 2), ((71, 71), 2), ((38, 92), 2), ((0, 0), 1), ((0, 100), 4));
         var ring = new Position[DrawnTrack.Length];
         var ordered = new Position[DrawnTrack.Length];
         var unit = DrawnUnit.Standing(0, 0);
@@ -962,8 +1457,8 @@ public sealed class DrawnMotionTests
             {
                 var now = frame * 0.01;
                 DrawnMotion.Advance(ref unit, track.AsSpan(0, (int)now + 2), now, 0.01, Ease);
-                _ = DrawnMotion.At(track, unit.Time);
-                if (DrawnMotion.Travel(track, unit.Time) is { } travel)
+                _ = DrawnMotion.At(track, unit);
+                if (DrawnMotion.Travel(track, unit) is { } travel)
                     unit.Heading = DrawnMotion.Turn(unit.Heading, travel, 0.1);
                 _ = DrawnMotion.Facing(unit.Heading);
                 _ = DrawnTrack.Record(ring, ref other, ref recorded, recorded, recorded + 1, track[0], track[1]);

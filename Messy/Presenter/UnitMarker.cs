@@ -18,8 +18,14 @@ public sealed partial class UnitMarker : Node2D
     /// <summary>Its faction's colour.</summary>
     public Color Color { get; init; }
 
-    /// <summary>Its disc's radius, in the map's pixels.</summary>
+    /// <summary>Its disc's radius across the screen, in the map's pixels.</summary>
     public float Radius { get; init; }
+
+    /// <summary>
+    /// Its disc's height over its width: 1, a circle on screen, for a unit with no body; 0.5 for one with a body, its
+    /// disc the circle of its radius on the ground as the map's 2:1 projection draws it (decision 474).
+    /// </summary>
+    public float Squash { get; init; } = 1;
 
     /// <summary>Whether it's the selected unit, ringed.</summary>
     public bool Selected
@@ -57,12 +63,18 @@ public sealed partial class UnitMarker : Node2D
     public float Stride { get; internal set; }
 
     /// <summary>Whether <paramref name="point"/>, in its parent's space, is on its disc.</summary>
-    public bool Holds(Vector2 point) => Position.DistanceTo(point) <= Radius;
+    public bool Holds(Vector2 point)
+    {
+        var offset = point - Position;
+        return (offset.X * offset.X) + (offset.Y * offset.Y / (Squash * Squash)) <= Radius * Radius;
+    }
 
     /// <inheritdoc/>
     public override void _Draw()
     {
+        DrawSetTransform(Vector2.Zero, 0, new Vector2(1, Squash)); // the disc flat on the ground for a body
         DrawCircle(Vector2.Zero, Radius, Color);
+        DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         // A small triangle past the disc's rim, toward the facing: one of eight, 45° apart clockwise from east.
         var toward = Vector2.Right.Rotated((int)_facing * Mathf.Pi / 4);
         var across = toward.Orthogonal() * Radius * 0.35f;

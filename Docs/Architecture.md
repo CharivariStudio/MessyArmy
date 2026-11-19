@@ -7642,6 +7642,98 @@ back into C# everywhere.
   body size meaning a kind whose costs every terrain repeats, or a `like`), over a free radius per unit type (any
   distinct value a set of routes, near-equal ones costing double), and over a list under `map:` (beside the map's own
   `size`, and not about the map).
+  Built in #172. Data: `bodies:` is Messy's `BodyEntry`, keyed by body, its `radius` a `[Tiles(Min = 0)]` field whose
+  check refuses past 0.5 tile (the attribute's bounds are whole tiles); `mobile` gains `body`, an `Id<BodyEntry>?`. A
+  body no entry has is decision 306's warning, as any optional name the data doesn't declare: the field left out, the
+  unit a point in a Debug run, the bake's MSBuild warning failing a Release build; that is the plan's "refuses". The
+  route kinds are `MessyTerrains.Kinds`: each (`moves`, body) pair a `mobile` unit uses, by the kind of movement's place,
+  the point first, then the bodies by key, ordinal; a kind of movement no unit uses is no longer a kind of zero costs, so
+  the terrains' own list of kinds no longer counts against `Map.MaxKinds`, the pairs do, refused at the first unit's
+  check. `check` says them in a note after the diagnostics ("3 kinds of movement for routes: walk (point), walk with
+  large, walk with small."): a new `DataCheck.Note`, kept in `DataLoad.Notes`, printed by `check`, shown by neither the
+  language server nor the bake. A unit's `Mobile.Kind` (was `Moves`) is its pair's place, baked again on every build and
+  load; a load across a body's edit re-derives it, and the save's format is unchanged (only `Messy.Game.Mobile`'s field,
+  never saved, and the schema's new section). Messy's data has no body yet: its values are the designer's. On today's
+  data the route tables' hash, every route and `run`'s report, at 1 and 4 threads, with 3 path workers and under JPSW,
+  through CI's `--move` and `--edit`, are master's; the checksum changes once, as for any new section, the save's table
+  of names holding `bodies`.
+  The kernel (`LOUM_ABI_VERSION` 34, behaviour only): decision 462's growth covers the tiles a kind can't cross and the
+  map's edge, terrain tiles as shapes, for a kind with a radius alone (a kind of radius 0 keeps master's tables to the
+  bit). A tile is `rough` when such a tile lies within one tile of it, two past half a tile's radius; on a rough tile a
+  leaf whose floored centre is nearer than the radius to one is closed (`lay_marks`, `mark_of_leaf`), a step between
+  leaves one of whose tiles is rough is dropped when its segment comes nearer than the radius to one (`mixed_steps`,
+  `terrain_cuts`), a rough tile is never `plain`, and `loum_mosaic_clear` tests the three by three round each tile it
+  sweeps and round its ends' (`terrain_near`), each by `nearer_than`, a segment against a closed square in whole numbers,
+  128 bits where a cross product squared is compared. Touching such a tile is allowed (a body of 0.5 fits a corridor a
+  tile wide, its centre on the middle line, as the plan's Q4 has it), where touching a shape stays a cut (decision
+  437). An edit that turns a tile crossed or not lays the rough flags again round it and rebuilds the storage tiles
+  they reach. Tested natively: `nearer_than` against doubles; a sub-tile 100 off water open at 100 and closed at 101, a
+  whole tile half a tile off the edge open at 500 and closed at 501; a line 300 off water clear at 300 and not 301, the
+  map's edge alike; a step past a water corner, 139 off it, none at 140 where its ends are open; routes on wooded maps
+  at 150, 400 and 650 each the cheapest of a reference graph that holds the same rule, every leg clear, and every leaf
+  closed where the reference's own test closes it and nowhere else; and edits of costs, objects and masks at radii up to
+  a tile each leaving a fresh build's tables and routes.
+  C# closes a cell by the radius as the kernel does (`MessyMap.Closed`, `MessyMapClosures.cs`): a whole tile or a cut
+  tile's open sub-tile, its floored centre within the radius of a placed shape (`Footprints.Near`, the kernel's point
+  test written again in whole numbers) or nearer than it to a tile the kind can't cross or past the edge; computed once
+  over the tiles a shape or such a tile can reach, and again round an edit's rectangle. `TileCost`, `CellCost` and the
+  nearest place (`Reachable`) read it; a wrap's corners don't (`GroundCost`), its arcs keeping the radius off the
+  ground's own corners. Tested at 2, 4, 5 and 8 a side and radii 0 to 500 against the routes' line test of one point at
+  every cell's centre. Under the Mosaic a kind with a radius asks the routes every line (`AsksLines`), objects or none,
+  so `Straight`, the pull, cuts, wraps, `Aside` and an order's point (`ComeTo`) keep the radius. An edit's moves
+  (decision 442) and a walk's goal (decision 440) take a body off a point the edit brought within its radius, on the
+  rectangle or a tile round it (`Room`), and a body walking whose way on an edit brought within it stands where it is and
+  asks again (`KeepClear`); a tolerant load moves it by `Reachable` as before (decisions 464 and 467), a body made larger
+  among the moved. The wraps take the walk's per-kind radius; past 0 an arc is held off every corner the game gives, the
+  chain's own and those beside its lines, measured where a line's box grown by the radius holds them (#186's review,
+  the `TODO(#172)` gone), and `MessyMap.Corners` gives the shapes' vertices within the radius of the triangle too; grid
+  corners outside it are left to the line test. JPSW refuses route kinds with a radius when the walk is made, naming
+  them. The view: F2 shows the selected unit's kind, its closed cells hatched and every shape grown by its radius; F3
+  the selected unit's kind's structure, named over the map's corner; a body's disc is the circle of its radius on the
+  ground. Tested (`BodyDataTests`, `BodyTests`, with the real data given goblins of 0.2 and orcs and trolls of 0.4):
+  the note, the refusals, the unknown body's warning and bake line; each unit's kind; on seeds 1 to 6 every line a body
+  walks, sampled every milli-tile, its radius off every closed tile, the edge and every shape, and every unit arriving; a
+  goblin threading a gap of 0.7 tile an orc goes round; orders onto points within a radius of water or a tree going
+  where the body has room; an edit's rock moving an orc 150 off it to its tile's centre and a goblin rerouted, every tick
+  the radius off; a goblin standing the tick an edit's rock comes within its radius of its way, asking again, then
+  arriving; a tolerant load across a large body of 0.5 moving an orc 450 off water; a save mid-walk continuing as never
+  saved; JPSW's refusal; a tick of bodies walking and one of orders allocating nothing (decision 49); and a dev check
+  building an edited mosaic anew for radii to 700. The smoke run checks a
+  goblin threading a gap an orc goes round once the data has two bodies, and skips it, saying so, until then; with the
+  bodies the tests give it, it passed under the Mosaic, and `--search jpsw` refuses the game, as decided.
+  Measured, the routes benchmark's map with one kind against two, the second a body (`bodies [woods] [radius]`, one run
+  each on a quiet machine): bare, the build 289 ms against 567, a whole route's median 405 to 414 µs for the point and
+  440 to 443 for a body of 0.2 or 0.4 (p95 710 to 737 against 758 to 760); wooded, 1,640 against 3,113 (0.4) and 3,377
+  (0.2), 6,412 to 6,627 µs against 8,026 (0.4) and 8,728 (0.2), p95 about 11,200 against 14,069 and 15,262: a body costs
+  its own tables, and its searches near what it can't cross the mixed steps' tests.
+  PR #198's review, the way out (the amendment above): a walker's points drift off the line it was tested on, 1.9
+  milli-tiles at most with whole tiles, 8.6 with sub-tiles of 200 and 15.2 of 125 (an exact simulation of `Leave` and
+  the mid-step rounding, 3,000 lines up to 12 tiles), so a step's end could lie inside the radius, every line from it
+  refused, and an order asked from it stood the body for good with its goal let go (2 of 16 seeds of the review's
+  probe). Past a radius of 0, a line that starts nearer than the radius to a tile the kind can't cross, a tile past the
+  map's edge or a shape's edge, off it, and moves no nearer to it is clear of that one, every other tested as before
+  (`leaves_square`, `square_cuts`, `moves_off` in `layout.cpp`; the distance to each is convex along a segment, so one
+  sign test at the start); a point's test, a leaf's closing and radius 0 are unchanged, and a kind's steps keep the same
+  rule, though none starts so near. Obstacle by obstacle, never their union: from inside the radius of one tile of a
+  wall, or of the map's edge, a line along it is cut by the next tile, which it didn't start near, and one along a
+  boulder's long side by its corner, the next edge's end; one straight away is clear, and decision 463's aside finds the
+  walker's cell's centre or a neighbouring one that way. The wrap's corner test (`TurnWraps.Leaves`) lets its first line
+  leave a corner the walker stands too near alike. A kind's radius past 0 goes into its tables' hash (`sides_hashed`),
+  as its lines keep it where its tables alone are a point's (a map of grass hashed alike at 0, 0.2 and 0.4 before); at 0
+  the hash is as it was. And a wrap is given the grid's corners just outside its turn's triangle within the radius
+  (`GridCorners.AddBeside`, each side row by row along its reach, none `Add` gives), as the shapes' vertices were, so
+  its arcs hold off them. Tested: the way out against doubles for squares and shapes, and in the line test, away, along,
+  toward, from the edge itself, and past another obstacle; the review's probe on 16 seeds, every body arriving, which
+  fails on seeds 1 and 2 with the way out taken off; an order on every tick of a walk hugging trees and an edit beside
+  it, both radii; a slanted gap just over twice the radius, gone round; a wall, the map's edge and a boulder's side,
+  obstacle by obstacle; the hash, which an all-grass map's three kinds share without the radius; the corners beside,
+  each once, those exactly at the radius on a cut tile's edges among them. Measured, the deepest a body stood inside its
+  radius in the probe: 0.76 milli-tiles (pinned at 16, past the simulated 15.2 at 8 a side). At radius 0 the checksums
+  of CI's runs are the branch's before, and the route tables' hash and every report master's. With decision 475's
+  amendment (#192): a tolerant load keeps a held way only where every kind's tables hash as the save's, which a radius
+  past 0 is in, so a reload that changes a body's radius alone pulls its walkers afresh (tested, and not so with the
+  radius taken out of the hash); where it keeps one, each held piece passes the walk's own line test (`Straight`), the
+  radius and the way out in it.
 - **A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
   decision 469's "a tolerant load's `Reroute` drops a cut"). Dropping it, with the way on it had asked, made a walker wait
   at its next waypoint after most hot reloads (`--watch`): with cuts, 11 to 24 of 48 arrivals came later than the run

@@ -68,18 +68,73 @@ public partial struct UnitEntry
     /// <summary>The unit's own traits, the named traits it includes, its needs among them (decision 277).</summary>
     public TraitBlock Traits;
 
-    // Decision 425: a unit moves by a kind of movement some terrain lists, or it could cross nothing.
+    // Decision 425: a unit moves by a kind of movement some terrain lists, or it could cross nothing. And decision
+    // 474, said once at the first unit: the route kinds the units use, at most what a map holds routes for.
     private static void Check(in UnitEntry unit, Id<UnitEntry> self, DataCheck check)
     {
+        if (ReferenceEquals(check.Data.Ids<UnitEntry>()[0], self))
+            CheckRouteKinds(check);
         if (!unit.Traits.TryGet<MobileData>(out var mobile))
             return;
         var moves = mobile.Moves ?? MessyTerrains.Walk;
-        if (MessyTerrains.KindIn(check.Data, moves) >= 0)
+        if (MessyTerrains.KindIn(check.Data, moves, mobile.Body is { } body ? check.Data.Key(body) : null) >= 0)
             return;
         var said = mobile.Moves is null ? ", as a `mobile` unit that doesn't say `moves`" : "";
         check.Error(
             nameof(Traits),
             $"`{check.Data.Key(self)}` moves by `{moves}`{said}, which no terrain lists in its `cost`: it could cross nothing. List `{moves}` in the `cost` of the terrains it crosses, or write another `moves`."
+        );
+    }
+
+    // Decision 474: each pair of a kind of movement and a body the units use is a set of the map's routes, reported to
+    // the designer, at most `Map.MaxKinds` of them.
+    private static void CheckRouteKinds(DataCheck check)
+    {
+        var terrains = MessyTerrains.Of(check.Data);
+        if (terrains.Kinds == 0)
+            return;
+        var names = new string[terrains.Kinds];
+        for (var kind = 0; kind < names.Length; kind++)
+            names[kind] = terrains.Body(kind) is null ? $"{terrains.Name(kind)} (point)" : terrains.Name(kind);
+        var listed = names.AsValueEnumerable().JoinToString(", ");
+        var count = names.Length == 1 ? "1 kind" : $"{names.Length} kinds";
+        check.Note($"{count} of movement for routes: {listed}.");
+        if (terrains.Kinds > Map.MaxKinds)
+        {
+            check.Error(
+                nameof(Traits),
+                $"The units move by {terrains.Kinds} pairs of a kind of movement and a body ({listed}): a map holds routes for at most {Map.MaxKinds}, each pair a set of them. Give the units of a `moves` fewer bodies."
+            );
+        }
+    }
+}
+
+/// <summary>
+/// A body (<c>bodies:</c>, decision 474), named by a unit's <c>mobile: { body: large }</c>: how much room the unit
+/// takes, a disc of <see cref="Radius"/> it keeps clear of every map object's shape and every tile it can't cross. Each
+/// pair of a kind of movement and a body the units use is one more set of the map's routes.
+/// </summary>
+[SectionData("bodies")]
+public partial struct BodyEntry
+{
+    /// <summary>The largest radius a body has, in milli-tiles: half a tile, so a unit still fits a corridor a tile wide.</summary>
+    internal const long MaxRadius = 500;
+
+    /// <summary>
+    /// The disc's radius, in tiles: 0 to 0.5, so the unit still fits a corridor one tile wide. A unit with this body
+    /// keeps its centre at least this far from every tile it can't cross and the map's edge, and further than this
+    /// from a map object's shape.
+    /// </summary>
+    [Tiles(Min = 0)]
+    public long Radius;
+
+    private static void Check(in BodyEntry body, Id<BodyEntry> self, DataCheck check)
+    {
+        if (body.Radius <= MaxRadius)
+            return;
+        check.Error(
+            nameof(Radius),
+            $"`{check.Data.Key(self)}`'s radius is {MessyTerrains.Tiles(body.Radius)} tiles: a body's is 0 to 0.5 tile, so a unit still fits a corridor one tile wide."
         );
     }
 }
@@ -106,7 +161,7 @@ public partial struct TerrainEntry
         foreach (var (moves, _) in terrain.Cost)
         {
             // Decision 425: a kind no unit moves by crosses nothing in the map's routes, and is likely a typing mistake.
-            if (!terrains.Used(terrains.Kind(moves)))
+            if (!terrains.Uses(moves))
             {
                 check.Warning(
                     nameof(Cost),
@@ -114,7 +169,8 @@ public partial struct TerrainEntry
                 );
             }
         }
-        // What's of the whole section is said once, at its first terrain.
+        // What's of the whole section is said once, at its first terrain. The route kinds the units' kinds of movement
+        // and bodies make are counted at the first unit (decision 474).
         if (!ReferenceEquals(check.Data.Ids<TerrainEntry>()[0], self))
             return;
         if (terrains.Count > MessyTerrains.MaxCount)
@@ -122,14 +178,6 @@ public partial struct TerrainEntry
             check.Error(
                 nameof(Cost),
                 $"`terrains:` has {terrains.Count} entries: a map tells at most {MessyTerrains.MaxCount} apart."
-            );
-        }
-        // Decision 429: the map's routes hold a hierarchy for each kind of movement the terrains list.
-        if (terrains.Moves.Count > Map.MaxKinds)
-        {
-            check.Error(
-                nameof(Cost),
-                $"`terrains:` lists {terrains.Moves.Count} kinds of movement in its costs ({string.Join(", ", terrains.Moves)}): a map holds routes for at most {Map.MaxKinds}."
             );
         }
         foreach (var (key, _) in MessyMap.Shares)
@@ -330,8 +378,9 @@ public partial struct MapSettings
 }
 
 /// <summary>
-/// A unit that walks (<c>mobile: { speed: 2.5, moves: walk }</c>, decisions 374, 411 and 425): it gets a
-/// <see cref="Position"/>, a <see cref="Walk"/>, and its speed and its kind of movement as a <see cref="Mobile"/>.
+/// A unit that walks (<c>mobile: { speed: 2.5, moves: walk, body: large }</c>, decisions 374, 411, 425 and 474): it
+/// gets a <see cref="Position"/>, a <see cref="Walk"/>, and its speed and its route kind, its kind of movement and its
+/// body, as a <see cref="Mobile"/>.
 /// </summary>
 [TraitData("mobile", On = [typeof(UnitEntry)], Sharing = Sharing.Never)]
 public partial struct MobileData
@@ -349,14 +398,22 @@ public partial struct MobileData
     /// </summary>
     public string? Moves;
 
+    /// <summary>
+    /// Its body (decision 474), one of <c>bodies:</c>: a disc it keeps clear of map objects and of the tiles it can't
+    /// cross. None, a point of radius 0. Each pair of a kind of movement and a body units use is a set of the map's
+    /// routes.
+    /// </summary>
+    public Id<BodyEntry>? Body;
+
     // It's nowhere until placed: its position and its walk are placed by Messy's start (Mapping), or by the walk's
     // first pass over a unit spawned in play (#108), its goal where it stands. Its kind of movement is one the
-    // terrains list, or `check` refused the data; were none to list it, its place is -1, a kind that crosses nothing
-    // and is never searched for.
+    // terrains list, or `check` refused the data; were none to list it, its route kind's place is -1, one that
+    // crosses nothing and is never searched for.
     private static void Bake(in MobileData mobile, TraitBake bake)
     {
-        var moves = MessyTerrains.KindIn(bake.Data, mobile.Moves ?? MessyTerrains.Walk);
-        bake.Set(new Mobile { Speed = (int)mobile.Speed, Moves = moves });
+        var body = mobile.Body is { } named ? bake.Data.Key(named) : null;
+        var kind = MessyTerrains.KindIn(bake.Data, mobile.Moves ?? MessyTerrains.Walk, body);
+        bake.Set(new Mobile { Speed = (int)mobile.Speed, Kind = kind });
         bake.Set(Position.Nowhere);
         bake.Set(new Walk());
     }

@@ -286,6 +286,47 @@ public sealed class MapGroundTests
         Assert.Empty(found);
         Assert.Equal((3L, 3L), (searches.Checked, searches.Edits));
     }
+
+    [Fact]
+    public void A_dev_check_builds_an_edited_mosaic_anew_for_kinds_with_a_radius()
+    {
+        // Decision 474: a kind's radius grows the tiles it can't cross and the map's edge too, so an edit of the costs
+        // reaches the leaves and steps round what it changed: water dug and filled again beside the trunks, for kinds of
+        // radius 0, a quarter tile, half a tile and more, every edit then what a fresh build gives.
+        const int Width = 12,
+            Height = 9;
+        var costs = new byte[Width * Height * 4];
+        Array.Fill(costs, (byte)1);
+        var ground = new MapGround(SubTiles, [Trunk], [0, 250, 500, 700]);
+        MapPoint[] trunks = [new(5_300, 4_500), new(5_700, 4_500), new(6_200, 3_100)];
+        var (masks, objects) = Stand(Width, Height, trunks);
+        using var map = new Mosaic(Width, Height, 4, costs, 1, ground, masks, objects);
+        using var searches = new PathSearches(0);
+        var found = new List<MapEditMismatch>();
+        searches.CheckEdits();
+        var tick = 0;
+        foreach (var (x, y, cost) in new[] { (4, 4, 0), (6, 3, 0), (0, 0, 0), (4, 4, 2), (6, 3, 1), (0, 0, 1) })
+        {
+            var rectangle = new byte[4];
+            Array.Fill(rectangle, (byte)cost);
+            var tile = (y * Width) + x;
+            searches.Edit(
+                map,
+                x,
+                y,
+                1,
+                1,
+                rectangle,
+                masks.AsSpan(tile, 1),
+                [.. objects.AsValueEnumerable().Where(o => o.At.X / 1_000 == x && o.At.Y / 1_000 == y)]
+            );
+            searches.Deliver(new Tick(++tick));
+        }
+        searches.TakeMismatches(found, wait: true);
+
+        Assert.Empty(found);
+        Assert.Equal((6L, 6L), (searches.Checked, searches.Edits));
+    }
 #endif
 
     // A system whose map stands as `MapGroundTests` places it.

@@ -13,9 +13,10 @@ public interface IObstacleCorners
     /// <paramref name="after"/>, a unit of the game walking from the first through the second on to the third: each
     /// point, in milli-tiles, where an obstacle's outline bends outward (a corner of a cell it can't cross, or crosses
     /// dearer than where it walks, whose other cells round the point are free, and a vertex of a map object's shape),
-    /// in an order that is the same on every run. A corner outside the triangle is ignored, so a superset will do, but
-    /// every corner given counts toward <see cref="TurnWraps.MostCorners"/>.
-    /// Read until the next call.
+    /// in an order that is the same on every run. The chain is wrapped round those in or on the triangle alone; past
+    /// radius 0 every corner given, in it or beside it, is held the radius off the wrap's lines (decision 474), so a
+    /// game gives those near the triangle too where it can. Every corner given counts toward
+    /// <see cref="TurnWraps.MostCorners"/>. Read until the next call.
     /// </summary>
     ReadOnlySpan<MapPoint> Corners(MapPoint walker, MapPoint turn, MapPoint after);
 }
@@ -183,9 +184,11 @@ public static class TurnWraps
             sharp = into + onto;
         }
         chain = chain[..count];
-        return radius == 0
-            ? Sharp(ref line, chain, from, after, side, sharp, points)
-            : Rounded(ref line, chain, from, after, side, radius, pace, sharp, points);
+        if (radius == 0)
+            return Sharp(ref line, chain, from, after, side, sharp, points);
+        // Decision 474: past radius 0 the arcs keep the radius off every corner given, the chain's own and those beside
+        // its lines, in the triangle or just past it (#186's review).
+        return Rounded(ref line, chain, from, after, side, radius, pace, sharp, found, points);
     }
 
     // The taut chain round `corners`, those `inside` marks in the triangle with the turn (a bit each), from `from` to
@@ -313,6 +316,7 @@ public static class TurnWraps
         int radius,
         int pace,
         long sharp,
+        ReadOnlySpan<MapPoint> found,
         Span<MapPoint> points
     )
         where TLine : struct, ILineCost
@@ -329,15 +333,15 @@ public static class TurnWraps
         {
             if (!Arcs(chain, from, after, side, arc, pace, way, starts))
                 return 0;
-            var near = Nearest(chain, from, after, way, starts, radius);
-            if (near >= (long)radius * radius)
+            var nearest = Nearest(from, after, way[..starts[chain.Length]], found, radius);
+            if (nearest >= (long)radius * radius)
             {
                 high = arc;
                 break;
             }
             low = arc;
-            // A chord comes `√near` from its corner: the arc grown by `radius / √near`, at least a milli-tile more.
-            var reach = Math.Max(1, Root(near));
+            // A chord comes `√nearest` from a corner: the arc grown by `radius / √nearest`, at least a milli-tile more.
+            var reach = Math.Max(1, Root(nearest));
             arc = Math.Max(arc + 1, (arc * radius + reach - 1) / reach);
             if (arc > MostRadius * 2L)
                 return 0;
@@ -349,7 +353,7 @@ public static class TurnWraps
             var middle = low + ((high - low) / 2);
             if (
                 Arcs(chain, from, after, side, middle, pace, way, starts)
-                && Nearest(chain, from, after, way, starts, radius) >= (long)radius * radius
+                && Nearest(from, after, way[..starts[chain.Length]], found, radius) >= (long)radius * radius
             )
             {
                 high = middle;
@@ -559,38 +563,79 @@ public static class TurnWraps
         return count;
     }
 
-    // The least squared distance, in milli-tiles, from a corner of `chain` to a line of the wrap beside it: the line in
-    // and each piece of its arc, and the line out, the line between two corners' arcs counted for both. A wrap whose
-    // every line keeps `radius` off its corners has this at least `radius`².
-    // TODO(#172): the chain's own corners alone. An obstacle corner off the chain, inside the line in from the walker
-    // or out to the turn after (they bound the triangle, its corners all within the chain's side), can still come
-    // within the radius of such a line where the chain doesn't pass it. Moot at radius 0, Messy's until units have a
-    // radius; then every corner of the triangle near a line is to be held off it too, the routes' own radius growing
-    // the shapes (decision 462).
+    // The least squared distance, in milli-tiles, from a corner of `found` to a line of the wrap, from `from` through
+    // `way` to `after`, up to `radius` squared: the chain's own corners and those beside its lines, in the triangle or
+    // just past it (decision 474, #186's review), so an arc is grown off a corner a line passes as well as off its own.
+    // A wrap whose every line keeps `radius` off them has this `radius`²; the game's line test holds the lines off
+    // whatever it gave none of, a wrap refused where one comes nearer. Only corners in a line's box grown by the radius
+    // are measured, and only those in the whole wrap's box looked at more. The first line leaves a corner `from` is
+    // already nearer than the radius to, off it, where it moves no nearer to it (`Leaves`, decision 474's way out, as
+    // the game's line test has it): that corner isn't measured on it.
     private static long Nearest(
-        ReadOnlySpan<MapPoint> chain,
         MapPoint from,
         MapPoint after,
         ReadOnlySpan<MapPoint> way,
-        ReadOnlySpan<int> starts,
+        ReadOnlySpan<MapPoint> found,
         int radius
     )
     {
-        var nearest = long.MaxValue;
-        for (var i = 0; i < chain.Length; i++)
+        var enough = (long)radius * radius;
+        long left = Math.Min(from.X, after.X),
+            top = Math.Min(from.Y, after.Y),
+            right = Math.Max(from.X, after.X),
+            bottom = Math.Max(from.Y, after.Y);
+        foreach (var point in way)
         {
-            var corner = chain[i];
-            var before = i == 0 ? from : way[starts[i] - 1];
-            var beyond = i == chain.Length - 1 ? after : way[starts[i + 1]];
-            var at = before;
-            for (var p = starts[i]; p <= starts[i + 1]; p++)
+            (left, top) = (Math.Min(left, point.X), Math.Min(top, point.Y));
+            (right, bottom) = (Math.Max(right, point.X), Math.Max(bottom, point.Y));
+        }
+        var nearest = enough;
+        foreach (var corner in found)
+        {
+            if (
+                corner.X < left - radius
+                || corner.X > right + radius
+                || corner.Y < top - radius
+                || corner.Y > bottom + radius
+            )
             {
-                var to = p == starts[i + 1] ? beyond : way[p];
-                nearest = Math.Min(nearest, ToSegment(corner, at, to, (long)radius * radius));
+                continue;
+            }
+            var at = from;
+            for (var p = 0; p <= way.Length; p++)
+            {
+                var to = p == way.Length ? after : way[p];
+                if (
+                    corner.X >= Math.Min(at.X, to.X) - radius
+                    && corner.X <= Math.Max(at.X, to.X) + radius
+                    && corner.Y >= Math.Min(at.Y, to.Y) - radius
+                    && corner.Y <= Math.Max(at.Y, to.Y) + radius
+                    && !(p == 0 && Leaves(corner, at, to, enough))
+                )
+                {
+                    nearest = Math.Min(nearest, ToSegment(corner, at, to, enough));
+                }
                 at = to;
             }
         }
         return nearest;
+    }
+
+    /// <summary>
+    /// Decision 474's way out (PR #198's review): true when the line from <paramref name="from"/> to
+    /// <paramref name="to"/>, apart, starts off <paramref name="corner"/> but within √<paramref name="enough"/> of it,
+    /// and moves no nearer to it: (from − corner) · (to − from) ≥ 0, the distance to a point being convex along a line.
+    /// A walker's points are rounded off the lines it walks, a few milli-tiles inside its radius at most, and a line out
+    /// of one is let leave what it stands too near, as the game's line test lets it.
+    /// </summary>
+    internal static bool Leaves(MapPoint corner, MapPoint from, MapPoint to, long enough)
+    {
+        long offX = (long)from.X - corner.X,
+            offY = (long)from.Y - corner.Y;
+        var square = (offX * offX) + (offY * offY);
+        if (from == to || square == 0 || square >= enough)
+            return false;
+        return (offX * ((long)to.X - from.X)) + (offY * ((long)to.Y - from.Y)) >= 0;
     }
 
     // The squared distance from `point` to the segment from `a` to `b`, in milli-tiles, as a whole number no more than

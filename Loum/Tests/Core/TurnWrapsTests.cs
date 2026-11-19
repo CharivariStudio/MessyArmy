@@ -294,6 +294,131 @@ public sealed class TurnWrapsTests
     }
 
     [Fact]
+    public void At_a_radius_a_corner_just_outside_the_turns_triangle_is_held_off_the_wraps_lines_too()
+    {
+        // #186's review: the second case at a quarter tile, and a post just outside the turn's triangle, two milli-tiles
+        // past its side from the walker to the turn, where the bare wrap's line in from the walker comes nearest it,
+        // within the radius. With its corners given, held off every line as the chain's own are (decision 474), the wrap
+        // keeps the radius off them, or is none; the plane's line test, which knows no radius, can't catch it.
+        const int Radius = 250;
+        var block = Tile(1, 1);
+        MapPoint from = new(1_500, 500),
+            turn = new(500, 500),
+            after = new(500, 2_500);
+        var bare = Wrap(Walls(block), from, turn, after, Radius, pace: 1);
+        Assert.NotEmpty(bare);
+        // The point just above the triangle's top side, y = 500, that the bare wrap comes nearest.
+        var spot = ValueEnumerable
+            .Range(0, 81)
+            .Select(static i => new MapPoint(600 + (i * 10), 498))
+            .OrderBy(point => Nearest([point], from, bare))
+            .First();
+        Assert.True(Nearest([spot], from, bare) < Radius, $"The bare wrap stays {Radius} off {spot}: no test.");
+        var post = new Box(spot.X, spot.Y - 2, spot.X + 2, spot.Y);
+        MapPoint[] corners =
+        [
+            new(post.Left, post.Top),
+            new(post.Right, post.Top),
+            new(post.Left, post.Bottom),
+            new(post.Right, post.Bottom),
+        ];
+
+        var held = Wrap(Walls(block, post), from, turn, after, Radius, pace: 1);
+
+        Assert.True(
+            held.Length == 0 || Nearest(corners, from, held) >= Radius - Rounding,
+            $"The wrap comes {Nearest(corners, from, held):F1} from the post."
+        );
+    }
+
+    [Fact]
+    public void At_a_radius_every_wrap_keeps_its_radius_off_every_corner_it_was_given()
+    {
+        // Decision 474: turns round a block among posts, in its turn's triangle or beside it, at radii up to a tile:
+        // every line of every wrap given keeps the radius off every corner the plane gave, the chain's own and the rest;
+        // but the first, from a walker standing nearer than the radius to a post's corner, moves no nearer to it (the
+        // way out, PR #198's review), which some of these turns start beside.
+        var random = new Random(474);
+        var block = new Box(10_000, 10_000, 12_000, 12_000);
+        var made = 0;
+        var left = 0;
+        for (var trial = 0; trial < 1_500; trial++)
+        {
+            var posts = new Box[3];
+            for (var i = 0; i < posts.Length; i++)
+            {
+                var (x, y) = (random.Next(6_000, 13_000), random.Next(6_000, 13_000));
+                posts[i] = new Box(x, y, x + random.Next(10, 300), y + random.Next(10, 300));
+            }
+            Box[] walls = [block, .. posts];
+            var plane = Walls(walls);
+            var radius = random.Next(1, 1_000);
+            var from = new MapPoint(random.Next(10_000, 20_000), random.Next(0, 10_000));
+            var turn = new MapPoint(random.Next(0, 10_000), random.Next(0, 10_000));
+            var after = new MapPoint(random.Next(0, 10_000), random.Next(10_000, 20_000));
+            if (!plane.Line(from, turn, out _) || !plane.Line(turn, after, out _))
+                continue;
+            var wrap = Wrap(plane, from, turn, after, radius, pace: 1);
+            if (wrap.Length == 0)
+                continue;
+            made++;
+            var corners = plane.Corners(from, turn, after).ToArray();
+            Assert.True(
+                Nearest(corners, from, wrap, radius) >= radius - Rounding,
+                $"A wrap of radius {radius} comes {Nearest(corners, from, wrap, radius):F1} from a corner."
+            );
+            left += Array.Exists(corners, c => Distance(from, c) < radius) ? 1 : 0;
+        }
+        Assert.True(made > 300, $"Only {made} turns wrapped.");
+        Assert.True(left > 0, "No wrap started nearer a corner than its radius.");
+    }
+
+    [Theory]
+    [InlineData(300, 250, 0, 750, true)] // straight away from the corner
+    [InlineData(300, 250, 1_000, 250, true)] // along it, the corner its nearest point all the way
+    [InlineData(300, 250, 100, 100, false)] // toward it
+    [InlineData(300, 300, 0, 800, false)] // from the radius exactly: nothing to leave
+    [InlineData(300, 0, 0, 500, false)] // from the corner itself
+    [InlineData(0, 250, 0, 750, false)] // at a radius of 0
+    public void A_first_line_leaves_a_corner_it_starts_too_near(int radius, int fromY, int toX, int toY, bool leaves)
+    {
+        // Decision 474's way out, as the routes' line test has it: from `fromY` milli-tiles under a corner at (0, 0).
+        MapPoint corner = new(0, 0),
+            from = new(0, fromY),
+            to = new(toX, toY);
+        Assert.Equal(leaves, TurnWraps.Leaves(corner, from, to, (long)radius * radius));
+        Assert.False(TurnWraps.Leaves(corner, from, from, (long)radius * radius)); // a point leaves nothing
+    }
+
+    // The least distance from one of `corners` to a line of the wrap from `from` through `wrap`, in milli-tiles. Past a
+    // radius of 0, a corner `from` is nearer than the radius to counts on the first line as how much nearer the line
+    // comes to it than `from` is, taken off the radius: 0 nearer, the radius.
+    private static double Nearest(MapPoint[] corners, MapPoint from, MapPoint[] wrap, int radius = 0)
+    {
+        var nearest = double.MaxValue;
+        var at = from;
+        foreach (var point in wrap)
+        {
+            foreach (var corner in corners)
+            {
+                var line = FromSegment(corner, at, point);
+                var start = Distance(at, corner);
+                nearest =
+                    at == from && start > 0 && start < radius
+                        ? Math.Min(nearest, radius - (start - line))
+                        : Math.Min(nearest, line);
+            }
+            at = point;
+        }
+        return nearest;
+    }
+
+    private static double Distance(MapPoint a, MapPoint b) => Math.Sqrt(Squared(a, b));
+
+    private static double Squared(MapPoint a, MapPoint b) =>
+        (((double)a.X - b.X) * ((double)a.X - b.X)) + (((double)a.Y - b.Y) * ((double)a.Y - b.Y));
+
+    [Fact]
     public void Given_the_sharp_legs_effort_a_wrap_asks_neither_leg_and_keeps_to_that_effort()
     {
         // The second case's turn, its legs priced as the walk priced them pulling: the wrap asks only its own lines, the

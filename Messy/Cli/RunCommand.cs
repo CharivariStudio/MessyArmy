@@ -1220,13 +1220,14 @@ internal static class RunCommand
                 {
                     int x = positions[i].X / MessyMap.TileSize,
                         y = positions[i].Y / MessyMap.TileSize;
+                    // A tile round the rectangle too: a body there can be left within its radius of it (decision 474).
                     var inside =
                         positions[i].X >= 0
                         && positions[i].Y >= 0
-                        && x >= edit.X
-                        && y >= edit.Y
-                        && x - edit.X < edit.Width
-                        && y - edit.Y < edit.Height;
+                        && x >= edit.X - 1
+                        && y >= edit.Y - 1
+                        && x - edit.X < edit.Width + 1
+                        && y - edit.Y < edit.Height + 1;
                     if (inside)
                         _onEdit[ids[i]] = positions[i];
                 }
@@ -1299,7 +1300,7 @@ internal static class RunCommand
                     }
                     var moved = false;
                     if (edited && _onEdit.TryGetValue(ids[i], out var stood))
-                        moved = MovedOff(ids[i], stood, at, mobiles[i].Moves);
+                        moved = MovedOff(ids[i], stood, at, mobiles[i].Kind);
                     // A unit moved off says no more of a way cut: it asks its way on from where it was put.
                     if (
                         _walking.TryGetValue(ids[i], out var before)
@@ -1307,7 +1308,7 @@ internal static class RunCommand
                         && (!moved || at == walk.Goal)
                     )
                     {
-                        Said(ids[i], at, walk, mobiles[i].Moves, before);
+                        Said(ids[i], at, walk, mobiles[i].Kind, before);
                     }
                     if (walking)
                         _walking[ids[i]] = (walk.Goal, walk.Next, walk.CutsLeft > 0 ? walk.Cut1 : walk.Next, walk.Due);
@@ -1341,7 +1342,7 @@ internal static class RunCommand
             SimId unit,
             Position at,
             in Walk walk,
-            int moves,
+            int kind,
             (Position Goal, Position Next, Position Then, long Due) before
         )
         {
@@ -1353,29 +1354,35 @@ internal static class RunCommand
             if (walk.Goal != before.Goal || walk.Next != at || walk.Left != 0 || walk.Due == 0)
                 return;
             var cut =
-                before.Next != at ? !_map.Open(moves, at, before.Next)
-                : before.Then != at ? !_map.Open(moves, at, before.Then)
+                before.Next != at ? !_map.Open(kind, at, before.Next)
+                : before.Then != at ? !_map.Open(kind, at, before.Then)
                 : before.Due != 0 && walk.Due > before.Due;
             if (cut)
                 Say(unit, $"rerouted at {Tiles(at)}: its way to {Tiles(walk.Goal)} is cut");
         }
 
-        // What became of a unit that stood on a tile of the edit's rectangle, at `stood`, when it was sent: moved
-        // off it when the edit closed it to its kind, said with where it went; or still on it, its kind crossing no
-        // tile of the map any more, which the walk's own rule says (MessyMap.Reachable, decision 442). True when it
-        // was moved.
-        private bool MovedOff(SimId unit, Position stood, Position at, int moves)
+        // What became of a unit that stood on a tile of the edit's rectangle, or one round it, at `stood`, when it was
+        // sent: moved off it when the edit closed it to its kind, or left its body no room there (decision 474), said
+        // with where it went; or still on it, its kind crossing no tile of the map any more, which the walk's own rule
+        // says (MessyMap.Reachable, decision 442). True when it was moved.
+        private bool MovedOff(SimId unit, Position stood, Position at, int kind)
         {
-            if (_map.Cost(moves, stood) != 0)
+            var room = _map.Terrains.Radius(kind) == 0 || _map.LineClear(kind, stood, stood);
+            if (_map.Cost(kind, stood) != 0 && room)
                 return false; // still a place it crosses, its sub-tile's under the Mosaic: the edit left it there
-            if (at == stood && _map.Reachable(moves, stood) is null)
+            if (at == stood && _map.Reachable(kind, stood) is null)
             {
                 Say(unit, $"stays at {Tiles(at)}, a tile it can no longer cross: its kind crosses none of the map");
                 return false;
             }
             if (at == stood)
                 return false; // on a closed tile before the edit already, which the walk doesn't look at
-            Say(unit, $"moved from {Tiles(stood)} to {Tiles(at)}, its tile closed by the edit");
+            Say(
+                unit,
+                _map.Cost(kind, stood) == 0
+                    ? $"moved from {Tiles(stood)} to {Tiles(at)}, its tile closed by the edit"
+                    : $"moved from {Tiles(stood)} to {Tiles(at)}, the edit leaving its body no room there"
+            );
             return true;
         }
 

@@ -117,16 +117,46 @@ struct Against {
     return Against{.near = near, .passes = between && (stroke.run_down > 0 ? cross < 0 : cross > 0)};
 }
 
+// Decision 474's way out against one edge: true when `point`, off the edge from `vertex`, moves along `run` no nearer
+// to it. The distance to an edge is convex along a line, so its sign at the start says it for the whole segment: its
+// nearest point of the edge `q`, (point − q) · run ≥ 0. Within the edge, `point − q` is `cross / length` times the
+// normal (run_down, −run_across), so the sign is the cross product's times the turn's (the normal · run).
+[[nodiscard]] auto moves_off(const Shapes::Stroke& stroke, Half vertex, Half point, Half run) noexcept -> bool {
+    const std::int64_t from_across = point.across - vertex.across;
+    const std::int64_t from_down = point.down - vertex.down;
+    const std::int64_t length = (stroke.run_across * stroke.run_across) + (stroke.run_down * stroke.run_down);
+    const std::int64_t dot = (from_across * stroke.run_across) + (from_down * stroke.run_down);
+    if (dot > 0 && dot < length) {
+        const std::int64_t cross = (from_across * stroke.run_down) - (from_down * stroke.run_across);
+        const std::int64_t turn = (stroke.run_down * run.across) - (stroke.run_across * run.down);
+        return cross != 0 && (turn == 0 || (cross > 0) == (turn > 0));
+    }
+    const Half off = dot <= 0 ? Half{.across = from_across, .down = from_down}
+                              : Half{.across = from_across - stroke.run_across, .down = from_down - stroke.run_down};
+    if (off.across == 0 && off.down == 0) { return false; }   // on its end: touching the shape
+    return (off.across * run.across) + (off.down * run.down) >= 0;
+}
+
+// True when `point` lies within the radius (`square`, squared) of the segment from `start` (`run` from it, `length`
+// its square) between its ends.
+[[nodiscard]] auto near_between(Half point, Half start, Half run, std::int64_t length, std::int64_t square) noexcept
+    -> bool {
+    const std::int64_t from_across = point.across - start.across;
+    const std::int64_t from_down = point.down - start.down;
+    const std::int64_t dot = (from_across * run.across) + (from_down * run.down);
+    const std::int64_t cross = (from_across * run.down) - (from_down * run.across);
+    return dot > 0 && dot < length && within(cross, square, length);
+}
+
 // True when the edge from `vertex` crosses the segment from `start` to `end` (`run` from one to the other, `length`
 // its square), or the vertex is within the radius of the segment between its ends.
 [[nodiscard]] auto crosses(const Shapes::Stroke& stroke, Half vertex, Half start, Half end, Half run,
                            std::int64_t length, std::int64_t square) noexcept -> bool {
+    if (near_between(vertex, start, run, length, square)) { return true; }
+    if (length == 0) { return false; }
     const std::int64_t from_across = vertex.across - start.across;   // the vertex from the segment's start
     const std::int64_t from_down = vertex.down - start.down;
-    const std::int64_t dot = (from_across * run.across) + (from_down * run.down);
     const std::int64_t cross = (from_across * run.down) - (from_down * run.across);
-    if (dot > 0 && dot < length && within(cross, square, length)) { return true; }
-    if (length == 0) { return false; }
     // The edge: its other end's side of the segment, and the segment's ends' sides of the edge.
     const std::int64_t other = cross + ((stroke.run_across * run.down) - (stroke.run_down * run.across));
     const std::int64_t start_side = (stroke.run_down * from_across) - (stroke.run_across * from_down);
@@ -229,6 +259,66 @@ auto read_shapes(std::span<const std::int32_t> stream, std::int32_t kinds, Shape
     shapes.kind_firsts.push_back(static_cast<std::uint32_t>(shapes.boxes.size()));
     shapes.shape_firsts.push_back(static_cast<std::uint32_t>(shapes.strokes.size()));
     return numbers.done();
+}
+
+// A segment and a square, both convex: apart, they're nearest at an end of the segment or at a corner of the square.
+// So the segment is nearer than the radius when it meets the square, an end is nearer to it, or a corner is nearer
+// to the segment between its ends. Every coordinate is under 2^27 half milli-tiles (a map's side and a tile past it),
+// so a squared distance, a dot or a cross product fits 64 bits, and a cross product squared against the radius
+// squared times a length is compared in 128.
+auto nearer_than(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool {
+    if (radius <= 0) { return false; }
+    const std::int64_t reach = 2 * radius;   // half milli-tiles
+    const std::int64_t square = reach * reach;
+    // A point's squared distance to the square, 0 on it.
+    const auto from_point = [&](Half point) noexcept -> std::int64_t {
+        const std::int64_t across = std::max({low.across - point.across, std::int64_t{0}, point.across - high.across});
+        const std::int64_t down = std::max({low.down - point.down, std::int64_t{0}, point.down - high.down});
+        return (across * across) + (down * down);
+    };
+    if (from_point(start) < square || from_point(end) < square) { return true; }
+    const Half run{.across = end.across - start.across, .down = end.down - start.down};
+    const std::int64_t length = (run.across * run.across) + (run.down * run.down);
+    if (length == 0) { return false; }
+    const std::array<Half, 4> corners = {
+        Half{.across = low.across, .down = low.down}, Half{.across = high.across, .down = low.down},
+        Half{.across = high.across, .down = high.down}, Half{.across = low.across, .down = high.down}};
+    // Its ends both off the square: it meets it when their boxes meet and its line has corners on both sides, or on it.
+    const bool boxes_meet = std::max(start.across, end.across) >= low.across &&
+                            std::min(start.across, end.across) <= high.across &&
+                            std::max(start.down, end.down) >= low.down && std::min(start.down, end.down) <= high.down;
+    bool left = false;
+    bool right = false;
+    for (const Half corner : corners) {
+        const std::int64_t from_across = corner.across - start.across;
+        const std::int64_t from_down = corner.down - start.down;
+        const std::int64_t cross = (from_across * run.down) - (from_down * run.across);
+        left = left || cross <= 0;
+        right = right || cross >= 0;
+        const std::int64_t dot = (from_across * run.across) + (from_down * run.down);
+        if (dot <= 0 || dot >= length) { continue; }   // nearest an end, which was asked above
+        const std::uint64_t size = magnitude(cross);
+        if (!no_more(multiply(static_cast<std::uint64_t>(square), static_cast<std::uint64_t>(length)),
+                     multiply(size, size))) {
+            return true;   // cross² < square × length: nearer than the radius
+        }
+    }
+    return boxes_meet && left && right;
+}
+
+auto leaves_square(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool {
+    if (radius <= 0 || (start.across == end.across && start.down == end.down)) { return false; }
+    const Half off{.across = start.across - std::clamp(start.across, low.across, high.across),
+                   .down = start.down - std::clamp(start.down, low.down, high.down)};
+    const std::int64_t square = (off.across * off.across) + (off.down * off.down);
+    const std::int64_t reach = 2 * radius;   // half milli-tiles
+    if (square == 0 || square >= reach * reach) { return false; }
+    // Both of `off` under the radius: the dot product fits 64 bits.
+    return (off.across * (end.across - start.across)) + (off.down * (end.down - start.down)) >= 0;
+}
+
+auto square_cuts(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool {
+    return nearer_than(start, end, low, high, radius) && !leaves_square(start, end, low, high, radius);
 }
 
 Layout::Layout(std::int32_t width, std::int32_t height, std::int64_t box_side)
@@ -488,22 +578,28 @@ auto Layout::marked(Square square, std::int64_t radius) const noexcept -> bool {
 // edge's squared length times the radius squared against a cross product squared), a vertex within it of the
 // segment, or an edge crossed (two segments that don't cross are nearest at an end of one). Past them the segment
 // meets no edge, so it lies all inside the shape or all outside, as its start does: the even-odd rule, the edges a
-// ray from the start toward greater x crosses.
+// ray from the start toward greater x crosses. Past a radius of 0, a segment that starts within the radius of an
+// edge, off it, and moves no nearer to it (`moves_off`) is clear of that edge, never crossing it (decision 474's way
+// out); every other edge is tested whole, both its ends, as one passed over no longer tests its far end for it.
 auto Layout::shape_meets(std::size_t shape, Half origin, Half start, Half end, std::int64_t radius) const noexcept
     -> bool {
     if (shape + 1 >= shapes_.shape_firsts.size()) { return false; }
     const std::int64_t square = (2 * radius) * (2 * radius);
     const Half run{.across = end.across - start.across, .down = end.down - start.down};
     const std::int64_t length = (run.across * run.across) + (run.down * run.down);
+    const bool leaving = radius > 0 && length > 0;   // a line, which decision 474's way out may let leave an edge
     bool odd = false;
     for (std::size_t i = shapes_.shape_firsts[shape]; i < shapes_.shape_firsts[shape + 1] && i < shapes_.strokes.size();
          ++i) {
         const Shapes::Stroke& stroke = shapes_.strokes[i];
         const Half vertex{.across = origin.across + stroke.across, .down = origin.down + stroke.down};
         const Against from_start = against(stroke, vertex, start, square);
-        if (from_start.near || against(stroke, vertex, end, square).near) { return true; }
         odd = odd != from_start.passes;
+        if (leaving && from_start.near && moves_off(stroke, vertex, start, run)) { continue; }
+        if (from_start.near || against(stroke, vertex, end, square).near) { return true; }
         if (crosses(stroke, vertex, start, end, run, length, square)) { return true; }
+        const Half far{.across = vertex.across + stroke.run_across, .down = vertex.down + stroke.run_down};
+        if (leaving && near_between(far, start, run, length, square)) { return true; }
     }
     return odd;
 }

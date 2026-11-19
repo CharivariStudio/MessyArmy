@@ -16,7 +16,9 @@
  * `sub_tiles` by `sub_tiles` sub-tiles, those the footprint blocks holes no route crosses. A tile is cut so where its
  * mask has a bit or a shape covers its centre (decision 465); and a leaf, whole or not, whose centre, floored to the
  * milli-tile, lies within a kind's radius of a shape is closed to that kind (decision 462), so no open leaf's centre is
- * inside a grown shape.
+ * inside a grown shape. A tile a kind can't cross, and the map's edge, are grown by its radius too (decision 474): a
+ * leaf whose centre is nearer than the radius to one is closed, touching allowed, so a kind of radius half a tile
+ * still crosses a corridor one tile wide.
  * Where a leaf is named,
  * loum_mosaic_portals only, it's by
  *   leaf = tile * LOUM_MOSAIC_LEAVES_PER_TILE + sub
@@ -30,7 +32,8 @@
  * added, times LOUM_PATH_DIAGONAL; between leaves of other sides the segment from centre to centre is priced by its
  * octile length, each leaf's part at its own cost, a diagonal's with the two leaves beside the corner as between
  * tiles, rounded up (decision 458). A step whose segment touches a map object's shape, grown by the kind's radius, is
- * none (decision 454), the segment tested between the two centres floored to the milli-tile, as a walker stands on
+ * none (decision 454), and so is one that comes nearer than the radius to a tile the kind can't cross or the map's
+ * edge (decision 474), the segment tested between the two centres floored to the milli-tile, as a walker stands on
  * them (decision 461): so each leg of a route, a run of steps one way between its turns, is as clear as its steps.
  * The kernel holds the objects' shapes, by kind, and where each stands. Whole numbers only,
  * every tie broken by position (decision 430): the same map gives the same tables, the same hash and the same
@@ -90,13 +93,14 @@ typedef uint64_t loum_mosaic;
  * odd number of its rings or on one of their edges, and a kind's shapes are joined, as Loum.Values' Shapes.Covering
  * holds them (decision 439). `objects`, `objects_length` of them, three a placed object: its point, x then y in
  * milli-tiles, on the map, and its kind's place among the `object_kinds`. `radii`, `kinds` of them, are what each
- * kind of movement grows the shapes by, 0 to LOUM_MOSAIC_MAX_RADIUS milli-tiles (decision 429's hook, 0 while units
- * have none). A pointer may be null where its length is 0. The masks are the caller's to make from the shapes
+ * kind of movement grows the shapes by, 0 to LOUM_MOSAIC_MAX_RADIUS milli-tiles (decision 429's hook, a unit's body's
+ * radius, decision 474), and with them the tiles the kind can't cross and the map's edge, which a body may touch but
+ * never come nearer to. A pointer may be null where its length is 0. The masks are the caller's to make from the shapes
  * (Loum.Values' Footprints.Of), and the kernel holds a sub-tile a hole by its mask. Two things a mask can't say it
  * works out from the shapes itself, at every edit too: a tile whose centre a shape covers, touching counting, is cut,
  * its mask 0 where no sub-tile's centre is covered, every sub-tile then open (decision 465, at 2, 4 and 8 a side); and
- * a leaf whose centre, floored to the milli-tile, lies within a kind's radius of a shape is closed to that kind
- * (decision 462).
+ * a leaf whose centre, floored to the milli-tile, lies within a kind's radius of a shape, or nearer than it to a tile
+ * the kind can't cross or the map's edge, is closed to that kind (decisions 462 and 474).
  *
  * Everything is copied, and every kind's tables are built here, once. `searches` (1 to LOUM_MOSAIC_MAX_SEARCHES) is
  * how many searches of it run at once (decision 415): each writes a state of its own, sized here to the most leaves
@@ -119,8 +123,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_free(loum_mosaic mosaic);
  * point lies in the rectangle are `objects`, `objects_length` of them, three each as loum_mosaic_new takes them, each
  * of them in the rectangle, those there before gone (decision 457). The rectangle covers every tile whose mask
  * changes: the caller's to see to, the masks being its own. Every kind's tables are rebuilt inside the call: the
- * storage tiles a cost or a leaf changes in or a shape reaches, those round them whose portals stood on theirs, and
- * what's above the pieces whole. They are then what loum_mosaic_new builds from the edited map, to the bit: the same
+ * storage tiles a cost or a leaf changes in or a shape reaches, for a kind with a radius those a tile or two round a
+ * tile it now crosses or no longer does (decision 474), those round them whose portals stood on theirs, and what's
+ * above the pieces whole. They are then what loum_mosaic_new builds from the edited map, to the bit: the same
  * hash, the same routes (decision 430). Costs, masks and objects the map has already rebuild nothing.
  *
  * An edit waits for every search of the mosaic running to end, and none starts until it has: a search asked before
@@ -202,8 +207,16 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_reaches(loum_mosaic mosaic, int3
 /* Whether a unit of kind `kind` walks the straight line from (`from_x`, `from_y`) to (`to_x`, `to_y`) clear
  * (decision 459): `clear` is 1 when every leaf the line passes through, its ends' among them, is one the kind crosses,
  * and the line, its ends included, stays clear of every map object's shape grown by the kind's radius, touching
- * counting as a cut (decision 454), else 0. A line through the corner where four leaves meet passes through all four.
- * A line of one point is clear where its leaf is crossed and no grown shape covers the point.
+ * counting as a cut (decision 454), and comes no nearer than the radius to a tile the kind can't cross or the map's
+ * edge, touching allowed (decision 474), else 0. A line through the corner where four leaves meet passes through all
+ * four. A line of one point is clear where its leaf is crossed, no grown shape covers the point, and it's no nearer
+ * than the radius to a tile the kind can't cross or the map's edge. A line of two points that starts nearer than the
+ * radius to such a tile, or within it of a shape's edge, off them, and moves no nearer to it from there is clear of
+ * that one, tested against every other, tile by tile and edge by edge, the map's edge as the tiles past it one by one,
+ * never their union (decision 474's way out, PR
+ * #198's review: a walker's points are rounded off the lines it walks, a few milli-tiles inside its radius at most,
+ * and from each a line moving away from what it stands too near is open; one along a wall of several tiles meets the
+ * next at the radius as any line does); a kind's steps keep the same rule, though none starts so near.
  * What a walker pulling its route straight asks of each line: the effort along it is the caller's to add up, an open
  * sub-tile costing its tile's terrain. The same errors as loum_mosaic_reaches. */
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_clear(loum_mosaic mosaic, int32_t kind, int32_t from_x, int32_t from_y,

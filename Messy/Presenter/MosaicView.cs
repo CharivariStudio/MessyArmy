@@ -19,7 +19,9 @@ namespace Messy.Presenter;
 /// build, where this view draws nothing) when it's first shown, and again when an edit changed the map (decision
 /// 432), so the view follows the pieces and portals as they are. The chain (<c>SimSession.Chain</c>) is asked after
 /// the frame's steps, never during one, and again only when the selection changed, the selected unit moved or the
-/// map was edited; asking changes nothing in the sim.
+/// map was edited; asking changes nothing in the sim. The structure is the selected unit's route kind's, its kind of
+/// movement and its body (decision 474), a walker with no body's when none is selected, its name written over the map's
+/// first corner.
 /// </summary>
 public sealed partial class MosaicView : Node2D
 {
@@ -46,10 +48,17 @@ public sealed partial class MosaicView : Node2D
     private UnitsView? _units;
     private MapStructure? _structure; // the walkers', as last read: none before F3 first shows it, or when there's none
     private bool _read; // whether the structure was asked since the map last changed
+    private int _kind = -1; // the route kind it was asked for
     private long _edits; // the map's edits when it was
     private int _askedFor = -2; // the selection the chain was asked for, -1 for none: -2 asks at the next frame
     private Position _askedAt; // where that unit stood then
     private float _zoom; // the map's pixels a screen pixel held when it was last drawn: the chain's width is in them
+
+    /// <summary>
+    /// The name of the route kind whose structure it shows (decision 474), as <see cref="MessyTerrains.Name"/> gives
+    /// it: written over the map's first corner, and read by the smoke run. Empty before it first reads one.
+    /// </summary>
+    internal string KindName { get; private set; } = "";
 
     /// <summary>
     /// What the last draw drew, for the smoke run, which sees no screen: nothing before the first, and nothing while
@@ -108,11 +117,14 @@ public sealed partial class MosaicView : Node2D
     {
         if (!Visible || _host is not { Running: true } || _units is not { Shown: true })
             return;
-        if (!_read || _host.Map.Edits != _edits)
+        var kind = _host.KindOf(_units.Selected);
+        if (!_read || _host.Map.Edits != _edits || kind != _kind)
         {
-            // When first shown, and after an edit of the map (decision 432): between two steps, as the session asks.
-            var walk = _host.Map.Terrains.Kind(MessyTerrains.Walk);
-            _structure = walk < 0 ? null : _host.Session.Structure(walk);
+            // When first shown, after an edit of the map (decision 432), and when the selection's route kind changed
+            // (decision 474): between two steps, as the session asks.
+            _structure = _host.Map.Terrains.Used(kind) ? _host.Session.Structure(kind) : null;
+            _kind = kind;
+            KindName = _host.Map.Terrains.Name(kind);
             _read = true;
             _edits = _host.Map.Edits;
             _askedFor = -2; // the chain and what the unit reaches are of the map as it now is
@@ -153,6 +165,7 @@ public sealed partial class MosaicView : Node2D
             Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline), SubTiles: 0);
             return;
         }
+        Named(structure);
         var hatched = Tints(structure, out var tinted, out var subTiles);
         var borders = Lines(structure, MapStructure.StorageSide, Border);
         var outlines = Outlines(structure);
@@ -172,6 +185,16 @@ public sealed partial class MosaicView : Node2D
             0,
             subTiles
         );
+    }
+
+    // The route kind's name over the map's first corner, what the pieces drawn are of (decision 474).
+    private void Named(MapStructure structure)
+    {
+        var font = ThemeDB.FallbackFont;
+        var size = Math.Max(12, (int)(16 / Math.Max(_zoom, 0.0001f)));
+        var corner = _units!.Projection.TilesToScreen(0, 0).ToVector2(); // !: drawn once shown
+        var text = $"routes: {KindName}{(structure.Pieced ? "" : " (grid)")}";
+        DrawString(font, corner - new Vector2(0, size), text, HorizontalAlignment.Center, -1, size, Bar);
     }
 
     // Every leaf of a piece tinted by what its region costs to cross, so a piece is of one colour, and hatched if the

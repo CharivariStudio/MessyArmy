@@ -555,4 +555,128 @@ public sealed class FootprintsTests
         );
         Assert.Equal(0, Shapes.None.Count);
     }
+
+    [Fact]
+    public void A_point_is_near_shapes_within_a_radius_of_an_edge_or_inside_one_touching_counting()
+    {
+        // Decisions 462 and 474: the routes' own test of a cell's centre, written again in whole numbers. A square 200 a
+        // side round its element's origin, standing at (1,000, 2,000): a point 300 off its east edge is near at 300,
+        // touching, and not at 299; one inside, near at 0; one 300 off its corner each way, 424.3 from it, near at 425.
+        var square = new Shapes([
+            [Ring(-100, -100, 100, -100, 100, 100, -100, 100)],
+        ]);
+        (int X, int Y) at = (1_000, 2_000);
+
+        Assert.True(Footprints.Near(square, at, (1_400, 2_000), 300));
+        Assert.False(Footprints.Near(square, at, (1_400, 2_000), 299));
+        Assert.True(Footprints.Near(square, at, (1_050, 2_020), 0));
+        Assert.False(Footprints.Near(square, at, (1_101, 2_000), 0));
+        Assert.True(Footprints.Near(square, at, (1_100, 2_000), 0)); // on its edge
+        Assert.False(Footprints.Near(square, at, (1_400, 2_400), 424));
+        Assert.True(Footprints.Near(square, at, (1_400, 2_400), 425));
+        // A ring inside another of the same shape is a hole: a point in it is near only where an edge is.
+        var holed = new Shapes([
+            [Ring(-300, -300, 300, -300, 300, 300, -300, 300), Ring(-100, -100, 100, -100, 100, 100, -100, 100)],
+        ]);
+        Assert.False(Footprints.Near(holed, (0, 0), (0, 0), 99));
+        Assert.True(Footprints.Near(holed, (0, 0), (0, 0), 100));
+        // A flat ring covers nothing; no shape, nothing; a radius below 0 or a point too far is refused.
+        Assert.False(
+            Footprints.Near(
+                new Shapes([
+                    [Ring(0, 0, 100, 0, 200, 0)],
+                ]),
+                (0, 0),
+                (100, 0),
+                5
+            )
+        );
+        Assert.False(Footprints.Near(Shapes.None, (0, 0), (0, 0), 1_000));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Footprints.Near(square, at, at, -1));
+        Assert.Equal(
+            ("at", "point"),
+            (
+                Assert
+                    .Throws<ArgumentOutOfRangeException>(() =>
+                        Footprints.Near(square, (Footprints.MaxPosition + 1, 0), at, 1)
+                    )
+                    .ParamName,
+                Assert
+                    .Throws<ArgumentOutOfRangeException>(() =>
+                        Footprints.Near(square, at, (0, -Footprints.MaxPosition - 1), 1)
+                    )
+                    .ParamName
+            )
+        );
+        Assert.Throws<ArgumentNullException>(() => Footprints.Near(null!, at, at, 1)); // !: what's tested
+    }
+
+    [Fact]
+    public void Near_says_what_doubles_say_away_from_the_edge()
+    {
+        // Random triangles and points, radii 0 to a tile: the exact test against floating point wherever the distance
+        // isn't within a thousandth of the radius.
+        var random = new Random(474);
+        var (agreed, near) = (0, 0);
+        for (var trial = 0; trial < 4_000; trial++)
+        {
+            var ring = Ring(
+                random.Next(-500, 500),
+                random.Next(-500, 500),
+                random.Next(-500, 500),
+                random.Next(-500, 500),
+                random.Next(-500, 500),
+                random.Next(-500, 500)
+            );
+            var shapes = new Shapes([
+                [ring],
+            ]);
+            (int X, int Y) point = (random.Next(-1_500, 1_500), random.Next(-1_500, 1_500));
+            var radius = random.Next(0, 1_000);
+            var distance = Inside(ring, point) ? 0 : Distance(ring, point);
+            if (Math.Abs(distance - radius) < 1e-3 || (distance == 0 && radius == 0))
+                continue;
+            Assert.Equal(distance <= radius, Footprints.Near(shapes, (0, 0), point, radius));
+            agreed++;
+            near += distance <= radius ? 1 : 0;
+        }
+        Assert.True(agreed > 3_000 && near > 300 && agreed - near > 300, $"{agreed} agreed, {near} near.");
+    }
+
+    // True when `point` is inside the triangle `ring`, by the even-odd rule in doubles.
+    private static bool Inside((int X, int Y)[] ring, (int X, int Y) point)
+    {
+        var inside = false;
+        for (var i = 0; i < ring.Length; i++)
+        {
+            var (a, b) = (ring[i], ring[(i + 1) % ring.Length]);
+            if (
+                (a.Y > point.Y) != (b.Y > point.Y)
+                && point.X < a.X + ((point.Y - a.Y) * (double)(b.X - a.X) / (b.Y - a.Y))
+            )
+            {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    // The distance from `point` to the edges of `ring`, in doubles.
+    private static double Distance((int X, int Y)[] ring, (int X, int Y) point)
+    {
+        var least = double.MaxValue;
+        for (var i = 0; i < ring.Length; i++)
+        {
+            var (a, b) = (ring[i], ring[(i + 1) % ring.Length]);
+            double dx = b.X - a.X,
+                dy = b.Y - a.Y,
+                length = (dx * dx) + (dy * dy);
+            var along = length == 0 ? 0 : Math.Clamp((((point.X - a.X) * dx) + ((point.Y - a.Y) * dy)) / length, 0, 1);
+            least = Math.Min(
+                least,
+                Math.Sqrt(Math.Pow(a.X + (along * dx) - point.X, 2) + Math.Pow(a.Y + (along * dy) - point.Y, 2))
+            );
+        }
+        return least;
+    }
 }

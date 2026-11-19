@@ -284,10 +284,27 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
             turn = new(30_000, 31_500),
             after = new(62_000, 63_000);
 
-        var corners = map.Corners(map.Terrains.Kind(MessyTerrains.Walk), walker, turn, after).ToArray();
+        var corners = map.Corners(map.Terrains.Kind(MessyTerrains.Walk), 0, walker, turn, after).ToArray();
 
         Assert.Contains(new MapPoint(30_000, 31_000), corners);
         Assert.True(corners.Length < MessyMap.MostCorners, $"{corners.Length} corners");
+    }
+
+    [Fact]
+    public void Past_a_radius_a_wrap_is_given_the_corners_of_water_just_outside_its_turns_triangle()
+    {
+        // Decision 474, PR #198's review: water at tile (12, 7), the turn's triangle (0, 0), (20,000, 0), (0, 20,000)
+        // passing it, its corner (13,000, 8,000) 707 outside the triangle's long side: given at a radius of 800, which a
+        // wrap's arcs then keep off it, not at 0.
+        var map = MovementTests.Map(30, static (x, y) => (x, y) == (12, 7) ? "water" : "grass");
+        using var sim = MovementTests.New(map: map, search: Search.Mosaic);
+        var walk = map.Terrains.Kind(MessyTerrains.Walk);
+        MapPoint walker = new(0, 0),
+            turn = new(20_000, 0),
+            after = new(0, 20_000);
+
+        Assert.Contains(new MapPoint(13_000, 8_000), map.Corners(walk, 800, walker, turn, after).ToArray());
+        Assert.DoesNotContain(new MapPoint(13_000, 8_000), map.Corners(walk, 0, walker, turn, after).ToArray());
     }
 
     public static TheoryData<Search, ulong> Seeds()

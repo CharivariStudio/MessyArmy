@@ -332,6 +332,9 @@ units only.
   by the cost.
 - `moves` is how it moves, a kind of movement the terrains list in their `cost` (above):
   `mobile: { speed: 2.5, moves: walk }`. Leave it out for `walk`.
+- `body` is how much room it takes, one of the bodies in `bodies:` (below):
+  `mobile: { speed: 1.5, body: large }`. Leave it out and the unit is a point, as before: it passes
+  anywhere its kind of movement crosses, a hair's breadth from a tree.
 - A point it can't stand on (water, for a walker) sends it to the nearest tile it can; a point no
   route leads to is refused, and the unit goes on with what it was doing.
 - A route is pulled straight where the line costs no more than its turns: across open ground a
@@ -339,7 +342,38 @@ units only.
   the route's turns, and it never cuts past a rock's corner.
 
 Where the units start is the game's: on tiles every kind of movement in use can cross, near the
-map's centre, one a tile.
+map's centre, one a tile, with room there for every body in use.
+
+**Bodies** (`bodies:` in `units.yaml`) are the sizes units come in, each a disc on the ground
+with a `radius` in tiles, from 0 to 0.5:
+
+```yaml
+bodies:
+  types:
+    small: { radius: 0.2 }   # goblins, skeletons
+    large: { radius: 0.4 }   # ogres, trolls
+```
+
+- **A body keeps the unit clear.** Its centre stays at least the radius from every tile it can't
+  cross (water, rock) and from the map's edge, and more than the radius from every tree's and
+  boulder's shape. A small unit threads between two trees a large one goes round. A body of 0.5
+  still fits a corridor one tile wide, its centre on the corridor's middle line: that's why 0.5 is
+  the most. Units move in whole milli-tiles, so a walking unit can end up a hair inside its radius,
+  a few thousandths of a tile at most and nothing you'll see. It always walks out again.
+- **An order onto a point the body has no room at** (a click right beside water, or next to a
+  tree) sends the unit to the nearest place with room, as a click on water sends a walker to the
+  nearest tile it can cross. When the map changes under it (a wall built beside it), or a body is
+  made bigger in the data and a save is loaded, a unit left without room is moved there too.
+- **Each body is one more set of routes.** The game keeps the map's routes for each pair of a
+  kind of movement and a body the units use: walkers as points, walkers with `large`, swimmers
+  with `small`, and so on, 16 pairs at most. `check` lists them ("3 kinds of movement for
+  routes: walk (point), walk with large, walk with small.") and refuses more than 16. A few
+  bodies for many unit types, then: retuning `large` for every big unit is one number.
+- A body unknown to `bodies:` (a typing mistake) is a warning, which a release build refuses;
+  while you test, the unit walks as a point. A radius above 0.5 or below 0 is an error.
+- The terrains don't change: a body walks at its kind of movement's costs.
+- The routes of a body are the default search's alone: `--search jpsw`, kept to compare routes,
+  refuses units with a body.
 
 A host has at most one of each trait. Keys starting with `on_` (`on_enter_starving`, `on_die`)
 are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).

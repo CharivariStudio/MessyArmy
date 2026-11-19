@@ -261,13 +261,17 @@ struct Step {
 // The leaves of `tables`' map found again from a grid of its finest cells, and every step between them found again
 // from which leaves touch: those sharing a stretch of edge, and those touching at a corner alone with both leaves
 // beside it crossed; none whose segment, between the centres floored as a walker stands on them (decision 461), the
-// layout says cuts a shape, asked of every step, marked or not. Priced by
+// layout says cuts a shape, or comes nearer than the radius to a tile the kind can't cross or past the map's edge
+// (decision 474), asked of every step, marked or not, rough or not. Priced by
 // the kernel's rule (`leaf_step`), which `steps_between_two_sizes_are_priced_by_their_shares` checks by hand. Throws
 // std::bad_alloc.
 class Reference {
 public:
     Reference(const Ground& ground, const Hierarchy& tables)
         : tables_{tables},
+          costs_{ground.costs},
+          width_{ground.width},
+          height_{ground.height},
           cell_{milli / ground.sub_tiles},
           columns_{std::int64_t{ground.width} * ground.sub_tiles},
           rows_{std::int64_t{ground.height} * ground.sub_tiles} {
@@ -282,6 +286,11 @@ public:
     }
 
     [[nodiscard]] auto count() const noexcept -> std::size_t { return found_.size(); }
+    // True when every open leaf the kind crosses is closed where the reference's own rule closes it, and only there;
+    // and how many leaves a shape closes, and how many a tile the kind can't cross or the map's edge does.
+    [[nodiscard]] auto closings_agree() const noexcept -> bool { return closings_agree_; }
+    [[nodiscard]] auto shape_closings() const noexcept -> std::int64_t { return shape_closings_; }
+    [[nodiscard]] auto terrain_closings() const noexcept -> std::int64_t { return terrain_closings_; }
     [[nodiscard]] auto leaf(std::size_t index) const -> const Found& { return found_.at(index); }
     // The index of the leaf the kernel names `named` across its ABI, tile * LOUM_MOSAIC_LEAVES_PER_TILE + sub.
     [[nodiscard]] auto index_of_named(std::int64_t named) const -> std::int32_t {
@@ -321,11 +330,21 @@ private:
         const Leaf leaf = layout.leaf(tile, sub);
         const loum::mosaic::Square square = layout.square(leaf);
         const auto index = static_cast<std::int32_t>(found_.size());
-        found_.push_back(Found{.left = square.left,
-                               .top = square.top,
-                               .side = square.side,
-                               .cost = tables_.get().cost(leaf),
-                               .leaf = leaf});
+        const Cost cost = tables_.get().cost(leaf);
+        // Decisions 462 and 474, found anew: an open leaf the kind crosses is closed where its floored centre is within
+        // the radius of a shape, touching counting, or nearer than it to a tile the kind can't cross or the map's edge.
+        if (costs_.at(static_cast<std::size_t>(tile)) != 0 && !layout.blocked(leaf)) {
+            const Half centre = loum::mosaic::floored(
+                Half{.across = (2 * square.left) + square.side, .down = (2 * square.top) + square.side});
+            const std::int64_t radius = tables_.get().radius();
+            const bool by_shape = layout.cuts(centre, centre, radius);
+            const bool by_terrain = near_terrain(centre, centre, radius);
+            closings_agree_ = closings_agree_ && (by_shape || by_terrain) == (cost == 0);
+            shape_closings_ += by_shape ? 1 : 0;
+            terrain_closings_ += by_terrain ? 1 : 0;
+        }
+        found_.push_back(
+            Found{.left = square.left, .top = square.top, .side = square.side, .cost = cost, .leaf = leaf});
         by_leaf_.at(static_cast<std::size_t>(leaf)) = index;
         for (std::int64_t down = square.top / cell_; down < (square.top + square.side) / cell_; ++down) {
             for (std::int64_t across = square.left / cell_; across < (square.left + square.side) / cell_; ++across) {
@@ -348,6 +367,7 @@ private:
         const Half end = centre(static_cast<std::size_t>(onto));
         const Hierarchy& tables = tables_.get();
         if (tables.layout().cuts(loum::mosaic::floored(start), loum::mosaic::floored(end), tables.radius())) { return; }
+        if (near_terrain(loum::mosaic::floored(start), loum::mosaic::floored(end), tables.radius())) { return; }
         const std::int64_t side = here.side;
         const std::int64_t other_side = there.side;
         steps_.at(from).push_back(
@@ -402,7 +422,33 @@ private:
         }
     }
 
+    // True when the segment from `start` to `end` comes nearer than `radius` to a tile the ground's costs say nothing
+    // crosses, or past its edge: every tile round the segment a tile further than the radius reaches, looked at.
+    [[nodiscard]] auto near_terrain(Half start, Half end, std::int64_t radius) const -> bool {
+        if (radius == 0) { return false; }
+        const auto tile_of = [](std::int64_t half) -> std::int64_t {
+            return (half >= 0 ? half / twice_milli : ((half + 1) / twice_milli) - 1);
+        };
+        const std::int64_t first_row = tile_of(std::min(start.down, end.down) - (2 * radius)) - 1;
+        const std::int64_t last_row = tile_of(std::max(start.down, end.down) + (2 * radius)) + 1;
+        const std::int64_t first_column = tile_of(std::min(start.across, end.across) - (2 * radius)) - 1;
+        const std::int64_t last_column = tile_of(std::max(start.across, end.across) + (2 * radius)) + 1;
+        for (std::int64_t row = first_row; row <= last_row; ++row) {
+            for (std::int64_t column = first_column; column <= last_column; ++column) {
+                const bool off = column < 0 || row < 0 || column >= width_ || row >= height_;
+                if (!off && costs_.at(place(column, row, width_)) != 0) { continue; }
+                const Half low{.across = column * twice_milli, .down = row * twice_milli};
+                const Half high{.across = low.across + twice_milli, .down = low.down + twice_milli};
+                if (loum::mosaic::nearer_than(start, end, low, high, radius)) { return true; }
+            }
+        }
+        return false;
+    }
+
     std::reference_wrapper<const Hierarchy> tables_;
+    std::vector<std::uint8_t> costs_;
+    std::int64_t width_;
+    std::int64_t height_;
     std::int64_t cell_;
     std::int64_t columns_;
     std::int64_t rows_;
@@ -410,6 +456,9 @@ private:
     std::vector<std::int32_t> by_leaf_;
     std::vector<Found> found_;
     std::vector<std::vector<Step>> steps_;
+    bool closings_agree_ = true;
+    std::int64_t shape_closings_ = 0;
+    std::int64_t terrain_closings_ = 0;
 };
 
 // The next draw below `bound`: the remainder of the generator's 32 bits, the same on every machine.
@@ -773,44 +822,106 @@ struct Plane {
            ((other.down - one.down) * (point.across - one.across));
 }
 
-// What a segment crossing an edge, or starting inside a shape, is apart from it: below nought, whatever the radius,
-// so it's never too near the edge to tell.
-constexpr double crossing = -1;
+// Decision 474's way out in doubles: whether a segment starting `start_off` from what it's tested against, `reach`
+// being the radius in half milli-tiles, leaves it: off it, nearer than the radius (`touching` counting as nearer), and
+// `heading` (the cosine between the segment and the way from its nearest point to its start) not below nought. `tie`
+// when doubles can't tell.
+enum class Leaving : std::uint8_t {
+    no,
+    yes,
+    tie
+};
 
-// The distance from the segment from `start` to `end` to the edges of `shape` standing at `origin`, in doubles:
-// `crossing` where the segment crosses one.
-[[nodiscard]] auto to_shape(const Shape& shape, const Vertex& origin, const Plane& first, const Plane& last) -> double {
-    double least = std::numeric_limits<double>::max();
-    for (const Ring& ring : shape) {
-        for (std::size_t i = 0; i < ring.size(); ++i) {
-            const Vertex& next = ring[(i + 1) % ring.size()];
-            const Plane from{.across = static_cast<double>(ring[i][0] + origin[0]),
-                             .down = static_cast<double>(ring[i][1] + origin[1])};
-            const Plane onto{.across = static_cast<double>(next[0] + origin[0]),
-                             .down = static_cast<double>(next[1] + origin[1])};
-            if (side_of(first, last, from) * side_of(first, last, onto) < 0 &&
-                side_of(from, onto, first) * side_of(from, onto, last) < 0) {
-                return crossing;
-            }
-            least = std::min(
-                {least, to_segment(from, first, last), to_segment(first, from, onto), to_segment(last, from, onto)});
-        }
-    }
-    return least;
+// A cosine nearer nought than these is a tie. Off a square the nearest point is exact, and the least cosine not nought
+// is about 10^-8, so 10^-9 calls true noughts alone ties. Off a shape's edge doubles place the nearest point within a
+// few parts in 10^12, a cosine wrong by a few in 10^9 at the least distance tested, a thousandth: 10^-6 is far past
+// that, and skips too the few true headings under it, about 8 in 10^8 at the least.
+constexpr double off_a_square = 1e-9;
+constexpr double off_an_edge = 1e-6;
+
+[[nodiscard]] auto leaving_in_doubles(double start_off, double heading, double reach, bool touching) noexcept
+    -> Leaving {
+    constexpr double near = 1e-3;
+    if (std::abs(start_off - reach) < near) { return Leaving::tie; }
+    if (touching ? start_off > reach : start_off >= reach) { return Leaving::no; }
+    if (start_off < near || std::abs(heading) < (touching ? off_an_edge : off_a_square)) { return Leaving::tie; }
+    return heading > 0 ? Leaving::yes : Leaving::no;
 }
 
-// The distance from the segment from `start` to `end` to every shape of `ground`'s objects, in doubles: `crossing`
-// where it starts inside one by the even-odd rule, or crosses an edge.
-[[nodiscard]] auto distance_in_doubles(const Ground& ground, const Half& start, const Half& end) -> double {
-    double least = std::numeric_limits<double>::max();
+// The cosine between the segment from `first` to `last` and the way from `nearest` to `first`: 0 when either is none.
+[[nodiscard]] auto heading_of(const Plane& first, const Plane& last, const Plane& nearest) noexcept -> double {
+    const double off_across = first.across - nearest.across;
+    const double off_down = first.down - nearest.down;
+    const double run_across = last.across - first.across;
+    const double run_down = last.down - first.down;
+    const double lengths = std::hypot(off_across, off_down) * std::hypot(run_across, run_down);
+    return lengths == 0 ? 0 : ((off_across * run_across) + (off_down * run_down)) / lengths;
+}
+
+// The point of the segment from `one` to `other` nearest `point`, in doubles.
+[[nodiscard]] auto nearest_on(const Plane& point, const Plane& one, const Plane& other) noexcept -> Plane {
+    const double run_across = other.across - one.across;
+    const double run_down = other.down - one.down;
+    const double length = (run_across * run_across) + (run_down * run_down);
+    const double dot = ((point.across - one.across) * run_across) + ((point.down - one.down) * run_down);
+    const double along = length == 0 ? 0 : std::clamp(dot / length, 0.0, 1.0);
+    return Plane{.across = one.across + (along * run_across), .down = one.down + (along * run_down)};
+}
+
+// What the shape test says of a segment, in doubles: clear, cut, or too near the edge to tell.
+enum class Verdict : std::uint8_t {
+    clear,
+    cut,
+    tie
+};
+
+// The way out against one edge in doubles, from `from` to `onto`: whether the segment from `first` to `last` is cut by
+// it, coming within `reach` (half milli-tiles) of it, touching counting, but where it leaves it (Leaving). `left` is
+// set when it leaves an edge it comes within the radius of: the way out at work.
+[[nodiscard]] auto edge_cut_in_doubles(const Plane& from, const Plane& onto, const Plane& first, const Plane& last,
+                                       double reach, bool& left) noexcept -> Verdict {
+    constexpr double near = 1e-3;
+    const bool crossed = side_of(first, last, from) * side_of(first, last, onto) < 0 &&
+                         side_of(from, onto, first) * side_of(from, onto, last) < 0;
+    const double least = crossed ? 0
+                                 : std::min({to_segment(from, first, last), to_segment(onto, first, last),
+                                             to_segment(first, from, onto), to_segment(last, from, onto)});
+    const Leaving leaving = leaving_in_doubles(to_segment(first, from, onto),
+                                               heading_of(first, last, nearest_on(first, from, onto)), reach, true);
+    if (leaving == Leaving::tie) { return Verdict::tie; }
+    if (leaving == Leaving::yes) {
+        left = true;   // within the radius at its start, so of the edge
+        return Verdict::clear;
+    }
+    if (std::abs(least - reach) < near) { return Verdict::tie; }
+    return least <= reach ? Verdict::cut : Verdict::clear;
+}
+
+// The way out against shapes in doubles: whether the segment from `start` to `end` comes within `reach` (half
+// milli-tiles) of a shape of `ground`'s objects, touching counting, but where it leaves an edge, or starts inside one.
+// `left` as `edge_cut_in_doubles` sets it.
+[[nodiscard]] auto shape_cut_in_doubles(const Ground& ground, const Half& start, const Half& end, double reach,
+                                        bool& left) -> Verdict {
+    Verdict verdict = Verdict::clear;
     for (const Placed& object : ground.objects) {
         const Vertex origin{2 * std::int64_t{object.across}, 2 * std::int64_t{object.down}};
         for (const Shape& shape : ground.kinds.at(static_cast<std::size_t>(object.kind))) {
-            if (covers(shape, Vertex{start.across - origin[0], start.down - origin[1]})) { return crossing; }
-            least = std::min(least, to_shape(shape, origin, plane_of(start), plane_of(end)));
+            if (covers(shape, Vertex{start.across - origin[0], start.down - origin[1]})) { return Verdict::cut; }
+            for (const Ring& ring : shape) {
+                for (std::size_t i = 0; i < ring.size(); ++i) {
+                    const Vertex& next = ring[(i + 1) % ring.size()];
+                    const Plane from{.across = static_cast<double>(ring[i][0] + origin[0]),
+                                     .down = static_cast<double>(ring[i][1] + origin[1])};
+                    const Plane onto{.across = static_cast<double>(next[0] + origin[0]),
+                                     .down = static_cast<double>(next[1] + origin[1])};
+                    const Verdict edge = edge_cut_in_doubles(from, onto, plane_of(start), plane_of(end), reach, left);
+                    if (edge == Verdict::tie) { return Verdict::tie; }
+                    verdict = edge == Verdict::cut ? Verdict::cut : verdict;
+                }
+            }
         }
     }
-    return least;
+    return verdict;
 }
 
 // One map of three objects, one of each kind, and segments drawn on it against them: the exact test says what doubles
@@ -818,13 +929,12 @@ constexpr double crossing = -1;
 auto the_shape_test_agrees_for(std::int64_t radius, std::mt19937& random) -> void {
     constexpr std::int32_t side = 8;
     constexpr int segments = 4000;
-    constexpr double near = 1e-3;
     constexpr std::int64_t inset = 2000;   // milli-tiles: the objects stand two tiles in from the map's edge
     constexpr std::int64_t spread = 4000;
     constexpr int long_every = 4;
     constexpr std::int64_t long_reach = 6000;   // half milli-tiles
     constexpr std::int64_t short_reach = 1200;
-    constexpr int seen_share = 50;
+    constexpr int seen_share = 100;   // past a radius, a line leaving a shape it starts near is no cut (decision 474)
     Ground ground = open_ground(side, side, messy_sub_tiles);
     ground.kinds = {trunk(), boulder(), ring_of_stones()};
     ground.radius = radius;
@@ -847,11 +957,11 @@ auto the_shape_test_agrees_for(std::int64_t radius, std::mt19937& random) -> voi
         };
         const std::int64_t end_across = ahead(start.across);
         const Half end{.across = end_across, .down = ahead(start.down)};
-        const double distance = distance_in_doubles(ground, start, end);
-        const double apart = distance == crossing ? crossing : distance - static_cast<double>(2 * radius);
-        if (std::abs(apart) < near) { continue; }
+        bool left = false;
+        const Verdict expected = shape_cut_in_doubles(ground, start, end, static_cast<double>(2 * radius), left);
+        if (expected == Verdict::tie) { continue; }
         const bool exact = layout->cuts(start, end, radius);
-        same = same && exact == (apart < 0);
+        same = same && exact == (expected == Verdict::cut);
         ++agreed;
         cut += exact ? 1 : 0;
     }
@@ -977,6 +1087,10 @@ auto routes_on_a_wooded_map(const Ground& ground, std::uint32_t seed, int pairs)
     check(never_cheaper, "A route is found exactly where one is, and never costs less than the cheapest.");
     check(clear, "A walker walks every leg of every route, clear of every shape: 0 cuts.");
     check(routes > pairs / 2, "Most pairs have a route.");
+    check(reference.closings_agree() &&
+              (ground.radius == 0 || (reference.shape_closings() > 0 && reference.terrain_closings() > 0)),
+          "Every leaf is closed where the shapes and the tiles the kind can't cross, grown by its radius, close it, "
+          "and some by each.");
 }
 
 auto routes_on_wooded_maps_cut_no_shape() -> void {
@@ -994,10 +1108,18 @@ auto routes_on_wooded_maps_cut_no_shape() -> void {
         routes_on_a_wooded_map(wooded(woods, seed), seed, pairs);
         ++seed;
     }
-    // Thick woods, a radius growing every shape (decision 429's hook).
+    // Thick woods, a radius growing every shape (decision 429's hook), and the tiles nothing crosses and the map's
+    // edge (decision 474); and a body past half a tile, where whole tiles close too.
     Ground thicket = wooded(Woods{.width = width, .height = height, .trunks = thick, .boulders = boulders}, seed);
     thicket.radius = grown;
     routes_on_a_wooded_map(thicket, seed, pairs);
+    ++seed;
+    for (const std::int64_t body : {std::int64_t{400}, std::int64_t{650}}) {
+        Ground wood = wooded(Woods{.width = width, .height = height, .trunks = trunks, .boulders = boulders}, seed);
+        wood.radius = body;
+        routes_on_a_wooded_map(wood, seed, pairs);
+        ++seed;
+    }
 }
 
 // A rectangle of tiles: its first and last column and row, both in.
@@ -1140,16 +1262,15 @@ auto edit(const Ground& ground, Layout& layout, Hierarchy& tables, const Rectang
 // the tables are a fresh build's of the map as it then is, leaf by leaf, node by node, to each storage tile's hash, and
 // answer the same routes; at every size a tile is cut into, for kinds with a radius and without (decisions 445 and
 // 462). Rectangles drawn at random, one in two astride a storage tile's edge, the rectangle grown to every tile whose
-// mask changed.
-auto edits_with_objects_leave_a_fresh_builds_tables() -> void {
+// mask changed. `radii` by size, 2, 4, 5 and 8 a side.
+auto edits_leave_a_fresh_builds_tables(const std::array<std::int64_t, every_sub_tiles.size()>& radii,
+                                       std::uint32_t first_seed) -> void {
     constexpr std::int32_t width = 100;
     constexpr std::int32_t height = 70;
     constexpr std::uint32_t trunks = 6;
     constexpr std::uint32_t boulders = 2;
     constexpr int edits = 8;
-    constexpr std::uint32_t first_seed = 457;
     constexpr std::int64_t most = 9;
-    constexpr std::array<std::int64_t, 4> radii = {150, 0, 400, 150};   // by size, 2, 4, 5 and 8 a side
     constexpr std::array<Redrawn, 4> kinds_of_edit = {Redrawn::costs, Redrawn::objects, Redrawn::masks, Redrawn::all};
     std::uint32_t seed = first_seed;
     bool same = true;
@@ -1191,6 +1312,17 @@ auto edits_with_objects_leave_a_fresh_builds_tables() -> void {
     check(same, "After each edit, the tables are a fresh build's of the edited map.");
     check(routes, "And they answer a fresh build's routes and ways on.");
     check(rebuilt > edits, "The edits rebuilt storage tiles.");
+}
+
+// Decision 474's radii grow the tiles nothing crosses too, so a cost edit reaches the leaves and steps round it: with
+// radii past half a tile as well, where whole tiles close.
+auto edits_with_objects_leave_a_fresh_builds_tables() -> void {
+    constexpr std::array<std::int64_t, 4> radii = {150, 0, 400, 150};       // by size, 2, 4, 5 and 8 a side
+    constexpr std::array<std::int64_t, 4> bodies = {600, 500, 250, 1000};   // past half a tile at 2 and 8
+    constexpr std::uint32_t seed = 457;
+    constexpr std::uint32_t bodies_seed = 474;
+    edits_leave_a_fresh_builds_tables(radii, seed);
+    edits_leave_a_fresh_builds_tables(bodies, bodies_seed);
 }
 
 // Decision 459 on a three by three map at 5 a side, the middle tile's middle sub-tile blocked, the square from 1,400
@@ -1398,6 +1530,396 @@ auto a_tile_whose_centre_a_shape_covers_is_cut() -> void {
         check((ground.masks.at(middle) == 0) == (sides % 2 == 0), "Its mask is 0 at an even size alone.");
         check(loum_mosaic_free(made) == LOUM_OK, "Freed.");
     }
+}
+
+// The distance from the segment from `first` to `last` to the closed square from `low` to `high`, in doubles: 0 where
+// they meet.
+[[nodiscard]] auto to_square(const Plane& first, const Plane& last, const Plane& low, const Plane& high) -> double {
+    const auto inside = [&](const Plane& point) -> bool {
+        return point.across >= low.across && point.across <= high.across && point.down >= low.down &&
+               point.down <= high.down;
+    };
+    if (inside(first) || inside(last)) { return 0; }
+    const std::array<Plane, 4> corners = {low, Plane{.across = high.across, .down = low.down}, high,
+                                          Plane{.across = low.across, .down = high.down}};
+    double least = std::numeric_limits<double>::max();
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const Plane& from = corners.at(i);
+        const Plane& onto = corners.at((i + 1) % corners.size());
+        if (side_of(first, last, from) * side_of(first, last, onto) <= 0 &&
+            side_of(from, onto, first) * side_of(from, onto, last) <= 0) {
+            return 0;
+        }
+        least = std::min(
+            {least, to_segment(from, first, last), to_segment(first, from, onto), to_segment(last, from, onto)});
+    }
+    return least;
+}
+
+// Decision 474's arithmetic, against floating point away from the edge: segments, short and long, and points, against
+// squares a tile a side, nearer than a radius or not.
+auto the_square_test_agrees_with_floating_point() -> void {
+    constexpr std::uint32_t seed = 474;
+    constexpr int segments = 20000;
+    constexpr double near = 1e-3;
+    constexpr std::int64_t extent = 12 * twice_milli;
+    constexpr std::int64_t reach = 3 * twice_milli;
+    constexpr int long_every = 5;
+    constexpr int point_every = 7;
+    constexpr std::int64_t most_radius = milli;
+    constexpr std::int64_t squares = 4;   // the square's tile drawn among four each way
+    constexpr std::int64_t first_square = 4;
+    constexpr int seen_share = 20;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same draws on every run
+    int agreed = 0;
+    int nearer = 0;
+    bool same = true;
+    for (int segment = 0; segment < segments; ++segment) {
+        const Half low{.across = (draw_below(random, squares) + first_square) * twice_milli,
+                       .down = (draw_below(random, squares) + first_square) * twice_milli};
+        const Half high{.across = low.across + twice_milli, .down = low.down + twice_milli};
+        const Half start{.across = draw_below(random, extent), .down = draw_below(random, extent)};
+        const std::int64_t far = segment % long_every == 0 ? extent : reach;
+        const Half end =
+            segment % point_every == 0
+                ? start
+                : Half{.across = std::clamp<std::int64_t>(start.across + draw_below(random, 2 * far) - far, 0, extent),
+                       .down = std::clamp<std::int64_t>(start.down + draw_below(random, 2 * far) - far, 0, extent)};
+        const std::int64_t radius = 1 + draw_below(random, most_radius);
+        const double apart =
+            to_square(plane_of(start), plane_of(end), plane_of(low), plane_of(high)) - static_cast<double>(2 * radius);
+        if (std::abs(apart) < near) { continue; }
+        const bool exact = loum::mosaic::nearer_than(start, end, low, high, radius);
+        same = same && exact == (apart < 0);
+        ++agreed;
+        nearer += exact ? 1 : 0;
+    }
+    constexpr std::int64_t apart_by = 300;   // the point's milli-tiles past the square's edge
+    const Half low{.across = 0, .down = 0};
+    const Half high{.across = twice_milli, .down = twice_milli};
+    const Half touching{.across = twice_milli + (2 * apart_by), .down = milli};
+    const Half on_it{.across = 1, .down = 1};
+    const Half further_on{.across = 3, .down = 3};
+    check(same, "The exact test says what doubles say, away from the edge.");
+    check(nearer > segments / seen_share && agreed - nearer > segments / seen_share, "Both answers are seen often.");
+    check(!loum::mosaic::nearer_than(touching, touching, low, high, apart_by) &&
+              loum::mosaic::nearer_than(touching, touching, low, high, apart_by + 1),
+          "A point exactly the radius off is no nearer: touching is allowed.");
+    check(!loum::mosaic::nearer_than(touching, touching, low, high, 0) &&
+              loum::mosaic::nearer_than(on_it, further_on, low, high, 1),
+          "Nothing is nearer than a radius of 0, and a segment on the square is nearer than any other.");
+}
+
+// A ground of grass at 5 a side, `width` by `height`, with the tiles at `water` nothing crosses and the tile at `cut`
+// cut by a mask blocking its first sub-tile alone.
+[[nodiscard]] auto ground_with_water(std::int32_t width, std::int32_t height, std::span<const std::size_t> water,
+                                     std::size_t cut) -> Ground {
+    Ground ground = open_ground(width, height, messy_sub_tiles);
+    for (const std::size_t tile : water) { ground.costs.at(tile) = 0; }
+    ground.masks.at(cut) = 1;
+    return ground;
+}
+
+// Decision 474: on a three by three map, water at tile (2, 1) and tile (1, 1) cut beside it, its sub-tiles' centres
+// 100, 300, 500, 700 and 900 milli-tiles from the water. A sub-tile is closed to a kind whose radius is more than its
+// distance, and open to one whose radius is that distance, touching allowed. The whole tile (0, 1), its centre half a
+// tile from the map's edge, is open up to a radius of half a tile and closed past it.
+auto a_leaf_nearer_a_tile_it_cant_cross_than_its_radius_is_closed() -> void {
+    constexpr std::int32_t side = 3;
+    constexpr std::array<std::size_t, 1> water = {5};
+    constexpr std::size_t cut = 4;
+    constexpr std::int32_t row = 1500;
+    constexpr std::int32_t nearest = 1900;   // the cut tile's last sub-tile column: 100 from the water
+    constexpr std::int32_t next = 1700;      // 300 from it
+    constexpr std::int32_t whole = 500;      // the whole tile (0, 1)'s centre: 500 from the map's edge
+    constexpr std::int64_t nearest_off = 100;
+    constexpr std::int64_t next_off = 300;
+    constexpr std::int64_t whole_off = 500;
+    const Ground ground = ground_with_water(side, side, water, cut);
+    const std::shared_ptr<Layout> layout = layout_of(ground);
+    const auto cost_of = [&](std::int64_t radius, std::int32_t across) -> Cost {
+        const Hierarchy tables{layout, ground.costs, radius};
+        return tables.cost(tables.leaf_at(Point{.across = across, .down = row}));
+    };
+    check(cost_of(0, nearest) != 0 && cost_of(nearest_off, nearest) != 0 && cost_of(nearest_off + 1, nearest) == 0,
+          "A sub-tile 100 from the water is open at a radius of 0 and 100, closed at 101.");
+    check(cost_of(next_off, next) != 0 && cost_of(next_off + 1, next) == 0,
+          "One 300 from it is open at 300, closed at 301.");
+    check(cost_of(whole_off, whole) != 0 && cost_of(whole_off + 1, whole) == 0 && cost_of(milli, whole) == 0,
+          "A whole tile half a tile from the map's edge is open at half a tile, closed past it.");
+}
+
+// Decision 474's line test: on a five by three map, water at tile (2, 0), a line along y = 1,300, 300 from the water,
+// is clear to a kind of radius 300 and not to one of 301; a point 150 from it alike at 150 and 151; and a line 200 in
+// from the map's top edge, at 200 and 201.
+auto a_line_keeps_the_radius_off_tiles_it_cant_cross_and_the_maps_edge() -> void {
+    constexpr std::int32_t width = 5;
+    constexpr std::int32_t height = 3;
+    constexpr std::array<std::size_t, 1> water = {2};
+    constexpr std::size_t cut = 14;   // far from the water
+    const Ground ground = ground_with_water(width, height, water, cut);
+    const std::shared_ptr<Layout> layout = layout_of(ground);
+    const auto clear = [&](std::int64_t radius, Point from, Point onto) -> bool {
+        const Hierarchy tables{layout, ground.costs, radius};
+        return tables.clear(from, onto);
+    };
+    constexpr std::int64_t line_off = 300;
+    constexpr std::int64_t point_off = 150;
+    constexpr std::int64_t edge_off = 200;
+    const Point west{.across = 500, .down = 1300};
+    const Point east{.across = 4500, .down = 1300};
+    check(clear(0, west, east) && clear(line_off, west, east) && !clear(line_off + 1, west, east),
+          "A line 300 from the water is clear at 300, touching, and not at 301.");
+    const Point below{.across = 2500, .down = 1150};
+    check(clear(point_off, below, below) && !clear(point_off + 1, below, below),
+          "A point 150 from it, at 150 and 151.");
+    const Point left{.across = 3500, .down = 200};
+    const Point right{.across = 4500, .down = 200};
+    check(clear(edge_off, left, right) && !clear(edge_off + 1, left, right),
+          "A line 200 from the map's edge, at 200 and 201.");
+}
+
+// Decision 474's step test: a whole tile (0, 0) and the sub-tile of the cut tile (1, 0) at its last row's first
+// column, centres (500, 500) and (1,100, 900), share an edge; water at tile (0, 1) has its corner (1,000, 1,000) 141
+// from the sub-tile's centre and about 139 from the step between them. A kind of radius 140 has the sub-tile open and
+// no step to it from the whole tile, its route going round; one of 130 has the step, its route that one step.
+auto a_step_keeps_the_radius_off_a_corner_it_passes() -> void {
+    constexpr std::int32_t side = 3;
+    constexpr std::array<std::size_t, 1> water = {3};
+    constexpr std::size_t cut = 1;
+    constexpr Point whole{.across = 500, .down = 500};
+    constexpr Point beside{.across = 1100, .down = 900};
+    constexpr std::size_t room = 8;
+    constexpr std::uint64_t far_sub_tile = std::uint64_t{1} << 4U;   // its first row's last: far from the step
+    constexpr std::int64_t stepped = 130;
+    constexpr std::int64_t passing = 140;
+    constexpr std::int64_t closing = 142;
+    Ground ground = ground_with_water(side, side, water, cut);
+    ground.masks.at(cut) = far_sub_tile;
+    const std::shared_ptr<Layout> layout = layout_of(ground);
+    // Whether the sub-tile is open, and how many turns the route to it from the whole tile's centre has.
+    const auto route_of = [&](std::int64_t radius) -> std::pair<bool, std::int32_t> {
+        const Hierarchy tables{layout, ground.costs, radius};
+        Search search{sizes_of(tables)};
+        std::vector<std::int32_t> points(2 * room);
+        Cost cost = 0;
+        const std::int32_t count = search.route(tables, 0, whole, beside, points, cost);
+        return {tables.cost(tables.leaf_at(beside)) != 0, count};
+    };
+    check(route_of(stepped) == std::pair{true, 1}, "At 130, the sub-tile is open and one step away.");
+    const auto [open, turns] = route_of(passing);
+    check(open && turns > 1, "At 140, it's open, and the step passing the corner is none: its route goes round.");
+    check(!route_of(closing).first, "At 142, it's closed.");
+}
+
+// Decision 474's way out against squares, against floating point away from the edge: segments starting within a
+// radius of a tile, or near it, and moving every way, short and long.
+auto the_way_out_of_a_square_agrees_with_floating_point() -> void {
+    constexpr std::uint32_t seed = 198;
+    constexpr int segments = 20000;
+    constexpr double near = 1e-3;
+    constexpr std::int64_t square_at = 8 * twice_milli;
+    constexpr std::int64_t most_radius = milli;
+    constexpr std::int64_t reach = 4 * twice_milli;
+    constexpr int long_every = 5;
+    constexpr int seen_share = 20;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same draws on every run
+    const Half low{.across = square_at, .down = square_at};
+    const Half high{.across = square_at + twice_milli, .down = square_at + twice_milli};
+    int agreed = 0;
+    int left = 0;
+    int cut = 0;
+    bool same = true;
+    for (int segment = 0; segment < segments; ++segment) {
+        const std::int64_t radius = 1 + draw_below(random, most_radius);
+        const std::int64_t band = (4 * radius) + 2;   // starts drawn round the square, out to twice the radius
+        const Half start{.across = low.across - band + draw_below(random, twice_milli + (2 * band)),
+                         .down = low.down - band + draw_below(random, twice_milli + (2 * band))};
+        const std::int64_t far = segment % long_every == 0 ? 4 * reach : reach;
+        const Half end{.across = start.across + draw_below(random, 2 * far) - far,
+                       .down = start.down + draw_below(random, 2 * far) - far};
+        if (end.across == start.across && end.down == start.down) { continue; }
+        const double start_off = to_square(plane_of(start), plane_of(start), plane_of(low), plane_of(high));
+        const double least = to_square(plane_of(start), plane_of(end), plane_of(low), plane_of(high));
+        const auto grown = static_cast<double>(2 * radius);
+        const Plane nearest{.across = std::clamp(plane_of(start).across, plane_of(low).across, plane_of(high).across),
+                            .down = std::clamp(plane_of(start).down, plane_of(low).down, plane_of(high).down)};
+        const Leaving expected =
+            leaving_in_doubles(start_off, heading_of(plane_of(start), plane_of(end), nearest), grown, false);
+        if (expected == Leaving::tie || std::abs(least - grown) < near) { continue; }
+        const bool leaves = loum::mosaic::leaves_square(start, end, low, high, radius);
+        const bool cuts = loum::mosaic::square_cuts(start, end, low, high, radius);
+        same = same && leaves == (expected == Leaving::yes) && cuts == (least < grown && expected == Leaving::no);
+        ++agreed;
+        left += leaves ? 1 : 0;
+        cut += cuts ? 1 : 0;
+    }
+    check(same, "The way out says what doubles say, away from the edge, and a square cuts the rest nearer.");
+    check(left > segments / seen_share && cut > segments / seen_share && agreed - left - cut > segments / seen_share,
+          "Lines leaving, cut and clear are each seen often.");
+    const Half beside{.across = low.across - 2, .down = low.down + milli};   // a milli-tile west of the square
+    const Half west{.across = beside.across - twice_milli, .down = beside.down};
+    const Half north{.across = beside.across, .down = beside.down - twice_milli};
+    const Half east{.across = beside.across + 1, .down = beside.down};
+    check(loum::mosaic::leaves_square(beside, west, low, high, 2) &&
+              loum::mosaic::leaves_square(beside, north, low, high, 2),
+          "A milli-tile off it, moving away or along it, it leaves.");
+    check(!loum::mosaic::leaves_square(beside, east, low, high, 2) &&
+              !loum::mosaic::leaves_square(beside, beside, low, high, 2) &&
+              !loum::mosaic::leaves_square(Half{.across = low.across, .down = beside.down}, west, low, high, 2) &&
+              !loum::mosaic::leaves_square(beside, west, low, high, 0),
+          "Toward it, a point, a start on it and a radius of 0 never do.");
+}
+
+// Decision 474's way out against shapes, against floating point away from the edge: segments starting near a trunk, a
+// boulder and a ring of stones, within a radius of them or not, moving every way.
+auto the_way_out_of_a_shape_agrees_for(std::int64_t radius, std::mt19937& random) -> void {
+    constexpr std::int32_t side = 8;
+    constexpr int segments = 6000;
+    constexpr std::int64_t inset = 2500;
+    constexpr std::int64_t spread = 3000;
+    constexpr std::int64_t around = 2400;   // half milli-tiles round an object's point a start is drawn in
+    constexpr std::int64_t short_reach = 1200;
+    constexpr int long_every = 4;
+    constexpr int seen_share = 50;
+    Ground ground = open_ground(side, side, messy_sub_tiles);
+    ground.kinds = {trunk(), boulder(), ring_of_stones()};
+    ground.radius = radius;
+    for (std::size_t kind = 0; kind < ground.kinds.size(); ++kind) {
+        ground.objects.push_back(Placed{.across = static_cast<std::int32_t>(inset + draw_below(random, spread)),
+                                        .down = static_cast<std::int32_t>(inset + draw_below(random, spread)),
+                                        .kind = static_cast<std::int32_t>(kind)});
+    }
+    mask(ground);
+    const std::shared_ptr<Layout> layout = layout_of(ground);
+    int agreed = 0;
+    int cut = 0;
+    int exempted = 0;
+    bool same = true;
+    for (int segment = 0; segment < segments; ++segment) {
+        const Placed& near = ground.objects.at(static_cast<std::size_t>(segment) % ground.objects.size());
+        const Half start{.across = (2 * std::int64_t{near.across}) + draw_below(random, 2 * around) - around,
+                         .down = (2 * std::int64_t{near.down}) + draw_below(random, 2 * around) - around};
+        const std::int64_t reach = segment % long_every == 0 ? 4 * short_reach : short_reach;
+        const Half end{.across = start.across + draw_below(random, 2 * reach) - reach,
+                       .down = start.down + draw_below(random, 2 * reach) - reach};
+        if (end.across == start.across && end.down == start.down) { continue; }
+        bool left = false;
+        const Verdict expected = shape_cut_in_doubles(ground, start, end, static_cast<double>(2 * radius), left);
+        if (expected == Verdict::tie) { continue; }
+        const bool exact = layout->cuts(start, end, radius);
+        same = same && exact == (expected == Verdict::cut);
+        ++agreed;
+        cut += exact ? 1 : 0;
+        exempted += left && !exact ? 1 : 0;   // within the radius of an edge it leaves, and cut by nothing else
+    }
+    check(same, "The shape test with its way out says what doubles say, away from the edge.");
+    check(cut > segments / seen_share && agreed - cut > segments / seen_share, "Both answers are seen often.");
+    check(exempted > segments / seen_share, "Lines the way out leaves clear are seen often.");
+}
+
+auto the_way_out_of_a_shape_agrees_with_floating_point() -> void {
+    constexpr std::uint32_t seed = 1980;
+    constexpr std::int64_t small = 200;
+    constexpr std::int64_t large = 400;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same draws on every run
+    the_way_out_of_a_shape_agrees_for(small, random);
+    the_way_out_of_a_shape_agrees_for(large, random);
+}
+
+// Decision 474's way out in the line test, on a five by three map with water at tile (2, 0) and a kind of radius 300:
+// from 200 below the water, a line moving away or along it is clear, one moving toward it isn't, nor the point alone,
+// nor a line from the water's very edge; one moving away that comes within the radius of the map's edge, which it
+// didn't start near, is cut. And from 190 off a trunk's lowest vertex, on an open sub-tile, at a radius of 200: away
+// or along it clear, toward it and the point alone not.
+auto a_line_leaves_what_it_starts_too_near() -> void {
+    constexpr std::int32_t width = 5;
+    constexpr std::int32_t height = 3;
+    constexpr std::array<std::size_t, 1> water = {2};
+    constexpr std::size_t cut = 14;
+    constexpr std::int64_t radius = 300;
+    constexpr Point start{.across = 2500, .down = 1200};         // 200 below the water
+    constexpr Point away{.across = 2500, .down = 2500};          // 500 from the map's bottom edge
+    constexpr Point along{.across = 4500, .down = 1200};         // 500 from its right edge
+    constexpr Point back{.across = 500, .down = 1300};           // west, a little away
+    constexpr Point toward{.across = 2600, .down = 1100};        // up and east, nearer it
+    constexpr Point on_it{.across = 2500, .down = 1000};         // on the water's edge
+    constexpr Point by_the_edge{.across = 3900, .down = 2900};   // 100 from the bottom edge
+    const Ground ground = ground_with_water(width, height, water, cut);
+    const Hierarchy tables{layout_of(ground), ground.costs, radius};
+    check(tables.clear(start, away) && tables.clear(start, along) && tables.clear(start, back),
+          "200 below the water, a line moving away from it, or along it, is clear.");
+    check(!tables.clear(start, toward) && !tables.clear(start, start),
+          "One moving toward it isn't, nor the point alone.");
+    check(!tables.clear(on_it, away), "Nor one from the water's very edge, moving away.");
+    check(!tables.clear(start, by_the_edge),
+          "One moving away that comes within the radius of the map's edge is cut by it.");
+    constexpr std::int32_t side = 3;
+    constexpr std::int32_t middle = 1500;
+    constexpr std::int64_t thick = 200;
+    constexpr Point below{.across = middle, .down = 1810};   // 190 below the trunk's lowest vertex, (1,500, 1,620)
+    constexpr Point down{.across = middle, .down = 2500};
+    constexpr Point beside{.across = 2500, .down = 1810};
+    constexpr Point nearer{.across = middle, .down = 1750};
+    Ground wood = open_ground(side, side, messy_sub_tiles);
+    wood.kinds = {trunk()};
+    wood.objects = {Placed{.across = middle, .down = middle, .kind = 0}};
+    wood.radius = thick;
+    mask(wood);
+    const Hierarchy woods{layout_of(wood), wood.costs, thick};
+    check(woods.cost(woods.leaf_at(below)) != 0, "Its sub-tile is open: its centre is 280 from the trunk.");
+    check(woods.clear(below, down) && woods.clear(below, beside),
+          "From 190 off the trunk, a line moving away from it, or along it, is clear.");
+    check(!woods.clear(below, nearer) && !woods.clear(below, below),
+          "One moving toward it isn't, nor the point alone.");
+}
+
+// The way out is the review's rule, obstacle by obstacle, never the union of them: a five by three map with water at
+// tiles (1, 0) and (2, 0), a kind of radius 300. From 200 below the first tile and 538 from the second, a line straight
+// away from the wall is clear, but one along it is cut by the second tile, which it didn't start within the radius
+// of. The map's edge alike, the tiles past it one by one: from 200 above the bottom edge, along it cut by the next one,
+// away from it clear. And a boulder at (2,500, 1,500), a kind of radius 200, its long side along y = 1,650: from 160
+// below the side's middle, on an open sub-tile, a line away from it is clear (the edge's inside), one along it a little
+// way too, keeping 219 off its corner; one along it further is cut by the corner, the next edge's far end, which it
+// passes 160 off, every leaf it meets open; and one toward it is cut.
+auto the_way_out_is_obstacle_by_obstacle() -> void {
+    constexpr std::int32_t width = 5;
+    constexpr std::int32_t height = 3;
+    constexpr std::array<std::size_t, 2> water = {1, 2};
+    constexpr std::size_t cut = 14;
+    constexpr std::int64_t radius = 300;
+    constexpr Point start{.across = 1500, .down = 1200};
+    constexpr Point away{.across = 1500, .down = 2500};
+    constexpr Point along{.across = 3500, .down = 1200};
+    const Ground ground = ground_with_water(width, height, water, cut);
+    const Hierarchy tables{layout_of(ground), ground.costs, radius};
+    check(tables.clear(start, away), "Straight away from a wall of two tiles: clear.");
+    check(!tables.clear(start, along), "Along it: cut by the tile it didn't start near.");
+    constexpr Point by_the_edge{.across = 3500, .down = 2800};   // 200 above the bottom edge, 538 from (2, 3)
+    constexpr Point on_along{.across = 1500, .down = 2800};
+    constexpr Point off_the_edge{.across = 3500, .down = 1500};
+    check(!tables.clear(by_the_edge, on_along) && tables.clear(by_the_edge, off_the_edge),
+          "Along the map's edge from within the radius of it: cut by the next tile past it; away from it: clear.");
+    constexpr std::int32_t middle_x = 2500;
+    constexpr std::int32_t middle_y = 1500;
+    constexpr std::int64_t thick = 200;
+    // 160 below the long side, from (2,150, 1,650) to (2,850, 1,650).
+    constexpr Point under{.across = middle_x, .down = 1810};
+    constexpr Point down{.across = middle_x, .down = 2600};
+    constexpr Point beside{.across = 2700, .down = 1810};   // 219 from the corner (2,850, 1,650)
+    constexpr Point past{.across = 3500, .down = 1810};
+    constexpr Point upward{.across = middle_x, .down = 1805};
+    Ground rocky = open_ground(width, height, messy_sub_tiles);
+    rocky.kinds = {boulder()};
+    rocky.objects = {Placed{.across = middle_x, .down = middle_y, .kind = 0}};
+    rocky.radius = thick;
+    mask(rocky);
+    const Hierarchy boulders{layout_of(rocky), rocky.costs, thick};
+    check(boulders.cost(boulders.leaf_at(under)) != 0, "Its sub-tile is open: its centre is 250 from the side.");
+    check(boulders.clear(under, down) && boulders.clear(under, beside),
+          "From 160 below a boulder's long side, a line away from it is clear, and one along it a little way.");
+    check(!boulders.clear(under, past), "One along it further is cut by the corner it passes 160 off.");
+    check(!boulders.clear(under, upward), "One toward it is cut.");
 }
 
 // The edge of `tables` from `from` to `onto`, two nodes: its place among `from`'s edges, or none.
@@ -1710,6 +2232,14 @@ auto loum::tests::mosaic_leaves_tests() -> void {
     a_turn_is_written_where_the_floored_way_bends();
     a_leaf_near_a_grown_shape_is_closed();
     a_tile_whose_centre_a_shape_covers_is_cut();
+    the_square_test_agrees_with_floating_point();
+    a_leaf_nearer_a_tile_it_cant_cross_than_its_radius_is_closed();
+    a_line_keeps_the_radius_off_tiles_it_cant_cross_and_the_maps_edge();
+    a_step_keeps_the_radius_off_a_corner_it_passes();
+    the_way_out_of_a_square_agrees_with_floating_point();
+    the_way_out_of_a_shape_agrees_with_floating_point();
+    a_line_leaves_what_it_starts_too_near();
+    the_way_out_is_obstacle_by_obstacle();
     the_abi_takes_the_ground_and_refuses_what_isnt_so();
 }
 

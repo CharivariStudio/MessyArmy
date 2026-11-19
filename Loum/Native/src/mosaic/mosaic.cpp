@@ -69,7 +69,8 @@ constexpr std::int32_t no_parent = -1;
 // The most a tile costs, and one: how many cost gaps there are to sort the pieces' joins by.
 constexpr std::size_t gaps = LOUM_PATH_MAX_COST + 1;
 // A leaf's mark's bits: a listed shape's box near it (decision 454), and its centre within the kind's radius of a
-// shape, which closes it to the kind (decision 462).
+// shape, or nearer than it to a tile the kind can't cross or the map's edge, which closes it to the kind (decisions
+// 462 and 474).
 constexpr std::uint8_t near_mark = 1;
 constexpr std::uint8_t closed_mark = 2;
 
@@ -296,7 +297,7 @@ public:
             // I2: a tile of the box, the map's
             const Spot spot{.across = static_cast<std::int32_t>(box_.left + across),
                             .down = static_cast<std::int32_t>(box_.top + down)};
-            if (layout.plain((std::int64_t{spot.down} * layout.width()) + spot.across)) {
+            if (map.plain_tile((std::int64_t{spot.down} * layout.width()) + spot.across)) {
                 // A whole tile among whole tiles, no shape near: its neighbours' places by their offsets.
                 map.tile_steps(spot, [&](std::size_t way, Cost cost) noexcept -> void {
                     const std::int64_t next_across = across + ways[way].across;   // I1: `tile_steps` gives ways
@@ -408,6 +409,15 @@ public:
 private:
     std::uint64_t value_ = 14695981039346656037ULL;
 };
+
+// What decision 428's hash of a kind's tables begins with: the map's sides, and its radius past 0 (decision 474).
+auto sides_hashed(std::int32_t width, std::int32_t height, std::int64_t radius) noexcept -> Fnv {
+    Fnv hash;
+    hash.add(static_cast<std::uint32_t>(width), sizeof(width));                                // I2: at least 1
+    hash.add(static_cast<std::uint32_t>(height), sizeof(height));                              // I2: at least 1
+    if (radius > 0) { hash.add(static_cast<std::uint64_t>(radius), sizeof(std::uint32_t)); }   // I2: a tile at most
+    return hash;
+}
 
 // A step between two pieces, as a tile's borders are sorted: by the two pieces, then by the square of the portal
 // grid its middle is in, then by its leaves.
@@ -773,6 +783,10 @@ Hierarchy::Hierarchy(std::shared_ptr<const Layout> layout, std::span<const std::
       costs_(static_cast<std::size_t>(stride_ * (std::int64_t{height_} + 2))),
       storages_(static_cast<std::size_t>(storages_along(width_) * storages_along(height_))) {
     copy(costs);
+    if (radius_ > 0) {
+        rough_.assign(static_cast<std::size_t>(layout_->tiles()), 0);
+        lay_rough(0, 0, std::int64_t{width_} - 1, std::int64_t{height_} - 1);
+    }
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) {
         Storage& held = storages_[storage];
         const auto number = static_cast<std::int64_t>(storage);
@@ -924,7 +938,75 @@ auto Hierarchy::leaves_in(std::size_t storage) const noexcept -> std::size_t {
 }
 
 auto Hierarchy::plain(Leaf leaf) const noexcept -> bool {
-    return leaf < layout_->tiles() && layout_->plain(leaf);
+    return leaf < layout_->tiles() && plain_tile(leaf);
+}
+
+auto Hierarchy::plain_tile(std::int64_t tile) const noexcept -> bool {
+    return layout_->plain(tile) && !rough(tile);
+}
+
+auto Hierarchy::rough(std::int64_t tile) const noexcept -> bool {
+    return tile >= 0 && at(rough_, static_cast<std::size_t>(tile)) != 0;
+}
+
+// Decision 474: `terrain_near` looks at the three by three round a tile, `rough` two tiles at most: a radius of a
+// tile at the most.
+static_assert(LOUM_MOSAIC_MAX_RADIUS <= LOUM_MOSAIC_MILLI);
+
+auto Hierarchy::rough_reach() const noexcept -> std::int64_t {
+    return 2 * radius_ > milli ? 2 : 1;
+}
+
+auto Hierarchy::lay_rough(std::int64_t left, std::int64_t top, std::int64_t right, std::int64_t bottom) noexcept
+    -> void {
+    if (rough_.empty()) { return; }
+    const std::int64_t reach = rough_reach();
+    for (std::int64_t row = std::max<std::int64_t>(0, top); row <= std::min<std::int64_t>(height_ - 1, bottom); ++row) {
+        for (std::int64_t column = std::max<std::int64_t>(0, left); column <= std::min<std::int64_t>(width_ - 1, right);
+             ++column) {
+            bool near = false;
+            for (std::int64_t down = row - reach; down <= row + reach && !near; ++down) {
+                for (std::int64_t across = column - reach; across <= column + reach && !near; ++across) {
+                    near = obstacle(across, down);
+                }
+            }
+            set(rough_, static_cast<std::size_t>((row * width_) + column), static_cast<std::uint8_t>(near ? 1 : 0));
+        }
+    }
+}
+
+auto Hierarchy::obstacle(std::int64_t column, std::int64_t row) const noexcept -> bool {
+    if (column < 0 || row < 0 || column >= width_ || row >= height_) { return true; }
+    return cost_at(costs_, ((row + 1) * stride_) + column + 1) == 0;
+}
+
+auto Hierarchy::terrain_near(Half start, Half end, std::int64_t column, std::int64_t row) const noexcept -> bool {
+    for (std::int64_t down = row - 1; down <= row + 1; ++down) {
+        for (std::int64_t across = column - 1; across <= column + 1; ++across) {
+            if (!obstacle(across, down)) { continue; }
+            const Half low{.across = across * twice_milli, .down = down * twice_milli};
+            const Half high{.across = low.across + twice_milli, .down = low.down + twice_milli};
+            if (square_cuts(start, end, low, high, radius_)) { return true; }
+        }
+    }
+    return false;
+}
+
+auto Hierarchy::terrain_cuts(Half start, Half end) const noexcept -> bool {
+    const std::int64_t grown = 2 * radius_;
+    const std::int64_t first_column = floor_div(std::min(start.across, end.across) - grown, twice_milli);
+    const std::int64_t last_column = floor_div(std::max(start.across, end.across) + grown, twice_milli);
+    const std::int64_t first_row = floor_div(std::min(start.down, end.down) - grown, twice_milli);
+    const std::int64_t last_row = floor_div(std::max(start.down, end.down) + grown, twice_milli);
+    for (std::int64_t down = first_row; down <= last_row; ++down) {
+        for (std::int64_t across = first_column; across <= last_column; ++across) {
+            if (!obstacle(across, down)) { continue; }
+            const Half low{.across = across * twice_milli, .down = down * twice_milli};
+            const Half high{.across = low.across + twice_milli, .down = low.down + twice_milli};
+            if (square_cuts(start, end, low, high, radius_)) { return true; }
+        }
+    }
+    return false;
 }
 
 auto Hierarchy::marked(Leaf leaf) const noexcept -> bool {
@@ -932,7 +1014,7 @@ auto Hierarchy::marked(Leaf leaf) const noexcept -> bool {
 }
 
 auto Hierarchy::marked(Leaf leaf, Square square) const noexcept -> bool {
-    return mark_of(leaf, square) != 0;
+    return (mark_of(leaf, square) & near_mark) != 0;
 }
 
 auto Hierarchy::mark_of(Leaf leaf, Square square) const noexcept -> std::uint8_t {
@@ -973,8 +1055,8 @@ auto Hierarchy::steps(Leaf leaf, const Visit& visit) const noexcept -> void {
     }
 }
 
-// From a whole tile all whose neighbours are whole and no shape near: the eight ways, priced from the costs alone,
-// as before m5b.
+// From a whole tile all whose neighbours are whole and no shape near, nor a tile the kind can't cross for a kind with
+// a radius (`plain_tile`, decision 474): the eight ways, priced from the costs alone, as before m5b.
 template <class Visit>
 auto Hierarchy::plain_steps(Leaf leaf, const Visit& visit) const noexcept -> void {
     const std::int64_t from = padded(leaf);
@@ -999,11 +1081,14 @@ auto Hierarchy::mixed_steps(Leaf leaf, const Visit& visit) const noexcept -> voi
     const Half standing = floored(centre);
     const Cost own = cost(leaf);
     const bool own_mark = marked(leaf, here);
+    const bool own_rough = rough(layout.tile_of(leaf));
     const auto offer = [&](Leaf next, Square square, bool diagonal, Cost beside, Cost other_beside) noexcept -> void {
         const Cost other = cost_at_point(square.left, square.top);
         if (other == 0) { return; }
         const Half there{.across = (2 * square.left) + square.side, .down = (2 * square.top) + square.side};
         if ((own_mark || marked(next, square)) && layout.cuts(standing, floored(there), radius_)) { return; }
+        // Decision 474: near a tile it can't cross, or the map's edge, no step comes nearer to it than the radius.
+        if ((own_rough || rough(layout.tile_of(next))) && terrain_cuts(standing, floored(there))) { return; }
         visit(next, leaf_step(here.side, own, square.side, other, there.across - centre.across,
                               there.down - centre.down, diagonal, beside, other_beside));
     };
@@ -1083,7 +1168,7 @@ auto Hierarchy::local(std::size_t storage, std::size_t place, const Visit& visit
     if (held.firsts.empty()) {
         const auto across = static_cast<std::int64_t>(place) % storage_side;
         const auto down = static_cast<std::int64_t>(place) / storage_side;
-        if (held.plain || layout_->plain(((held.first.down + down) * width_) + held.first.across + across)) {
+        if (held.plain || plain_tile(((held.first.down + down) * width_) + held.first.across + across)) {
             plain_local(storage, place, visit);
             return;
         }
@@ -1234,7 +1319,7 @@ auto Hierarchy::lay(std::size_t storage) -> void {
     held.plain = held.firsts.empty();
     for (std::int64_t down = 0; down < held.rows && held.plain; ++down) {
         for (std::int64_t across = 0; across < held.columns && held.plain; ++across) {
-            held.plain = layout_->plain(tile_in(storage, across, down));
+            held.plain = plain_tile(tile_in(storage, across, down));
         }
     }
 }
@@ -1278,7 +1363,9 @@ auto Hierarchy::lay_firsts(std::size_t storage) -> void {
 // block is closed when its centre, floored as a walker stands on it, is within the kind's radius of a shape listed on
 // its tile, touching counting (decision 462): so no open leaf's centre lies inside a grown shape, whatever the radius.
 // Every shape that near is listed there, and its box marks the leaf. With the masks made from the shapes, at radius 0
-// and 2, 4 or 5 a side none is closed: a sub-tile whose centre a shape covers is blocked already.
+// and 2, 4 or 5 a side none is closed: a sub-tile whose centre a shape covers is blocked already. A leaf of a `rough`
+// tile the kind crosses is closed too when its centre is nearer than the radius to a tile the kind can't cross, or
+// past the map's edge, touching allowed (decision 474): a body of half a tile fits a corridor one tile wide.
 auto Hierarchy::lay_marks(std::size_t storage) -> void {
     Storage& held = storages_[storage];
     const Layout& layout = *layout_;
@@ -1288,22 +1375,39 @@ auto Hierarchy::lay_marks(std::size_t storage) -> void {
     for (std::int64_t down = 0; down < rows_of(storage); ++down) {
         for (std::int64_t across = 0; across < columns_of(storage); ++across) {
             const std::int64_t tile = tile_in(storage, across, down);
-            if (!layout.listed(tile)) { continue; }
-            const std::array<std::int64_t, 1> listed{tile};
+            const bool shaped = layout.listed(tile);
+            // Decision 474: a tile the kind crosses with one it can't, or the map's edge, near.
+            const bool rough_here = rough(tile) && !obstacle(tile % width_, tile / width_);
+            if (!shaped && !rough_here) { continue; }
             for (std::int64_t sub = 0; sub < layout.leaves_of(tile); ++sub) {
                 const Leaf leaf = layout.leaf(tile, sub);
-                const Square square = layout.square(leaf);
-                if (!layout.marked(square, radius_)) { continue; }
-                const Half centre =
-                    floored(Half{.across = (2 * square.left) + square.side, .down = (2 * square.top) + square.side});
-                const bool closing = !layout.blocked(leaf) && layout.cuts(centre, centre, radius_, listed);
+                const std::uint8_t mark = mark_of_leaf(leaf, shaped, rough_here);
+                if (mark == 0) { continue; }
                 if (marks.empty()) { marks.assign(leaves_in(storage), 0); }
-                set(marks, place_of(leaf), closing ? static_cast<std::uint8_t>(near_mark | closed_mark) : near_mark);
-                held.closed = held.closed || closing;
+                set(marks, place_of(leaf), mark);
+                held.closed = held.closed || (mark & closed_mark) != 0;
             }
         }
     }
     held.marks = std::move(marks);
+}
+
+// `leaf`'s mark, its tile `shaped` when a shape is listed on it and `rough_here` when it's a rough tile the kind
+// crosses (`lay_marks`): `near_mark` when a listed shape's box grown by the radius meets it, with `closed_mark` when
+// it's open and its centre, floored, is within the radius of a listed shape or nearer than it to a tile the kind can't
+// cross or past the map's edge.
+auto Hierarchy::mark_of_leaf(Leaf leaf, bool shaped, bool rough_here) const noexcept -> std::uint8_t {
+    const Layout& layout = *layout_;
+    const Square square = layout.square(leaf);
+    const bool near = shaped && layout.marked(square, radius_);
+    if (!near && !rough_here) { return 0; }
+    const Half centre =
+        floored(Half{.across = (2 * square.left) + square.side, .down = (2 * square.top) + square.side});
+    const std::array<std::int64_t, 1> listed{layout.tile_of(leaf)};
+    const bool closing = !layout.blocked(leaf) &&
+                         ((near && layout.cuts(centre, centre, radius_, listed)) ||
+                          (rough_here && terrain_near(centre, centre, square.left / milli, square.top / milli)));
+    return static_cast<std::uint8_t>((near ? near_mark : 0U) | (closing ? closed_mark : 0U));
 }
 
 // Whether some leaf of the map is closed, from each storage tile's: after the tiles' marks are laid.
@@ -1840,20 +1944,17 @@ auto Hierarchy::hashed(std::size_t storage) const noexcept -> std::uint64_t {
     return hash.value();
 }
 
-// Decision 428's hash: the map's sides, then each storage tile's own hash as it's kept, in tile order (decision
-// 430: a parallel build hashes each tile on its thread and mixes them here, on one).
+// Decision 428's hash: the map's sides, a kind's radius past 0 (decision 474: its lines keep it, where its tables
+// alone may not differ from a point's), then each storage tile's own hash as it's kept, in tile order (decision 430: a
+// parallel build hashes each tile on its thread and mixes them here, on one). At radius 0, as it was before.
 auto Hierarchy::hashed() const noexcept -> std::uint64_t {
-    Fnv hash;
-    hash.add(static_cast<std::uint32_t>(width_), sizeof(width_));     // I2: at least 1
-    hash.add(static_cast<std::uint32_t>(height_), sizeof(height_));   // I2: at least 1
+    Fnv hash = sides_hashed(width_, height_, radius_);
     for (const Storage& storage : storages_) { hash.add(storage.hash); }
     return hash.value();
 }
 
 auto Hierarchy::hashed_again() const noexcept -> std::uint64_t {
-    Fnv hash;
-    hash.add(static_cast<std::uint32_t>(width_), sizeof(width_));     // I2: at least 1
-    hash.add(static_cast<std::uint32_t>(height_), sizeof(height_));   // I2: at least 1
+    Fnv hash = sides_hashed(width_, height_, radius_);
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) { hash.add(hashed(storage)); }
     return hash.value();
 }
@@ -1883,9 +1984,10 @@ struct Hierarchy::Former {
     std::vector<std::vector<Leaf>> sides;   // and the leaves each one's stood on, in `altered`'s order
 };
 
-// The costs of the rectangle that are `storage`'s tiles written, each counted: true when one changed.
+// The costs of the rectangle that are `storage`'s tiles written, each counted: true when one changed. `crossed` grows
+// round each tile the kind now crosses where it didn't, or no longer crosses where it did.
 auto Hierarchy::rewrite(std::size_t storage, Spot first, std::int32_t columns, std::int32_t rows,
-                        std::span<const std::uint8_t> costs) noexcept -> bool {
+                        std::span<const std::uint8_t> costs, Layout::Changed& crossed) noexcept -> bool {
     const Spot here = first_spot(storage);
     const std::int64_t from_across = std::max(std::int64_t{first.across}, std::int64_t{here.across});
     const std::int64_t from_down = std::max(std::int64_t{first.down}, std::int64_t{here.down});
@@ -1904,6 +2006,13 @@ auto Hierarchy::rewrite(std::size_t storage, Spot first, std::int32_t columns, s
             --counts_[before];
             ++counts_[cost];
             changed = true;
+            if ((cost == 0) == (before == 0)) { continue; }
+            crossed = crossed.right < crossed.left
+                          ? Layout::Changed{.left = across, .top = down, .right = across, .bottom = down}
+                          : Layout::Changed{.left = std::min(crossed.left, across),
+                                            .top = std::min(crossed.top, down),
+                                            .right = std::max(crossed.right, across),
+                                            .bottom = std::max(crossed.bottom, down)};
         }
     }
     return changed;
@@ -2060,22 +2169,23 @@ auto Hierarchy::edit(Spot first, std::int32_t columns, std::int32_t rows, std::s
     std::vector<std::size_t> costed;   // the storage tiles a cost changes in, in order
     costed.reserve(static_cast<std::size_t>((last_across - (first.across / storage_side) + 1) *
                                             (last_down - (first.down / storage_side) + 1)));
+    Layout::Changed crossed;   // a box round the tiles the kind crosses now where it didn't, or no longer does
     for (std::int64_t down = first.down / storage_side; down <= last_down; ++down) {
         for (std::int64_t along = first.across / storage_side; along <= last_across; ++along) {
             const auto storage = static_cast<std::size_t>((down * across()) + along);
-            if (storage < storages_.size() && rewrite(storage, first, columns, rows, costs)) {
+            if (storage < storages_.size() && rewrite(storage, first, columns, rows, costs, crossed)) {
                 costed.push_back(storage);
             }
         }
     }
-    // The storage tiles of the layout's change, and those one tile round it, whose steps read its tiles.
-    const auto storages_in = [&](std::int64_t grown) -> std::vector<std::size_t> {
+    // The storage tiles of the box `box` of tiles grown by `grown` tiles each way, clipped to the map, in order.
+    const auto storages_in = [&](Layout::Changed box, std::int64_t grown) -> std::vector<std::size_t> {
         std::vector<std::size_t> within;
-        if (changed.right < changed.left) { return within; }
-        const std::int64_t left = std::max<std::int64_t>(0, changed.left - grown) / storage_side;
-        const std::int64_t top = std::max<std::int64_t>(0, changed.top - grown) / storage_side;
-        const std::int64_t right = std::min<std::int64_t>(width_ - 1, changed.right + grown) / storage_side;
-        const std::int64_t bottom = std::min<std::int64_t>(height_ - 1, changed.bottom + grown) / storage_side;
+        if (box.right < box.left) { return within; }
+        const std::int64_t left = std::max<std::int64_t>(0, box.left - grown) / storage_side;
+        const std::int64_t top = std::max<std::int64_t>(0, box.top - grown) / storage_side;
+        const std::int64_t right = std::min<std::int64_t>(width_ - 1, box.right + grown) / storage_side;
+        const std::int64_t bottom = std::min<std::int64_t>(height_ - 1, box.bottom + grown) / storage_side;
         for (std::int64_t down = top; down <= bottom; ++down) {
             for (std::int64_t along = left; along <= right; ++along) {
                 within.push_back(static_cast<std::size_t>((down * across()) + along));
@@ -2083,10 +2193,24 @@ auto Hierarchy::edit(Spot first, std::int32_t columns, std::int32_t rows, std::s
         }
         return within;
     };
-    const std::vector<std::size_t> laid = storages_in(0);
-    const std::vector<std::size_t> relaid = storages_in(1);
+    // The storage tiles of the layout's change, and those one tile round it, whose steps read its tiles.
+    const std::vector<std::size_t> laid = storages_in(changed, 0);
+    std::vector<std::size_t> relaid = storages_in(changed, 1);
     std::vector<std::size_t> touched;
     std::ranges::set_union(costed, laid, std::back_inserter(touched));
+    if (!rough_.empty() && crossed.right >= crossed.left) {
+        // Decision 474: a tile the kind can't cross closes the leaves near it, cuts the steps near it and makes the
+        // tiles round it rough, `rough_reach` tiles each way: their storage tiles are laid again and rebuilt.
+        const std::int64_t reach = rough_reach();
+        lay_rough(crossed.left - reach, crossed.top - reach, crossed.right + reach, crossed.bottom + reach);
+        const std::vector<std::size_t> near = storages_in(crossed, reach);
+        std::vector<std::size_t> relaid_and_near;
+        std::ranges::set_union(relaid, near, std::back_inserter(relaid_and_near));
+        relaid = std::move(relaid_and_near);
+        std::vector<std::size_t> touched_and_near;
+        std::ranges::set_union(touched, near, std::back_inserter(touched_and_near));
+        touched = std::move(touched_and_near);
+    }
     if (touched.empty()) { return; }   // the costs and the leaves it has already: nothing to rebuild
     rebuild(touched, laid, relaid, workshop);
 }
@@ -2127,12 +2251,20 @@ auto Hierarchy::leaf_pieces_into(std::int64_t tile, std::span<std::int32_t> piec
 // Decision 459: the tiles the line meets first, each crossed when it's whole and its listed shapes tested; then,
 // where it meets a cut tile, its sub-tiles. The two ends' own leaves are crossed too, as a unit stands on each. A
 // line of one point is that point: clear on a leaf crossed, outside every shape grown by the radius (PR #169's
-// review: a point inside a shape was read as clear).
+// review: a point inside a shape was read as clear). For a kind with a radius, no point of the line comes nearer than
+// it to a tile the kind can't cross or the map's edge (decision 474): every point of the line lies on a tile it meets,
+// or on its ends' tiles, and what's nearer than a tile to it on the three by three round that tile.
 auto Hierarchy::clear(Point from, Point goal) const noexcept -> bool {
     if (spoiled_ || cost(leaf_at(from)) == 0 || cost(leaf_at(goal)) == 0) { return false; }
     const Layout& layout = *layout_;
     const Half start{.across = 2 * std::int64_t{from.across}, .down = 2 * std::int64_t{from.down}};
     const Half end{.across = 2 * std::int64_t{goal.across}, .down = 2 * std::int64_t{goal.down}};
+    const auto terrain = [&](std::int64_t column, std::int64_t row) noexcept -> bool {
+        return rough((row * width_) + column) && terrain_near(start, end, column, row);
+    };
+    if (terrain(from.across / milli, from.down / milli) || terrain(goal.across / milli, goal.down / milli)) {
+        return false;
+    }
     if (from.across == goal.across && from.down == goal.down) {
         // Every shape near the point, grown by the radius, is listed on its tile (`Layout::list`).
         const std::array<std::int64_t, 1> tile{((from.down / milli) * std::int64_t{width_}) + (from.across / milli)};
@@ -2147,7 +2279,7 @@ auto Hierarchy::clear(Point from, Point goal) const noexcept -> bool {
         } else if (cost(tile[0]) == 0) {
             open = false;   // a whole tile's leaf is its own number
         }
-        open = open && !(layout.listed(tile[0]) && layout.cuts(start, end, radius_, tile));
+        open = open && !(layout.listed(tile[0]) && layout.cuts(start, end, radius_, tile)) && !terrain(column, row);
         return open;
     });
     if (!open || !cut) { return open; }

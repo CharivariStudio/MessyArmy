@@ -87,7 +87,8 @@ public static class DataCommands
 
     /// <summary>
     /// Every error and warning with its place, then what has no code yet grouped by subject with
-    /// every place it's used (decision 76), then the counts.
+    /// every place it's used (decision 76), then what the game's checks said of the data as a whole
+    /// (<see cref="DataCheck.Note"/>), then the counts.
     /// </summary>
     private static int Check(string folder, GameDefinition game, string assets, TextWriter output)
     {
@@ -98,6 +99,10 @@ public static class DataCommands
         }
         var load = GameData.LoadFolder(folder, game, assets);
         WriteFound(load, at => Place(folder, at), output);
+        if (load.Notes.Count > 0)
+            output.WriteLine();
+        foreach (var note in load.Notes)
+            output.WriteLine(note);
         var news = load.Found.NewBySubject();
         var errors = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error);
         var warnings = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Warning);

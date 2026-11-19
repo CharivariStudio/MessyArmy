@@ -27,7 +27,7 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
                 if (units[row] != unit)
                     continue;
                 var walk = chunk.Walk[row];
-                kind = chunk.Mobile[row].Moves;
+                kind = chunk.Mobile[row].Kind;
                 at = Point(chunk.Position[row]);
                 // Standing, every point of its walk is where it stands (`Standing`).
                 waypoint = Point(walk.Next);
@@ -77,7 +77,7 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
         Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
         while (at != walk.Goal && waypoints.Count <= most)
         {
-            var count = Turns(default, at, walk.Goal, mobile.Moves, turns);
+            var count = Turns(default, at, walk.Goal, mobile.Kind, turns);
             var points = count == 0 ? 0 : Way(at, walk.Goal, mobile, turns[..count], way);
             if (points == 0 || way[0] == at)
                 return;

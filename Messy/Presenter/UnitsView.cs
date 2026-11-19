@@ -136,10 +136,13 @@ public sealed partial class UnitsView : Node2D
                 GetTree().Quit(1);
                 return;
             }
+            // Decision 474: a body's disc is the circle of its radius on the ground, a point's the disc it always was.
+            var body = _host.Map.Terrains.Radius(_host.KindOf(_checked)) / 1000f;
             var marker = new UnitMarker
             {
                 Color = color,
-                Radius = Radius * Projection.TileHeight,
+                Radius = body > 0 ? body * Mathf.Sqrt2 * Projection.TileHeight : Radius * Projection.TileHeight,
+                Squash = body > 0 ? 0.5f : 1,
                 Visible = false, // until placed
             };
             AddChild(marker);
@@ -239,6 +242,16 @@ public sealed partial class UnitsView : Node2D
     public Vector2 At(int slot) =>
         (uint)slot < (uint)_checked && _markers[slot] is { } marker
             ? marker.Position
+            : throw new ArgumentOutOfRangeException(nameof(slot), slot, "No unit is drawn in that slot.");
+
+    /// <summary>
+    /// The disc of the unit in <paramref name="slot"/>, in the map's pixels: its radius across the screen and its height
+    /// over its width, 0.5 for a body flat on the ground (decision 474), what a click picks it by.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">No unit is drawn in that slot.</exception>
+    public (float Radius, float Squash) Disc(int slot) =>
+        (uint)slot < (uint)_checked && _markers[slot] is { } marker
+            ? (marker.Radius, marker.Squash)
             : throw new ArgumentOutOfRangeException(nameof(slot), slot, "No unit is drawn in that slot.");
 
     /// <summary>The way the unit in <paramref name="slot"/> faces on screen, for its sprite.</summary>

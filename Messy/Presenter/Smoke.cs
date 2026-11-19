@@ -38,6 +38,8 @@ namespace Messy.Presenter;
 /// at, and in a dev build its route is that bend, under either search. Then the second of decision 470's agreed cases:
 /// on such a block, water in the middle of a 3 by 3 grid, the unit walked from its top tile to its bottom one hugs the
 /// water's side a milli-tile off it, bending a milli-tile off its two corners, under either search.
+/// Then, once the data has units of two bodies (decision 474), a gap between two map objects the smaller body threads
+/// and the larger goes round, each keeping its radius off every shape; skipped, saying so, while it has none.
 /// Then a walker turned round (#181): on such a block, sent back behind itself as it walks, a tick a frame, it's
 /// drawn easing onto the corner the sim turns at with no stand, slowing near it, and setting off again.
 /// Then a walker round a cut turn (#187), ten frames a tick: its drawn path turns by little from a frame to the next,
@@ -139,7 +141,8 @@ public sealed partial class Smoke : Node
             return false;
         var projection = mapView.Projection;
         var foot = units.At(0);
-        var onDisc = foot + (new Vector2(0.4f, -0.5f) * 0.35f * projection.TileHeight); // off its centre, on its disc
+        var (radius, squash) = units.Disc(0);
+        var onDisc = foot + new Vector2(0.4f * radius, -0.5f * radius * squash); // off its centre, on its disc
         if (!View(camera, foot, new Vector2(0.23f, -0.31f), 0.31f) || !Click(units, MouseButton.Left, onDisc))
             return false;
         if (units.Selected != 0)
@@ -160,7 +163,7 @@ public sealed partial class Smoke : Node
         {
             return false;
         }
-        var walk = map.Terrains.Kind(MessyTerrains.Walk);
+        var walk = host.KindOf(0); // unit 0's route kind, its body's among them (decision 474)
         var water = map.Terrains.Place(Terrains.Water);
         var from = positions.Current(0);
         var tries = 0;
@@ -188,6 +191,7 @@ public sealed partial class Smoke : Node
                 && Threaded(host)
                 && Turned(host)
                 && Hugged(host)
+                && Bodied(host)
                 && await TurnedRound(host, units, projection)
                 && await Curved(host, units)
                 && await Sealed(host, units, mapView, camera, walk);
@@ -297,7 +301,7 @@ public sealed partial class Smoke : Node
     private static bool Threaded(MessySimHost host)
     {
         var (map, positions) = (host.Map, host.Positions);
-        if (Between(map) is not { } found)
+        if (Between(map, Body(host, 0)) is not { } found)
         {
             GD.PrintErr("smoke: no tile two map objects cut with a clear line between them, to thread a unit through");
             return false;
@@ -398,14 +402,17 @@ public sealed partial class Smoke : Node
                 GD.PrintErr($"smoke: the order on from {start} to {goal}, round the wall, was refused");
                 return false;
             }
+            var radius = Body(host, 0);
 #if LOUM_NAMES
             var route = new List<Position>();
             _ = host.Session.Route(unit, route); // cleared, then its waypoints from its next on
             Position[] wrapped = [corner with { X = corner.X - 1, Y = corner.Y + 1 }, goal];
             GD.Print($"smoke: round the wall through {string.Join(", ", route)}");
-            if (!route.AsValueEnumerable().SequenceEqual(wrapped))
+            if (radius == 0 ? !route.AsValueEnumerable().SequenceEqual(wrapped) : !Arced(route, goal, corner, radius))
             {
-                GD.PrintErr($"smoke: the route round the wall should bend once, a milli-tile off its corner {corner}");
+                GD.PrintErr(
+                    $"smoke: the route round the wall should bend once a milli-tile off its corner {corner}, or for a body round an arc of its radius, {radius}"
+                );
                 return false;
             }
 #endif
@@ -419,12 +426,15 @@ public sealed partial class Smoke : Node
             }
             var fromCentre = stood.AsValueEnumerable().Min(at => Apart(at, centre));
             var fromCorner = stood.AsValueEnumerable().Min(at => Apart(at, corner));
+            var fromWall = stood.AsValueEnumerable().Min(at => OffTerrain(map, at, rock));
             GD.Print(
                 $"smoke: arrived at {goal} round the wall, {fromCorner:F0} milli-tiles off its corner at the nearest, {fromCentre:F0} off the tile's centre the route turned at"
             );
-            if (fromCentre < 100 || fromCorner > 70)
+            if (fromCentre < 100 || fromCorner > (radius * 1.25) + 70 || fromWall < radius - 1)
             {
-                GD.PrintErr($"smoke: the walk should hug the wall's corner {corner}, not turn at {centre}");
+                GD.PrintErr(
+                    $"smoke: the walk should hug the wall's corner {corner}, its radius {radius} off it, not turn at {centre}"
+                );
                 return false;
             }
             return true;
@@ -470,16 +480,28 @@ public sealed partial class Smoke : Node
                 GD.PrintErr($"smoke: the order on from {start} to {goal}, round the water, was refused");
                 return false;
             }
+            var radius = Body(host, 0);
 #if LOUM_NAMES
             var route = new List<Position>();
             _ = host.Session.Route(unit, route); // cleared, then its waypoints from its next on
             GD.Print($"smoke: round the water through {string.Join(", ", route)}");
             var side = route.Count > 0 && route[0].X > goal.X ? eastX : westX;
             Position[] hugging = [new(side, topY), new(side, bottomY), goal];
-            if (!route.AsValueEnumerable().SequenceEqual(hugging))
+            var east = side == eastX;
+            Position topCorner = new(east ? eastX - 1 : westX + 1, topY + 1),
+                bottomCorner = new(east ? eastX - 1 : westX + 1, bottomY - 1);
+            var hugged =
+                radius == 0
+                    ? route.AsValueEnumerable().SequenceEqual(hugging)
+                    : route.Count > 2
+                        && route[^1] == goal
+                        && route[..^1]
+                            .AsValueEnumerable()
+                            .All(at => Near(at, topCorner, radius) || Near(at, bottomCorner, radius));
+            if (!hugged)
             {
                 GD.PrintErr(
-                    "smoke: the route round the water should bend a milli-tile off its two corners on one side"
+                    $"smoke: the route round the water should bend a milli-tile off its two corners on one side, or for a body round arcs of its radius, {radius}"
                 );
                 return false;
             }
@@ -494,14 +516,18 @@ public sealed partial class Smoke : Node
                 GD.PrintErr("smoke: the walk round the water stood on it");
                 return false;
             }
-            // Its side, a milli-tile off: ticks there along x = westX or eastX, within the water's rows.
+            // Its side, a milli-tile off: ticks there along x = westX or eastX, within the water's rows; for a body, its
+            // radius off and a little more (decision 474), every tick the radius off.
             var alongside = stood
                 .AsValueEnumerable()
-                .Count(at => (at.X == westX || at.X == eastX) && at.Y > topY && at.Y < bottomY);
-            GD.Print($"smoke: arrived at {goal} round the water, {alongside} ticks a milli-tile off its side");
-            if (alongside == 0)
+                .Count(at => Alongside(at.X, westX, eastX, radius) && at.Y > topY && at.Y < bottomY);
+            var fromWater = stood.AsValueEnumerable().Min(at => OffTerrain(map, at, water));
+            GD.Print($"smoke: arrived at {goal} round the water, {alongside} ticks hugging its side");
+            if (alongside == 0 || fromWater < radius - 1)
             {
-                GD.PrintErr("smoke: the walk round the water should hug its side, a milli-tile off it");
+                GD.PrintErr(
+                    $"smoke: the walk round the water should hug its side, a milli-tile off it, or its radius, {radius}"
+                );
                 return false;
             }
             return true;
@@ -512,6 +538,46 @@ public sealed partial class Smoke : Node
 
     // How far apart two points are, in milli-tiles.
     private static double Apart(Position a, Position b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    // True when `route`, to `goal`, rounds `corner` on an arc of `radius` (decisions 470 and 474): it ends on the goal,
+    // and every point before it lies the radius off the corner, and less than a quarter more.
+    private static bool Arced(List<Position> route, Position goal, Position corner, int radius) =>
+        route.Count > 1 && route[^1] == goal && route[..^1].AsValueEnumerable().All(at => Near(at, corner, radius));
+
+    // True when `at` lies `radius` off `corner`, and less than a quarter more, a milli-tile's rounding aside.
+    private static bool Near(Position at, Position corner, int radius) =>
+        Apart(at, corner) >= radius - 1 && Apart(at, corner) <= (radius * 1.25) + 2;
+
+    // True when `x` is a milli-tile off a side at `westX` or `eastX`, those a milli-tile past the water's edges; for a
+    // body, its radius off the edge and less than a quarter more.
+    private static bool Alongside(int x, int westX, int eastX, int radius) =>
+        radius == 0
+            ? x == westX || x == eastX
+            : (x <= westX + 1 - radius && x >= westX + 1 - (radius * 1.25) - 2)
+                || (x >= eastX - 1 + radius && x <= eastX - 1 + (radius * 1.25) + 2);
+
+    // How far `at` lies from the nearest tile of `terrain` among the three by three round its own, in milli-tiles.
+    private static double OffTerrain(MessyMap map, Position at, int terrain)
+    {
+        var nearest = double.MaxValue;
+        int column = at.X / MessyMap.TileSize,
+            row = at.Y / MessyMap.TileSize;
+        for (var y = Math.Max(0, row - 1); y <= Math.Min(map.Size - 1, row + 1); y++)
+        {
+            for (var x = Math.Max(0, column - 1); x <= Math.Min(map.Size - 1, column + 1); x++)
+            {
+                if (map.At(x, y) != terrain)
+                    continue;
+                double across = Math.Max(
+                        Math.Max((x * MessyMap.TileSize) - at.X, 0),
+                        at.X - ((x + 1) * MessyMap.TileSize)
+                    ),
+                    down = Math.Max(Math.Max((y * MessyMap.TileSize) - at.Y, 0), at.Y - ((y + 1) * MessyMap.TileSize));
+                nearest = Math.Min(nearest, Math.Sqrt((across * across) + (down * down)));
+            }
+        }
+        return nearest;
+    }
 
     // A walker the sim turns round with no stand, eased onto the corner (#181). A block of grass 6 tiles wide and 7
     // tall that no map object's footprint masks: unit 0 sent from tile (0, 3) of the block toward (5, 3), a tick a
@@ -812,15 +878,18 @@ public sealed partial class Smoke : Node
         return true;
     }
 
-    // The point of the map object whose shapes cover `at`, of those standing within two tiles of it; null for none.
-    private static Position? CoveredBy(MessyMap map, Position at)
+    // The point of the map object whose shapes cover `at`, or come within `radius` of it, a body's (decision 474), of
+    // those standing within two tiles of it; null for none.
+    private static Position? CoveredBy(MessyMap map, Position at, int radius = 0)
     {
         const int Near = 2 * MessyMap.TileSize;
         foreach (var placed in map.Placed)
         {
             if (Math.Abs(placed.At.X - at.X) > Near || Math.Abs(placed.At.Y - at.Y) > Near)
                 continue;
-            if (map.Objects.Shapes(placed.Entry)?.Covers(at.X - placed.At.X, at.Y - placed.At.Y) == true)
+            if (map.Objects.Shapes(placed.Entry) is not { } shapes)
+                continue;
+            if (Loum.Values.Footprints.Near(shapes, (placed.At.X, placed.At.Y), (at.X, at.Y), radius))
                 return placed.At;
         }
         return null;
@@ -840,9 +909,10 @@ public sealed partial class Smoke : Node
     // its middle column (row), the one or two the line runs through, are open; two map objects cut the tile, one on
     // each side of the line, the segment between their points crossing the line on the tile; the tiles two before it
     // and two after along the line, where the walk starts and ends, are on the map, cut by none; and no shape covers
-    // a point of the line from one end to the other, nor of the lines two milli-tiles either side. The two objects
-    // are by their place in the map's placed objects. Null when there's none.
-    private static ((int X, int Y) Tile, bool Upright, int First, int Second)? Between(MessyMap map)
+    // a point of the line from one end to the other, nor of the lines two milli-tiles either side, nor comes within
+    // `radius` of one, unit 0's body's (decision 474). The two objects are by their place in the map's placed objects.
+    // Null when there's none.
+    private static ((int X, int Y) Tile, bool Upright, int First, int Second)? Between(MessyMap map, int radius)
     {
         for (var y = 0; y < map.Size; y++)
         {
@@ -852,7 +922,7 @@ public sealed partial class Smoke : Node
                     continue;
                 foreach (var upright in (ReadOnlySpan<bool>)[true, false])
                 {
-                    if (Pair(map, (x, y), upright) is { } pair)
+                    if (Pair(map, (x, y), upright, radius) is { } pair)
                         return ((x, y), upright, pair.First, pair.Second);
                 }
             }
@@ -861,7 +931,7 @@ public sealed partial class Smoke : Node
     }
 
     // The two objects of `Between` for `tile` and the way along y or x; null when the tile isn't one.
-    private static (int First, int Second)? Pair(MessyMap map, (int X, int Y) tile, bool upright)
+    private static (int First, int Second)? Pair(MessyMap map, (int X, int Y) tile, bool upright, int radius)
     {
         var n = map.SubTiles;
         var mask = map.Mask(tile.X, tile.Y);
@@ -924,7 +994,7 @@ public sealed partial class Smoke : Node
                 var at = upright
                     ? new Position(points[0].X, points[0].Y + step)
                     : new Position(points[0].X + step, points[0].Y);
-                if (CoveredBy(map, at) is not null)
+                if (CoveredBy(map, at, radius) is not null)
                     return null;
             }
         }

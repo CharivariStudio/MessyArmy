@@ -41,7 +41,7 @@ public sealed class MessyGame
     /// <paramref name="search"/> is neither word; or not as many factions as <c>start.factions</c>, one picked twice,
     /// or one isn't of this data.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
+    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units, or units with a body under <c>jpsw</c> (decision 474).</exception>
     public static MessyGame New(
         GameData data,
         ulong seed,
@@ -69,7 +69,7 @@ public sealed class MessyGame
     /// </summary>
     /// <exception cref="ArgumentException">Not as many factions as <c>start.factions</c>, one picked twice, or one isn't of this data.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
-    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
+    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units, or units with a body under JPSW (decision 474).</exception>
     public static MessyGame New(
         GameData data,
         ulong seed,

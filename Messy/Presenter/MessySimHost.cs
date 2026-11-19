@@ -13,6 +13,7 @@ public sealed partial class MessySimHost : SimHost
 {
     private MessyMap? _map;
     private Channel<Position>? _positions;
+    private Channel<Mobile>? _mobiles;
 
     /// <summary>The map, read once: from <c>_Ready</c> on.</summary>
     public MessyMap Map =>
@@ -22,6 +23,26 @@ public sealed partial class MessySimHost : SimHost
     public Channel<Position> Positions =>
         _positions
         ?? throw new InvalidOperationException("The positions come with the session: read them from _Ready on.");
+
+    /// <summary>
+    /// Each unit's speed and route kind (decision 474), whose radius its disc is drawn at and the debug views show: from
+    /// <c>_Ready</c> on.
+    /// </summary>
+    public Channel<Mobile> Mobiles =>
+        _mobiles
+        ?? throw new InvalidOperationException("The units' kinds come with the session: read them from _Ready on.");
+
+    /// <summary>
+    /// The route kind of the unit in <paramref name="slot"/>, by its place among the data's route kinds
+    /// (decision 474); that of a walker with no body when there's no such unit, or none walks so, the first kind then:
+    /// what the debug views show for no unit selected.
+    /// </summary>
+    public int KindOf(int slot)
+    {
+        if (slot >= 0 && Mobiles.Has(slot))
+            return Mobiles.Current(slot).Kind;
+        return Math.Max(0, Map.Terrains.Kind(MessyTerrains.Walk));
+    }
 
     /// <summary>
     /// The search that answers the routes (decision 433), by its word: <c>mosaic</c>, the default (decision 434), or
@@ -53,6 +74,7 @@ public sealed partial class MessySimHost : SimHost
         try
         {
             _positions = session.Snapshot.Component<Position>();
+            _mobiles = session.Snapshot.Component<Mobile>();
         }
         catch
         {

@@ -4523,6 +4523,9 @@ public sealed class DataLoad
     /// <summary>Every error, warning and new, by file, line and column.</summary>
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
+    /// <summary>What the game's checks said of the data as a whole (<see cref="DataCheck.Note"/>), in the order said.</summary>
+    public IReadOnlyList<string> Notes => Found.Notes;
+
     internal Diagnostics Found { get; }
 }
 
@@ -4593,6 +4596,17 @@ public sealed class DataCheck
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
     public void Warning(string member, string message) => _diagnostics.Warning(At(member, -1), message);
+
+    /// <summary>
+    /// Says something of the data as a whole, no error nor warning, for the designer: <c>check</c> prints it after the
+    /// diagnostics, "2 kinds of movement for routes: walk (point), walk with large" (decision 474). The language server
+    /// shows none. Said once: a section's check says it at its first entry.
+    /// </summary>
+    public void Note(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        _diagnostics.Note(message);
+    }
 
     private FieldShape Field(string member) =>
         _table.Shape.Fields.AsValueEnumerable().FirstOrDefault(field => field.Member == member)

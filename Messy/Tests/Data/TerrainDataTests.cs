@@ -183,10 +183,10 @@ public sealed class TerrainDataTests
     }
 
     [Fact]
-    public void More_kinds_of_movement_than_a_map_holds_routes_for_is_an_error()
+    public void Kinds_of_movement_no_unit_moves_by_make_no_routes_however_many_the_terrains_list()
     {
-        // Decision 429: the map's routes hold a hierarchy for each kind the terrains list, 16 at most. Said by the
-        // data's check, at the section's first terrain, and not when the game starts.
+        // Decision 474: the map's routes hold tables for each pair of a kind of movement and a body the units use, not
+        // for each kind the terrains list: 17 kinds listed and one walked is one set of routes, the rest warnings.
         var kinds = ValueEnumerable
             .Range(1, Loum.Core.Map.MaxKinds)
             .Select(static k => $"k{k:00}: 1")
@@ -199,15 +199,13 @@ public sealed class TerrainDataTests
             )
         );
 
-        Assert.Null(load.Data);
-        var error = Assert.Single(Of(load, Severity.Error));
-        Assert.StartsWith(
-            "`terrains:` lists 17 kinds of movement in its costs (k01, ",
-            error.Message,
-            StringComparison.Ordinal
-        );
-        Assert.EndsWith(", walk): a map holds routes for at most 16.", error.Message, StringComparison.Ordinal);
-        Assert.Equal(7, error.Range.Line);
+        Assert.NotNull(load.Data);
+        Assert.Empty(Of(load, Severity.Error));
+        Assert.Equal(Loum.Core.Map.MaxKinds, Of(load, Severity.Warning).Length);
+        Assert.Equal(["1 kind of movement for routes: walk (point)."], load.Notes);
+        var terrains = MessyTerrains.Of(load.Data!); // !: asserted
+        Assert.Equal(17, terrains.Moves.Count);
+        Assert.Equal(1, terrains.Kinds);
     }
 
     [Theory]

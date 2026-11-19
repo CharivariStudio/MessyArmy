@@ -260,4 +260,98 @@ public sealed class GridCornersTests
         Assert.Equal(0, GridCorners.Add(ref grid, A, A, C, new MapPoint[3], 0, rows)); // no triangle
         Assert.Throws<ArgumentException>(() => GridCorners.Add(ref grid, A, B, C, new MapPoint[3], 0, new byte[3]));
     }
+
+    private static MapPoint[] Beside(Grid grid, MapPoint a, MapPoint b, MapPoint c, int radius, int room = 256)
+    {
+        var into = new MapPoint[room];
+        var count = GridCorners.AddBeside(ref grid, a, b, c, radius, into, 0);
+        return count < 0 ? [] : into[..count];
+    }
+
+    [Fact]
+    public void Past_a_radius_the_corners_just_outside_the_triangle_within_it_are_given_beside_it()
+    {
+        // Tile (12, 7) blocked across the triangle's long side, x + y = 20,000: its corner (13,000, 8,000) lies outside,
+        // 707 from it; the others in or on it, `Add`'s. Given at a radius of 800, not at 700 nor at 0.
+        var grid = new Grid(30, static (x, y) => (x, y) == (12, 7));
+
+        Assert.Equal([new MapPoint(13_000, 8_000)], Beside(grid, A, B, C, 800));
+        Assert.Empty(Beside(grid, A, B, C, 700));
+        Assert.Empty(Beside(grid, A, B, C, 0));
+        Assert.Empty(Beside(grid, A, A, C, 800)); // no triangle
+        Assert.Equal(-1, GridCorners.AddBeside(ref grid, A, B, C, 800, [], 0)); // no room
+    }
+
+    [Fact]
+    public void A_cut_tiles_sub_tile_corner_just_outside_the_triangle_is_given_beside_it_once()
+    {
+        // A triangle from (0, 0) to (10,000, 0) to (0, 10,000), its long side x + y = 10,000; tiles (5, 5) and (6, 5) cut
+        // at 5 a side, the first's sub-tile (0, 0) blocked: its corner (5,200, 5,200) is 283 outside the side, the
+        // others on or in it but (5,000, 5,200) and (5,200, 5,000), 141 outside. All three given at 300, once each.
+        var grid = new Grid(
+            12,
+            static (_, _) => false,
+            static (x, y) =>
+                (x, y) switch
+                {
+                    (5, 5) => 1UL,
+                    (6, 5) => 1UL << 24,
+                    _ => 0,
+                }
+        );
+        MapPoint a = new(0, 0),
+            b = new(10_000, 0),
+            c = new(0, 10_000);
+
+        var beside = Beside(grid, a, b, c, 300);
+
+        Assert.Equal(3, beside.Length);
+        Assert.Contains(new MapPoint(5_200, 5_200), beside);
+        Assert.Contains(new MapPoint(5_000, 5_200), beside);
+        Assert.Contains(new MapPoint(5_200, 5_000), beside);
+        Assert.Equal([new MapPoint(5_000, 5_000)], Corners(grid, a, b, c));
+    }
+
+    [Fact]
+    public void A_corner_beside_two_sides_is_given_once()
+    {
+        // A triangle from (2,000, 2,000) to (10,000, 2,000) to (2,000, 10,000), tile (10, 1) blocked beside its corner
+        // (10,000, 2,000): its corners (10,000, 1,000) and (11,000, 2,000) lie 1,000 from that corner, within 1,100 of
+        // both sides meeting there, each given once; its corner there is `Add`'s, and its fourth too far.
+        var grid = new Grid(20, static (x, y) => (x, y) == (10, 1));
+        MapPoint a = new(2_000, 2_000),
+            b = new(10_000, 2_000),
+            c = new(2_000, 10_000);
+
+        Assert.Equal([new MapPoint(10_000, 1_000), new MapPoint(11_000, 2_000)], Beside(grid, a, b, c, 1_100));
+        Assert.Equal([new MapPoint(10_000, 2_000)], Corners(grid, a, b, c));
+    }
+
+    [Fact]
+    public void A_corner_add_gives_just_outside_the_triangle_is_not_given_again()
+    {
+        // The side from (3,999, 2,000) to (0, 0) crosses the row y = 1,000 at x = 1,999.5, which `Add` widens to 2,000:
+        // tile (2, 1)'s corner (2,000, 1,000), half a milli-tile outside, is `Add`'s, and not given again beside it.
+        var grid = new Grid(10, static (x, y) => (x, y) == (2, 1));
+        MapPoint a = new(0, 0),
+            b = new(0, 2_000),
+            c = new(3_999, 2_000);
+
+        Assert.Contains(new MapPoint(2_000, 1_000), Corners(grid, a, b, c));
+        Assert.DoesNotContain(new MapPoint(2_000, 1_000), Beside(grid, a, b, c, 50));
+    }
+
+    [Fact]
+    public void A_sub_tile_corner_on_a_cut_tiles_bottom_edge_exactly_the_radius_off_a_side_is_given()
+    {
+        // Tile (5, 0) cut at 5 a side, its sub-tile (2, 4) alone blocked: its corners on the tile's bottom edge, (5,400,
+        // 1,000) and (5,600, 1,000), the tile's own, lie exactly 100 from the triangle's side y = 1,100, outside it.
+        // Given at a radius of 100, touching counting, though the side's reach begins on that row of tiles' edge.
+        var grid = new Grid(10, static (_, _) => false, static (x, y) => (x, y) == (5, 0) ? 1UL << 22 : 0);
+
+        Assert.Equal(
+            [new MapPoint(5_400, 1_000), new MapPoint(5_600, 1_000)],
+            Beside(grid, new(4_000, 1_100), new(3_100, 2_000), new(7_000, 1_100), 100)
+        );
+    }
 }

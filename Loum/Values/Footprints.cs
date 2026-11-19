@@ -368,6 +368,91 @@ public static class Footprints
     private static int Centre(int n, int tile, int sub, int at) =>
         (int)(2L * ((tile * (long)PerTile) + ((2L * sub + 1) * PerTile / (2L * n)) - at));
 
+    /// <summary>
+    /// True when <paramref name="shapes"/>, standing at <paramref name="at"/>, cover the point <paramref name="point"/>,
+    /// milli-tiles of the same frame, or come within <paramref name="radius"/> milli-tiles of it, touching counting (decision
+    /// 437's rule): where the routes close a leaf whose centre it is to a kind of movement of that radius (decisions 462
+    /// and 474), and their line test refuses a point. The routes' own test, written again in whole numbers: inside a
+    /// shape by the even-odd rule over its rings, or within the radius of an edge of one. A ring that encloses nothing
+    /// covers nothing, as <see cref="Of(int, Shapes, ValueTuple{int, int})"/> has it.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="shapes"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="radius"/> is below 0, or a point lies past <see cref="MaxPosition"/>.</exception>
+    public static bool Near(Shapes shapes, (int X, int Y) at, (int X, int Y) point, int radius)
+    {
+        ArgumentNullException.ThrowIfNull(shapes);
+        ArgumentOutOfRangeException.ThrowIfNegative(radius);
+        ThrowIfPast(at, nameof(at));
+        ThrowIfPast(point, nameof(point));
+        // In the rings' doubled frame, as the routes hold them: half milli-tiles from the element's origin.
+        long x = 2L * ((long)point.X - at.X),
+            y = 2L * ((long)point.Y - at.Y),
+            reach = 2L * radius;
+        var (low, top, high, bottom) = shapes.Box;
+        if (x < (2L * low) - reach || x > (2L * high) + reach || y < (2L * top) - reach || y > (2L * bottom) + reach)
+            return false; // past the rings' box grown by the radius: no ring is within it
+        var square = (Int128)reach * reach;
+        foreach (var rings in shapes.Covering)
+        {
+            var inside = false;
+            foreach (var ring in rings)
+            {
+                for (var i = 0; i < ring.Length; i++)
+                {
+                    var (a, b) = (ring[i], ring[(i + 1) % ring.Length]);
+                    if (Within(a, b, x, y, square))
+                        return true;
+                    if (a.Y > y == b.Y > y)
+                        continue;
+                    long rise = (long)b.Y - a.Y,
+                        left = (x - a.X) * rise,
+                        right = (y - a.Y) * ((long)b.X - a.X);
+                    if (rise > 0 ? left < right : left > right)
+                        inside = !inside;
+                }
+            }
+            if (inside)
+                return true;
+        }
+        return false;
+    }
+
+    // Refuses `place`, the argument named `name`, past MaxPosition either way.
+    private static void ThrowIfPast((int X, int Y) place, string name)
+    {
+        if (Math.Abs((long)place.X) > MaxPosition || Math.Abs((long)place.Y) > MaxPosition)
+        {
+            throw new ArgumentOutOfRangeException(
+                name,
+                place,
+                $"A point lies at most {MaxPosition} milli-tiles from the map's origin, either way."
+            );
+        }
+    }
+
+    // True when the point (x, y) lies within √`square` of the edge from `a` to `b`, its ends included: the nearest point
+    // of the edge an end where the point lies past it, else the foot of the perpendicular, its squared distance the
+    // cross product squared over the edge's squared length, compared multiplied out.
+    private static bool Within((int X, int Y) a, (int X, int Y) b, long x, long y, Int128 square)
+    {
+        long runX = (long)b.X - a.X,
+            runY = (long)b.Y - a.Y,
+            fromX = x - a.X,
+            fromY = y - a.Y;
+        var length = (Int128)runX * runX + (Int128)runY * runY;
+        var dot = (Int128)fromX * runX + (Int128)fromY * runY;
+        if (dot <= 0 || length == 0)
+            return (Int128)fromX * fromX + (Int128)fromY * fromY <= square;
+        if (dot >= length)
+        {
+            long pastX = x - b.X,
+                pastY = y - b.Y;
+            return (Int128)pastX * pastX + (Int128)pastY * pastY <= square;
+        }
+        var cross = (Int128)fromX * runY - (Int128)fromY * runX;
+        return cross * cross <= square * length;
+    }
+
     /// <summary>(b − a) × (p − a): 0 when the three points are on one line, its sign which side of a→b the point p is on.</summary>
     internal static long Cross((int X, int Y) a, (int X, int Y) b, (int X, int Y) p) =>
         (((long)b.X - a.X) * ((long)p.Y - a.Y)) - (((long)b.Y - a.Y) * ((long)p.X - a.X));

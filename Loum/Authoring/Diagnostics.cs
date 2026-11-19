@@ -160,4 +160,16 @@ internal sealed class Diagnostics
 
     /// <summary>How many things with no code yet were reported so far: whether one read named one.</summary>
     public int NewCount { get; private set; }
+
+    /// <summary>
+    /// What a game's check says of the data as a whole, for the designer (decision 474's report of the route sets): no
+    /// diagnostic, with no place, in the order said; <c>check</c> prints them after the diagnostics, the language
+    /// server none.
+    /// </summary>
+    public IReadOnlyList<string> Notes => _notes;
+
+    private readonly List<string> _notes = [];
+
+    /// <summary>Says something of the data as a whole: a <see cref="Notes"/>' line.</summary>
+    public void Note(string message) => _notes.Add(message);
 }

@@ -17,7 +17,8 @@
 // A leaf is a whole tile, or one of the sub-tiles of a tile a footprint touches (m5b, #132): `sub_tiles` a side,
 // those it blocks holes. A step joins two leaves sharing an edge, or a corner alone with both leaves beside it
 // crossed (no corner cut), and is no step when the segment between their centres comes within the kind's radius of
-// a map object's shape (decision 454).
+// a map object's shape (decision 454), or nearer than it to a tile the kind can't cross or the map's edge (decision
+// 474).
 
 #ifndef LOUM_MOSAIC_MOSAIC_HPP
 #define LOUM_MOSAIC_MOSAIC_HPP
@@ -214,6 +215,10 @@ public:
     [[nodiscard]] auto least_left(Spot from, Spot goal) const noexcept -> Cost;
     // The most leaves a storage tile of the map has, and a box: what a search is sized for.
     [[nodiscard]] auto most_storage_leaves() const noexcept -> std::size_t { return most_leaves_; }
+    // True when every step from the whole tile `tile` is priced from the costs alone: `plain` in the layout, and for a
+    // kind with a radius no tile it can't cross, nor the map's edge, near enough to close or cut what it steps to
+    // (decision 474).
+    [[nodiscard]] auto plain_tile(std::int64_t tile) const noexcept -> bool;
 
     // The storage tile `leaf`, one of the map's, is in, and its place there.
     [[nodiscard]] auto storage_of(Leaf leaf) const noexcept -> std::size_t;
@@ -224,8 +229,8 @@ public:
     [[nodiscard]] auto leaves_in(std::size_t storage) const noexcept -> std::size_t;
     // The centre of the leaf at `place` in storage tile `storage`, on the half milli-tile lattice.
     [[nodiscard]] auto centre_of(std::size_t storage, std::size_t place) const noexcept -> Half;
-    // Calls `visit(way, cost)` for each way of the eight from the whole tile at `spot`, `plain` in the layout, a step
-    // leads, with what it costs from the costs alone: the steps of a whole tile among whole tiles, by way.
+    // Calls `visit(way, cost)` for each way of the eight from the whole tile at `spot`, `plain_tile`, a step leads,
+    // with what it costs from the costs alone: the steps of a whole tile among whole tiles, by way.
     template <class Visit>
     auto tile_steps(Spot spot, const Visit& visit) const noexcept -> void;
     // Calls `visit(next, cost)` for each leaf a step from `leaf` leads to, with what the step costs: every step a
@@ -284,7 +289,8 @@ public:
 
     // The tiles of the rectangle `columns` by `rows` whose first is `first`, all of them the map's, given `costs`,
     // one each, row by row (decision 432), and the layout changed by its own edit in `changed`'s tiles: the storage
-    // tiles a cost or a leaf changes in are rebuilt, with those round them whose portals or nodes stood on theirs,
+    // tiles a cost or a leaf changes in are rebuilt, for a kind with a radius those `rough_reach` tiles round a tile it
+    // now crosses or no longer does too (decision 474), with those round them whose portals or nodes stood on theirs,
     // and what's above the pieces, whole. The tables are then a fresh build's of the map as it now is, to the bit
     // (decision 430). No search may run meanwhile, and what one remembers is no use after: the caller's to see to
     // (mosaics.cpp). Throws std::bad_alloc, so it's only called inside `boundary`; its tables may then be half
@@ -306,8 +312,9 @@ public:
     [[nodiscard]] auto leaf_pieces_into(std::int64_t tile, std::span<std::int32_t> pieces,
                                         std::span<std::uint8_t> costs) const noexcept -> std::int32_t;
     // True when a unit of this kind walks the straight line from `from` to `goal`, two points of the map, clear
-    // (decision 459), as loum_mosaic_clear says: through leaves it crosses alone, and clear of every shape grown by
-    // its radius. Allocates nothing.
+    // (decision 459), as loum_mosaic_clear says: through leaves it crosses alone, clear of every shape grown by its
+    // radius, and no nearer than it to a tile it can't cross or the map's edge (decision 474), but where it moves off
+    // one it starts too near (`square_cuts`, `Layout::cuts`). Allocates nothing.
     [[nodiscard]] auto clear(Point from, Point goal) const noexcept -> bool;
     // The portals, as loum_mosaic_portals gives them, two leaves each in loum_mosaic.h's numbering: as many as
     // `leaves` holds.
@@ -323,11 +330,12 @@ private:
     struct Storage {
         std::vector<Place> firsts;           // each tile's first leaf's place, and the count; empty: none cut
         std::vector<std::uint16_t> owners;   // each leaf's tile's place, by the leaf's place; empty: none cut
-        // Each leaf's mark by place, `near` and `closed` (decisions 454 and 462); empty: none marked.
+        // Each leaf's mark by place, `near` and `closed`, a leaf closed by terrain with no `near` (decisions 454, 462
+        // and 474); empty: none marked.
         std::vector<std::uint8_t> marks;
-        bool closed = false;   // some leaf of it `closed`
-        bool plain = true;     // every tile of it `plain` in the layout: no step from one is but between whole tiles
-        std::vector<Place> pieces;               // each leaf's piece among the tile's, by place; `no_place` for none
+        bool closed = false;         // some leaf of it `closed`
+        bool plain = true;           // every tile of it `plain_tile`: no step from one is but between whole tiles
+        std::vector<Place> pieces;   // each leaf's piece among the tile's, by place; `no_place` for none
         std::vector<std::uint8_t> piece_costs;   // each of its pieces' cost
         std::vector<Portal> portals;             // those it holds, between its leaves or onto a later tile's
         std::vector<Place> sides;                // each of its nodes' leaf's place, ascending
@@ -360,15 +368,35 @@ private:
     // The tiles of `storage` that are the map's: how many columns and rows.
     [[nodiscard]] auto columns_of(std::size_t storage) const noexcept -> std::int64_t;
     [[nodiscard]] auto rows_of(std::size_t storage) const noexcept -> std::int64_t;
-    // True when every step from `leaf` is between whole tiles no shape is near: priced from their costs alone.
+    // True when every step from `leaf` is between whole tiles no shape is near, nor for a kind with a radius a tile it
+    // can't cross (`plain_tile`): priced from their costs alone.
     [[nodiscard]] auto plain(Leaf leaf) const noexcept -> bool;
     [[nodiscard]] auto marked(Leaf leaf) const noexcept -> bool;
     // The same, `square` being the leaf's, which places it with no division by the map's width.
     [[nodiscard]] auto marked(Leaf leaf, Square square) const noexcept -> bool;
     // `leaf`'s mark, `square` its own: 0 for one with none.
     [[nodiscard]] auto mark_of(Leaf leaf, Square square) const noexcept -> std::uint8_t;
-    // True when `leaf` is closed to the kind (decision 462): its centre, floored, within the radius of a shape.
+    // True when `leaf` is closed to the kind (decision 462): its centre, floored, within the radius of a shape, or
+    // nearer than it to a tile the kind can't cross or the map's edge (decision 474).
     [[nodiscard]] auto closed(Leaf leaf) const noexcept -> bool;
+    // True when a tile the kind can't cross, or one past the map's edge, lies within `rough_reach` tiles of `tile`
+    // either way, for a kind with a radius (decision 474): its leaves' closing, their steps and the lines through it
+    // are then held off those tiles. Never for a kind of radius 0.
+    [[nodiscard]] auto rough(std::int64_t tile) const noexcept -> bool;
+    // How many tiles round a tile `rough` looks: 1, or 2 past half a tile, where a whole tile beside one the kind
+    // can't cross is closed, and a plain tile next to it mustn't step onto it.
+    [[nodiscard]] auto rough_reach() const noexcept -> std::int64_t;
+    // `rough` laid again for the tiles from (`left`, `top`) to (`right`, `bottom`), both in, clipped to the map.
+    auto lay_rough(std::int64_t left, std::int64_t top, std::int64_t right, std::int64_t bottom) noexcept -> void;
+    // True when the tile at (`column`, `row`), which may be past the map's edge, is one the kind can't cross.
+    [[nodiscard]] auto obstacle(std::int64_t column, std::int64_t row) const noexcept -> bool;
+    // True when the segment from `start` to `end` comes nearer than the radius to a tile the kind can't cross, or past
+    // the map's edge, of the three by three round (`column`, `row`) (decision 474), but one it moves off from a start
+    // too near it (`square_cuts`).
+    [[nodiscard]] auto terrain_near(Half start, Half end, std::int64_t column, std::int64_t row) const noexcept -> bool;
+    // The same against every such tile the segment's box, grown by the radius, meets: for a step, whose segment is
+    // short.
+    [[nodiscard]] auto terrain_cuts(Half start, Half end) const noexcept -> bool;
     // The cost of the leaf the point (`across`, `down`), milli-tiles, lies on: 0 off the map, or where nothing crosses.
     [[nodiscard]] auto cost_at_point(std::int64_t across, std::int64_t down) const noexcept -> Cost;
     // `steps` inside storage tile `storage`, from its leaf at `place`, each to a place of it.
@@ -384,6 +412,7 @@ private:
         -> std::int64_t;
     auto lay_firsts(std::size_t storage) -> void;
     auto lay_marks(std::size_t storage) -> void;
+    [[nodiscard]] auto mark_of_leaf(Leaf leaf, bool shaped, bool rough_here) const noexcept -> std::uint8_t;
     auto count_closed() noexcept -> void;
     auto count_leaves() noexcept -> void;
     auto cut(std::size_t storage, Workshop& workshop) -> void;
@@ -407,7 +436,7 @@ private:
     auto number_nodes() -> void;
     auto count_portals() noexcept -> void;
     [[nodiscard]] auto rewrite(std::size_t storage, Spot first, std::int32_t columns, std::int32_t rows,
-                               std::span<const std::uint8_t> costs) noexcept -> bool;
+                               std::span<const std::uint8_t> costs, Layout::Changed& crossed) noexcept -> bool;
     auto rebuild(const std::vector<std::size_t>& touched, const std::vector<std::size_t>& laid,
                  const std::vector<std::size_t>& relaid, Workshop& workshop) -> void;
     [[nodiscard]] auto side_leaves(std::size_t storage) const -> std::vector<Leaf>;
@@ -454,6 +483,8 @@ private:
     std::size_t portal_count_ = 0;
     std::uint64_t hash_ = 0;
     Rebuilt rebuilt_;
+    // Each tile's `rough` flag, by its place row by row; empty for a kind of radius 0, whose every tile is smooth.
+    std::vector<std::uint8_t> rough_;
     bool closes_ = false;   // some leaf of the map `closed`: a cost then asks its mark
     bool spoiled_ = false;
 };

@@ -4,10 +4,14 @@ using Loum.Core;
 namespace Messy.Game;
 
 /// <summary>
-/// The data's terrains and kinds of movement (decision 425), as the map and the walk read them: each terrain by its
-/// place, the order of the data's keys, each kind of movement by its place among those the terrains list, in ordinal
-/// order, and what crossing each terrain costs each kind. A presenter draws a tile by its terrain's key
-/// (<see cref="Keys"/>). Read-only once made.
+/// The data's terrains, kinds of movement and route kinds (decisions 425 and 474), as the map and the walk read them:
+/// each terrain by its place, the order of the data's keys; each kind of movement by its place among those the terrains
+/// list, in ordinal order, with what crossing each terrain costs it; and each route kind by its place, one for each
+/// pair of a kind of movement and a body (<c>bodies:</c>) the data's <c>mobile</c> units use, a unit with no body a
+/// point of radius 0, ordered by the kind of movement's place, the point first, then the bodies by key in ordinal
+/// order. A route kind is what the map's routes hold a set of tables for (decision 429), its costs its kind of
+/// movement's and its radius its body's. A presenter draws a tile by its terrain's key (<see cref="Keys"/>).
+/// Read-only once made.
 /// </summary>
 public sealed class MessyTerrains
 {
@@ -19,16 +23,29 @@ public sealed class MessyTerrains
 
     private readonly string[] _keys;
     private readonly string[] _moves;
-    private readonly byte[] _costs; // a kind's row after another's: kind × Count + terrain; 0 where it can't cross
-    private readonly bool[] _used;
+    private readonly byte[] _costs; // a kind of movement's row after another's: moves × Count + terrain; 0 where it can't cross
+    private readonly RouteKind[] _kinds;
     private readonly Ref<TerrainEntry>[] _refs; // each terrain as a command names it; none for a test's own
 
     /// <summary>
-    /// Terrains with what each costs to cross, by kind of movement, and the kinds units move by: a test's exact
-    /// table, no word of the data, and what <see cref="Of"/> makes from the data.
+    /// Terrains with what each costs to cross, by kind of movement, and the kinds units move by, each a point: a test's
+    /// exact table, no word of the data.
     /// </summary>
     /// <exception cref="ArgumentException">A cost isn't 1 to <see cref="Map.MaxCost"/>: the data's <c>check</c> refuses it first.</exception>
     internal MessyTerrains((string Key, (string Moves, long Cost)[] Costs)[] terrains, string[] used)
+        : this(terrains, [.. used.AsValueEnumerable().Select(static moves => (moves, (string?)null, 0))]) { }
+
+    /// <summary>
+    /// Terrains with what each costs to cross, by kind of movement, and the pairs of a kind of movement and a body,
+    /// with its radius in milli-tiles, that units use (decision 474), none for a point: a test's exact table, no word of
+    /// the data, and what <see cref="Of"/> makes from the data. A pair whose kind of movement no terrain lists makes no
+    /// route kind, as no unit of it could cross anything; a pair given twice makes one.
+    /// </summary>
+    /// <exception cref="ArgumentException">A cost isn't 1 to <see cref="Map.MaxCost"/>, or a pair is given twice with two radii: the data's <c>check</c> refuses it first.</exception>
+    internal MessyTerrains(
+        (string Key, (string Moves, long Cost)[] Costs)[] terrains,
+        (string Moves, string? Body, int Radius)[] used
+    )
     {
         _keys = [.. terrains.AsValueEnumerable().Select(static terrain => terrain.Key)];
         // D5: every kind once, in ordinal order, whatever order the terrains list them in.
@@ -51,40 +68,106 @@ public sealed class MessyTerrains
                         nameof(terrains)
                     );
                 }
-                _costs[(Kind(kind) * _keys.Length) + terrain] = (byte)cost;
+                _costs[(Array.IndexOf(_moves, kind) * _keys.Length) + terrain] = (byte)cost;
             }
         }
-        _used = [.. _moves.AsValueEnumerable().Select(kind => Array.IndexOf(used, kind) >= 0)];
+        _kinds = KindsOf(_moves, used);
         _refs = new Ref<TerrainEntry>[_keys.Length];
     }
 
-    /// <summary>
-    /// The place of the kind of movement named <paramref name="moves"/> among those the terrains of
-    /// <paramref name="data"/> list, in ordinal order, as <see cref="Kind"/> gives it; -1 when none lists it. What a
-    /// unit's check and its bake ask, each unit once, without the whole table made for each.
-    /// </summary>
-    internal static int KindIn(GameData data, string moves)
+    // The route kinds of `used`, those whose kind of movement is one of `moves`, each once, by its kind of movement's
+    // place, the point first, then by body in ordinal order (D5).
+    private static RouteKind[] KindsOf(string[] moves, (string Moves, string? Body, int Radius)[] used)
     {
-        // D5: every kind once, in ordinal order.
+        var kinds = new List<RouteKind>();
+        foreach (var (name, body, radius) in used)
+        {
+            var place = Array.IndexOf(moves, name);
+            if (place < 0)
+                continue;
+            var kind = new RouteKind(place, body, body is null ? 0 : radius);
+            var same = kinds.FindIndex(other => other.Moves == place && other.Body == body);
+            if (same < 0)
+            {
+                kinds.Add(kind);
+                continue;
+            }
+            if (kinds[same].Radius != kind.Radius)
+            {
+                throw new ArgumentException(
+                    $"`{name}` with `{body}` is given radii {kinds[same].Radius} and {kind.Radius}: a body has one.",
+                    nameof(used)
+                );
+            }
+        }
+        kinds.Sort(Order);
+        return [.. kinds];
+    }
+
+    // D5: by kind of movement's place, the point first, then by body in ordinal order.
+    private static int Order(RouteKind a, RouteKind b) =>
+        a.Moves != b.Moves ? a.Moves.CompareTo(b.Moves)
+        : a.Body is null ? (b.Body is null ? 0 : -1)
+        : b.Body is null ? 1
+        : string.CompareOrdinal(a.Body, b.Body);
+
+    /// <summary>
+    /// The place of the route kind of <paramref name="moves"/> and <paramref name="body"/>, none for a point, among
+    /// those the units of <paramref name="data"/> use (decision 474), as <see cref="Kind(string, string?)"/> gives it;
+    /// -1 when no terrain lists the kind of movement. What a unit's bake asks, each unit once, without the whole table
+    /// made for each.
+    /// </summary>
+    internal static int KindIn(GameData data, string moves, string? body = null)
+    {
+        var listed = Listed(data);
+        if (Array.IndexOf(listed, moves) < 0)
+            return -1;
+        var kinds = KindsOf(listed, Used(data, radii: false));
+        for (var place = 0; place < kinds.Length; place++)
+        {
+            if (listed[kinds[place].Moves] == moves && kinds[place].Body == body)
+                return place;
+        }
+        return -1;
+    }
+
+    // Every kind of movement the terrains of `data` list, once, in ordinal order (D5).
+    private static string[] Listed(GameData data)
+    {
         var kinds = new SortedSet<string>(StringComparer.Ordinal);
         foreach (ref readonly var terrain in data.Entries<TerrainEntry>())
         {
             foreach (var (kind, _) in terrain.Cost)
                 kinds.Add(kind);
         }
-        var place = 0;
-        foreach (var kind in kinds)
+        return [.. kinds];
+    }
+
+    // The pairs of a kind of movement and a body the `mobile` units of `data` use, with the body's radius in
+    // milli-tiles when `radii` says so, 0 otherwise; a body that isn't one of the data's, which `check` refuses, is
+    // left out.
+    private static (string Moves, string? Body, int Radius)[] Used(GameData data, bool radii)
+    {
+        var used = new List<(string, string?, int)>();
+        foreach (ref readonly var unit in data.Entries<UnitEntry>())
         {
-            if (kind == moves)
-                return place;
-            place++;
+            if (!unit.Traits.TryGet<MobileData>(out var mobile))
+                continue;
+            var moves = mobile.Moves ?? Walk;
+            if (mobile.Body is not { } body)
+            {
+                used.Add((moves, null, 0));
+                continue;
+            }
+            var radius = radii ? (int)data.Entry(body).Radius : 0; // 0 to BodyEntry.MaxRadius, or `check` refused the data
+            used.Add((moves, data.Key(body), radius));
         }
-        return -1;
+        return [.. used];
     }
 
     /// <summary>
-    /// The terrains of <paramref name="data"/>, and the kinds of movement its <c>mobile</c> units move by,
-    /// <see cref="Walk"/> for one that doesn't say.
+    /// The terrains of <paramref name="data"/>, its kinds of movement, and the route kinds its <c>mobile</c> units use:
+    /// <see cref="Walk"/> for one that doesn't say how it moves, a point for one with no body.
     /// </summary>
     internal static MessyTerrains Of(GameData data)
     {
@@ -92,13 +175,7 @@ public sealed class MessyTerrains
         var terrains = new (string, (string, long)[])[ids.Length];
         for (var i = 0; i < ids.Length; i++)
             terrains[i] = (data.Key(ids[i]), data.Entry(ids[i]).Cost.Items.ToArray());
-        var used = new List<string>();
-        foreach (ref readonly var unit in data.Entries<UnitEntry>())
-        {
-            if (unit.Traits.TryGet<MobileData>(out var mobile))
-                used.Add(mobile.Moves ?? Walk);
-        }
-        var made = new MessyTerrains(terrains, [.. used]);
+        var made = new MessyTerrains(terrains, Used(data, radii: true));
         for (var i = 0; i < ids.Length; i++)
             made._refs[i] = ids[i].AsRef;
         return made;
@@ -112,6 +189,12 @@ public sealed class MessyTerrains
 
     /// <summary>Each kind of movement the terrains list, by its place, in ordinal order.</summary>
     public IReadOnlyList<string> Moves => _moves;
+
+    /// <summary>
+    /// How many route kinds there are (decision 474): one for each pair of a kind of movement and a body the units use,
+    /// a route kind named by its place from 0, as the map's routes name their kinds.
+    /// </summary>
+    internal int Kinds => _kinds.Length;
 
     /// <summary>The place of the terrain keyed <paramref name="key"/>; -1 when there's none.</summary>
     public int Place(string key) => Array.IndexOf(_keys, key);
@@ -139,18 +222,104 @@ public sealed class MessyTerrains
     /// <summary>True when the terrains are the data's, each a <c>Ref</c> a save can write: not a test's own table.</summary>
     internal bool FromData => _refs.Length > 0 && !_refs[0].IsNone;
 
-    /// <summary>The place of the kind of movement named <paramref name="moves"/>; -1 when no terrain lists it.</summary>
-    public int Kind(string moves) => Array.IndexOf(_moves, moves);
+    /// <summary>
+    /// The place of the route kind of a unit moving by the kind of movement named <paramref name="moves"/> with no
+    /// body, a point; -1 when no unit does, or no terrain lists it.
+    /// </summary>
+    public int Kind(string moves) => Kind(moves, null);
 
     /// <summary>
-    /// What crossing the terrain at place <paramref name="terrain"/> costs the kind of movement at place
-    /// <paramref name="moves"/>, 1 to 255; 0 when it can't cross it, and for a kind or a terrain that isn't one.
+    /// The place of the route kind of a unit moving by the kind of movement named <paramref name="moves"/> with the body
+    /// keyed <paramref name="body"/>, none for a point (decision 474); -1 when no unit does, or no terrain lists it.
     /// </summary>
-    public int Cost(int moves, int terrain) =>
-        (uint)moves < (uint)_moves.Length && (uint)terrain < (uint)_keys.Length
-            ? _costs[(moves * _keys.Length) + terrain]
+    internal int Kind(string moves, string? body)
+    {
+        var place = Array.IndexOf(_moves, moves);
+        for (var kind = 0; kind < _kinds.Length; kind++)
+        {
+            if (_kinds[kind].Moves == place && _kinds[kind].Body == body)
+                return kind;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// What crossing the terrain at place <paramref name="terrain"/> costs the route kind at place
+    /// <paramref name="kind"/>, its kind of movement's cost, 1 to 255; 0 when it can't cross it, and for a kind or a
+    /// terrain that isn't one.
+    /// </summary>
+    public int Cost(int kind, int terrain) =>
+        (uint)kind < (uint)_kinds.Length && (uint)terrain < (uint)_keys.Length
+            ? _costs[(_kinds[kind].Moves * _keys.Length) + terrain]
             : 0;
 
-    /// <summary>True when some unit of the data moves by the kind at place <paramref name="moves"/>: the walk's map of routes holds its costs.</summary>
-    public bool Used(int moves) => (uint)moves < (uint)_used.Length && _used[moves];
+    /// <summary>True when <paramref name="kind"/> is the place of a route kind: some unit of the data moves by it, and the map's routes hold its tables.</summary>
+    public bool Used(int kind) => (uint)kind < (uint)_kinds.Length;
+
+    /// <summary>True when some unit moves by the kind of movement named <paramref name="moves"/>, with a body or none.</summary>
+    internal bool Uses(string moves)
+    {
+        var place = Array.IndexOf(_moves, moves);
+        foreach (var kind in _kinds)
+        {
+            if (kind.Moves == place)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The radius of the route kind at place <paramref name="kind"/>, in milli-tiles (decision 474): its body's, 0 for a
+    /// point, and for a place that's no kind's.
+    /// </summary>
+    public int Radius(int kind) => (uint)kind < (uint)_kinds.Length ? _kinds[kind].Radius : 0;
+
+    /// <summary>The radius of every route kind, by its place, in milli-tiles: what the map's routes grow obstacles by.</summary>
+    internal int[] Radii() => [.. _kinds.AsValueEnumerable().Select(static kind => kind.Radius)];
+
+    /// <summary>
+    /// The route kind at place <paramref name="kind"/> as the designer reads it (decision 474): its kind of movement,
+    /// <c>walk</c> for a point, <c>walk with large</c> for one with a body; empty for a place that's no kind's.
+    /// </summary>
+    public string Name(int kind)
+    {
+        if ((uint)kind >= (uint)_kinds.Length)
+            return "";
+        var (moves, body, _) = _kinds[kind];
+        return body is null ? _moves[moves] : $"{_moves[moves]} with {body}";
+    }
+
+    /// <summary>
+    /// <paramref name="milliTiles"/>, 0 or more, as the designer writes tiles: <c>0.4</c>, <c>0.25</c>, <c>1</c>. Whole
+    /// numbers only (D1), the same on every machine.
+    /// </summary>
+    internal static string Tiles(long milliTiles)
+    {
+        var whole = milliTiles / 1000;
+        var part = (int)(milliTiles % 1000);
+        if (part == 0)
+            return $"{whole}";
+        var digits = 3;
+        while (part % 10 == 0)
+        {
+            part /= 10;
+            digits--;
+        }
+        return $"{whole}.{new string('0', digits - Digits(part))}{part}";
+    }
+
+    // How many digits `value`, 1 to 999, has.
+    private static int Digits(int value) =>
+        value switch
+        {
+            < 10 => 1,
+            < 100 => 2,
+            _ => 3,
+        };
+
+    /// <summary>The key of the body of the route kind at place <paramref name="kind"/>; null for a point, and for a place that's no kind's.</summary>
+    internal string? Body(int kind) => (uint)kind < (uint)_kinds.Length ? _kinds[kind].Body : null;
+
+    // A route kind: its kind of movement's place, its body's key, none for a point, and its radius in milli-tiles.
+    private readonly record struct RouteKind(int Moves, string? Body, int Radius);
 }

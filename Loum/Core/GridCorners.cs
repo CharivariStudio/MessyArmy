@@ -164,6 +164,193 @@ public static class GridCorners
         return count;
     }
 
+    /// <summary>
+    /// The corners of <paramref name="cells"/>' obstacles just outside the triangle of <paramref name="a"/>,
+    /// <paramref name="b"/> and <paramref name="c"/>, within <paramref name="radius"/> milli-tiles of one of its sides,
+    /// its ends included (decision 474, PR #198's review): those a wrap's arcs keep a body's radius off as well as the
+    /// ones in it, so a wrap beside water or rock holds off it rather than being refused by the line test. Added to
+    /// <paramref name="into"/> after its first <paramref name="count"/>, side by side, each point once and none
+    /// <see cref="Add"/> gives: how many it then holds; -1 when it has no room for them all. None at a radius of 0. Each
+    /// side is looked at row of tiles by row, along its own reach there: its tiles' corners, and its cut tiles'
+    /// sub-tiles' corners.
+    /// </summary>
+    /// <typeparam name="TCells">The map's cells, a struct.</typeparam>
+    public static int AddBeside<TCells>(
+        ref TCells cells,
+        MapPoint a,
+        MapPoint b,
+        MapPoint c,
+        int radius,
+        Span<MapPoint> into,
+        int count
+    )
+        where TCells : struct, IGridCells
+    {
+        var orientation = Math.Sign(Cross(a, b, c));
+        if (radius <= 0 || orientation == 0)
+            return count;
+        ReadOnlySpan<MapPoint> corners = [a, b, c];
+        const int Tile = Map.PerTile;
+        var mapBottom = (long)cells.Height * Tile;
+        for (var side = 0; side < 3; side++)
+        {
+            MapPoint from = corners[side],
+                to = corners[(side + 1) % 3];
+            long top = Math.Max(0, Math.Min(from.Y, to.Y) - radius),
+                bottom = Math.Min(mapBottom, Math.Max(from.Y, to.Y) + (long)radius);
+            // From the row of tiles above the first a point may lie on, and the column before, as `Add` reads: a cut tile
+            // owns the sub-tiles' corners on its bottom and right edges.
+            for (var ty = (int)(Math.Max(0, top - 1) / Tile); ty <= Math.Min(cells.Height, bottom / Tile); ty++)
+            {
+                // A point within the radius of the side has its nearest point of the side within the radius of its
+                // row: the side's x there, the radius either way.
+                var (rowTop, rowBottom) = (((long)ty * Tile) - radius, ((ty + 1L) * Tile) + radius);
+                if (!Reach(from, to, rowTop, rowBottom, out var low, out var high))
+                    continue;
+                int first = (int)(Math.Max(0, low - radius - 1) / Tile),
+                    last = (int)Math.Min(cells.Width, Math.Max(0, high + radius) / Tile);
+                for (var tx = first; tx <= last; tx++)
+                {
+                    // The tile's top left corner; then, on a cut tile, its sub-tiles' corners as `Inside` takes them.
+                    var tile = new MapPoint(tx * Tile, ty * Tile);
+                    if (!Beside(ref cells, corners, side, orientation, radius, tile, true, into, ref count))
+                        return -1;
+                    if (tx < cells.Width && ty < cells.Height && cells.Cut(tx, ty, out _))
+                    {
+                        if (!SubBeside(ref cells, tx, ty, corners, side, orientation, radius, into, ref count))
+                            return -1;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// True when <paramref name="point"/> lies within <paramref name="radius"/> milli-tiles of the segment from
+    /// <paramref name="a"/> to <paramref name="b"/>, its ends included, touching counting: exact, in whole numbers.
+    /// </summary>
+    public static bool Within(MapPoint a, MapPoint b, int radius, MapPoint point)
+    {
+        long runX = (long)b.X - a.X,
+            runY = (long)b.Y - a.Y,
+            fromX = (long)point.X - a.X,
+            fromY = (long)point.Y - a.Y;
+        var square = (long)radius * radius;
+        var length = (runX * runX) + (runY * runY);
+        var dot = (fromX * runX) + (fromY * runY);
+        if (dot <= 0 || length == 0)
+            return (fromX * fromX) + (fromY * fromY) <= square;
+        if (dot >= length)
+            return ((fromX - runX) * (fromX - runX)) + ((fromY - runY) * (fromY - runY)) <= square;
+        var cross = ((Int128)fromX * runY) - ((Int128)fromY * runX);
+        return cross * cross <= (Int128)square * length;
+    }
+
+    // The least and most x of the segment from `from` to `to` between the rows `top` and `bottom`, widened to whole
+    // milli-tiles; false when it has no point there.
+    private static bool Reach(MapPoint from, MapPoint to, long top, long bottom, out long low, out long high)
+    {
+        low = long.MaxValue;
+        high = long.MinValue;
+        top = Math.Max(top, Math.Min(from.Y, to.Y));
+        bottom = Math.Min(bottom, Math.Max(from.Y, to.Y));
+        if (top > bottom)
+            return false;
+        Edge(from, to, top, ref low, ref high);
+        Edge(from, to, bottom, ref low, ref high);
+        return low <= high;
+    }
+
+    // The corners of cut tile (tx, ty)'s sub-tiles but its own four, on its bottom and right edges where the tile beyond
+    // isn't cut, put by `Beside`: false when `into` is full.
+    private static bool SubBeside<TCells>(
+        ref TCells cells,
+        int tx,
+        int ty,
+        ReadOnlySpan<MapPoint> corners,
+        int side,
+        int orientation,
+        int radius,
+        Span<MapPoint> into,
+        ref int count
+    )
+        where TCells : struct, IGridCells
+    {
+        var n = cells.SubTiles;
+        var pitch = Map.PerTile / n;
+        var right = tx + 1 < cells.Width && cells.Cut(tx + 1, ty, out _);
+        var below = ty + 1 < cells.Height && cells.Cut(tx, ty + 1, out _);
+        for (var down = 0; down <= n; down++)
+        {
+            for (var across = 0; across <= n; across++)
+            {
+                var corner = (across == 0 || across == n) && (down == 0 || down == n);
+                if (corner || (across == n && right) || (down == n && below))
+                    continue;
+                var point = new MapPoint((tx * Map.PerTile) + (across * pitch), (ty * Map.PerTile) + (down * pitch));
+                if (!Beside(ref cells, corners, side, orientation, radius, point, false, into, ref count))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // `point` put after the first `count` of `into` when `Add` doesn't give it, within `radius` of side `side` of the
+    // triangle `corners` and of no side before it, and an obstacle bends outward there: false when `into` is full. `Add`
+    // gives a tile's corner, `grid`, in the triangle's rows and its row span widened to the milli-tile (`Adds`), and a
+    // sub-tile's in or on the triangle.
+    private static bool Beside<TCells>(
+        ref TCells cells,
+        ReadOnlySpan<MapPoint> corners,
+        int side,
+        int orientation,
+        int radius,
+        MapPoint point,
+        bool grid,
+        Span<MapPoint> into,
+        ref int count
+    )
+        where TCells : struct, IGridCells
+    {
+        var added = grid
+            ? Adds(corners, cells.Width, cells.Height, point)
+            : In(corners[0], corners[1], corners[2], orientation, point);
+        if (added || !Within(corners[side], corners[(side + 1) % 3], radius, point))
+            return true;
+        for (var before = 0; before < side; before++)
+        {
+            if (Within(corners[before], corners[(before + 1) % 3], radius, point))
+                return true; // given by that side
+        }
+        var bends = Bends(
+            Obstacle(ref cells, point.X - 1, point.Y - 1),
+            Obstacle(ref cells, point.X, point.Y - 1),
+            Obstacle(ref cells, point.X - 1, point.Y),
+            Obstacle(ref cells, point.X, point.Y)
+        );
+        return !bends || Put(into, ref count, point);
+    }
+
+    // True when `Add`'s scan of a map `width` by `height` tiles reads the tile's corner `point` for the triangle
+    // `corners`: in the triangle's box on the map, on a row of tiles' top edge, and within the row's span, widened to
+    // the milli-tile.
+    private static bool Adds(ReadOnlySpan<MapPoint> corners, int width, int height, MapPoint point)
+    {
+        MapPoint a = corners[0],
+            b = corners[1],
+            c = corners[2];
+        long left = Math.Max(0, Math.Min(a.X, Math.Min(b.X, c.X))),
+            right = Math.Min((long)width * Map.PerTile, Math.Max(a.X, Math.Max(b.X, c.X))),
+            top = Math.Max(0, Math.Min(a.Y, Math.Min(b.Y, c.Y))),
+            bottom = Math.Min((long)height * Map.PerTile, Math.Max(a.Y, Math.Max(b.Y, c.Y)));
+        if (point.Y < top || point.Y > bottom || point.Y / Map.PerTile > height - 1)
+            return false;
+        return Span(a, b, c, point.Y, out var low, out var high)
+            && point.X >= Math.Max(low, left)
+            && point.X <= Math.Min(high, right);
+    }
+
     // Row `ty`'s tiles from column `from` to `to` read into `row`, a byte a tile at the column plus one: true when one of
     // them has an obstacle at a corner. Off the map, all obstacles.
     private static bool Fill<TCells>(ref TCells cells, int ty, int from, int to, Span<byte> row)

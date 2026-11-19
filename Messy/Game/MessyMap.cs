@@ -24,7 +24,7 @@ namespace Messy.Game;
 /// its mask, and no spawn place under either. A save holds where each stands and which it is, by key (decision 449); what it
 /// blocks is made again at load from the loaded data's shapes.
 /// </remarks>
-public sealed class MessyMap
+public sealed partial class MessyMap
 {
     /// <summary>
     /// The most obstacle corners a turn's wrap looks at (decision 470): a turn whose triangle holds more is cut as decision
@@ -49,7 +49,7 @@ public sealed class MessyMap
     public const int TileSize = 1000;
 
     private readonly byte[] _tiles; // row by row: tile (x, y) at y * Size + x, each a terrain's place
-    private readonly bool[] _crossable; // by kind of movement: whether it crosses some tile of the map (#108)
+    private readonly bool[] _crossable; // by route kind: whether it crosses some tile of the map (#108)
     private readonly long[] _counts; // by terrain: how many tiles with no sub-tile blocked are of it, kept as tiles change
     private readonly long[] _openCounts; // by terrain: how many tiles with a sub-tile blocked and one open are of it
     private readonly ulong _full; // a mask blocking every sub-tile
@@ -109,10 +109,12 @@ public sealed class MessyMap
             else if (MaskOf(i) != _full)
                 _openCounts[tiles[i]]++;
         }
-        _crossable = new bool[terrains.Moves.Count];
+        _crossable = new bool[terrains.Kinds];
         Count();
         (_bends, _reach) = Bends(objects);
         _cornerRows = new byte[GridCorners.RowsRoom(size)];
+        _shapeReach = ShapeReach(objects);
+        _closures = CloseAll();
     }
 
     // Each map object's shapes' vertices where a ring bends outward, by its place, and the furthest any lies from the
@@ -154,34 +156,39 @@ public sealed class MessyMap
         (((long)b.X - a.X) * ((long)c.Y - b.Y)) - (((long)b.Y - a.Y) * ((long)c.X - b.X));
 
     /// <summary>
-    /// The obstacle corners a walker of the kind at <paramref name="moves"/> bends round between <paramref name="walker"/>,
+    /// The obstacle corners a walker of the kind at <paramref name="kind"/> bends round between <paramref name="walker"/>,
     /// <paramref name="turn"/> and <paramref name="after"/>, three points of the map (decision 470): in or about their
     /// triangle, where a cell it can't cross, or crosses dearer than the dearest cell of the three points (where it
-    /// walks, decision 471), bends outward, a tile's corner or a sub-tile's where a footprint cuts its tile under the Mosaic; and
-    /// there, each placed map object's shape's vertices that bend outward, the shapes the line test keeps clear of
-    /// (decision 459). Under JPSW a tile under a footprint is an obstacle whole, as its line test has it (decision 433).
-    /// None when they're more than <see cref="MostCorners"/>. Read until the next call; on the sim's thread, as the walk
-    /// is.
+    /// walks, decision 471), bends outward, a tile's corner or a sub-tile's where a footprint cuts its tile under the
+    /// Mosaic; and there, each placed map object's shape's vertices that bend outward, the shapes the line test keeps
+    /// clear of (decision 459). Past a <paramref name="radius"/> of 0, both those in the triangle and those just outside
+    /// it within the radius of a side, which the wrap's arcs keep the radius off (decision 474, #186's review and PR
+    /// #198's). Under JPSW a tile under a footprint is an obstacle
+    /// whole, as its line test has it (decision 433). None when they're more than <see cref="MostCorners"/>. Read until
+    /// the next call; on the sim's thread, as the walk is.
     /// </summary>
-    internal ReadOnlySpan<MapPoint> Corners(int moves, MapPoint walker, MapPoint turn, MapPoint after)
+    internal ReadOnlySpan<MapPoint> Corners(int kind, int radius, MapPoint walker, MapPoint turn, MapPoint after)
     {
         var dearest = 0;
         foreach (var point in (ReadOnlySpan<MapPoint>)[walker, turn, after])
-            dearest = Math.Max(dearest, Cost(moves, new Position(point.X, point.Y)));
+            dearest = Math.Max(dearest, Cost(kind, new Position(point.X, point.Y)));
         var bySubTile = BySubTile;
-        var cells = new WalkCells(this, moves, dearest, bySubTile);
+        var cells = new WalkCells(this, kind, dearest, bySubTile);
         var count = GridCorners.Add(ref cells, walker, turn, after, _corners, 0, _cornerRows);
+        if (count >= 0)
+            count = GridCorners.AddBeside(ref cells, walker, turn, after, radius, _corners, count);
         if (count < 0)
             return []; // more than it looks at: no wrap
         if (!bySubTile)
             return _corners.AsSpan(0, count);
-        // The shapes' vertices in or on the triangle alone, the only ones a wrap looks at: others would fill the scratch
-        // for nothing, and a thin triangle among trees would lose its wrap to trees beside it.
+        // The shapes' vertices in or on the triangle, or within the radius of it, alone, the only ones a wrap looks at:
+        // others would fill the scratch for nothing, and a thin triangle among trees would lose its wrap to trees beside
+        // it.
         var orientation = Math.Sign(Turn((walker.X, walker.Y), (turn.X, turn.Y), (after.X, after.Y)));
-        int left = Math.Min(walker.X, Math.Min(turn.X, after.X)) - _reach,
-            right = Math.Max(walker.X, Math.Max(turn.X, after.X)) + _reach,
-            top = Math.Min(walker.Y, Math.Min(turn.Y, after.Y)) - _reach,
-            bottom = Math.Max(walker.Y, Math.Max(turn.Y, after.Y)) + _reach;
+        int left = Math.Min(walker.X, Math.Min(turn.X, after.X)) - _reach - radius,
+            right = Math.Max(walker.X, Math.Max(turn.X, after.X)) + _reach + radius,
+            top = Math.Min(walker.Y, Math.Min(turn.Y, after.Y)) - _reach - radius,
+            bottom = Math.Max(walker.Y, Math.Max(turn.Y, after.Y)) + _reach + radius;
         // The placed objects are sorted by row of milli-tiles: the first whose point is at or past the box's top.
         int low = 0,
             high = _placed.Length;
@@ -201,7 +208,7 @@ public sealed class MessyMap
             foreach (var (x, y) in _bends[_placed[i].Entry])
             {
                 var vertex = new MapPoint(at.X + x, at.Y + y);
-                if (!In(walker, turn, after, orientation, vertex))
+                if (!In(walker, turn, after, orientation, vertex) && !Near(walker, turn, after, radius, vertex))
                     continue;
                 if (count == _corners.Length)
                     return []; // more than it looks at: no wrap
@@ -211,6 +218,15 @@ public sealed class MessyMap
         return _corners.AsSpan(0, count);
     }
 
+    // True when `point` lies within `radius` of one of the sides of the triangle of `a`, `b` and `c`: never at 0.
+    private static bool Near(MapPoint a, MapPoint b, MapPoint c, int radius, MapPoint point) =>
+        radius > 0
+        && (
+            GridCorners.Within(a, b, radius, point)
+            || GridCorners.Within(b, c, radius, point)
+            || GridCorners.Within(c, a, radius, point)
+        );
+
     // True when `point` is in or on the triangle of `a`, `b` and `c`, turning `orientation` round (Turn's sense).
     private static bool In(MapPoint a, MapPoint b, MapPoint c, int orientation, MapPoint point) =>
         orientation != 0
@@ -218,10 +234,10 @@ public sealed class MessyMap
         && Math.Sign(Turn((b.X, b.Y), (c.X, c.Y), (point.X, point.Y))) * orientation >= 0
         && Math.Sign(Turn((c.X, c.Y), (a.X, a.Y), (point.X, point.Y))) * orientation >= 0;
 
-    // The map's cells as a wrap sees them for a walker of the kind at `moves` (decision 470): an obstacle where it can't
+    // The map's cells as a wrap sees them for a walker of the kind at `kind` (decision 470): an obstacle where it can't
     // cross, or crosses dearer than `dearest` (decision 471); a tile with a mask cut into its sub-tiles under the Mosaic
     // where objects stand (`bySubTile`, decision 460), whole otherwise, as `CellCost` has it.
-    private readonly struct WalkCells(MessyMap map, int moves, int dearest, bool bySubTile) : IGridCells
+    private readonly struct WalkCells(MessyMap map, int kind, int dearest, bool bySubTile) : IGridCells
     {
         public int Width => map.Size;
 
@@ -238,7 +254,7 @@ public sealed class MessyMap
 
         // Its terrain's cost, or 0 where it's crossed by nothing whole (under JPSW a tile with a mask, decision 433) or
         // every sub-tile is blocked.
-        public bool Obstacle(int x, int y) => Over(map.TileCost(moves, (y * map.Size) + x));
+        public bool Obstacle(int x, int y) => Over(map.GroundCost(kind, (y * map.Size) + x));
 
         private bool Over(int cost) => cost == 0 || cost > dearest;
     }
@@ -248,13 +264,13 @@ public sealed class MessyMap
     // refused without a search of the whole map (#108).
     private void Count()
     {
-        for (var moves = 0; moves < _crossable.Length; moves++)
+        for (var kind = 0; kind < _crossable.Length; kind++)
         {
-            _crossable[moves] = false;
+            _crossable[kind] = false;
             for (var terrain = 0; terrain < _counts.Length; terrain++)
             {
                 var tiles = _counts[terrain] + (BySubTile ? _openCounts[terrain] : 0);
-                _crossable[moves] |= tiles > 0 && Terrains.Cost(moves, terrain) != 0;
+                _crossable[kind] |= tiles > 0 && Terrains.Cost(kind, terrain) != 0;
             }
         }
     }
@@ -279,13 +295,22 @@ public sealed class MessyMap
     internal bool BySubTile => _routes is { Search: Search.Mosaic } && _placed.Length > 0;
 
     /// <summary>
-    /// True when a unit of the kind at <paramref name="moves"/> walks the straight line from <paramref name="from"/>
-    /// to <paramref name="to"/>, both points of the map, through leaves it crosses and clear of every map object's
-    /// shape (decision 459): the routes' own line test. True when the map isn't judged by sub-tile
-    /// (<see cref="BySubTile"/>). The routes are the sim's: a map whose sim is disposed is asked no line.
+    /// True when the walk asks the routes whether a line of the route kind at <paramref name="kind"/> is clear
+    /// (decisions 459 and 474): under the Mosaic, where objects stand (<see cref="BySubTile"/>) or the kind has a body
+    /// with a radius, which the routes keep off the shapes, the tiles it can't cross and the map's edge.
     /// </summary>
-    internal bool LineClear(int moves, Position from, Position to) =>
-        !BySubTile || _routes!.Clear(moves, new MapPoint(from.X, from.Y), new MapPoint(to.X, to.Y)); // !: BySubTile says it's set
+    internal bool AsksLines(int kind) =>
+        _routes is { Search: Search.Mosaic } && (_placed.Length > 0 || Terrains.Radius(kind) > 0);
+
+    /// <summary>
+    /// True when a unit of the route kind at <paramref name="kind"/> walks the straight line from
+    /// <paramref name="from"/> to <paramref name="to"/>, both points of the map, through leaves it crosses, clear of
+    /// every map object's shape grown by its radius and no nearer than it to a tile it can't cross or the map's edge
+    /// (decisions 459 and 474): the routes' own line test. True when the walk asks the routes no line
+    /// (<see cref="AsksLines"/>). The routes are the sim's: a map whose sim is disposed is asked no line.
+    /// </summary>
+    internal bool LineClear(int kind, Position from, Position to) =>
+        !AsksLines(kind) || _routes!.Clear(kind, new MapPoint(from.X, from.Y), new MapPoint(to.X, to.Y)); // !: AsksLines says it's set
 
     // Each tile the placed objects' shapes cut where they stand, sorted, and its mask, the masks of objects sharing a
     // tile joined (decision 444), what lies past the map's edge cut there: those with a sub-tile blocked, and those a
@@ -341,17 +366,26 @@ public sealed class MessyMap
     // The sub-tiles a footprint blocks on the tile at `tile`, row by row: 0 for one with no mask.
     private ulong Blocks(int tile) => Masked(tile) ? MaskOf(tile) : 0;
 
-    // What crossing the tile at `tile`, row by row, costs the kind at `moves`: its terrain's cost; under a mask, 0
+    // What crossing the tile at `tile`, row by row, costs the route kind at `kind`: its terrain's cost; under a mask, 0
     // under JPSW (decision 433) and where it blocks every sub-tile, its terrain's under the Mosaic (decision 460). A
-    // mask of 0, a tile cut by its centre alone (decision 465), is JPSW's mask too, crossed whole there.
-    private int TileCost(int moves, int tile) =>
+    // mask of 0, a tile cut by its centre alone (decision 465), is JPSW's mask too, crossed whole there. And 0 where the
+    // kind's radius closes the tile whole, or every sub-tile the mask leaves open (decision 474).
+    private int TileCost(int kind, int tile) =>
+        !Masked(tile) ? (Closed(kind, tile) == 0 ? Terrains.Cost(kind, _tiles[tile]) : 0)
+        : (BySubTile ? (MaskOf(tile) | Closed(kind, tile)) != _full : MaskOf(tile) == 0)
+            ? Terrains.Cost(kind, _tiles[tile])
+        : 0;
+
+    // `TileCost` with no cell a radius closes: the ground as it is, its terrain and its masks, what a wrap bends round,
+    // its arcs keeping the radius off the ground's own corners (decisions 470 and 474).
+    private int GroundCost(int kind, int tile) =>
         !Masked(tile) || (BySubTile ? MaskOf(tile) != _full : MaskOf(tile) == 0)
-            ? Terrains.Cost(moves, _tiles[tile])
+            ? Terrains.Cost(kind, _tiles[tile])
             : 0;
 
-    // What crossing the tile at `tile` costs the kind at `moves` whole: 0 under a mask, whatever the search, one of 0
+    // What crossing the tile at `tile` costs the kind at `kind` whole: 0 under a mask, whatever the search, one of 0
     // among them (decision 465), its centre in a shape.
-    private int WholeCost(int moves, int tile) => Masked(tile) ? 0 : Terrains.Cost(moves, _tiles[tile]);
+    private int WholeCost(int kind, int tile) => Masked(tile) ? 0 : Terrains.Cost(kind, _tiles[tile]);
 
     /// <summary>The map objects a placed one is one of, by its place: what a presenter draws it by.</summary>
     public MessyObjects Objects { get; }
@@ -401,12 +435,12 @@ public sealed class MessyMap
         left >= 0 && top >= 0 && width >= 1 && height >= 1 && width <= Size - left && height <= Size - top;
 
     /// <summary>
-    /// True when a unit moving by the kind at place <paramref name="moves"/> walks the straight line from
+    /// True when a unit moving by the kind at place <paramref name="kind"/> walks the straight line from
     /// <paramref name="from"/> to <paramref name="to"/>: both points of the map, every tile on the way one its kind
     /// crosses, through no corner of one it can't, the walk's own rule. What <c>run</c>'s watcher tells a walker's
     /// way cut by, after an edit: Messy.Cli's alone, which sees it through <c>InternalsVisibleTo</c>.
     /// </summary>
-    internal bool Open(int moves, Position from, Position to) => Walking.Straight(this, moves, from, to, out _);
+    internal bool Open(int kind, Position from, Position to) => Walking.Straight(this, kind, from, to, out _);
 
     /// <summary>
     /// The tiles of a rectangle whole on the map given the terrain at place <paramref name="terrain"/>, one of
@@ -440,22 +474,24 @@ public sealed class MessyMap
         if (!changed)
             return false;
         Count();
+        // Decision 474: a radius closes the cells near a tile its kind can't cross, the tile's own and those round it.
+        Reclose(left - 1, top - 1, left + width, top + height);
         Edits++;
         return true;
     }
 
     /// <summary>
-    /// What crossing each tile of a rectangle whole on the map costs the kind at place <paramref name="moves"/>, row
+    /// What crossing each tile of a rectangle whole on the map costs the kind at place <paramref name="kind"/>, row
     /// by row, into <paramref name="costs"/>, one a tile: its terrain's, 0 for one it can't cross, a tile under a mask
     /// as any, as <see cref="Costs()"/> gives the whole map's. What an edit hands the map's routes (decision 432),
     /// with <see cref="MasksInto"/> and <see cref="ObjectsIn"/>.
     /// </summary>
-    internal void CostsInto(int moves, int left, int top, int width, int height, Span<byte> costs)
+    internal void CostsInto(int kind, int left, int top, int width, int height, Span<byte> costs)
     {
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
-                costs[(y * width) + x] = (byte)Terrains.Cost(moves, _tiles[((top + y) * Size) + left + x]);
+                costs[(y * width) + x] = (byte)Terrains.Cost(kind, _tiles[((top + y) * Size) + left + x]);
         }
     }
 
@@ -515,15 +551,15 @@ public sealed class MessyMap
 
     /// <summary>
     /// What the map's objects are, for its routes (m5b, decision 457): <see cref="SubTiles"/> a side, each map
-    /// object's shapes by its place among <see cref="Objects"/>, none for one without, and no radius for any kind of
-    /// movement (decision 429's hook: units have none yet).
+    /// object's shapes by its place among <see cref="Objects"/>, none for one without, and each route kind's radius,
+    /// its body's (decision 474), what the routes grow the shapes, the tiles it can't cross and the map's edge by.
     /// </summary>
     internal MapGround Ground()
     {
         var kinds = new Shapes[Objects.Count];
         for (var place = 0; place < kinds.Length; place++)
             kinds[place] = Objects.Shapes(place) ?? Shapes.None;
-        return new MapGround(SubTiles, kinds);
+        return new MapGround(SubTiles, kinds, Terrains.Radii());
     }
 
     /// <summary>
@@ -550,10 +586,10 @@ public sealed class MessyMap
     }
 
     /// <summary>
-    /// True when the kind of movement at place <paramref name="moves"/> crosses some tile of the map: where an order
-    /// for a unit of it can lead, and a unit of it stand. False for a place that's no kind's.
+    /// True when the route kind at place <paramref name="kind"/> (decision 474) crosses some tile of the map: where an
+    /// order for a unit of it can lead, and a unit of it stand. False for a place that's no kind's.
     /// </summary>
-    internal bool Crossable(int moves) => (uint)moves < (uint)_crossable.Length && _crossable[moves];
+    internal bool Crossable(int kind) => (uint)kind < (uint)_crossable.Length && _crossable[kind];
 
     /// <summary>Tiles a side.</summary>
     public int Size { get; }
@@ -583,20 +619,21 @@ public sealed class MessyMap
     }
 
     /// <summary>
-    /// What crossing tile <c>(x, y)</c> costs the kind of movement at place <paramref name="moves"/> among
-    /// <see cref="MessyTerrains.Moves"/> (decision 425); 0 when it can't cross it. A tile with a mask: under JPSW 0,
-    /// crossed by nothing whole (decision 433); under the Mosaic its terrain's, crossed at its open sub-tiles alone,
-    /// and 0 where it blocks every one (decision 460): <see cref="Cost(int, Position)"/> says a point's.
+    /// What crossing tile <c>(x, y)</c> costs the route kind at place <paramref name="kind"/>, its kind of movement's
+    /// cost (decisions 425 and 474); 0 when it can't cross it, and where its body's radius closes the tile whole
+    /// (<see cref="Closed(int, int, int)"/>). A tile with a mask: under JPSW 0, crossed by nothing whole (decision 433);
+    /// under the Mosaic its terrain's, crossed at its open sub-tiles alone, and 0 where it blocks or the radius closes
+    /// every one (decision 460): <see cref="Cost(int, Position)"/> says a point's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
-    public int Cost(int moves, int x, int y) => TileCost(moves, Index(x, y));
+    public int Cost(int kind, int x, int y) => TileCost(kind, Index(x, y));
 
     /// <summary>
     /// What crossing where <paramref name="point"/> is, a point of the map, costs the kind at place
-    /// <paramref name="moves"/>; 0 when it can't cross it: under the Mosaic, on a tile with a mask, by its sub-tile
+    /// <paramref name="kind"/>; 0 when it can't cross it: under the Mosaic, on a tile with a mask, by its sub-tile
     /// (decision 460), else by its tile.
     /// </summary>
-    internal int Cost(int moves, Position point) => CellCost(moves, CellOf(point, 0, 0));
+    internal int Cost(int kind, Position point) => CellCost(kind, CellOf(point, 0, 0));
 
     /// <summary>
     /// The cell <paramref name="point"/>, a point of the map, is on, going along x by the sign of
@@ -631,21 +668,21 @@ public sealed class MessyMap
 
     /// <summary>
     /// What crossing <paramref name="cell"/>, one of the map's (<see cref="CellOf"/>), costs the kind at place
-    /// <paramref name="moves"/>: a tile's as <see cref="Cost(int, int, int)"/> says, a sub-tile's its tile's terrain's,
+    /// <paramref name="kind"/>: a tile's as <see cref="Cost(int, int, int)"/> says, a sub-tile's its tile's terrain's,
     /// 0 where it's blocked.
     /// </summary>
-    internal int CellCost(int moves, Cell cell)
+    internal int CellCost(int kind, Cell cell)
     {
         if (cell.Left < 0 || cell.Top < 0)
             return 0; // before the map's first tile: no cell of it
         var tile = ((cell.Top / TileSize) * Size) + (cell.Left / TileSize);
         if (cell.Side == TileSize)
-            return TileCost(moves, tile);
+            return TileCost(kind, tile);
         var side = cell.Side;
         int across = (cell.Left % TileSize) / side,
             down = (cell.Top % TileSize) / side;
-        var blocked = (MaskOf(tile) & TileMasks.Bit(SubTiles, across, down)) != 0;
-        return blocked ? 0 : Terrains.Cost(moves, _tiles[tile]);
+        var blocked = ((MaskOf(tile) | Closed(kind, tile)) & TileMasks.Bit(SubTiles, across, down)) != 0;
+        return blocked ? 0 : Terrains.Cost(kind, _tiles[tile]);
     }
 
     /// <summary>
@@ -769,19 +806,16 @@ public sealed class MessyMap
         return new MessyMap(bare.Terrains, bare.Size, bare._tiles, objects, [.. placed]);
     }
 
-    // True for a tile every kind of movement some unit moves by can cross: where any unit can stand.
+    // True for a tile every route kind crosses whole, its centre open to each one's radius (decision 474): where any
+    // unit can stand.
     private bool AnyoneStands(int tile)
     {
-        var stands = false;
-        for (var moves = 0; moves < Terrains.Moves.Count; moves++)
+        for (var kind = 0; kind < Terrains.Kinds; kind++)
         {
-            if (!Terrains.Used(moves))
-                continue;
-            if (WholeCost(moves, tile) == 0)
+            if (WholeCost(kind, tile) == 0 || Closed(kind, tile) != 0)
                 return false;
-            stands = true;
         }
-        return stands;
+        return Terrains.Kinds > 0;
     }
 
     /// <summary>
@@ -901,14 +935,15 @@ public sealed class MessyMap
     internal int TileOf(Position point) => ((point.Y / TileSize) * Size) + (point.X / TileSize);
 
     /// <summary>
-    /// What crossing each tile costs the kind of movement at place <paramref name="moves"/> (decision 425), row by
-    /// row, 0 for a tile it can't cross: a presenter's overlay, and a test's reference.
+    /// What crossing each tile costs the route kind at place <paramref name="kind"/> (decisions 425 and 474), row by
+    /// row, 0 for a tile it can't cross or its body's radius closes whole: a presenter's overlay, and a test's
+    /// reference.
     /// </summary>
-    internal byte[] Costs(int moves)
+    internal byte[] Costs(int kind)
     {
         var costs = new byte[_tiles.Length];
         for (var i = 0; i < costs.Length; i++)
-            costs[i] = (byte)TileCost(moves, i);
+            costs[i] = (byte)TileCost(kind, i);
         return costs;
     }
 
@@ -921,21 +956,21 @@ public sealed class MessyMap
     /// </summary>
     internal byte[] Costs()
     {
-        var kinds = Terrains.Moves.Count;
+        var kinds = Terrains.Kinds;
         var costs = new byte[(long)kinds * _tiles.Length];
-        for (var moves = 0; moves < kinds; moves++)
+        for (var kind = 0; kind < kinds; kind++)
         {
-            if (!Terrains.Used(moves))
+            if (!Terrains.Used(kind))
                 continue;
-            var first = (long)moves * _tiles.Length;
+            var first = (long)kind * _tiles.Length;
             for (var i = 0; i < _tiles.Length; i++)
-                costs[first + i] = (byte)Terrains.Cost(moves, _tiles[i]);
+                costs[first + i] = (byte)Terrains.Cost(kind, _tiles[i]);
         }
         return costs;
     }
 
     /// <summary>
-    /// Where a unit moving by the kind at place <paramref name="moves"/>, sent to <paramref name="point"/>, goes
+    /// Where a unit moving by the kind at place <paramref name="kind"/>, sent to <paramref name="point"/>, goes
     /// (decision 374, "Exact destinations"; decision 416's note, #108): the point itself where it can cross it;
     /// anywhere else, the nearest point of the tile it can cross whose nearest point is nearest the point, in
     /// milli-tiles, ties to the lower row, then the lower column. So a click at x = 10.999 on a blocked tile 10 goes
@@ -946,26 +981,26 @@ public sealed class MessyMap
     /// that centre instead, the nearest place it can reach (decision 440). Null when it can cross no tile. The point
     /// may be off the map, where a load onto a smaller one leaves a unit (<see cref="Walking.Repair"/>).
     /// </summary>
-    internal Position? Reachable(int moves, Position point) =>
-        NearestPlace(moves, point) is { } nearest ? ComeTo(moves, nearest) : null;
+    internal Position? Reachable(int kind, Position point) =>
+        NearestPlace(kind, point) is { } nearest ? ComeTo(kind, nearest) : null;
 
     // `at`, or its cell's centre when no straight line comes to it from there (`Reachable`).
-    private Position ComeTo(int moves, Position at)
+    private Position ComeTo(int kind, Position at)
     {
-        if (!BySubTile)
+        if (!AsksLines(kind))
             return at;
         var centre = CellCentre(at);
-        return LineClear(moves, centre, at) ? at : centre;
+        return LineClear(kind, centre, at) ? at : centre;
     }
 
     // `Reachable`'s point before `ComeTo`: the point, or the nearest point of a tile or open sub-tile it crosses.
-    private Position? NearestPlace(int moves, Position point)
+    private Position? NearestPlace(int kind, Position point)
     {
-        if (!Crossable(moves))
+        if (!Crossable(kind))
             return null; // nowhere to go, known at once: no search of the whole map for each order
         int x = TileAlong(point.X),
             y = TileAlong(point.Y);
-        if (Holds(point) && Cost(moves, point) != 0)
+        if (Holds(point) && Cost(kind, point) != 0)
             return point;
         // How far outside the map the point's tile is, in tiles along x or y, 0 on it: no tile of the map is nearer,
         // and every one is less than that and a side away.
@@ -976,7 +1011,7 @@ public sealed class MessyMap
         // later ring beats it.
         var best = new Nearest(-1, long.MaxValue, point);
         if (outside == 0)
-            Nearer(moves, point, x, y, ref best); // its own tile's open sub-tiles, under the Mosaic
+            Nearer(kind, point, x, y, ref best); // its own tile's open sub-tiles, under the Mosaic
         for (var ring = Math.Max(1, outside); ring < Size + outside; ring++)
         {
             var least = ((long)(ring - 1) * TileSize) + 1;
@@ -988,15 +1023,15 @@ public sealed class MessyMap
                 {
                     // The ring's top or bottom row, whole, as far as the map goes.
                     for (var tx = Math.Max(0, x - ring); tx <= Math.Min(Size - 1, x + ring); tx++)
-                        Nearer(moves, point, tx, ty, ref best);
+                        Nearer(kind, point, tx, ty, ref best);
                 }
                 else
                 {
                     // Its other rows at its two ends only: inside was searched already.
                     if (x - ring >= 0 && x - ring < Size)
-                        Nearer(moves, point, x - ring, ty, ref best);
+                        Nearer(kind, point, x - ring, ty, ref best);
                     if (x + ring >= 0 && x + ring < Size)
-                        Nearer(moves, point, x + ring, ty, ref best);
+                        Nearer(kind, point, x + ring, ty, ref best);
                 }
             }
         }
@@ -1011,20 +1046,20 @@ public sealed class MessyMap
     private static Position NearestIn(int left, int top, int side, Position point) =>
         new(Math.Clamp(point.X, left, left + side - 1), Math.Clamp(point.Y, top, top + side - 1));
 
-    // Tile (tx, ty) of the map kept as the best when the kind at `moves` crosses it and its nearest point is nearer
+    // Tile (tx, ty) of the map kept as the best when the kind at `kind` crosses it and its nearest point is nearer
     // `point` than the best so far's, in milli-tiles, or as near and before it row by row; under the Mosaic, a tile
     // with a mask by each of its open sub-tiles, row by row.
-    private void Nearer(int moves, Position point, int tx, int ty, ref Nearest best)
+    private void Nearer(int kind, Position point, int tx, int ty, ref Nearest best)
     {
         var index = (ty * Size) + tx;
-        if (TileCost(moves, index) == 0)
+        if (TileCost(kind, index) == 0)
             return;
         if (!BySubTile || !Masked(index))
         {
             Keep(NearestIn(tx * TileSize, ty * TileSize, TileSize, point), (long)index * 64, point, ref best);
             return;
         }
-        var mask = MaskOf(index);
+        var mask = MaskOf(index) | Closed(kind, index); // decision 474: what the kind's radius closes too
         var side = TileSize / SubTiles;
         for (var down = 0; down < SubTiles; down++)
         {

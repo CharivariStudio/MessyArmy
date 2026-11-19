@@ -87,6 +87,24 @@ struct Placed {
 // when they aren't as it says. Throws std::bad_alloc.
 [[nodiscard]] auto read_shapes(std::span<const std::int32_t> stream, std::int32_t kinds, Shapes& shapes) -> bool;
 
+// True when the segment from `start` to `end`, its ends in (a point when they're one), meets the closed square from
+// `low` to `high`, half milli-tiles, or comes nearer to it than `radius` milli-tiles: a tile a kind can't cross, or one
+// past the map's edge, grown by the kind's radius (decision 474), where a body may touch it and never come nearer.
+// Never at a radius of 0 or less. Exact, in whole numbers, for a radius up to LOUM_MOSAIC_MAX_RADIUS and every
+// coordinate under 2^27 half milli-tiles either way: a map's side and a tile past it.
+[[nodiscard]] auto nearer_than(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool;
+
+// Decision 474's way out (PR #198's review): true when the segment from `start` to `end`, apart, starts off the closed
+// square from `low` to `high` but nearer to it than `radius`, and moves no nearer to it from there. A walker's points
+// are rounded to the milli-tile off the lines it walks, so one can stand a few milli-tiles inside its radius; the
+// distance to a square is convex along a segment, so where it doesn't fall at the start, the start is the segment's
+// nearest point and the rest is no nearer, never on the square. One sign test: (start − its nearest point) · run ≥ 0.
+[[nodiscard]] auto leaves_square(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool;
+
+// `nearer_than`, but a segment that leaves the square from where it starts too near it (`leaves_square`) isn't: what a
+// tile a kind can't cross, or one past the map's edge, cuts of a line (decision 474).
+[[nodiscard]] auto square_cuts(Half start, Half end, Half low, Half high, std::int64_t radius) noexcept -> bool;
+
 // The map's sub-tiles and shapes. Nothing changes once it's made, but by `edit`, which no search runs beside.
 class Layout {
 public:
@@ -211,7 +229,9 @@ public:
     // shape grown by `radius`.
     [[nodiscard]] auto marked(Square square, std::int64_t radius) const noexcept -> bool;
     // True when the segment from `from` to `to`, its ends in, comes within `radius` milli-tiles of a shape of an
-    // object listed on any tile of `tiles` (decision 454): touching counts (decision 437's rule). Exact.
+    // object listed on any tile of `tiles` (decision 454): touching counts (decision 437's rule). Past a radius of 0,
+    // an edge a segment of two points starts within the radius of, off it, and moves no nearer to is no cut (decision
+    // 474's way out), edge by edge, never the shape whole; the segment starting inside the shape always is. Exact.
     [[nodiscard]] auto cuts(Half start, Half end, std::int64_t radius,
                             std::span<const std::int64_t> tiles) const noexcept -> bool;
     // The same, against every object listed on a tile the segment's box, grown by the radius, meets: for a step,

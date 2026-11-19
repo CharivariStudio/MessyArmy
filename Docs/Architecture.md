@@ -7624,7 +7624,19 @@ back into C# everywhere.
   data uses is one kind, its costs the terrains' under `moves`, its radius the body's, so terrains and their costs don't
   change; `check` reports the route sets and refuses an unknown body, a radius out of range, and more than
   `Map.MaxKinds` pairs. C# closes cells by a radius as the kernel does (decision 462, terrain tiles as shapes), for the
-  walk, orders, edits and loads (decisions 440, 442, 464); the turn cuts and the wraps take the unit's radius. JPSW
+  walk, orders, edits and loads (decisions 440, 442, 464); the turn cuts and the wraps take the unit's radius. Past
+  radius 0, a tile the kind can't cross and the map's edge are squares grown by the radius, touching allowed (a body of
+  0.5 still fits a one-tile corridor), while shapes keep decision 437's rule (touching is a cut); the route tables' hash
+  takes each radius past 0. A body keeps clear by its radius within the rounding of its walk: a walker re-aims at its
+  waypoint from each step end rounded to the milli-tile, so on a slanted line it drifts from the line tested, by 8.6
+  milli-tiles at most with 5 sub-tiles a side, 15.2 with 8 (1.9 on whole tiles), and so a line from a point already
+  within the radius of an obstacle, not touching it, isn't cut by that obstacle when it moves no nearer to it (one sign
+  test for each obstacle, never their union, in the kernel's line test and every C# line test): every point a walker
+  reaches has a way out, and none stands for good (the user's choice, A, over checking every step against the radius,
+  which holds step ends clear but can livelock in a gap of exactly twice the radius and still needs the way out
+  mid-step, and over storing each line's origin in the walk, a save format change; measured, the deepest a body stood
+  within its radius was under 1 milli-tile). From within the radius of one tile of a wall, a line along the wall is cut
+  by the next tile; a line away is clear, and the walker sets off aside (decision 463). JPSW
   stays frozen (decision 433): a unit whose body has a radius is refused under `--search jpsw`. A unit doesn't keep
   clear of other units by its body; that is avoidance, its own design. Chosen over a radius per movement kind (a second
   body size meaning a kind whose costs every terrain repeats, or a `like`), over a free radius per unit type (any

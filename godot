@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Runs Godot on this repo's .NET, the one global.json pins and ./setup.sh installs into .dotnet/:
+# Godot finds .NET through DOTNET_ROOT or the dotnet on PATH, never through global.json, so a
+# system .NET of another major version would fail to load the game. Arguments go to Godot as they
+# are, e.g. ./godot --path .   or   ./godot --headless --path . -- --smoke
+# GODOT, when set, is the Godot executable to run (godot-mono unless said). Windows: godot.ps1.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+dotnet_dir="${LOUM_DOTNET_DIR:-$root/.dotnet}"
+
+if [[ ! -x "$dotnet_dir/dotnet" ]]; then
+    echo "godot: no .NET in $dotnet_dir: run ./setup.sh first." >&2
+    exit 1
+fi
+
+export DOTNET_ROOT="$dotnet_dir"
+export PATH="$dotnet_dir:$PATH"
+exec "${GODOT:-godot-mono}" "$@"

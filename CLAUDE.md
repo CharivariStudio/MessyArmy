@@ -195,10 +195,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
 - The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
-  `dotnet build Messy.csproj` once, then `godot-mono --path .` and F5, or straight into the game,
-  `godot-mono --path . res://Messy/Presenter/Main.tscn`. Godot must load the repo's .NET 11: start it with
-  `DOTNET_ROOT="$PWD/.dotnet"` (or `.dotnet` first on `PATH`) unless the system's .NET has an 11 runtime; with a .NET 10
-  alone it can't load the game (`Could not load ... System.Runtime, Version=11.0.0.0`). The Godot project's root is
+  `dotnet build Messy.csproj` once, then `./godot --path .` and F5, or straight into the game,
+  `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts `godot-mono` (or
+  `$GODOT`) on the repo's .NET, `.dotnet/`, through `DOTNET_ROOT`: Godot finds .NET that way or by the `dotnet` on
+  `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
+  System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is
   the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
   `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the generator
   snapshots. Godot rewrites `project.godot`'s header on every save: keep its own. The map is 2:1
@@ -235,7 +236,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   removes its footprint), in the background, one save after another, a progress window blocking the
   editor while it takes more than 0.3 s (5 s at most; Write footprints, a minute), said in the Output panel, the
   bake waiting meanwhile for the editor's lock on `artifacts/data-writes.lock`, at most 5 s (decision 448, the
-  CLI's `wait-for-writes`); Write footprints leaves unticked elements as they are. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  CLI's `wait-for-writes`); Write footprints leaves unticked elements as they are. Headless, scriptable: `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
   -- footprints` (exit 0 when done). The smoke run fails naming the object when a ticked scene's
   shapes and its committed shapes differ, and checks the save on a copy of the data (moved: written;
   unticked: kept; no collider: warned and removed; two saves in turn, the last one's kept). How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
@@ -254,7 +255,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
   `Messy.Content` and `Messy.Game`'s command and data types (the presenter profile's
   `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
-  runners): `godot-mono --headless --path . -- --smoke`, and again with `--search jpsw` after
+  runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path . -- --smoke`, and again with `--search jpsw` after
   `--smoke`, loads the main scene, checks the map's cells lie on the projection's tiles, selects a
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
@@ -265,7 +266,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   gap, the unit sent through it, the gap walled as it walks: it must stop before the wall, an order
   across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
-  `godot-mono --headless --path . --import` imports it; commit its `.import` file.
+  `./godot --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it

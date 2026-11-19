@@ -5691,9 +5691,10 @@ back into C# everywhere.
   most since the sim's thread takes the rest itself. A `Lock` there made its wait event the first time a thread had
   to block for it, 280 managed bytes in a tick of the coverage build, where the lock is held longer (measured alone:
   552 bytes the first time in a process, 64 for a semaphore's first wait, and none for a `Monitor`, a spin lock or a
-  spin wait). The sim's thread can still give way in two places, neither allocating: the spin lock's own back-off
-  when a worker is put aside while it holds it, and the monitor inside the semaphore a request wakes a worker
-  through. Only a worker with nothing to search sleeps, on that semaphore, as the pool's do.
+  spin wait; on .NET 11 a `Monitor` makes its lock and wait event the first time a thread must sleep for it, decision
+  476). The sim's thread can still give way in two places, neither allocating: the spin lock's own back-off
+  when a worker is put aside while it holds it, and the wake a request sends a worker through (`Wakes`, a spin then
+  an OS semaphore, decision 476). Only a worker with nothing to search sleeps, on that wake, as the pool's do.
   An order's route being k ticks away, whether one exists is known at once: `PathGrid.Reaches`, the areas straight
   steps join (a diagonal step needs the two tiles beside it, so it joins no more than they do), worked out when the
   grid is made, 4 bytes a tile; so an order no route answers is still refused the tick it runs (decision 374), the
@@ -7588,6 +7589,22 @@ back into C# everywhere.
   passes the line test on the loaded map; otherwise it lets them go as before. The way on asked is still asked again,
   as decision 450 has it. A strict load needs no repair and keeps everything. #176's Q1 (a few walks arriving a tick or
   more later than the sharp walk) is decided once #186's held chain is measured on it.
+- **Loum's threads wait on a spin, then an OS semaphore, never on a `Monitor`** (decided 2026-11-19, decision 476;
+  #191, for decision 472's .NET 11 and decision 49's allocation-free tick). .NET 11 moved CoreCLR's `Monitor` into
+  managed code: an object's `Lock` (40 bytes) and the lock's wait event (an `AutoResetEvent`, its `WaitableObject` and
+  handle, 120 bytes) are made the first time a thread must sleep to enter it, a moment no warm-up bounds (seen up to
+  1.4 s into a run and after 900,000 warm-up rounds), and `SemaphoreSlim` waits through it; traced with EventPipe and
+  each byte tied to its call, nothing from the JIT, the thread pool or timers. On Unix .NET 11 also runs waits and
+  `Thread.Sleep` through its managed wait subsystem, a thread's first sleep or wait making its wait state, 224 bytes
+  once. `Workers` and `PathSearches` now wake their threads through `Wakes`: a spin as long as `SemaphoreSlim`'s, then
+  an OS `System.Threading.Semaphore`, which allocates nothing on either runtime; each Loum thread calls
+  `Wakes.Prepare()` (a `Sleep(0)`) as it starts, so its wait state is made then. Measured on .NET 10, three rounds
+  interleaved on a busy machine (load 3 to 17): it, `SemaphoreSlim` and a native counting semaphore (a futex behind the
+  C ABI) within each other's spread on the path workers' tick, the 4-thread `sim.Step` and the split pass (for example
+  25,375, 25,857 and 24,984 µs for 300 asks with 3 path workers). It allocates 0 on .NET 10 and, on a net11.0 build,
+  0 in 8 runs of 8 of the allocation tests that `SemaphoreSlim` failed with 88 or 280 bytes. Chosen as the smallest
+  change, no ABI change, over the native semaphore, which gained nothing measurable. The runtime's behaviour is to be
+  reported to dotnet/runtime by the user.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -9193,8 +9210,8 @@ while the code is small, by two tools; a frame profiler (Tracy) comes with the t
   run with tiered compilation off (`<TieredCompilation>false</TieredCompilation>`, in place of
   #118's PGO off, which left tier 1's bindings), so every import is bound in a test's warm-up;
   the suite runs faster so (37 s against 51 s). The pool's first split pass allocates by design
-  (the threads it starts, decision 183; `SemaphoreSlim`'s class constructor at the process's
-  first wait, 64 bytes) and no later one.
+  (the threads it starts, decision 183, each preparing its wait state as it starts, decision 476) and no
+  later one.
 - **Benchmarks** (`Loum/Tools/Loum.Benchmarks`, BenchmarkDotNet with `[MemoryDiagnoser]`), at
   1,000 to 1,000,000 units. Built with the solution so they never rot, run by hand. First run
   (2026-10-30, Linux, Release), per tick at 1M units, none allocating:

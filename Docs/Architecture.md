@@ -7138,6 +7138,7 @@ back into C# everywhere.
   `loum_mosaic.h`, its tests beside it (`src/mosaic/tests/`); what stands on the map is `layout.hpp`, the tables
   `mosaic.hpp`, the C ABI `mosaics.cpp`. The routes benchmark runs on a map of its own with Messy's shapes copied in
   (`RouteMap.Wooded`), no data read.
+  Amended by decision 478 (2026-11-22): the kernel moves into its own library, Mosaic, under mosaic #3's plan.
 - **Portals along sub-tiled borders are spaced by length, one a bucket of 8 tiles** (decided 2026-11-18, decision
   453; hierarchy lab R5.2 and R5.3, #164). A piece border's steps are bucketed by their midpoint on a fixed grid of
   8,000 milli-tiles whatever the leaves' size, one portal a bucket, placed as today. On plain tiles that is today's
@@ -7819,6 +7820,25 @@ back into C# everywhere.
   own, each run on a thread of its own so that a hang fails it; a lost or doubled wake fails at least one of them
   (checked by breaking the count each way). `RoutesOnWorkersBenchmarks` times a tick's asks and answers on 0 or 3 path
   workers.
+- **The path-finding kernel moves into its own library, Mosaic** (decided 2026-11-22, decision 478; mosaic #3's
+  questions, it amends decision 452). Mosaic is its own MIT repository, `ncadmin/mosaic` on the homelab's Forgejo,
+  which Messy consumes: C++23 inside, public headers C++20 reads, integers only, deterministic; Loum adds its C ABI.
+  Its version 1 is the clearance layer (mosaic #1). Version 2 moves today's kernel there (mosaic #3, Q1 to Q9): moved
+  and reshaped behind the library's C++ API, a frozen copy of `Loum/Native/src/mosaic/` at the commit the port starts
+  from kept in the library's `tests/reference/` as the oracle every step is checked against bit for bit; one set of
+  route tables per radius, tables identical across radii shared later only if that pays, routes unchanged; fitting
+  paths to the body stays in Messy's C# (decisions 420 and 468 to 471); the box, the portal bucket and the storage
+  side stay constants (decisions 447 and 453). The library's gate, `ci/run-all.sh`, runs the format check, the
+  integers-only scan, clang-tidy, the tests under four presets, ASan and UBSan, determinism, and llvm-cov with
+  decision 126's 95 % floor: it takes over from Messy's CI for the kernel. It enters Messy as `--search mosaic2` and
+  `loum_mosaic2_*` beside `mosaic`, Messy's default staying today's kernel, CI comparing the two searches'
+  checksums; once they're identical the library takes the names `mosaic` and `loum_mosaic_*`, and
+  `Loum/Native/src/mosaic/` is removed in that PR or the next. The old kernel's open work is frozen: #166, #170 and
+  #193 move to the library's issues, after the port; the hauling fields (#134) are planned on the library; #135's
+  profile and side-by-side are done on the port. From decision 452, the extraction no longer waits for #135: the
+  library is proven against the frozen reference and Messy's checksums instead. Publishing it outside the homelab
+  still waits for the credit and paper timing with the lab's research partners. Chosen over growing it inside
+  `loum_native` until #135: the lab's version 1 already needed its own repository, and Messy waits on version 2.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

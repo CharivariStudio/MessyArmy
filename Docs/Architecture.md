@@ -6610,6 +6610,7 @@ back into C# everywhere.
   one save. The walk's tests run under the Mosaic, as the game; those of the cheapest route, and of a load onto
   another map than the save's, which the Mosaic's hash refuses, under JPSW; the route of a seed is pinned under
   each.
+  Since then CI also runs one checksum run under `--search jpsw`, compared apart, Linux's against Windows'.
 - **The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
   as pieces of one colour each, a region's cost its colour: the native handle is `loum_mosaic` (decision 429's
   `loum_map` renamed, its calls `loum_mosaic_*`), the C# implementation behind `Loum.Core.Map` is `Mosaic`, the
@@ -6910,7 +6911,8 @@ back into C# everywhere.
   across a tile's border), the rows' round trip, `check` (rows written at another size refused), the command's rows,
   the map's masks, orders onto a mask moved and a walker round a wall of them (`FootprintTests`); the presenter's smoke
   run at each size by hand, the data's `sub_tiles` changed and Write footprints run (#152's PR). The Mosaic's
-  sub-tile leaves and their numbering across the ABI (`LOUM_MOSAIC_LEAVES_PER_TILE`, 16 today) are m5b's (#132).
+  sub-tile leaves and their numbering across the ABI (`LOUM_MOSAIC_LEAVES_PER_TILE`, 64 since m5b so that 8×8
+  sub-tiles fit) are m5b's (#132).
   Built in #156: a one-block section now has a check of its own (decision 94's note), so a `sub_tiles` of 3, 6 or 7
   is refused at `map:`'s line, by `MapSettings.Check`, and the first terrain's check no longer says it. `check`'s
   error for shapes blocking nothing at a tile's centre says that's where they're measured, and at an even
@@ -7204,6 +7206,8 @@ back into C# everywhere.
   in one place, the step test once an object and in one pass), the wooded build took 9.0 s and a whole route 9.1 ms.
   What a leaf costs is now its steps found and tested again at each search: keeping each leaf's steps would cost
   memory the tables don't hold (decisions 429 and 456), so it waits for #135 m5e's measures on Messy's own maps.
+  Amended by decision 478 (2026-11-22): #135 is done on the port, so the reach check runs in the library, on Messy's
+  exported maps (seeds 1 to 6 and the wooded 512²), reach with and without the cut steps, at port step 3.
 - **A walker's turns stay where the pull leaves them** (decided 2026-11-18, decision 455; R5.3, #164). A turn round
   a trunk stands at a coarse cell's centre, a median of about 165 to 193 milli-tiles beyond the radius from the
   shape, and is not slid toward it. The lab's slide (W2) brings that to 0.78 to 0.87× for 1.15 to 1.59× the walker's

@@ -112,8 +112,19 @@ internal static class InjectedClasses
     /// </summary>
     public static InjectedClass? Describe(ISymbol marked, IEngine engine, CancellationToken token)
     {
-        if (marked is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: not MethodKind.Ordinary } })
+        if (
+            marked is IParameterSymbol
+            {
+                ContainingSymbol: IMethodSymbol
+                {
+                    MethodKind: not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation)
+                }
+            }
+        )
+        {
             return null;
+        }
+
         var type = marked switch
         {
             IParameterSymbol parameter => parameter.ContainingSymbol.ContainingType,
@@ -130,6 +141,12 @@ internal static class InjectedClasses
         {
             if (HasAttribute(member, engine.ExcludedMember.Attribute))
                 problems.Add(new Problem(engine.ExcludedMember.Error, PlaceOf(member), $"{type.Name}.{member.Name}"));
+            if (Unassignable(member) is { } reason)
+            {
+                problems.Add(
+                    new Problem(Diagnostics.Unassignable, PlaceOf(member), $"{type.Name}.{member.Name} {reason}")
+                );
+            }
         }
 
         if (HasAttribute(type, engine.ExcludedClass.Attribute))
@@ -181,10 +198,15 @@ internal static class InjectedClasses
     /// <summary>Whether a member, or one of a method's parameters, is marked [Inject].</summary>
     public static bool IsMarked(ISymbol member) =>
         HasAttribute(member, Inject)
-        || (
-            member is IMethodSymbol { MethodKind: MethodKind.Ordinary } method
-            && method.Parameters.Any(parameter => HasAttribute(parameter, Inject))
-        );
+        || member switch
+        {
+            IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation } method =>
+                method.Parameters.Any(parameter => HasAttribute(parameter, Inject)),
+            IPropertySymbol { IsIndexer: true } indexer => indexer.Parameters.Any(parameter =>
+                HasAttribute(parameter, Inject)
+            ),
+            _ => false,
+        };
 
     /// <summary>Whether every declaration of the type says partial.</summary>
     public static bool IsPartial(INamedTypeSymbol type) =>
@@ -251,6 +273,53 @@ internal static class InjectedClasses
     {
         for (var current = type.BaseType; current is not null; current = current.BaseType)
             yield return current;
+    }
+
+    // Why Pure.DI won't fill a marked member, which would stay null: it fills only internal and public instance
+    // members (its Semantic.IsAccessible), a property through a setter as visible, after Godot's constructor; null
+    // when it will.
+    private static string? Unassignable(ISymbol member)
+    {
+        const string Private =
+            "isn't internal or public, and Pure.DI fills only those: make it internal, or keep the storage private and "
+            + "assign it from an [Inject] internal method";
+        if (member.IsStatic)
+            return "is static, and [Inject] fills a node's own members: make it an instance member";
+        if (
+            member
+            is IPropertySymbol { ExplicitInterfaceImplementations.Length: > 0 }
+                or IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation }
+        )
+        {
+            return "is an explicit interface implementation, which Pure.DI can't reach: inject an internal member, "
+                + "and implement the interface with it";
+        }
+
+        var visible = member.DeclaredAccessibility is Accessibility.Internal or Accessibility.Public;
+        return member switch
+        {
+            IMethodSymbol => visible ? null : "is a method Pure.DI can't call: make it internal",
+            IFieldSymbol { IsReadOnly: true } =>
+                "is readonly, which C# assigns only during construction, and Pure.DI fills a node after Godot's "
+                    + "constructor: drop readonly",
+            IFieldSymbol => visible ? null : Private,
+            IPropertySymbol { IsIndexer: true } =>
+                "is an indexer, which Pure.DI doesn't fill: use a property or a method",
+            IPropertySymbol { SetMethod: null or { IsInitOnly: true } } =>
+                "has no setter, or an init one, and Pure.DI fills a node after Godot's constructor: give it a set",
+            IPropertySymbol when !visible => Private,
+            // The composition is in the node's assembly: a protected internal setter is as reachable as an
+            // internal one.
+            IPropertySymbol
+            {
+                SetMethod.DeclaredAccessibility: not (
+                    Accessibility.Internal
+                    or Accessibility.Public
+                    or Accessibility.ProtectedOrInternal
+                ),
+            } => "has a setter less visible than it, which Pure.DI can't call: make the setter internal",
+            _ => null,
+        };
     }
 
     // A primary constructor's declaration is the type's own.

@@ -7843,6 +7843,10 @@ back into C# everywhere.
   library is proven against the frozen reference and Messy's checksums instead. Publishing it outside the homelab
   still waits for the credit and paper timing with the lab's research partners. Chosen over growing it inside
   `loum_native` until #135: the lab's version 1 already needed its own repository, and Messy waits on version 2.
+  Built in #217 (mosaic #3's step 1): `Messy/Cli mosaic-maps` writes Messy's maps in the library's test format
+  (`Loum.Core.MosaicMapFile`, what `loum_mosaic_new` is made from, read back from the kernel, with each route kind's
+  tables hash), the generator's seeds 1 to 6 and the routes benchmark's bare and wooded maps (`RouteDraws`, compiled
+  into the command too), and the library's frozen reference gives each the hash today's kernel prints.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

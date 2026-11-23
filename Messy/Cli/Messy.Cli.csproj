@@ -22,6 +22,11 @@
     <InternalsVisibleTo Include="Messy.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- mosaic-maps (#217): the routes benchmark's maps, drawn as the benchmark draws them, from its own file. -->
+    <Compile Include="../../Loum/Tools/Loum.Benchmarks/RouteDraws.cs" Link="RouteDraws.cs" />
+  </ItemGroup>
+
   <!-- A Release build fails when something it ships has no entry in THIRD_PARTY_NOTICES.md (#57). -->
   <Import Project="../../Loum/Tools/Notices/Notices.targets" />
 
@@ -37,9 +42,9 @@
   <PropertyGroup>
     <LoumRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../'))</LoumRepoRoot>
     <!-- The server's sources: an engine folder less what isn't in the program (its tests, tools and
-         native code, but the generators and the headers its constants come from), the game's, and
-         the build's own files. -->
-    <LoumServerSources>Loum;!Loum/Tests;!Loum/Tools;!Loum/Native;Loum/Tools/Loum.Generators;Loum/Native/include;Messy/Game;Messy/Cli;Directory.Build.props;Directory.Packages.props;global.json</LoumServerSources>
+         native code, but the generators, the benchmark's map drawing mosaic-maps compiles and the headers its
+         constants come from), the game's, and the build's own files. -->
+    <LoumServerSources>Loum;!Loum/Tests;!Loum/Tools;!Loum/Native;Loum/Tools/Loum.Generators;Loum/Tools/Loum.Benchmarks/RouteDraws.cs;Loum/Native/include;Messy/Game;Messy/Cli;Directory.Build.props;Directory.Packages.props;global.json</LoumServerSources>
     <LoumServerPlatform>$(NETCoreSdkPortableRuntimeIdentifier)</LoumServerPlatform>
     <LoumServerDirectory>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform)/</LoumServerDirectory>
     <LoumServerHash>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform).sources</LoumServerHash>

@@ -17,7 +17,7 @@ namespace Loum.Benchmarks;
 /// </summary>
 internal sealed class RouteMap
 {
-    public const int Side = 512;
+    public const int Side = RouteDraws.Side;
     private const int Pairs = 300;
     private const int Apart = 16;
 
@@ -38,86 +38,6 @@ internal sealed class RouteMap
     /// <summary>What stands on a wooded map.</summary>
     internal sealed record Woods(MapGround Ground, ulong[] Masks, MapObject[] Objects);
 
-    // Messy's tree and boulder as its editor tool wrote them (Messy/Data/Generated/footprints.yaml, decision 441):
-    // copied here so the benchmark runs without Messy's data (decision 452). A trunk 0.42 tiles across, a boulder 0.5.
-    private static readonly Shapes Tree = new([
-        [
-            [
-                (112, -75),
-                (144, -35),
-                (171, 6),
-                (191, 46),
-                (204, 85),
-                (210, 121),
-                (207, 152),
-                (196, 177),
-                (177, 196),
-                (152, 207),
-                (121, 210),
-                (85, 204),
-                (46, 191),
-                (6, 171),
-                (-35, 144),
-                (-75, 112),
-                (-112, 75),
-                (-144, 35),
-                (-171, -6),
-                (-191, -46),
-                (-204, -85),
-                (-210, -121),
-                (-207, -152),
-                (-196, -177),
-                (-177, -196),
-                (-152, -207),
-                (-121, -210),
-                (-85, -204),
-                (-46, -191),
-                (-6, -171),
-                (35, -144),
-                (75, -112),
-            ],
-        ],
-    ]);
-
-    private static readonly Shapes Boulder = new([
-        [
-            [
-                (70, 241),
-                (49, 250),
-                (23, 253),
-                (-7, 248),
-                (-39, 238),
-                (-73, 221),
-                (-108, 198),
-                (-141, 171),
-                (-171, 141),
-                (-198, 108),
-                (-221, 73),
-                (-238, 39),
-                (-248, 7),
-                (-253, -23),
-                (-250, -49),
-                (-241, -70),
-                (-70, -241),
-                (-49, -250),
-                (-23, -253),
-                (7, -248),
-                (39, -238),
-                (73, -221),
-                (108, -198),
-                (141, -171),
-                (171, -141),
-                (198, -108),
-                (221, -73),
-                (238, -39),
-                (248, -7),
-                (253, 23),
-                (250, 49),
-                (241, 70),
-            ],
-        ],
-    ]);
-
     /// <summary>
     /// The map of <paramref name="seed"/> with Messy's trees and boulders on it (m5b, #132), as its throwaway
     /// generator places them (decisions 437 and 444): on each tile something crosses, a tree on 5 in a hundred and a
@@ -127,40 +47,9 @@ internal sealed class RouteMap
     /// </summary>
     public static RouteMap Wooded(int seed)
     {
-        const int SubTiles = 5;
         var bare = Of(seed, Side, routes: false);
-        var random = new Random(seed + 1); // a tool's draw, as above
-        var ground = new MapGround(SubTiles, [Tree, Boulder]);
-        var masks = new ulong[bare.Costs.Length];
-        var objects = new List<MapObject>();
-        for (var tile = 0; tile < bare.Costs.Length; tile++)
-        {
-            if (bare.Costs[tile] == 0)
-                continue;
-            var roll = random.Next(100);
-            if (roll >= 6)
-                continue;
-            var kind = roll < 5 ? 0 : 1;
-            var at = new MapPoint(
-                ((tile % Side) * Map.PerTile) + random.Next(Map.PerTile),
-                ((tile / Side) * Map.PerTile) + random.Next(Map.PerTile)
-            );
-            objects.Add(new MapObject(at, kind));
-            var footprint = Footprints.Of(SubTiles, ground.Kinds[kind], (at.X, at.Y));
-            if (footprint is null)
-                continue;
-            for (var y = 0; y < footprint.Masks.Height; y++)
-            {
-                for (var x = 0; x < footprint.Masks.Width; x++)
-                {
-                    int tx = footprint.From.X + x,
-                        ty = footprint.From.Y + y;
-                    if (tx >= 0 && ty >= 0 && tx < Side && ty < Side)
-                        masks[(ty * Side) + tx] |= footprint.Masks[x, y];
-                }
-            }
-        }
-        var woods = new Woods(ground, masks, [.. objects]);
+        var (ground, masks, objects) = RouteDraws.Woods(seed, bare.Costs, Side);
+        var woods = new Woods(ground, masks, objects);
         var wooded = new RouteMap(Side, bare.Costs, [], woods);
         return new RouteMap(Side, bare.Costs, wooded.Near(seed, Pairs, Side, Apart), woods);
     }
@@ -184,24 +73,7 @@ internal sealed class RouteMap
     /// </summary>
     public static RouteMap Of(int seed, int side, bool routes)
     {
-        var random = new Random(seed); // a tool's draw, outside any sim; seeded, so the same map each run
-        var high = Noise(random, 256, side);
-        var soil = Noise(random, 128, side);
-        long water = Level(high, 120),
-            rock = Level(high, 900),
-            grass = Level(soil, 500),
-            dirt = Level(soil, 800);
-        var costs = new byte[side * side];
-        for (var tile = 0; tile < costs.Length; tile++)
-        {
-            if (high[tile] < water || high[tile] >= rock)
-                continue;
-            costs[tile] = (byte)(
-                soil[tile] < grass ? 1
-                : soil[tile] < dirt ? 2
-                : 3
-            );
-        }
+        var costs = RouteDraws.Costs(seed, side, out var random);
         if (!routes)
             return new RouteMap(side, costs, []);
         using var grid = new GridMap(side, side, 1, costs);
@@ -317,45 +189,6 @@ internal sealed class RouteMap
     /// <summary>The centre of the tile at place <paramref name="tile"/>, row by row, of a map <paramref name="side"/> tiles a side.</summary>
     public static MapPoint Centre(int tile, int side) =>
         new(((tile % side) * Map.PerTile) + (Map.PerTile / 2), ((tile / side) * Map.PerTile) + (Map.PerTile / 2));
-
-    // Four octaves of value noise over a map `side` tiles a side, the widest `cell` tiles a side: a random height at
-    // each corner of a grid, and between them each tile's from its four corners by where it lies among them. Whole
-    // numbers only.
-    private static long[] Noise(Random random, int cell, int side)
-    {
-        var field = new long[side * side];
-        for (var octave = 1; octave <= 8; octave *= 2)
-        {
-            var size = cell / octave;
-            var across = (side / size) + 2;
-            var corners = new long[across * across];
-            for (var i = 0; i < corners.Length; i++)
-                corners[i] = random.Next(1024);
-            for (var tile = 0; tile < field.Length; tile++)
-            {
-                int left = tile % side / size,
-                    above = tile / side / size;
-                long along = tile % side % size,
-                    below = tile / side % size;
-                var upper =
-                    (corners[(above * across) + left] * (size - along))
-                    + (corners[(above * across) + left + 1] * along);
-                var lower =
-                    (corners[((above + 1) * across) + left] * (size - along))
-                    + (corners[((above + 1) * across) + left + 1] * along);
-                field[tile] += ((upper * (size - below)) + (lower * below)) / size; // a wide octave counts for more
-            }
-        }
-        return field;
-    }
-
-    // The value below which `share` in a thousand of `values` lie.
-    private static long Level(long[] values, int share)
-    {
-        var sorted = (long[])values.Clone();
-        Array.Sort(sorted);
-        return sorted[Math.Min(sorted.Length - 1, (int)((long)sorted.Length * share / 1000))];
-    }
 }
 
 /// <summary>
@@ -381,7 +214,7 @@ public class RoutesBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _routes = RouteMap.Of(20261112);
+        _routes = RouteMap.Of(RouteDraws.Seed);
         _map = RoutesReport.Made(Search, _routes, searches: 1);
     }
 
@@ -459,7 +292,7 @@ internal static class RoutesReport
     /// </summary>
     public static int Run(Search search, TextWriter output, bool wooded = false)
     {
-        var routes = wooded ? RouteMap.Wooded(20261112) : RouteMap.Of(20261112);
+        var routes = wooded ? RouteMap.Wooded(RouteDraws.Seed) : RouteMap.Of(RouteDraws.Seed);
         var before = Resident();
         var clock = Stopwatch.StartNew();
         using var map = Made(search, routes, searches: 1);

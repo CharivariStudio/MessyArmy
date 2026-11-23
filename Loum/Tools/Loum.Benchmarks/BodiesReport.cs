@@ -20,7 +20,7 @@ internal static class BodiesReport
     /// <summary>The report's rows, the second map's kinds of <paramref name="radii"/> milli-tiles.</summary>
     public static int Run(bool wooded, int[] radii, TextWriter output)
     {
-        var routes = wooded ? RouteMap.Wooded(20261112) : RouteMap.Of(20261112);
+        var routes = wooded ? RouteMap.Wooded(RouteDraws.Seed) : RouteMap.Of(RouteDraws.Seed);
         var tiles = routes.Tiles;
         var ground = routes.Standing?.Ground ?? MapGround.None;
         var masks = routes.Standing?.Masks ?? [];

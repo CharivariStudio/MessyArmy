@@ -192,6 +192,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (decisions 376, 383, 408 and 419); what needs the game's systems or the units (their columns, the checksum, the
   map's route tables) only a load says. An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
+  Messy's maps for the Mosaic library's tests (#217, decision 478): `dotnet run --project Messy/Cli -- mosaic-maps
+  Messy/Data <folder>` writes `seed1.map` to `seed6.map`, the maps `run --seed 1` to `6` start on, and the routes
+  benchmark's `bare512.map` and `wooded512.map`, in the library's test format (its `tests/maps/SOURCE.md`), and prints
+  each body's tables hash today's kernel gives, which the library's frozen copy of the kernel must give too.
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line
   (decisions 116 and 124), and a data warning (what doesn't bind, left out: decisions 281, 306 and

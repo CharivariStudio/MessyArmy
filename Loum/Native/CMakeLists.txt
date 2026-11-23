@@ -71,9 +71,11 @@ set(LZ4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/lz4)
 # nor our coverage floor, which its own gate holds it to (mosaic#3's Q6); its tests and benchmarks aren't built here.
 # Our wrapper (src/kernels/mosaic2.cpp, #228), C++20, reads its public headers alone, as a system's. Its CMake
 # refuses any compiler but the clang its determinism is checked with, the one Toolchain.props pins.
-set(MOSAIC_TESTS OFF)
-set(MOSAIC_REQUIRED_CLANG 21.1.6)
-add_subdirectory(extern/mosaic ${CMAKE_CURRENT_BINARY_DIR}/mosaic EXCLUDE_FROM_ALL SYSTEM)
+block(SCOPE_FOR VARIABLES)   # its settings stay its own
+  set(MOSAIC_TESTS OFF)
+  set(MOSAIC_REQUIRED_CLANG 21.1.6)   # Toolchain.props' clang: they change together
+  add_subdirectory(extern/mosaic ${CMAKE_CURRENT_BINARY_DIR}/mosaic EXCLUDE_FROM_ALL SYSTEM)
+endblock()
 target_link_libraries(loum_sources PRIVATE mosaic::mosaic)   # its headers: the objects are linked below
 
 foreach(target loum_sources loum_test_sources)
@@ -209,6 +211,9 @@ if(LOUM_SHIPPED)
     foreach(target ${LOUM_THIRD_PARTY} mosaic)   # Flecs' switches aren't theirs, but no build machine's path goes in either
       target_compile_options(${target} PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=)
     endforeach()
+    if(LOUM_LLVM_DIR)   # the Mosaic library is C++: the toolchain's headers' paths too, as ours
+      target_compile_options(mosaic PRIVATE -ffile-prefix-map=${LOUM_LLVM_DIR}/=llvm/)
+    endif()
   endif()
 endif()
 
@@ -239,12 +244,13 @@ if(LOUM_PROFILE)
   foreach(target ${LOUM_OWN} flecs_objects)
     target_compile_definitions(${target} PRIVATE FLECS_PERF_TRACE)
   endforeach()
-  # The library's own zones (mosaic#3, section 4): it marks its parts with MOSAIC_ZONE(name), nothing in its own
-  # builds, which this makes Tracy's named zone, inside the zone of the C# that called it. Its sources are given
-  # Tracy's header, read as a system's, as ours are.
-  target_compile_definitions(mosaic PRIVATE ${LOUM_TRACY_DEFINITIONS} "MOSAIC_ZONE(name)=ZoneScopedN(name)")
+  # The library's own zones (mosaic#3, section 4): its parts are to be marked with MOSAIC_ZONE(name), nothing in its
+  # own builds, which src/kernels/mosaic_zone.hpp, included first in each of its sources, makes Tracy's named zone,
+  # inside the zone of the C# that called it (a header, as CMake drops a definition with parentheses). v2.0 marks none
+  # yet: no zone shows inside it until a version that does. Tracy's header is read as a system's, as ours read it.
+  target_compile_definitions(mosaic PRIVATE ${LOUM_TRACY_DEFINITIONS})
   target_include_directories(mosaic SYSTEM PRIVATE ${TRACY_DIR}/public)
-  target_compile_options(mosaic PRIVATE "SHELL:-include tracy/Tracy.hpp")
+  target_compile_options(mosaic PRIVATE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/kernels/mosaic_zone.hpp\"")
 endif()
 
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:flecs_objects>)

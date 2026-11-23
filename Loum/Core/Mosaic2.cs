@@ -69,6 +69,8 @@ internal sealed class Mosaic2 : MosaicMap
     )
         : base(width, height, kinds.Length, searches, ground)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(movements, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Native.Mosaic2MaxMovements);
         Check(width, height, movements, costs, searches, ground, masks);
         ArgumentOutOfRangeException.ThrowIfLessThan(kinds.Length, 1, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(kinds.Length, MaxKinds, nameof(kinds));
@@ -186,7 +188,9 @@ internal sealed class Mosaic2 : MosaicMap
     /// <inheritdoc/>
     /// <remarks>
     /// The route kinds of one kind of movement are given the same costs, as they cross every tile at its cost: the
-    /// library takes each kind of movement's once, its first route kind's.
+    /// library takes each kind of movement's once, its first route kind's. An edit whose memory can't be had spoils
+    /// the map (<c>loum_mosaic2.h</c>, mosaic#3's Q-B): every later call that reads its tables throws
+    /// <see cref="InsufficientMemoryException"/>, where today's Mosaic answers no route.
     /// </remarks>
     /// <exception cref="ArgumentException">Two route kinds of one kind of movement are given different costs.</exception>
     internal override void Edit(
@@ -311,9 +315,13 @@ internal sealed class Mosaic2 : MosaicMap
         return movements;
     }
 
-    // Each of `count` kinds of movement's first route kind among `kinds`, each route kind's kind of movement: refused
-    // when a route kind's is none of them, or one of them is no route kind's.
-    private static int[] FirstsOf(int count, int[] kinds)
+    /// <summary>
+    /// Each of <paramref name="count"/> kinds of movement's first route kind among <paramref name="kinds"/>, each route
+    /// kind's kind of movement: what an edit given each route kind's costs hands on as each kind of movement's.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A route kind's kind of movement is none of them.</exception>
+    /// <exception cref="ArgumentException">One of them is no route kind's: an edit couldn't give its costs.</exception>
+    internal static int[] FirstsOf(int count, ReadOnlySpan<int> kinds)
     {
         var firsts = new int[count];
         Array.Fill(firsts, -1);

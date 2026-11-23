@@ -310,29 +310,19 @@ public sealed class SystemSetup
             _maps.Add(library);
             return library;
         }
+        // Refused as the library's map refuses them (Mosaic2), before anything the size of the map is made.
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(movements, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Core.Map.MaxKinds);
+        ArgumentOutOfRangeException.ThrowIfLessThan(kinds.Length, 1, nameof(kinds));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(kinds.Length, Loum.Core.Map.MaxKinds, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * movements, nameof(costs));
+        _ = Mosaic2.FirstsOf(movements, kinds);
         var tiles = width * height; // a span's length divided: an int
         var each = new byte[(long)tiles * kinds.Length];
-        var moved = new bool[movements];
         for (var kind = 0; kind < kinds.Length; kind++)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(kinds[kind], nameof(kinds));
-            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(kinds[kind], movements, nameof(kinds));
-            moved[kinds[kind]] = true;
             costs.Slice(kinds[kind] * tiles, tiles).CopyTo(each.AsSpan(kind * tiles, tiles));
-        }
-        // As the library's (Mosaic2): an edit gives each route kind's costs, none of a kind of movement no kind's.
-        if (Array.IndexOf(moved, false) is var unused and >= 0)
-        {
-            throw new ArgumentException(
-                $"Kind of movement {unused} is no route kind's: give the routes only those some route kind moves by.",
-                nameof(kinds)
-            );
-        }
         return Map(width, height, kinds.Length, each, ground, masks, objects, search);
     }
 

@@ -9,8 +9,9 @@
  *   holds a set of tables for (decision 429), is a body (decision 474), its kind of movement's place and its radius,
  *   and the route kinds of one kind of movement share its costs. An edit gives each kind of movement's rectangle, and
  *   a mosaic's costs are read back by kind of movement.
- * - An edit that can't have its memory spoils the mosaic (mosaic#3's Q-B): from then on, whatever reads its tables,
- *   a search, a reach, a line, a hash, the pieces, the portals or what an edit rebuilt, and a further edit, is
+ * - An edit that can't have its memory is LOUM_OUT_OF_MEMORY. Run out of before the library put its inputs in place,
+ *   it changed nothing. After, it spoils the mosaic (mosaic#3's Q-B): from then on, whatever reads its tables, a
+ *   search, a reach, a line, a hash, the pieces, the portals or what an edit rebuilt, and a further edit, is
  *   LOUM_OUT_OF_MEMORY, while its costs, masks and objects still read back as that edit gave them, every one of them,
  *   so a mosaic can be made anew from them. It can only be freed.
  * - What an edit rebuilt is read from the library's own count of each route kind's tables (mosaic#3's Q-A).

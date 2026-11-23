@@ -74,7 +74,8 @@ static_assert(LOUM_PATH_MAX_COST == library::most_cost);
 }
 
 // The turns a search's state keeps room for without growing (A1): a walker's (Loum's PathSearches.MostTurns, 8) and
-// a whole route of 64 (AllocationTests' debug view). A call asking for more grows it once, outside any tick.
+// a whole route of 64 (AllocationTests' debug view). A call offering more room grows a state to what the route it asks
+// needs, outside any tick (`Held::search`).
 constexpr std::size_t kept_turns = 64;
 
 // One search's worth of state (decision 415): the library's, and the room it writes a route's points into, which are
@@ -134,7 +135,7 @@ public:
         requires std::is_nothrow_invocable_r_v<Status, Use, const library::Routes&>
     [[nodiscard]] auto read(Use&& use) -> Status {
         const std::scoped_lock reading{lock_};
-        return spoiled_ ? Status::out_of_memory : std::forward<Use>(use)(routes_);
+        return spoiled_ ? Status::out_of_memory : std::forward<Use>(use)(routes_);   // T1: as `search`'s
     }
 
     // Runs `use` on the routes' inputs, each kind of movement's costs, the masks and the objects: as `read`, but on a
@@ -162,21 +163,38 @@ public:
         return status;
     }
 
-    // Runs `use` on the routes and one of the search states, its room for `points` points at least, no other call's
-    // for that long: this waits while every one is taken. O2 and O3: `use` gets both for the length of the call and
-    // keeps neither. The state is given back on every path, a throw of the room's growth among them. Only called
-    // inside `boundary`: the lock, when it fails, and the room's growth throw.
+    // Runs `use` on the routes, one of the search states and the room for the points of a route of `kind` from
+    // `from` to `goal`, `capacity` of them as the caller offers, no other call's for that long: this waits while every
+    // one is taken. The answer hangs on the room (mosaic/routes.hpp), but no room past the whole route's points changes
+    // it: the way on is the whole route once that fits, and a route's points are as many of its own as fit. So the
+    // room is the caller's but never more than the route has, and a state grows to what a route needs, never to what a
+    // caller offers (B2: a room of 2^31 points is no allocation of 16 GB): when the caller offers more than the state
+    // keeps, the whole route is searched first, to count its points. O2 and O3: `use` gets the three for the length of
+    // the call and keeps none. The state is given back on every path, a throw of the room's growth among them. Only
+    // called inside `boundary`: the lock, when it fails, and the room's growth throw.
     template <class Use>
-        requires std::is_nothrow_invocable_r_v<Status, Use, const library::Routes&, Searching&>
-    [[nodiscard]] auto search(std::size_t points, Use&& use) -> Status {
+        requires std::is_nothrow_invocable_r_v<Status, Use, const library::Routes&, Searching&,
+                                               std::span<library::Point>>
+    [[nodiscard]] auto search(std::int32_t kind, library::Point from, library::Point goal, std::size_t capacity,
+                              Use&& use) -> Status {
         bool spoiled = false;
         const Taken taken{*this, take(spoiled)};
         // I1: `take` gives places of `searching_` only; any other is refused, never read.
         if (taken.place() >= searching_.size()) { return Status::failed; }
+        // T1: no test can make an edit's allocation fail; what a spoiled map answers is the library's own Q-B tests'.
         if (spoiled) { return Status::out_of_memory; }
-        Searching& state = searching_[taken.place()];
-        if (state.points.size() < points) { state.points.resize(points); }   // the state's alone: nothing else reads it
-        return std::forward<Use>(use)(routes_, state);
+        Searching& state = searching_[taken.place()];   // the state's alone while taken: nothing else reads it
+        std::size_t room = capacity;
+        if (capacity > state.points.size()) {
+            std::int32_t whole = 0;
+            library::Cost cost = 0;
+            const Status counted = status_of(routes_.route(state.search, kind, from, goal, state.points, whole, cost));
+            if (counted != Status::ok) { return counted; }
+            room = std::min(capacity, static_cast<std::size_t>(std::max(whole, 0)));
+            if (state.points.size() < room) { state.points.resize(room); }
+        }
+        return std::forward<Use>(use)(routes_, state,
+                                      std::span{state.points}.first(std::min(room, state.points.size())));
     }
 
 private:
@@ -207,10 +225,12 @@ private:
         ++editors_;
         freed_.wait(waiting, [this]() -> bool { return free_.size() == searching_.size(); });
         --editors_;
-        if (spoiled_) { return Status::out_of_memory; }
+        if (spoiled_) { return Status::out_of_memory; }   // T1: as `search`'s
+        bool refitting = false;
         try {
             const Status edited = status_of(routes_.edit(rect, costs, masks, placed));
             if (edited != Status::ok) { return edited; }
+            refitting = true;
             for (Searching& state : searching_) {
                 if (const Status fitted = status_of(state.search.refit(routes_)); fitted != Status::ok) {
                     spoiled_ = true;   // unreachable: a map just edited is one a state refits to, or the edit threw
@@ -218,9 +238,12 @@ private:
                 }
             }
         } catch (...) {
-            // Out of memory part-way: the tables may be half rebuilt (the library's `broken`), or a state not refitted.
-            // Spoiled: nothing reads the tables again, while the inputs read back as the edit gave them.
-            spoiled_ = true;
+            // Out of memory. Before the library put the edit's inputs in place nothing changed, and the map is as it
+            // was (mosaic/routes.hpp); after, its tables may be half rebuilt (the library's `broken`), or a state not
+            // refitted: spoiled then, nothing reads the tables again, while the inputs read back as the edit gave them.
+            // T1: as `search`'s.
+            library::BodyStats probe{};
+            spoiled_ = refitting || routes_.stats(0, probe) == library::Status::broken;
             throw;
         }
         return Status::ok;
@@ -445,21 +468,16 @@ struct Asked {
     return fine ? Status::ok : Status::bad_argument;
 }
 
-// The first `count` of `points`, as many as `asked`'s room holds, into it, two int32 each: the rest of `points`
-// holds nothing of the answer (mosaic/routes.hpp).
+// The first `count` of `points`, the room the library wrote, as many as both it and `asked`'s room hold, into the
+// caller's, two int32 each: the rest of `points` holds nothing of the answer (mosaic/routes.hpp).
 auto hand_on(std::span<const library::Point> points, std::int32_t count, const Asked& asked) noexcept -> void {
-    // B2: the room checked by `check`, `count` at least 0 and `points` at least as long as the room
+    // B2: the caller's room checked by `check`; `count` taken as 0 below it, and what's copied held to both rooms
     const auto given = std::min(static_cast<std::size_t>(std::max(count, 0)), static_cast<std::size_t>(asked.capacity));
     const std::span<std::int32_t> room{asked.into, static_cast<std::size_t>(asked.capacity) * 2};
     for (std::size_t point = 0; point < given && point < points.size(); ++point) {
         room[2 * point] = points[point].x;
         room[(2 * point) + 1] = points[point].y;
     }
-}
-
-// The library's room for `asked`'s turns: the state's points, as many as the caller's room.
-[[nodiscard]] auto room(Searching& state, const Asked& asked) noexcept -> std::span<library::Point> {
-    return std::span{state.points}.first(static_cast<std::size_t>(asked.capacity));   // `search` made it that long
 }
 
 }   // namespace
@@ -598,9 +616,9 @@ auto loum_mosaic2_way_on(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t fr
                                    .into = turns,
                                    .capacity = capacity};
         if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
-        return held->search(static_cast<std::size_t>(capacity),
-                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state) noexcept -> loum::Status {
-                                const std::span<::mosaic::Point> room = mosaic2::room(state, asked);
+        return held->search(kind, asked.from, asked.goal, static_cast<std::size_t>(capacity),
+                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                                std::span<::mosaic::Point> room) noexcept -> loum::Status {
                                 std::int32_t given = 0;
                                 const loum::Status status = mosaic2::status_of(
                                     routes.way_on(state.search, kind, asked.from, asked.goal, room, given));
@@ -625,9 +643,9 @@ auto loum_mosaic2_route(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t fro
                                    .into = points,
                                    .capacity = capacity};
         if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
-        return held->search(static_cast<std::size_t>(capacity),
-                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state) noexcept -> loum::Status {
-                                const std::span<::mosaic::Point> room = mosaic2::room(state, asked);
+        return held->search(kind, asked.from, asked.goal, static_cast<std::size_t>(capacity),
+                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                                std::span<::mosaic::Point> room) noexcept -> loum::Status {
                                 std::int32_t turns = 0;
                                 ::mosaic::Cost costing = 0;
                                 const loum::Status status = mosaic2::status_of(
@@ -653,16 +671,19 @@ auto loum_mosaic2_box(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_
         }
         const mosaic2::Asked asked{.from = {.x = from_x, .y = from_y}, .goal = {.x = goal_x, .y = goal_y}};
         if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
-        return held->search(0, [&](const ::mosaic::Routes& routes, mosaic2::Searching& state) noexcept -> loum::Status {
-            ::mosaic::Box box{};
-            const loum::Status status = mosaic2::status_of(routes.box(state.search, kind, asked.from, asked.goal, box));
-            if (status != loum::Status::ok) { return status; }
-            *left = box.left;
-            *top = box.top;
-            *right = box.right;
-            *bottom = box.bottom;
-            return loum::Status::ok;
-        });
+        return held->search(kind, asked.from, asked.goal, 0,
+                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                                std::span<::mosaic::Point> /*room*/) noexcept -> loum::Status {
+                                ::mosaic::Box box{};
+                                const loum::Status status =
+                                    mosaic2::status_of(routes.box(state.search, kind, asked.from, asked.goal, box));
+                                if (status != loum::Status::ok) { return status; }
+                                *left = box.left;
+                                *top = box.top;
+                                *right = box.right;
+                                *bottom = box.bottom;
+                                return loum::Status::ok;
+                            });
     });
 }
 
@@ -771,31 +792,30 @@ auto loum_mosaic2_objects(loum_mosaic2 mosaic, std::int32_t* objects, std::int32
         if (count == nullptr || capacity < 0 || (objects == nullptr && capacity != 0)) {
             return loum::Status::bad_argument;
         }
-        // The library's objects, as many as the room holds, made here first: not a tick's call, so it may allocate.
+        // The library's objects, as many as the room holds, read into a list made here first, the size of what the
+        // last read counted: not a tick's call, so it may allocate. Read again until the list held all the room takes,
+        // as an edit between two reads may have added some.
+        std::vector<::mosaic::Placed> placed;
         std::int32_t held_count = 0;
-        if (const loum::Status counted =
-                held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-                    return loum::mosaic2::status_of(routes.objects({}, held_count));
-                });
-            counted != loum::Status::ok) {
-            return counted;
-        }
-        std::vector<::mosaic::Placed> placed(static_cast<std::size_t>(std::min(capacity, held_count)));
-        return held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            // Read again under this lock: an edit between the two calls may have changed them.
-            const loum::Status status = loum::mosaic2::status_of(routes.objects(placed, *count));
+        while (true) {
+            const loum::Status status = held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
+                return loum::mosaic2::status_of(routes.objects(placed, held_count));
+            });
             if (status != loum::Status::ok) { return status; }
-            constexpr std::size_t each = 3;
-            const std::span<std::int32_t> into{objects,
-                                               objects == nullptr ? 0 : static_cast<std::size_t>(capacity) * each};
-            const auto given = std::min(placed.size(), static_cast<std::size_t>(*count));
-            for (std::size_t object = 0; object < given && (object * each) + 2 < into.size(); ++object) {
-                into[object * each] = placed[object].at.x;
-                into[(object * each) + 1] = placed[object].at.y;
-                into[(object * each) + 2] = placed[object].kind;
-            }
-            return loum::Status::ok;
-        });
+            const auto wanted = static_cast<std::size_t>(std::min(capacity, held_count));   // both at least 0
+            if (placed.size() >= wanted) { break; }
+            placed.resize(wanted);
+        }
+        constexpr std::size_t each = 3;
+        const std::span<std::int32_t> into{objects, objects == nullptr ? 0 : static_cast<std::size_t>(capacity) * each};
+        const auto given = std::min(placed.size(), static_cast<std::size_t>(held_count));
+        for (std::size_t object = 0; object < given && (object * each) + 2 < into.size(); ++object) {
+            into[object * each] = placed[object].at.x;
+            into[(object * each) + 1] = placed[object].at.y;
+            into[(object * each) + 2] = placed[object].kind;
+        }
+        *count = held_count;
+        return loum::Status::ok;
     });
 }
 

@@ -105,6 +105,41 @@ public sealed class Mosaic2Tests
     }
 
     [Fact]
+    public void A_way_on_and_a_route_asked_with_any_room_answer_as_todays_kernels_its_states_grown_to_the_route()
+    {
+        // The wrapper keeps room for 64 points a state, and for more searches the whole route first, to grow to what
+        // the route needs and no more (mosaic2.cpp): the answers are today's, room by room, a long route's among them
+        // (a maze of lanes, a few hundred turns).
+        const int Side = 100;
+        var lanes = new byte[Side * Side];
+        for (var tile = 0; tile < lanes.Length; tile++)
+        {
+            // Every odd row a wall but for one tile, at its right end and its left in turn: one lane winding down.
+            int x = tile % Side,
+                y = tile / Side;
+            lanes[tile] = (byte)(y % 2 == 1 && x != ((y / 2) % 2 == 0 ? Side - 1 : 0) ? 0 : 1);
+        }
+        using var today = new Mosaic(Side, Side, 1, lanes, 2);
+        using var library = new Mosaic2(Side, Side, 1, lanes, 2);
+        var (from, goal) = (new MapPoint(500, 500), new MapPoint(500, 98_500));
+        var longest = 0;
+
+        foreach (var room in new[] { 0, 1, 8, 64, 65, 200, 5_000 })
+        {
+            var mine = new MapPoint[room];
+            var theirs = new MapPoint[room];
+            var count = library.WayOn(0, from, goal, mine);
+            Assert.Equal(today.WayOn(0, from, goal, theirs), count);
+            Assert.Equal(theirs[..count], mine[..count]);
+            var whole = library.Route(0, from, goal, mine, out var cost);
+            Assert.Equal((today.Route(0, from, goal, theirs, out var theirCost), theirCost), (whole, cost));
+            Assert.Equal(theirs[..Math.Min(whole, room)], mine[..Math.Min(whole, room)]);
+            longest = Math.Max(longest, whole);
+        }
+        Assert.True(longest > 64, $"The longest route has {longest} turns: none past a state's room.");
+    }
+
+    [Fact]
     public void An_edit_giving_route_kinds_of_one_kind_of_movement_two_costs_is_refused_and_changes_nothing()
     {
         using var shared = new Mosaic2(Wide.Width, Wide.Height, 2, ByMovement(), Kinds, 1, Bodies, [], []);
@@ -191,6 +226,7 @@ public sealed class Mosaic2Tests
         Assert.IsType<ArgumentException>(Refused(3, costs, [0, 0, 1]));
         Assert.IsType<ArgumentOutOfRangeException>(Refused(3, costs, [0, 3, 1, 2]));
         Assert.IsType<ArgumentOutOfRangeException>(Refused(0, [], [0]));
+        Assert.IsType<ArgumentOutOfRangeException>(Refused(1, new byte[Wide.Costs.Length], []));
         Assert.IsType<ArgumentOutOfRangeException>(Refused(3, new byte[7], [0, 1, 2]));
     }
 }

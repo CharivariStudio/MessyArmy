@@ -78,6 +78,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   Studio 2.03.x builds the banks (the engine is 2.03.13), from the project at `github.com/Algost/FMODMessyArmy`; FMOD's
   native libraries and the banks are in Git LFS (`git lfs install` once). Each machine that builds banks from Godot sets
   its paths in `override.cfg` (not committed): `[Fmod]` `Banks/Import/fmod_studio_path` and `fmod_project_path`.
+  An export holds the banks' imported copies, not their sources: the player loads them by their `.import` remap.
+  Export with the committed preset, `./godot --headless --path . --export-release Linux Build/Messy.x86_64`
+  (`Build/` ignored; Godot's export templates 4.7.2 .NET installed once, from its Export dialog).
   Scenes through `ISceneService` (`Preload`, `Replace`, `Add`), keyed in `Messy/Presenter/MessyScenes.cs`; the game
   starts at `Bootstrap.tscn` (sounds and the main menu preloaded behind a loading bar), then `MainMenu.tscn`.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence

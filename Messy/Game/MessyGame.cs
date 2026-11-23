@@ -34,11 +34,12 @@ public sealed class MessyGame
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
     /// searched by the search <paramref name="search"/> names, the word after <c>--search</c> (decision 433):
-    /// <c>mosaic</c> or <c>jpsw</c>. The presenter's door to the switch, which can't name <c>Loum.Core</c>'s
+    /// <c>mosaic</c>, <c>jpsw</c> or <c>mosaic2</c>, the Mosaic library (#228). The presenter's door to the switch, which
+    /// can't name <c>Loum.Core</c>'s
     /// <see cref="Search"/> (the presenter profile).
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// <paramref name="search"/> is neither word; or not as many factions as <c>start.factions</c>, one picked twice,
+    /// <paramref name="search"/> is none of the words; or not as many factions as <c>start.factions</c>, one picked twice,
     /// or one isn't of this data.
     /// </exception>
     /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units, or units with a body under <c>jpsw</c> (decision 474).</exception>
@@ -55,8 +56,9 @@ public sealed class MessyGame
             {
                 "mosaic" => Search.Mosaic,
                 "jpsw" => Search.Jpsw,
+                "mosaic2" => Search.Mosaic2,
                 _ => throw new ArgumentException(
-                    $"`{search}` is no search: write `--search mosaic` or `--search jpsw`.",
+                    $"`{search}` is no search: write `--search mosaic`, `--search jpsw` or `--search mosaic2`.",
                     nameof(search)
                 ),
             },

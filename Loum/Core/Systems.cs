@@ -271,10 +271,69 @@ public sealed class SystemSetup
         {
             Search.Mosaic => new Mosaic(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
             Search.Jpsw => new GridMap(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
+            Search.Mosaic2 => new Mosaic2(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
             _ => throw new ArgumentOutOfRangeException(nameof(search), search, "No such search."),
         };
         _maps.Add(map);
         return map;
+    }
+
+    /// <summary>
+    /// The same, from each kind of movement's costs once (#228): <paramref name="costs"/>, a kind of movement's tiles
+    /// after another's, each row by row, for <paramref name="movements"/> of them; and the route kinds, each its kind
+    /// of movement's place in <paramref name="kinds"/> and its radius <paramref name="ground"/>'s, every kind of
+    /// movement some route kind's. A route kind crosses each tile at its kind of movement's cost, so an edit gives the
+    /// route kinds of one kind of movement the same costs. The Mosaic library takes them so (decision 478); today's
+    /// Mosaic and JPSW are given each route kind's, its kind of movement's.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or <paramref name="movements"/> or the route kinds aren't 1 to <see cref="Loum.Core.Map.MaxKinds"/>, or a route kind's kind of movement is none of them.</exception>
+    /// <exception cref="ArgumentException">A kind of movement no route kind moves by.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    /// <exception cref="InsufficientMemoryException">The map's memory can't be had.</exception>
+    public Map Map(
+        int width,
+        int height,
+        int movements,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<int> kinds,
+        MapGround ground,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects,
+        Search search = Search.Mosaic
+    )
+    {
+        Open();
+        if (search == Search.Mosaic2)
+        {
+            var library = new Mosaic2(width, height, movements, costs, kinds, _pathWorkers + 1, ground, masks, objects);
+            _maps.Add(library);
+            return library;
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(movements, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Core.Map.MaxKinds);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * movements, nameof(costs));
+        var tiles = width * height; // a span's length divided: an int
+        var each = new byte[(long)tiles * kinds.Length];
+        var moved = new bool[movements];
+        for (var kind = 0; kind < kinds.Length; kind++)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(kinds[kind], nameof(kinds));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(kinds[kind], movements, nameof(kinds));
+            moved[kinds[kind]] = true;
+            costs.Slice(kinds[kind] * tiles, tiles).CopyTo(each.AsSpan(kind * tiles, tiles));
+        }
+        // As the library's (Mosaic2): an edit gives each route kind's costs, none of a kind of movement no kind's.
+        if (Array.IndexOf(moved, false) is var unused and >= 0)
+        {
+            throw new ArgumentException(
+                $"Kind of movement {unused} is no route kind's: give the routes only those some route kind moves by.",
+                nameof(kinds)
+            );
+        }
+        return Map(width, height, kinds.Length, each, ground, masks, objects, search);
     }
 
     /// <summary>

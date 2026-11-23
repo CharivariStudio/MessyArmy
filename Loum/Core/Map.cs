@@ -18,6 +18,12 @@ public enum Search
 
     /// <summary>JPSW on the tile grid (decision 420), kept frozen beside the Mosaic to compare the two.</summary>
     Jpsw,
+
+    /// <summary>
+    /// The Mosaic library (decision 478), today's Mosaic ported into its own repository: the same tables, hashes and
+    /// routes, to the bit, beside it until it takes its place (#228).
+    /// </summary>
+    Mosaic2,
 }
 
 /// <summary>

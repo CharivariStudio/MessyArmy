@@ -551,11 +551,14 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         var kinds = map.Terrains.Kinds;
         if (kinds > 0)
         {
+            // #228: each kind of movement's costs once, each route kind naming its own.
+            var (movements, firsts) = map.Terrains.RouteMovements();
             _ways = setup.Map(
                 map.Size,
                 map.Size,
-                kinds,
-                map.Costs(),
+                firsts.Length,
+                map.Costs(firsts),
+                movements,
                 map.Ground(),
                 map.Masks(),
                 map.MapObjects(),

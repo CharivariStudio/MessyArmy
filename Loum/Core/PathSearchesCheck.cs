@@ -33,7 +33,7 @@ public sealed partial class PathSearches
     // One edit tick's check of one map: what was read on the sim's thread, for a worker. What stands on the map too
     // (m5b): its masked tiles alone, each with its mask, so a check waiting holds a few bytes a footprint, not a tile.
     private sealed class EditCheck(
-        Mosaic map,
+        MosaicMap map,
         byte[] costs,
         (ulong[] Masks, MapObject[] Objects) standing,
         ulong[][] expected,
@@ -42,11 +42,11 @@ public sealed partial class PathSearches
     {
         private readonly (int Tile, ulong Mask)[] _masked = Masked(standing.Masks);
 
+        public MosaicMap Map { get; } = map; // a worker calls its Fresh alone, which reads what no edit changes
         public int Width { get; } = map.Width;
         public int Height { get; } = map.Height;
         public int Kinds { get; } = map.Kinds;
         public byte[] Costs { get; } = costs;
-        public MapGround Ground { get; } = map.Ground;
         public MapObject[] Objects { get; } = standing.Objects;
         public ulong[][] Expected { get; } = expected; // by kind: each storage tile's hash as the edit left it
         public long Tick { get; } = tick;
@@ -79,7 +79,7 @@ public sealed partial class PathSearches
         static (a, b) => (a.Tick, a.Kind, a.Y, a.X).CompareTo((b.Tick, b.Kind, b.Y, b.X))
     );
 
-    private readonly List<Mosaic> _edited = []; // the maps edited since the last delivery, each once: the sim's thread's
+    private readonly List<MosaicMap> _edited = []; // the maps edited since the last delivery, each once: the sim's thread's
     private readonly List<EditCheck> _checks = []; // waiting for a worker, in the order queued: under the lock
     private readonly List<MapEditMismatch> _mismatches = []; // found and not yet taken: under the lock
     private Exception? _checkError; // what a check threw, for whoever takes the mismatches: under the lock
@@ -155,7 +155,7 @@ public sealed partial class PathSearches
     // A map edited, noted for the check its tick queues.
     private void Edited(Map map)
     {
-        if (_checking && map is Mosaic mosaic && !_edited.Contains(mosaic))
+        if (_checking && map is MosaicMap mosaic && !_edited.Contains(mosaic))
             _edited.Add(mosaic);
     }
 
@@ -210,17 +210,9 @@ public sealed partial class PathSearches
         Exception? thrown = null;
         try
         {
-            using var fresh = new Mosaic(
-                check.Width,
-                check.Height,
-                check.Kinds,
-                check.Costs,
-                1,
-                check.Ground,
-                check.Masks(),
-                check.Objects
-            );
-            var columns = (check.Width + Mosaic.StorageSide - 1) / Mosaic.StorageSide;
+            // Of the edited map's kernel, sides, kinds and ground, none of which an edit changes: its tables never read.
+            using var fresh = check.Map.Fresh(check.Costs, check.Masks(), check.Objects);
+            var columns = (check.Width + Map.StorageSide - 1) / Map.StorageSide;
             for (var kind = 0; kind < check.Kinds && found is null; kind++)
             {
                 var built = fresh.StorageHashes(kind);
@@ -232,8 +224,8 @@ public sealed partial class PathSearches
                         found = new MapEditMismatch(
                             check.Tick,
                             kind,
-                            tile % columns * Mosaic.StorageSide,
-                            tile / columns * Mosaic.StorageSide
+                            tile % columns * Map.StorageSide,
+                            tile / columns * Map.StorageSide
                         );
                     }
                 }

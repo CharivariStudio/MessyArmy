@@ -278,6 +278,25 @@ public sealed class MessyTerrains
     internal int[] Radii() => [.. _kinds.AsValueEnumerable().Select(static kind => kind.Radius)];
 
     /// <summary>
+    /// The kinds of movement the route kinds move by, as the map's routes take them (#228): each route kind's kind of
+    /// movement by its place among those some route kind moves by, in <see cref="Moves"/>' order; and for each of
+    /// those, the first route kind moving by it, whose costs are its.
+    /// </summary>
+    internal (int[] Movements, int[] Firsts) RouteMovements()
+    {
+        var movements = new int[_kinds.Length];
+        var firsts = new List<int>();
+        for (var kind = 0; kind < _kinds.Length; kind++)
+        {
+            // The route kinds are ordered by their kind of movement's place (D5): one moving by another begins it.
+            if (kind == 0 || _kinds[kind].Moves != _kinds[kind - 1].Moves)
+                firsts.Add(kind);
+            movements[kind] = firsts.Count - 1;
+        }
+        return (movements, [.. firsts]);
+    }
+
+    /// <summary>
     /// The route kind at place <paramref name="kind"/> as the designer reads it (decision 474): its kind of movement,
     /// <c>walk</c> for a point, <c>walk with large</c> for one with a body; empty for a place that's no kind's.
     /// </summary>

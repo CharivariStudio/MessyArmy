@@ -49,10 +49,14 @@ is the kit's is shared, what is the tool's is its own.
 **The kit's (reuse it):**
 
 - **How a tool is loaded.** `plugin.cfg` enables `Editor/LoumEditorPlugin.cs`, an `EditorPlugin`
-  (`[Tool]`, the whole file under `#if TOOLS`, so no export carries it). A tool is a menu entry in
-  Project > Tools and a button in the editor's toolbar, both added in `_EnterTree` and removed in
-  `_ExitTree`; it runs only when pressed, never on Play, and says what it did in the Output panel
-  and in a dialog. What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
+  (`[Tool]`, the whole file under `#if TOOLS`, so no export carries it). A tool is a `KitTool` (its name, a
+  sentence saying what it does, how it runs) in the plugin's list, which makes it an item of
+  Project > Tools > Loum and a row of the **Loum dock** (`Editor/ToolsDock.cs`: its button, what it
+  does, what it said when it last ran, coloured by how it went), both added in `_EnterTree` and
+  removed in `_ExitTree`; nothing in the editor's toolbar. It runs only when pressed, never on Play,
+  and says what it did in the Output panel and in the dock, which it brings to the front. A tool's
+  editor settings (each user's own, under `loum/`) are boxes at the dock's foot: Write sounds' run
+  on a bank's reimport, ticked unless unticked. What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
   on save, below), saying what it did in the Output panel only, never a dialog in the way of a save;
   what it runs outside the editor runs in the background, behind a modal progress window when it
   takes long enough to see.

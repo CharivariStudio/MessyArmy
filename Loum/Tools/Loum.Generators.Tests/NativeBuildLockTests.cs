@@ -143,7 +143,7 @@ public sealed class NativeBuildLockTests : IDisposable
                 WorkingDirectory = Root,
             };
             // The test host's MSBuild settings aren't this build's.
-            foreach (var name in start.Environment.Keys.AsValueEnumerable().Where(IsMSBuildVariable).ToArray())
+            foreach (var name in start.Environment.Keys.AsValueEnumerable().Where(IsMsBuildVariable).ToArray())
             {
                 start.Environment.Remove(name);
             }
@@ -155,7 +155,7 @@ public sealed class NativeBuildLockTests : IDisposable
             return (process.ExitCode, output + await error);
         });
 
-    private static bool IsMSBuildVariable(string name) =>
+    private static bool IsMsBuildVariable(string name) =>
         name.StartsWith("MSBUILD", StringComparison.OrdinalIgnoreCase);
 
     private static string Root { get; } = FindRoot();

@@ -1,0 +1,186 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File3.cs: (6,29)-(6,36),
+      Message: Door.GetOnly has no setter, or an init one, and Pure.DI fills a node after Godot's constructor: give it a set,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (7,30)-(7,38),
+      Message: Door.InitOnly has no setter, or an init one, and Pure.DI fills a node after Godot's constructor: give it a set,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (8,39)-(8,47),
+      Message: Door.ReadOnly is readonly, which C# assigns only during construction, and Pure.DI fills a node after Godot's constructor: drop readonly,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (9,29)-(9,44),
+      Message: Door.PrivateProperty isn't internal or public, and Pure.DI fills only those: make it internal, or keep the storage private and assign it from an [Inject] internal method,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (10,31)-(10,45),
+      Message: Door.ProtectedField isn't internal or public, and Pure.DI fills only those: make it internal, or keep the storage private and assign it from an [Inject] internal method,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (11,30)-(11,43),
+      Message: Door.PrivateSetter has a setter less visible than it, which Pure.DI can't call: make the setter internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (12,26)-(12,33),
+      Message: Door.Receive is a method Pure.DI can't call: make it internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (13,37)-(13,43),
+      Message: Door.Static is static, and [Inject] fills a node's own members: make it an instance member,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (14,40)-(14,57),
+      Message: Door.ProtectedInternal isn't internal or public, and Pure.DI fills only those: make it internal, or keep the storage private and assign it from an [Inject] internal method,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (15,39)-(15,55),
+      Message: Door.PrivateProtected isn't internal or public, and Pure.DI fills only those: make it internal, or keep the storage private and assign it from an [Inject] internal method,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (16,30)-(16,35),
+      Message: Door.Game.Rules.IHasAudio.Audio is an explicit interface implementation, which Pure.DI can't reach: inject an internal member, and implement the interface with it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (17,34)-(17,45),
+      Message: Door.RefProperty has no setter, or an init one, and Pure.DI fills a node after Godot's constructor: give it a set,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (18,30)-(18,34),
+      Message: Door.this[] is an indexer, which Pure.DI doesn't fill: use a property or a method,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (20,17)-(20,33),
+      Message: Door.PrivateParameter is a method Pure.DI can't call: make it internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1409,
+        Title: An injected member is one Pure.DI fills,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

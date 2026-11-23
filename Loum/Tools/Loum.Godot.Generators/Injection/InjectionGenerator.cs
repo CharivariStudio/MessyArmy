@@ -32,7 +32,7 @@ public sealed class InjectionGenerator : IIncrementalGenerator
                 InjectedClasses.Inject,
                 static (node, _) =>
                     node
-                        is PropertyDeclarationSyntax
+                        is BasePropertyDeclarationSyntax
                             or VariableDeclaratorSyntax
                             or MethodDeclarationSyntax
                             or ParameterSyntax,

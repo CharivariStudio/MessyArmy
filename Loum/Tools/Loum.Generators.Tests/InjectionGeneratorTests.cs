@@ -240,6 +240,48 @@ public class InjectionGeneratorTests
         );
 
     [Fact]
+    public Task Members_Pure_DI_wouldnt_fill_are_an_error_each_and_the_node_gets_nothing() =>
+        Verify(
+            Generate.RunPreview(
+                new InjectionGenerator(),
+                Godot,
+                Composition,
+                Services,
+                """
+                using Loum.Presentation;
+                namespace Game.Rules;
+                public interface IHasAudio { IAudio Audio { get; set; } }
+
+                public partial class Door : Godot.Node, IHasAudio
+                {
+                    [Inject] internal IAudio GetOnly { get; } = null!;
+                    [Inject] internal IAudio? InitOnly { get; init; }
+                    [Inject] internal readonly IAudio? ReadOnly;
+                    [Inject] private IAudio? PrivateProperty { get; set; }
+                    [Inject] protected IAudio? ProtectedField;
+                    [Inject] internal IAudio? PrivateSetter { get; private set; }
+                    [Inject] private void Receive(IAudio audio) { }
+                    [Inject] internal static IAudio? Static { get; set; }
+                    [Inject] protected internal IAudio? ProtectedInternal { get; set; }
+                    [Inject] private protected IAudio? PrivateProtected;
+                    [Inject] IAudio IHasAudio.Audio { get; set; } = null!;
+                    [Inject] internal ref IAudio? RefProperty => ref _kept;
+                    [Inject] internal IAudio? this[int index] { get => null; set { } }
+                    internal void OnlyParameter([Inject] IAudio audio) { }
+                    private void PrivateParameter([Inject] IAudio audio) { }
+                    // Filled by Pure.DI: no error.
+                    [Inject] public IAudio? ProtectedInternalSetter { get; protected internal set; }
+                    [Inject] internal IAudio? SetterWithBody { get => _kept; set => _kept = value; }
+                    [Inject] internal IAudio? Fine { get; set; }
+                    [Inject] public IAudio? FineField;
+                    private IAudio? _kept;
+                    [Inject] internal void Keep(IAudio audio) => _kept = audio;
+                }
+                """
+            )
+        );
+
+    [Fact]
     public Task A_generic_node_and_one_in_a_generic_class_get_files_named_by_metadata() =>
         Verify(
             Generate.RunPreview(
@@ -354,6 +396,11 @@ public class InjectionGeneratorTests
                     [Inject("loud")] public IAudio? Bell;
                     public string? Opened;
                     [Inject] public void Open(IAudio audio) => Opened = audio.Name;
+                    // What the README recommends: an internal member, and private storage assigned by an internal method.
+                    [Inject("loud")] internal IAudio? Knocker { get; set; }
+                    private IAudio? _hinge;
+                    [Inject] internal void Inject(IAudio hinge) => _hinge = hinge;
+                    public string Kept => $"{Knocker?.Name} {_hinge?.Name}";
                 }
                 public partial class Wall : Godot.Node
                 {
@@ -366,7 +413,7 @@ public class InjectionGeneratorTests
                     {
                         var green = new GreenDoor();
                         var wall = new Wall();
-                        return $"{green.Audio?.Name} {green.Bell?.Name} {green.Opened} {wall.Audio?.Name}";
+                        return $"{green.Audio?.Name} {green.Bell?.Name} {green.Opened} {wall.Audio?.Name} {green.Kept}";
                     }
                 }
                 """,
@@ -374,7 +421,7 @@ public class InjectionGeneratorTests
 
         var result = Run(sources);
 
-        Assert.Equal("quiet loud quiet quiet", result);
+        Assert.Equal("quiet loud quiet quiet loud quiet", result);
     }
 
     // Compiles the sources with Pure.DI's generator and this one, as the game's build does, and runs Probe.Run.

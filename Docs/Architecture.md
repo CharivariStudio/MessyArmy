@@ -9294,6 +9294,12 @@ one), `addons/loum_godot/Injection.cs` (the global setup), `Messy/Presenter/Comp
 Pure.DI's DIW001, "no composition roots", is silenced there until a node injects). Its tests run it with Pure.DI's
 own generator on stand-in Godot types and construct a node.
 
+Built in #215: an `[Inject]` member Pure.DI wouldn't fill, which stayed `null` at run time, is a build error, LOUM1409,
+saying what to do. Pure.DI fills only `internal` and `public` instance members, a property through a setter as visible,
+and fills a node after Godot's constructor, so a get-only, `init` or `readonly` member can't be filled at all. A service
+kept private is assigned from an `[Inject] internal` method. Having the generator write that method was tried and
+set aside: Pure.DI doesn't see what another generator writes, so it never called it.
+
 - **The presenter's sounds go through `ISoundPlayer`, on FMOD, their keys generated from the banks** (decided
   2026-11-23, decision 479). `Loum.Presentation.Audio` holds the engine-agnostic contract: a `SoundKey` (a channel and
   a name, the name an event's path below `event:/`: `music/MX-main-menu`), `ISoundPlayer` (`Play`, a handle the owner

@@ -12,3 +12,4 @@ LOUM1405 | Loum.Injection | Error | An assembly with injected nodes names its co
 LOUM1406 | Loum.Injection | Error | The composition is a partial class of the assembly
 LOUM1407 | Loum.Injection | Error | An injected node isn't file-local
 LOUM1408 | Loum.Injection | Error | An injected node has no primary constructor
+LOUM1409 | Loum.Injection | Error | An injected member is one Pure.DI fills

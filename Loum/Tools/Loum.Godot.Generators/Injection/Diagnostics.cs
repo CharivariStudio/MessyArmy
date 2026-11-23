@@ -73,6 +73,15 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor Unassignable = new(
+        "LOUM1409",
+        "An injected member is one Pure.DI fills",
+        "{0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor CompositionNotPartial = new(
         "LOUM1406",
         "The composition is a partial class of the assembly",

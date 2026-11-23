@@ -37,8 +37,15 @@ public sealed partial class EditorToolRunner : Node
                 GD.Print(line);
             return done ? 0 : 1;
         }
+        if (args is ["sounds"])
+        {
+            var (done, lines) = SoundsTool.Run(EditorGame.Load());
+            foreach (var line in lines)
+                GD.Print(line);
+            return done ? 0 : 1;
+        }
         GD.PrintErr(
-            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints"
+            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints|sounds"
         );
         return 1;
     }

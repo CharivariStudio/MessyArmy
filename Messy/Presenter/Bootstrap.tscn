@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://cfbhjjqswnngx"]
+
+[ext_resource type="Script" uid="uid://dwhmtfqyavtt7" path="res://Messy/Presenter/Bootstrap.cs" id="1_boot"]
+
+[node name="Bootstrap" type="Node" unique_id=561115291 node_paths=PackedStringArray("_bar", "_loadingScreen")]
+script = ExtResource("1_boot")
+_bar = NodePath("Loading/Screen/Bar")
+_loadingScreen = NodePath("Loading")
+
+[node name="Loading" type="CanvasLayer" parent="." unique_id=1506560605]
+layer = 20
+
+[node name="Screen" type="Control" parent="Loading" unique_id=663956163]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Background" type="ColorRect" parent="Loading/Screen" unique_id=194605126]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.08, 0.08, 0.1, 1)
+
+[node name="Bar" type="ProgressBar" parent="Loading/Screen" unique_id=1380781421]
+custom_minimum_size = Vector2(400, 24)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -12.0
+offset_right = 200.0
+offset_bottom = 12.0
+grow_horizontal = 2
+grow_vertical = 2
+max_value = 1.0
+step = 0.001

@@ -4,7 +4,7 @@
 //
 // JPSW refuses a unit with a body (decision 474), and the game runs on the content baked into Messy.Content, so this
 // writes `points`' copy of Messy/Data into artifacts/data-points, bakes the game from it, runs
-// `./godot --headless --path . -- --smoke --search jpsw`, and bakes Messy/Data back, failing or not: a game left baked
+// `./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke --search jpsw`, and bakes Messy/Data back, failing or not: a game left baked
 // without bodies would weaken the next Mosaic smoke run without a word. Ctrl+C stops the step running, and on Linux
 // and macOS SIGTERM and SIGHUP do too, the bake back still run (after a hangup, its output in
 // artifacts/smoke-jpsw-bake-back.log, the terminal gone). A Ctrl+C during the bake back stops it, said so, and a hard
@@ -19,6 +19,9 @@ using System.Runtime.InteropServices;
 var root = FindRoot();
 const string Points = "artifacts/data-points";
 const string BakeBackLog = "artifacts/smoke-jpsw-bake-back.log";
+
+// The game's scene, where the smoke run lives: the project's main scene is the Bootstrap, which stops at the main menu.
+const string MainScene = "res://Messy/Presenter/Main.tscn";
 var gate = new Lock();
 Process? running = null; // the step running, which a signal stops
 var stopped = false; // a signal came: no further step, only the bake back
@@ -53,6 +56,7 @@ try
                     "--headless",
                     "--path",
                     ".",
+                    MainScene,
                     "--",
                     "--smoke",
                     "--search",
@@ -60,7 +64,7 @@ try
                     .. args,
                 ]
             )
-            : Step("./godot", ["--headless", "--path", ".", "--", "--smoke", "--search", "jpsw", .. args]);
+            : Step("./godot", ["--headless", "--path", ".", MainScene, "--", "--smoke", "--search", "jpsw", .. args]);
     }
 }
 finally

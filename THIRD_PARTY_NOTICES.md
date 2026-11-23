@@ -27,6 +27,7 @@ Contents:
   [C and C++ runtimes](#the-c-and-c-runtimes) linked in.
 - Managed: [YamlDotNet](#yamldotnet), [RandN](#randn), [ZLinq](#zlinq), [Pure.DI](#puredi) (generated code).
 - The engine and runtime: [Godot Engine](#godot-engine), [.NET](#net).
+- Audio: [FmodGodot](#fmodgodot), [FMOD Engine](#fmod-engine) (decision 479).
 - [What isn't shipped](#what-isnt-shipped), for the record.
 
 ## Flecs
@@ -537,12 +538,55 @@ SOFTWARE.
   files (it isn't on the Linux machine this list was made on): to do before a Windows build is
   public.
 
+## FmodGodot
+
+The Godot addon that runs FMOD in Godot, by Marco Zepeda, MIT: its C# in `addons/FmodGodot/*.cs` (compiled into the
+game, kept as its authors wrote it: `.editorconfig` treats it as generated code) and its GDExtension libraries in
+`addons/FmodGodot/bin/` (shipped beside the game). Vendored, not a package the check sees: kept by hand. Text:
+`addons/FmodGodot/LICENSE.txt`.
+
+```
+MIT License
+
+Copyright (c) 2025 Marco Zepeda
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## FMOD Engine
+
+FMOD Engine 2.03.13 (`VERSION.number = 0x00020313` in `addons/FmodGodot/fmod.cs`), by Firelight Technologies Pty Ltd,
+under its own licence, not an open one: its libraries (`libfmod`, `libfmodstudio` and their logging builds, in
+`addons/FmodGodot/bin/<platform>/`) ship beside the game. Free under the budget its licence sets, once the game is
+registered with FMOD; the game credits it ("Made with FMOD Studio by Firelight Technologies Pty Ltd.", with FMOD's
+logo, where its licence asks). The libraries came without their licence file: its text is to be copied here from the
+FMOD Engine package of that version (fmod.com, Download > FMOD Engine, its `LICENSE.TXT`) before a release, and the
+registration recorded. Kept by hand.
+
 ## What isn't shipped
 
 For the record, with why, so a later reader needn't check again:
 
 - **Tracy** (`Loum/Native/extern/tracy`): compiled only by the `clang-profile` preset
   (`LOUM_PROFILE`, `-c Profile`); the release preset's `build.ninja` compiles none of its sources.
+- **FMOD Studio**, the sound designer's tool that builds `banks/Desktop/*.bank` (2.03.x): a build tool. The banks
+  ship, the game's own content.
 - **The native toolchain** (`Loum/Native/Toolchain.props`: LLVM 21.1.6, llvm-mingw 20251118, CMake
   4.4.5, Ninja 1.13.2): build tools. What of them ends up in the library is the runtimes above.
 - **Analyzers and generators**: `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`PrivateAssets="all"`),

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Godot;
 using Loum.Presentation;
+using Loum.Presentation.Scenes;
 using Pure.DI;
 
 namespace Loum.GodotKit;
@@ -18,5 +19,9 @@ internal static partial class Injection
         DI.Setup("", CompositionKind.Global)
             .OrdinalAttribute<InjectAttribute>(1)
             .TagAttribute<InjectAttribute>()
-            .Builders<Node, InjectAttribute>("BuildUp", searchInCompilation: true);
+            .Builders<Node, InjectAttribute>("BuildUp", searchInCompilation: true)
+            // The scenes: every game gets them.
+            .Bind<ISceneService>()
+            .As(Lifetime.Singleton)
+            .To<SceneService>();
 }

@@ -2,8 +2,10 @@
 using Godot;
 using Loum.GodotKit.Editor;
 using Loum.Presentation;
+using Loum.Presentation.Audio;
 using Messy.Content;
 using Messy.Game;
+using Messy.Presenter.Audio;
 
 namespace Messy.Presenter;
 
@@ -16,6 +18,9 @@ namespace Messy.Presenter;
 [Tool]
 public sealed partial class MessyEditorGame : EditorGame
 {
+    // The FMOD strings bank: every path of the FMOD project, its events' among them.
+    private const string StringsBank = "res://banks/Desktop/Master.strings.bank";
+
     // The map's TileSet, the one place the tile size is set (MapView).
     private const string Tiles = "res://Messy/Presenter/Art/Tiles/Terrain.tres";
 
@@ -57,6 +62,29 @@ public sealed partial class MessyEditorGame : EditorGame
     /// <inheritdoc/>
     public override bool Placed(string element) => MessyObjects.Placed(element);
 
+    /// <summary>
+    /// Messy's sounds: every event of its FMOD strings bank (<c>banks/Desktop/Master.strings.bank</c>), a key each in
+    /// <c>Messy/Presenter/Audio/Generated/Sounds.g.cs</c>, its channel from its first folder: <c>music</c> Music,
+    /// <c>ui</c> Ui, the rest Sfx.
+    /// </summary>
+    public override SoundsSource Sounds =>
+        new(
+            "res://Messy/Presenter/Audio/Generated/Sounds.g.cs",
+            new SoundKeysWriter.Target(
+                "Messy.Presenter.Audio",
+                "global::Messy.Presenter.Audio.MessyAudioChannel",
+                folder =>
+                    folder switch
+                    {
+                        "music" => nameof(MessyAudioChannel.Music),
+                        "ui" => nameof(MessyAudioChannel.Ui),
+                        _ => nameof(MessyAudioChannel.Sfx),
+                    },
+                StringsBank
+            ),
+            FmodEvents
+        );
+
     /// <inheritdoc/>
     public override IReadOnlyList<(string Element, string Scene)> Footprinted
     {
@@ -67,6 +95,48 @@ public sealed partial class MessyEditorGame : EditorGame
                 elements.Add((MessyObjects.Element(entry), scene));
             return elements;
         }
+    }
+
+    // Every event's path below event:/, read from the strings bank by an FMOD Studio system of its own, released after:
+    // the editor's own (FmodAudioServer's) may hold the banks already.
+    private static List<string> FmodEvents()
+    {
+        Fmod("create an FMOD Studio system", FMOD.Studio.System.create(out var studio));
+        try
+        {
+            // No audio device: it only reads the bank, on machines and runs with no sound too.
+            Fmod("reach its core", studio.getCoreSystem(out var core));
+            Fmod("set it silent", core.setOutput(FMOD.OUTPUTTYPE.NOSOUND_NRT));
+            Fmod("start it", studio.initialize(1, FMOD.Studio.INITFLAGS.NORMAL, FMOD.INITFLAGS.NORMAL, IntPtr.Zero));
+            Fmod(
+                $"load {StringsBank}",
+                studio.loadBankFile(
+                    ProjectSettings.GlobalizePath(StringsBank),
+                    FMOD.Studio.LOAD_BANK_FLAGS.NORMAL,
+                    out var strings
+                )
+            );
+            Fmod("count its paths", strings.getStringCount(out var count));
+            var events = new List<string>();
+            for (var i = 0; i < count; i++)
+            {
+                Fmod("read a path", strings.getStringInfo(i, out _, out var path));
+                if (path.StartsWith("event:/", StringComparison.Ordinal))
+                    events.Add(path["event:/".Length..]);
+            }
+
+            return events;
+        }
+        finally
+        {
+            studio.release(); // B1: a system that won't release leaves nothing to do but go on
+        }
+    }
+
+    private static void Fmod(string what, FMOD.RESULT result)
+    {
+        if (result != FMOD.RESULT.OK)
+            throw new InvalidOperationException($"FMOD couldn't {what}: {result}");
     }
 }
 #endif

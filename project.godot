@@ -8,10 +8,14 @@
 
 config_version=5
 
+[Fmod]
+
+Banks/Import/bank_directory="res://banks/Desktop"
+
 [application]
 
 config/name="Messy"
-run/main_scene="res://Messy/Presenter/Main.tscn"
+run/main_scene="res://Messy/Presenter/Bootstrap.tscn"
 config/features=PackedStringArray("4.7", "C#")
 
 [dotnet]

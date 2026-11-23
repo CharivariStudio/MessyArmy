@@ -30,7 +30,7 @@ public class RoutesOnWorkersBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _routes = RouteMap.Of(20261112);
+        _routes = RouteMap.Of(RouteDraws.Seed);
         _map = RoutesReport.Made(Search.Mosaic, _routes, searches: PathWorkers + 1);
         _searches = new PathSearches(PathWorkers);
         _tick = 1;

@@ -11,6 +11,7 @@ namespace Loum.Core;
 /// is the library's, set out in its <c>tests/maps/SOURCE.md</c>: lines of words and whole numbers, versioned by
 /// <see cref="Format"/>. A tool's door, outside any sim.
 /// </summary>
+// D7: a tool's file, written outside the sim: every number in the invariant culture.
 public static class MosaicMapFile
 {
     /// <summary>The format's name and version: the file's first line after its title.</summary>
@@ -77,7 +78,7 @@ public static class MosaicMapFile
         Line(output, $"bodies {kinds}");
         for (var kind = 0; kind < kinds; kind++)
             Line(output, $"{movements[kind]} {radii[kind]}");
-        Shapes(output, ground, row);
+        WriteShapes(output, ground, row);
         Line(output, $"masks {standing.AsValueEnumerable().Count(static mask => mask != 0)}");
         for (var tile = 0; tile < standing.Length; tile++)
         {
@@ -114,7 +115,7 @@ public static class MosaicMapFile
 
     // The object kinds' shapes, a line a kind, as loum_mosaic_new takes them (MapGround.Stream): its count of shapes,
     // each shape's of rings, each ring's of vertices and then its vertices, x then y in half milli-tiles.
-    private static void Shapes(TextWriter output, MapGround ground, StringBuilder line)
+    private static void WriteShapes(TextWriter output, MapGround ground, StringBuilder line)
     {
         var stream = ground.Stream;
         Line(output, $"object_kinds {ground.Kinds.Count}");

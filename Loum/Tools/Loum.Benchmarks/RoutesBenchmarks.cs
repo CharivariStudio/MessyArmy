@@ -17,7 +17,7 @@ namespace Loum.Benchmarks;
 /// </summary>
 internal sealed class RouteMap
 {
-    public const int Side = 512;
+    public const int Side = RouteDraws.Side;
     private const int Pairs = 300;
     private const int Apart = 16;
 
@@ -215,7 +215,7 @@ public class RoutesBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _routes = RouteMap.Of(20261112);
+        _routes = RouteMap.Of(RouteDraws.Seed);
         _map = RoutesReport.Made(Search, _routes, searches: 1);
     }
 
@@ -293,7 +293,7 @@ internal static class RoutesReport
     /// </summary>
     public static int Run(Search search, TextWriter output, bool wooded = false)
     {
-        var routes = wooded ? RouteMap.Wooded(20261112) : RouteMap.Of(20261112);
+        var routes = wooded ? RouteMap.Wooded(RouteDraws.Seed) : RouteMap.Of(RouteDraws.Seed);
         var before = Resident();
         var clock = Stopwatch.StartNew();
         using var map = Made(search, routes, searches: 1);

@@ -11,6 +11,12 @@ namespace Loum.Benchmarks;
 /// </summary>
 internal static class RouteDraws
 {
+    /// <summary>The seed the benchmark's reports and Messy's <c>mosaic-maps</c> draw its maps from.</summary>
+    public const int Seed = 20261112;
+
+    /// <summary>Tiles a side of the benchmark's maps, but the edits' report's larger one.</summary>
+    public const int Side = 512;
+
     /// <summary>Sub-tiles a side of a tile a footprint stands on, on a wooded map: Messy's (decision 445).</summary>
     public const int SubTiles = 5;
 

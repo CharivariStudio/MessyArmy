@@ -23,7 +23,7 @@ internal static class EditsReport
 
     public static int Run(Search search, int side, TextWriter output)
     {
-        var routes = RouteMap.Of(20261112, side, routes: false);
+        var routes = RouteMap.Of(RouteDraws.Seed, side, routes: false);
         var clock = Stopwatch.StartNew();
         using var map = RoutesReport.Made(search, routes, searches: 1);
         var build = clock.Elapsed.TotalMilliseconds;

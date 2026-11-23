@@ -25,14 +25,15 @@ internal static class MosaicMapsCommand
     /// <summary>The generator's seeds it writes, from 1.</summary>
     internal const int Seeds = 6;
 
-    // The routes benchmark's seed and side (RoutesReport and BodiesReport).
-    private const int BenchSeed = 20261112;
-    private const int BenchSide = 512;
+    // The routes benchmark's seed and side, its reports' (RoutesReport and BodiesReport).
+    private const int BenchSeed = RouteDraws.Seed;
+    private const int BenchSide = RouteDraws.Side;
 
     /// <summary>
     /// Writes the maps into the folder <c>args[1]</c>, made if it isn't there, each <c>seed1.map</c> to
     /// <c>seed6.map</c>, <c>bare512.map</c> and <c>wooded512.map</c> written over, and a table of their hashes to
-    /// <paramref name="output"/>, or why it refused.
+    /// <paramref name="output"/>, or why it refused. A file is opened before its map is checked: a map the kernel
+    /// refused would leave its file empty, though the data's and the benchmark's never are.
     /// </summary>
     /// <param name="assets">The assets root the data is loaded with, as <c>check</c> loads it.</param>
     /// <returns>The exit code: 0 when every map is written.</returns>
@@ -48,6 +49,11 @@ internal static class MosaicMapsCommand
         if (!Directory.Exists(from))
         {
             output.WriteLine($"`{from}` isn't a folder: {Usage}");
+            return 1;
+        }
+        if (string.IsNullOrWhiteSpace(to))
+        {
+            output.WriteLine($"No folder to write the maps to: {Usage}");
             return 1;
         }
         var load = GameData.LoadFolder(from, LoumGame.Definition, assets);

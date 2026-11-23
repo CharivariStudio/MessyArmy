@@ -32,7 +32,7 @@ public sealed class MosaicMapsCommandTests : IDisposable
     }
 
     [Fact]
-    public void A_data_folder_that_isnt_there_or_doesnt_load_is_refused()
+    public void A_data_folder_that_isnt_there_or_doesnt_load_or_no_folder_to_write_to_is_refused()
     {
         var output = new StringWriter(CultureInfo.InvariantCulture);
         var missing = Path.Combine(_folder.FullName, "none");
@@ -41,8 +41,9 @@ public sealed class MosaicMapsCommandTests : IDisposable
 
         Assert.Equal(1, MosaicMapsCommand.Run([missing, _folder.FullName], Assets, output));
         Assert.Equal(1, MosaicMapsCommand.Run([broken, _folder.FullName], Assets, output));
+        Assert.Equal(1, MosaicMapsCommand.Run([broken, " "], Assets, output));
         Assert.Equal(
-            $"`{missing}` isn't a folder: {MosaicMapsCommand.Usage}{Environment.NewLine}`{broken}` doesn't load: run `check {broken}` for its errors.{Environment.NewLine}",
+            $"`{missing}` isn't a folder: {MosaicMapsCommand.Usage}{Environment.NewLine}`{broken}` doesn't load: run `check {broken}` for its errors.{Environment.NewLine}No folder to write the maps to: {MosaicMapsCommand.Usage}{Environment.NewLine}",
             output.ToString()
         );
         Assert.Empty(Directory.GetFiles(_folder.FullName, "*.map"));

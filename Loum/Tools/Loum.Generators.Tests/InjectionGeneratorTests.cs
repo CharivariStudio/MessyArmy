@@ -429,16 +429,16 @@ public class InjectionGeneratorTests
     {
         var compilation = CSharpCompilation.Create(
             "Game.Rules",
-            sources.AsValueEnumerable().Select(source => CSharpSyntaxTree.ParseText(source, PureDIParse)).ToArray(),
+            sources.AsValueEnumerable().Select(source => CSharpSyntaxTree.ParseText(source, PureDiParse)).ToArray(),
             References,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        var generators = PureDI().AsValueEnumerable().Append(new InjectionGenerator().AsSourceGenerator()).ToArray();
+        var generators = PureDi().AsValueEnumerable().Append(new InjectionGenerator().AsSourceGenerator()).ToArray();
         CSharpGeneratorDriver
-            .Create(generators, parseOptions: PureDIParse)
+            .Create(generators, parseOptions: PureDiParse)
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var run);
         var errors = run.AsValueEnumerable()
             .Concat(output.GetDiagnostics())
@@ -468,7 +468,7 @@ public class InjectionGeneratorTests
         }
     }
 
-    private static readonly CSharpParseOptions PureDIParse = new(LanguageVersion.Preview);
+    private static readonly CSharpParseOptions PureDiParse = new(LanguageVersion.Preview);
 
     private static readonly MetadataReference[] References = AppDomain
         .CurrentDomain.GetAssemblies()
@@ -480,7 +480,7 @@ public class InjectionGeneratorTests
         .ToArray();
 
     // Pure.DI's generator from its package, the build for the Roslyn these tests compile with.
-    private static ISourceGenerator[] PureDI()
+    private static ISourceGenerator[] PureDi()
     {
         var package = typeof(InjectionGeneratorTests)
             .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()

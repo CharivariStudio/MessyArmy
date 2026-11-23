@@ -6256,6 +6256,9 @@ back into C# everywhere.
   shapes, 12,316 objects, 16,960 tiles under a footprint): see decision 454's note. On a plain 512 by 512 map,
   against step 0's kernel in one native driver, the build 93 ms to 116, a long route's median 197 µs to 213, a short
   one's 8.6 to 8.9: the 32-bit places and the leaves' look-ups, left as they are.
+  Built in #230 (decision 478): the Mosaic library answers it, the kernel above ported to it bit for bit;
+  `Loum/Native/src/mosaic/` is removed, and the native tests of its leaves and bounds are the library's own
+  (`leaves_tests.cpp`, `routes_tests.cpp`), run by its gate.
 - **The m5 kernel realises a route piece by piece as the unit walks** (decided 2026-11-11, decision 427; #128's
   round 2, #129). Decision 415's contract stands: a walker asks the way on from where it is to its goal and takes
   the next turns, a pure function of the map and two positions, so `Walk` and what a save holds of it (goal, next,
@@ -6320,6 +6323,8 @@ back into C# everywhere.
   Tested beside them: routes exactly the portals' cheapest on maps of per-tile noise, four and five costs a tile
   drawn alone; several walkers asking on in turn to one goal on one remembering state, each answer a fresh state's;
   and walks stopping at a random turn of each answer, arriving for no more than the first answer promised.
+  Built in #230 (decision 478): the walk piece by piece is the library's `way_on` and `route`, behind `loum_mosaic.h`;
+  the bounds and walks tested above are tested in its repository, no longer in `loum_native_tests`.
 - **A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
   The hierarchy is derived from the map the save holds, so a load rebuilds it, per kind of movement, parallel per
   storage tile on the path workers (the hierarchy is local per tile by design), and writes beside the map a 64-bit
@@ -6351,6 +6356,8 @@ back into C# everywhere.
   Built in #228 (decision 478): the Mosaic library's tables hash as today's kernel's, every kind's, so a save made
   under `--search mosaic` loads under `--search mosaic2` and back, refused by neither; CI holds a save after its edit
   under each to the same `save info` `map tables`.
+  Built in #230 (decision 478): the hash saved is the library's, every route kind's what the old kernel gave, so a
+  save made before the switch loads after it; CI no longer compares two searches' saves.
 - **The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
   #129). `loum_map`, made from the map's width and height, its kinds, a cost a tile per kind, the footprints, and
   how many searches run at once, which reserves every search's state and per-piece grid state so a search allocates
@@ -6401,6 +6408,12 @@ back into C# everywhere.
   (`MessyTerrains.RouteMovements`); today's Mosaic and JPSW are given each route kind's, its kind of movement's, as
   before. An edit still gives each route kind's rectangle, `PathSearches` unchanged: the library's map hands on each
   kind of movement's once, its first route kind's, refusing route kinds of one kind of movement given two costs.
+  Built in #230 (decision 478): `loum_mosaic.h` is the library's: `loum_mosaic_new(width, height, movements, costs,
+  length, kinds, kind_movements, radii, sub_tiles, masks, masks_length, object_kinds, shapes, shapes_length, objects,
+  objects_length, searches, out)`, each kind of movement's costs once and each route kind's movement and radius,
+  `loum_mosaic_edit` a kind of movement's rectangle after another's, `loum_mosaic_costs` by kind of movement, up to
+  `LOUM_MOSAIC_MAX_MOVEMENTS`. `Mosaic` (C#) also takes each route kind's costs, each its own kind of movement, and an
+  edit given each route kind's rectangle hands each kind of movement's on once.
 - **The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
   play** (decided 2026-11-12, decision 430; #129). Decision 428's hash demands it: the same tables on every
   platform, with any thread count and after any sequence of edits. The rules: integer only, Messy's pricing (1000
@@ -6482,6 +6495,10 @@ back into C# everywhere.
   storage tile, whose check ends first, both wrong hashes named in tick order (failing without the sort).
   Built in #228 (decision 478): the Dev check runs under `--search mosaic2` too, the edited map's own kind making the
   fresh build (`MosaicMap.Fresh`), from each kind of movement's costs under the library.
+  Built in #230 (decision 478): the bit-identity of the tables is the library's to hold, its gate's determinism run
+  comparing its builds with the frozen reference, and the native edit sequences moved with the kernel into its tests.
+  Messy's CI compares its checksum runs across builds and threads as before, now on the library, and the Dev check
+  makes its fresh build with `Mosaic.Fresh`.
 - **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
@@ -6502,6 +6519,7 @@ back into C# everywhere.
   corner crossed (no corner cut), the steps of round 4's `around` in the hierarchy lab. A diagonal step's price
   blends in the two leaves beside the corner it crosses as a whole tile's diagonal does, so between two leaves of
   one size it is m5a's price exactly. A leaf's centre is found only for a step the A\* keeps.
+  Built in #230 (decision 478): the leg's A\* is the library's, unchanged.
 - **An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
   decision 432; #129; it amends decision 426's border trees and outside summaries, which go). A storage tile holds
   its pieces, its portals and its intra-piece tables and nothing of the outside; the levels above α = 0 are one
@@ -6599,6 +6617,10 @@ back into C# everywhere.
   With m4 merged (decision 437): a tile under a footprint keeps its mask through an edit and stays 0 in the costs
   both searches are edited with, whatever terrain it's given; an order's point is moved off a closed tile first
   (decisions 425 and 440), and refused only when no route reaches where it was moved to.
+  Built in #230 (decision 478): an edit is the library's, then a refit of every search state, the wrapper keeping the
+  edit's turn (`src/kernels/mosaic.cpp`). One whose memory can't be had spoils the map: every call that reads its
+  tables is then `LOUM_OUT_OF_MEMORY`, its costs, masks and objects still read back (mosaic#3's Q-B), where the old
+  kernel answered no route.
 - **JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
   2026-11-12, decision 433; it amends decision 429, whose `loum_path` and `PathGrid` stay). Both answer the same
   `Loum.Core.Map` calls, so no game code knows which did; `--search jpsw` on the CLI and in the presenter's dev
@@ -6627,6 +6649,8 @@ back into C# everywhere.
   Built in #228 (decision 478): a third search, `--search mosaic2`, the Mosaic library, in `run` and in the presenter's
   dev builds, beside `mosaic`, which stays the default; its checksums, tables hashes and saves are the Mosaic's, so CI
   runs every Mosaic checksum run again under it and compares the two in the same folder, not apart.
+  Built in #230 (decision 478): `--search mosaic2` is gone, `mosaic` being the library; CI's checksum runs are as
+  before #228, the Mosaic's compared together and one under JPSW compared apart.
 - **The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
   as pieces of one colour each, a region's cost its colour: the native handle is `loum_mosaic` (decision 429's
   `loum_map` renamed, its calls `loum_mosaic_*`), the C# implementation behind `Loum.Core.Map` is `Mosaic`, the
@@ -6651,6 +6675,8 @@ back into C# everywhere.
   reads what each view drew, counted in its `_Draw`, which Godot does call headless, after pressing F3 and F1:
   pieces, outlines, bars and no grid under the Mosaic, with the chain once the unit walks; the grid and nothing
   else under `-- --smoke --search jpsw`. F4, the fields, is m5d's.
+  Built in #230 (decision 478): `loum_mosaic` and `Mosaic` are the library's, the views (`Pieces`, `LeafPieces`,
+  `Portals`, `Box`) read from it; #228's `MosaicMap` and `Mosaic2` are folded back into `Mosaic`.
 - **The movement steps after m3: m4 the footprints, m5 the Mosaic, m6 the avoidance, flow fields set aside**
   (decided 2026-11-12, decision 435; it amends decisions 411 and 426, which both named an m4). m4: trunks and
   boulders as 4×4 masks in the data, the map, the save and the presenter, JPSW blocking a masked tile whole
@@ -7880,6 +7906,15 @@ back into C# everywhere.
   and 4 threads and with 3 path workers; every C# test a search's row runs under the library too, with the Mosaic's
   pins, `MosaicTests`' own under both, `Mosaic2Tests` beside them for its ABI and its kinds of movement, and the
   allocation tests hold it to no allocation in a tick.
+  Built in #230 (mosaic #3's step 6, Q8), the switch: `loum_mosaic2.h` became `loum_mosaic.h`
+  (`src/kernels/mosaic.cpp`), `loum_mosaic2_*` `loum_mosaic_*`, with `LOUM_MOSAIC_MAX_MOVEMENTS` beside the old
+  constants, and `LOUM_ABI_VERSION` 36; in C#, `Mosaic2` became `Mosaic`, `MosaicMap` folded into it, and
+  `Search.Mosaic2` and `--search mosaic2` are gone, `mosaic` the default. `Loum/Native/src/mosaic/` (decision 452's
+  folder), its object library and its native tests are removed: the library is now the kernel, its own suite and gate
+  testing it, its `tests/reference/` keeping the old kernel frozen for paper 2. The tests' `Mosaic2` rows fold back
+  into the Mosaic's, `Mosaic2Tests` became `MosaicMovementsTests` and its ABI tests `MosaicRawTests`; CI's doubled
+  runs and its `map tables` diff go. Every checksum file of CI's runs is the one #229's merge wrote, tick for tick,
+  and a save's `map tables` the same.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

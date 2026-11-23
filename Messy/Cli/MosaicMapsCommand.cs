@@ -9,10 +9,10 @@ namespace Messy.Cli;
 
 /// <summary>
 /// <c>mosaic-maps</c> (#217; decision 478, mosaic#3's step 1): Messy's maps written for the Mosaic library's tests
-/// (<see cref="MosaicMapFile"/>), with each route kind's tables hash today's kernel gives them, which the library's
-/// frozen copy of the kernel must give too. The maps are the generator's of seeds 1 to <see cref="Seeds"/>, as
-/// <c>run --seed</c> makes them from the data, and the routes benchmark's bare and wooded maps (<c>RouteMap</c>, drawn
-/// by <see cref="RouteDraws"/>), 512 tiles a side, which the library generates for its bench and never commits.
+/// (<see cref="MosaicMapFile"/>), with each route kind's tables hash the Mosaic gives them, which the library's frozen
+/// copy of the kernel it was ported from must give too. The maps are the generator's of seeds 1 to <see cref="Seeds"/>,
+/// as <c>run --seed</c> makes them from the data, and the routes benchmark's bare and wooded maps (<c>RouteMap</c>,
+/// drawn by <see cref="RouteDraws"/>), 512 tiles a side, which the library generates for its bench and never commits.
 /// </summary>
 internal static class MosaicMapsCommand
 {
@@ -76,7 +76,7 @@ internal static class MosaicMapsCommand
             return 1;
         }
         output.WriteLine(
-            $"Wrote {Seeds + 2} maps to `{to}`, in the Mosaic library's test format ({MosaicMapFile.Format}), with each body's tables hash today's kernel gives:"
+            $"Wrote {Seeds + 2} maps to `{to}`, in the Mosaic library's test format ({MosaicMapFile.Format}), with each body's tables hash the Mosaic gives:"
         );
         output.WriteLine();
         output.WriteLine("| map | tiles a side | body | route kind | radius mt | tables hash |");

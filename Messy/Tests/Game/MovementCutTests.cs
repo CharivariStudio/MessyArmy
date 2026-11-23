@@ -120,7 +120,6 @@ public sealed class MovementCutTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_right_angle_is_cut_in_two_pieces_through_its_arc_and_walked_a_tick_sooner(Search search)
     {
@@ -226,7 +225,6 @@ public sealed class MovementCutTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_cut_through_rock_leaves_the_turn_sharp(Search search)
     {
@@ -250,13 +248,10 @@ public sealed class MovementCutTests
         new()
         {
             { "zigzag", Search.Mosaic },
-            { "zigzag", Search.Mosaic2 },
             { "zigzag", Search.Jpsw },
             { "lake", Search.Mosaic },
-            { "lake", Search.Mosaic2 },
             { "lake", Search.Jpsw },
             { "seed", Search.Mosaic },
-            { "seed", Search.Mosaic2 },
             { "seed", Search.Jpsw },
         };
 
@@ -470,7 +465,6 @@ public sealed class MovementCutTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void An_edit_closing_a_cuts_next_piece_stops_the_walker_at_its_point_to_ask_its_way_on(Search search)
     {
@@ -531,7 +525,6 @@ public sealed class MovementCutTests
 
     [Theory]
     [InlineData(Search.Mosaic, true)]
-    [InlineData(Search.Mosaic2, true)]
     [InlineData(Search.Jpsw, false)]
     public void A_tolerant_load_whose_routes_may_have_changed_lets_a_cut_go_and_the_walker_walks_on(
         Search search,
@@ -572,7 +565,6 @@ public sealed class MovementCutTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_tolerant_load_closing_a_cuts_piece_lets_the_cut_go_and_the_walker_routes_on(Search search)
     {

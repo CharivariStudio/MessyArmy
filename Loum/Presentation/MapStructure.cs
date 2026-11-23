@@ -40,7 +40,7 @@ public sealed class MapStructure
         _pieces = new int[Width * Height];
         _costs = new byte[_pieces.Length];
         Array.Fill(_pieces, -1);
-        if (map is MosaicMap mosaic)
+        if (map is Mosaic mosaic)
         {
             Pieced = true;
             mosaic.Pieces(kind, _pieces, _costs);
@@ -62,7 +62,7 @@ public sealed class MapStructure
 
     // Each cut tile's leaves' pieces and costs, its sub-tiles' row by row, the tiles' row by row, each tile's first in
     // `_cut`.
-    private (int[] Pieces, byte[] Costs) Cut(MosaicMap mosaic, int kind)
+    private (int[] Pieces, byte[] Costs) Cut(Mosaic mosaic, int kind)
     {
         var masks = mosaic.Standing().Masks;
         var leaves = SubTiles * SubTiles;
@@ -189,7 +189,7 @@ public sealed class MapStructure
 
     /// <summary>
     /// The leaf the point (<paramref name="x"/>, <paramref name="y"/>), milli-tiles, lies on, named as the Mosaic
-    /// names one: its tile's place row by row times <see cref="MosaicMap.LeavesPerTile"/>, and its sub-tile's place in
+    /// names one: its tile's place row by row times <see cref="Mosaic.LeavesPerTile"/>, and its sub-tile's place in
     /// it, 0 for a whole tile; -1 off the map.
     /// </summary>
     internal long LeafAt(int x, int y)

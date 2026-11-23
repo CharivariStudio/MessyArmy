@@ -293,7 +293,6 @@ public class NativeSignatureTests
         ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
         ["loum_path_grid"] = p => p.ParameterType == typeof(ulong),
         ["loum_mosaic"] = p => p.ParameterType == typeof(ulong),
-        ["loum_mosaic2"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
             IsOut(p, typeof(ulong))
@@ -306,20 +305,13 @@ public class NativeSignatureTests
                         or "loum_ecs_sparse_targets"
                         or "loum_mosaic_storage_hashes"
                         or "loum_mosaic_masks"
-                        or "loum_mosaic2_storage_hashes"
-                        or "loum_mosaic2_masks"
             ),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
         ["loum_save_buffer *"] = p => IsOut(p, typeof(ulong)),
         ["loum_path_grid *"] = p => IsOut(p, typeof(ulong)),
         ["loum_mosaic *"] = p => IsOut(p, typeof(ulong)),
-        ["loum_mosaic2 *"] = p => IsOut(p, typeof(ulong)),
         ["int64_t *"] = p =>
-            IsOut(p, typeof(long))
-            || (
-                p.ParameterType == typeof(Span<long>)
-                && p.Member.Name is "loum_mosaic_portals" or "loum_mosaic2_portals"
-            ),
+            IsOut(p, typeof(long)) || (p.ParameterType == typeof(Span<long>) && p.Member.Name is "loum_mosaic_portals"),
         ["int32_t *"] = p =>
             IsOut(p, typeof(int))
             || (
@@ -332,21 +324,10 @@ public class NativeSignatureTests
                         or "loum_mosaic_pieces"
                         or "loum_mosaic_leaf_pieces"
                         or "loum_mosaic_objects"
-                        or "loum_mosaic2_way_on"
-                        or "loum_mosaic2_route"
-                        or "loum_mosaic2_pieces"
-                        or "loum_mosaic2_leaf_pieces"
-                        or "loum_mosaic2_objects"
             ),
         ["uint8_t *"] = p =>
             p.ParameterType == typeof(Span<byte>)
-            && p.Member.Name
-                is "loum_mosaic_pieces"
-                    or "loum_mosaic_costs"
-                    or "loum_mosaic_leaf_pieces"
-                    or "loum_mosaic2_pieces"
-                    or "loum_mosaic2_costs"
-                    or "loum_mosaic2_leaf_pieces",
+            && p.Member.Name is "loum_mosaic_pieces" or "loum_mosaic_costs" or "loum_mosaic_leaf_pieces",
         ["const uint16_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<ushort>),
         ["_Bool *"] = p =>
             IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
@@ -370,14 +351,12 @@ public class NativeSignatureTests
         ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
         ["loum_path_grid"] = p => p.ParameterType == typeof(ulong),
         ["loum_mosaic"] = p => p.ParameterType == typeof(ulong),
-        ["loum_mosaic2"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_world *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_save_buffer *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_path_grid *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_mosaic *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
-        ["loum_mosaic2 *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["uint8_t *"] = p => p.ParameterType == typeof(byte).MakePointerType(),
         ["const uint16_t *"] = p => p.ParameterType == typeof(ushort).MakePointerType(),
         ["int64_t *"] = p => p.ParameterType == typeof(long).MakePointerType(),

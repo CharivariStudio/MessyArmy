@@ -51,7 +51,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_SetTerrain_changes_the_maps_tiles_what_they_cost_and_what_a_unit_reaches(Search search)
     {
@@ -124,7 +123,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_wall_sealing_a_units_way_stops_it_before_the_wall_and_an_order_across_is_refused_until_it_opens(
         Search search
@@ -177,7 +175,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_wall_across_a_units_way_with_a_way_round_has_it_ask_on_where_it_stops_and_arrive(Search search)
     {
@@ -255,7 +252,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void An_order_sent_before_an_edit_of_the_same_tick_is_answered_on_the_map_as_edited(Search search)
     {
@@ -417,7 +413,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_unit_standing_on_a_tile_an_edit_closes_is_moved_to_the_nearest_place_it_crosses_and_takes_orders(
         Search search
@@ -462,7 +457,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_walker_whose_tile_an_edit_closes_is_moved_off_it_keeps_its_goal_and_still_arrives(Search search)
     {
@@ -496,7 +490,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_unit_whose_kind_an_edit_leaves_no_tile_to_cross_stands_where_it_is_its_orders_refused(Search search)
     {
@@ -524,7 +517,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_walker_whose_goal_tile_an_edit_closes_walks_on_to_where_an_order_onto_it_goes(Search search)
     {
@@ -556,7 +548,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_walker_whose_goal_an_edit_closes_takes_a_players_order_of_the_same_tick_instead(Search search)
     {
@@ -580,7 +571,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void Units_left_on_a_map_their_kind_crossed_nowhere_go_to_the_first_tiles_an_edit_opens(Search search)
     {
@@ -620,7 +610,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void Sims_whose_units_an_edit_moves_tick_alike_at_any_threads_and_path_workers(Search search)
     {
@@ -727,7 +716,6 @@ public sealed class MovementEditTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void Sims_edited_tick_alike_at_any_threads_and_path_workers_and_with_them_late(Search search)
     {

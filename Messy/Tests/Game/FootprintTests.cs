@@ -362,7 +362,6 @@ public sealed class FootprintTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_walker_goes_round_a_wall_of_trees_through_its_one_gap(Search search) =>
         RoundTheWall(Objects, search, (500, 500));
@@ -808,13 +807,10 @@ public sealed class FootprintTests
 
     [Theory]
     [InlineData(Search.Mosaic, false, false, 13_409_793_173_460_752_595UL)]
-    [InlineData(Search.Mosaic2, false, false, 13_409_793_173_460_752_595UL)]
     [InlineData(Search.Jpsw, false, false, 16_039_886_670_712_569_711UL)]
     [InlineData(Search.Mosaic, true, false, 8_561_046_267_361_833_085UL)]
-    [InlineData(Search.Mosaic2, true, false, 8_561_046_267_361_833_085UL)]
     [InlineData(Search.Jpsw, true, false, 8_078_654_490_942_198_221UL)]
     [InlineData(Search.Mosaic, true, true, 14_772_764_865_787_010_083UL)]
-    [InlineData(Search.Mosaic2, true, true, 14_772_764_865_787_010_083UL)]
     [InlineData(Search.Jpsw, true, true, 9_419_843_075_399_479_609UL)]
     public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, bool wrap, ulong expected)
     {

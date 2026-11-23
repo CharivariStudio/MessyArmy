@@ -9,7 +9,8 @@ namespace Messy.Tests.Cli;
 
 /// <summary>
 /// <c>mosaic-maps</c> (#217; decision 478, mosaic#3's step 1): Messy's maps for the Mosaic library's tests, each with the
-/// tables hashes today's kernel gives the map a run starts on, which the library's frozen copy of the kernel must give.
+/// tables hashes the Mosaic gives the map a run starts on, which the library's frozen copy of the kernel it was ported
+/// from must give.
 /// </summary>
 public sealed class MosaicMapsCommandTests : IDisposable
 {

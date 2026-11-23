@@ -6,8 +6,8 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// A map written for the Mosaic library's tests (decision 478, mosaic#3's step 1; <see cref="MosaicMapFile"/>): what
-/// today's kernel is made from, line by line as the library reads it, and each route kind's tables hash the kernel
-/// gives, which the library's frozen copy of it must give too.
+/// the Mosaic is made from, line by line as the library reads it, and each route kind's tables hash it gives, which the
+/// library's frozen copy of the kernel it was ported from must give too.
 /// </summary>
 public sealed class MosaicMapFileTests
 {

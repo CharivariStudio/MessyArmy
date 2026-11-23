@@ -123,8 +123,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0`),
   which `setup.sh` fetches: third-party to Loum as Flecs is, built by its own CMake into a static library (C++23, the
   pinned clang 21.1.6, its own warnings), outside our clang-tidy, format and coverage floor, its own gate holding it
-  (`ci/run-all.sh` in its repo; never change it here: a fix is a commit there, then a new pin); `loum_mosaic2.h`
-  (`src/kernels/mosaic2.cpp`) wraps it beside today's kernel while both run (#228). Builds in one checkout share
+  (`ci/run-all.sh` in its repo; never change it here: a fix is a commit there, then a new pin). It is the Mosaic,
+  wrapped in `loum_mosaic.h` (`src/kernels/mosaic.cpp`); the Mosaic's own tests are the library's (#230). Builds in one checkout share
   `artifacts/native/<preset>`: the native step locks it, so a second build waits (`another build is building
   the native library in this folder`), and a truncated Ninja deps log is deleted and rebuilt once (#182). What C# can't reach is tested in
   `Loum/Native/tests` (`loum_native_tests`, decision 128), which `dotnet test` runs. `dotnet build` runs clang-tidy on
@@ -139,7 +139,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw|mosaic2] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432 and 433:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432 and 433:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -148,15 +148,12 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   search paths between the ticks (decision 415), 1 unless said, 0 for searches on the sim's thread when their
   answers are due: the result is the same whatever either is;
   `--search`, which search answers the walk's routes (decision 433): `mosaic` unless said, the Mosaic (decisions 426
-  to 434: the map cut into pieces of one cost, searched over their portals), or `jpsw`, JPSW on the tile grid, kept
+  to 434: the map cut into pieces of one cost, searched over their portals; the Mosaic library, decision 478), or `jpsw`, JPSW on the tile grid, kept
   frozen to compare the two, which refuses a unit with a body (decision 474), so its runs on Messy's data take the
   copy `dotnet run --project Messy/Cli -- points Messy/Data artifacts/data-points` writes, its units points (#213: the
-  `bodies:` section and every `body` key dropped, the copy refused unless it's the data but for them); or `mosaic2`,
-  the Mosaic library (decision 478, #228), today's Mosaic ported into its own repository, every route, hash, checksum
-  and save the same to the bit, beside it until it takes the name `mosaic`; a save holds a
+  `bodies:` section and every `body` key dropped, the copy refused unless it's the data but for them); a save holds a
   hash of the Mosaic's tables (decision 428), which `save info` prints,
-  so one made under a search is refused under the other (`mosaic` and `mosaic2` having the same), and loads with
-  `--dev` and a warning;
+  so one made under a search is refused under the other, and loads with `--dev` and a warning;
   `--save-at`, a save after that many of the run's ticks written to that file, the run going on;
   `--load`, the save's sim run on for `--ticks` more, its seed, units and tick its own, so `--seed` and `--factions`
   with it are refused, and a file that wouldn't load is refused with its reason (decisions 383, 388 and 407); its
@@ -193,8 +190,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   split (a run whose passes then never split fails), and every one of them a `--move` and an `--edit` across its way,
   so the builds are compared through an edit of the map too (decision 432), one Debug run with `--path-workers 3`
   among them, and one under `--search jpsw`, on `points`' copy, compared apart, Linux's against Windows' (its
-  checksums aren't the Mosaic's); every Mosaic run again under `--search mosaic2`, its file beside (`-mosaic2.txt`),
-  compared with them, and in the fast job a save after the edit under each, their `map tables` alike (#228); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
+  checksums aren't the Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
   such files, a folder's `.txt` ones among them, and fails naming two that differ and the first tick they part at, as CI
   does with its builds' (decision 384);
   `--explorer`, dev builds only, serves the Flecs Explorer read-only on 127.0.0.1 (decisions 261
@@ -225,7 +221,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   Messy's maps for the Mosaic library's tests (#217, decision 478): `dotnet run --project Messy/Cli -- mosaic-maps
   Messy/Data <folder>` writes `seed1.map` to `seed6.map`, the maps `run --seed 1` to `6` start on, and the routes
   benchmark's `bare512.map` and `wooded512.map`, in the library's test format (its `tests/maps/SOURCE.md`), and prints
-  each body's tables hash today's kernel gives, which the library's frozen copy of the kernel must give too.
+  each body's tables hash the Mosaic gives, which the library's frozen copy of the kernel it was ported from must give
+  too.
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line
   (decisions 116 and 124), and a data warning (what doesn't bind, left out: decisions 281, 306 and
@@ -299,8 +296,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare (m5b), the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
   own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
-  the Mosaic unless said, `mosaic2` the Mosaic library answering alike (#228), JPSW showing F3 the tile grid alone,
-  and refusing Messy's units, which have bodies, unless
+  the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
   the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
@@ -308,7 +304,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
   res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision 480),
-  again under the Mosaic library with `-- --smoke --search mosaic2` (#228), and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from
+  and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from
   `points`' copy (JPSW refuses bodies, #213), runs `-- --smoke --search jpsw`, and bakes Messy/Data back, failing,
   on Ctrl+C, and on Linux and macOS on SIGTERM or SIGHUP too (after a hangup its output in
   `artifacts/smoke-jpsw-bake-back.log`); a hard kill can't, nor a Ctrl+C during the bake back, which says so: the game

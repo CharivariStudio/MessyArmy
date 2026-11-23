@@ -75,7 +75,6 @@ public sealed class MapSaveTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void An_edited_map_is_saved_and_loaded_back_as_it_was_even_where_no_cost_changed(Search search)
     {
@@ -99,7 +98,6 @@ public sealed class MapSaveTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_sim_saved_after_an_edit_continues_as_if_never_saved(Search search)
     {

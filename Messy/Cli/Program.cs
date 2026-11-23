@@ -3,7 +3,8 @@
 // Messy's own `run` (decision 157), and `checksums`, which compares what `run --checksums` wrote (decision 384);
 // `footprints`, Loum's door for an editor tool's shapes (#143), writing Messy's `footprints:` section into its own
 // generated file (decision 441); `wait-for-writes`, which the bake runs before it reads the data, waiting for the
-// editor's (decision 448); `points`, a copy of the data whose units have no body, for JPSW's runs on it (#213).
+// editor's (decision 448); `points`, a copy of the data whose units have no body, for JPSW's runs on it (#213);
+// `mosaic-maps`, Messy's maps for the Mosaic library's tests, with today's kernel's tables hashes (#217, decision 478).
 const string Assets = "Messy/Art";
 if (args is ["footprints", .. var shapes])
 {
@@ -25,6 +26,8 @@ if (args is ["checksums", .. var files])
     return Messy.Cli.ChecksumsCommand.Run(files, Console.Out);
 if (args is ["points", .. var folders])
     return Messy.Cli.PointsCommand.Run(folders, Assets, Console.Out);
+if (args is ["mosaic-maps", .. var maps])
+    return Messy.Cli.MosaicMapsCommand.Run(maps, Assets, Console.Out);
 if (args is not ["run", .. var rest])
 {
     return Loum.Authoring.DataCommands.Run(
@@ -35,6 +38,7 @@ if (args is not ["run", .. var rest])
         Loum.Core.SaveCommand.Command,
         Messy.Cli.ChecksumsCommand.Command,
         Messy.Cli.PointsCommand.Command,
+        Messy.Cli.MosaicMapsCommand.Command,
         Loum.Presentation.FootprintCommand.Usage,
         Loum.Presentation.WriteLock.Usage
     );

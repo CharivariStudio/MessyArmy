@@ -1057,9 +1057,12 @@ internal static class RunCommand
                 : null;
     }
 
-    // The factions named, or the data's first `start.factions` when none is: as a set, as
-    // MessyStart takes them, checked as it checks them, so the command says what's wrong in its words.
-    private static HashSet<Id<FactionEntry>>? Picks(GameData data, IReadOnlyList<string>? keys, TextWriter output)
+    /// <summary>
+    /// The factions named, or the data's first <c>start.factions</c> when none is: as a set, as
+    /// MessyStart takes them, checked as it checks them, so the command says what's wrong in its words; null, and why
+    /// said, when they aren't. <c>mosaic-maps</c> picks as a run does.
+    /// </summary>
+    internal static HashSet<Id<FactionEntry>>? Picks(GameData data, IReadOnlyList<string>? keys, TextWriter output)
     {
         var ids = data.Ids<FactionEntry>();
         var expected = data.Settings<StartSettings>().Factions;

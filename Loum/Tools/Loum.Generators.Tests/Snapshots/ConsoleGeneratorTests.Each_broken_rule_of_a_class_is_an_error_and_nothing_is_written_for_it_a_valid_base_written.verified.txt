@@ -1,0 +1,82 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (42,30)-(42,37),
+      Message: Derived has [ConsoleCommand] methods and so does its base class Base: the console would run only Derived's, so keep the chain's commands in one of its classes,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1511,
+        Title: A class with console commands has no base class with any,
+        MessageFormat: {0} has [ConsoleCommand] methods and so does its base class {1}: the console would run only {0}'s, so keep the chain's commands in one of its classes,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (30,26)-(30,32),
+      Message: Hidden is file-local, so its commands can't be written in another file: declare it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1503,
+        Title: A class with console commands isn't file-local,
+        MessageFormat: {0} is file-local, so its commands can't be written in another file: declare it internal or public,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,34)-(11,39),
+      Message: Inner has [ConsoleCommand] methods, so the generator writes its commands into it: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1501,
+        Title: A class with console commands is partial,
+        MessageFormat: {0} has [ConsoleCommand] methods, so the generator writes its commands into it: declare it partial, and each class it's nested in,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (18,30)-(18,37),
+      Message: Statics has [ConsoleCommand] methods, but the console holds an object of a class, which it's given with console.Add(...): make it a class that isn't static (a record is one),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1502,
+        Title: A class with console commands is a class the console can hold,
+        MessageFormat: {0} has [ConsoleCommand] methods, but the console holds an object of a class, which it's given with console.Add(...): make it a class that isn't static (a record is one),
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (24,24)-(24,29),
+      Message: Value has [ConsoleCommand] methods, but the console holds an object of a class, which it's given with console.Add(...): make it a class that isn't static (a record is one),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1502,
+        Title: A class with console commands is a class the console can hold,
+        MessageFormat: {0} has [ConsoleCommand] methods, but the console holds an object of a class, which it's given with console.Add(...): make it a class that isn't static (a record is one),
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,22)-(3,27),
+      Message: Whole has [ConsoleCommand] methods, so the generator writes its commands into it: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1501,
+        Title: A class with console commands is partial,
+        MessageFormat: {0} has [ConsoleCommand] methods, so the generator writes its commands into it: declare it partial, and each class it's nested in,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

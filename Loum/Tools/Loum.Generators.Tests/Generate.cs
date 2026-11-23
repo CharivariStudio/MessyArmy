@@ -53,11 +53,24 @@ internal static class Generate
     internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(
         IIncrementalGenerator[] generators,
         params string[] sources
+    ) => CompileWithOutput(CSharpParseOptions.Default, generators, sources);
+
+    /// <summary>
+    /// As <see cref="CompileWithOutput(IIncrementalGenerator[], string[])"/>, parsed with <paramref name="options"/>:
+    /// a build's preprocessor symbols, <c>LOUM_NAMES</c> for a dev build's.
+    /// </summary>
+    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(
+        CSharpParseOptions options,
+        IIncrementalGenerator[] generators,
+        params string[] sources
     )
     {
         var driver = CSharpGeneratorDriver
-            .Create(generators)
-            .RunGeneratorsAndUpdateCompilation(Compile("Game.Rules", sources), out var output, out var run);
+            .Create(
+                generators.AsValueEnumerable().Select(generator => generator.AsSourceGenerator()).ToArray(),
+                parseOptions: options
+            )
+            .RunGeneratorsAndUpdateCompilation(Compile("Game.Rules", sources, options), out var output, out var run);
         var files = driver.GetRunResult().GeneratedTrees.Length;
         // The run's warnings too (CS8785: the generator threw); the sources' own warnings (a field
         // never assigned in a sample) don't count, only errors.
@@ -74,6 +87,9 @@ internal static class Generate
                 .ToList()
         );
     }
+
+    /// <summary>The sources compiled as assembly Game.Rules, for a test that drives a generator itself.</summary>
+    internal static CSharpCompilation Compilation(params string[] sources) => Compile("Game.Rules", sources);
 
     private static CSharpCompilation Compile(string assembly, string[] sources, CSharpParseOptions? options = null) =>
         CSharpCompilation.Create(

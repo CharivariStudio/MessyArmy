@@ -83,6 +83,14 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (`Build/` ignored; Godot's export templates 4.7.2 .NET installed once, from its Export dialog).
   Scenes through `ISceneService` (`Preload`, `Replace`, `Add`), keyed in `Messy/Presenter/MessyScenes.cs`; the game
   starts at `Bootstrap.tscn` (sounds and the main menu preloaded behind a loading bar), then `MainMenu.tscn`.
+- The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`). A
+  partial class's `[ConsoleCommand("camera.goto")]` methods are its commands, written into it by
+  Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`, its snapshot tests beside the other
+  generators', errors LOUM1501 to 1511): no reflection, the help from the doc comments, a mistake a build error.
+  Whoever holds the class adds it, `console.Add(this)`, and removes it when it's gone, so a command lives as long as
+  its owner. A parameter of the game's own type needs a parser marked `[ConsoleParser(typeof(T))]`, added at run
+  time (`console.Context.Parsers.Add(...)`); a command returns `void`, `string`, `ConsoleResult`, or a `ValueTask`
+  (or `Task`) of one for an answer that comes later; `DevOnly = true` compiles it out of Release (`LOUM_NAMES`).
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its

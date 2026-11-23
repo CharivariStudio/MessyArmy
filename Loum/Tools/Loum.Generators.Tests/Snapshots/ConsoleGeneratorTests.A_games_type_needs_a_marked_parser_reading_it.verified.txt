@@ -1,0 +1,43 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (27,22)-(27,33),
+      Message: AngleParser is marked [ConsoleParser(typeof(Game.Rules.Angle))], so it implements IConsoleParser<Game.Rules.Angle>, and it doesn't: implement it, or mark the type it reads,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1510,
+        Title: A console parser reads the type it's marked with,
+        MessageFormat: {0} is marked [ConsoleParser(typeof({1}))], so it implements IConsoleParser<{1}>, and it doesn't: implement it, or mark the type it reads,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (15,28)-(15,32),
+      Message: Shapes.OfSize's parameter size is of type Game.Rules.Size, which no console parser reads: take a type Loum reads (int, long, float, double, bool, string, SimId, an enum, a Ref to a section's entry), or write a parser of it marked [ConsoleParser(typeof(Game.Rules.Size))] in this assembly,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1509,
+        Title: A console command's parameter has a parser,
+        MessageFormat: {0}'s parameter {1} is of type {2}, which no console parser reads: take a type Loum reads (int, long, float, double, bool, string, SimId, an enum, a Ref to a section's entry), or write a parser of it marked [ConsoleParser(typeof({2}))] in this assembly,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (15,39)-(15,44),
+      Message: Shapes.OfSize's parameter maybe is of type int?, which no console parser reads: take a type Loum reads (int, long, float, double, bool, string, SimId, an enum, a Ref to a section's entry), or write a parser of it marked [ConsoleParser(typeof(int?))] in this assembly,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1509,
+        Title: A console command's parameter has a parser,
+        MessageFormat: {0}'s parameter {1} is of type {2}, which no console parser reads: take a type Loum reads (int, long, float, double, bool, string, SimId, an enum, a Ref to a section's entry), or write a parser of it marked [ConsoleParser(typeof({2}))] in this assembly,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

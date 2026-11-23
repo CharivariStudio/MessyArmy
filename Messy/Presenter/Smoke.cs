@@ -1276,7 +1276,7 @@ public sealed partial class Smoke : Node
                     continue;
                 }
                 GD.PrintErr(
-                    $"smoke: {element} has no collider in {scene}, but a footprint in the data, blocking {Rows(objects.Footprint(place))}: save the scene, or press Write footprints (Project > Tools), and commit the data"
+                    $"smoke: {element} has no collider in {scene}, but a footprint in the data, blocking {Rows(objects.Footprint(place))}: save the scene, or press Write footprints (Project > Tools > Loum, or the Loum dock), and commit the data"
                 );
                 current = false;
                 continue;
@@ -1291,7 +1291,7 @@ public sealed partial class Smoke : Node
             }
             var made = Loum.Values.Footprints.Of(objects.SubTiles, drawn, Loum.Values.Footprints.TileCentre); // Messy.Content has its handles of the same name
             GD.PrintErr(
-                $"smoke: {element}'s shapes in the data, blocking {Rows(objects.Footprint(place))} at a tile's centre, aren't its shapes in {scene}, blocking {Rows(made)}: save the scene, or press Write footprints (Project > Tools), and commit the data"
+                $"smoke: {element}'s shapes in the data, blocking {Rows(objects.Footprint(place))} at a tile's centre, aren't its shapes in {scene}, blocking {Rows(made)}: save the scene, or press Write footprints (Project > Tools > Loum, or the Loum dock), and commit the data"
             );
             current = false;
         }

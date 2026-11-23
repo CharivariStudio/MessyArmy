@@ -176,10 +176,10 @@ a tile's centre.
   footprints writes it, whatever left it so (a save that couldn't write, a checkout). A save that
   couldn't write (the data couldn't be read, the game's program isn't built, the file is
   read-only) says why in the Output panel: the scene is saved all the same, only the footprint is
-  left as it was. **Project > Tools > Write footprints**
-  (or the button of the same name in the editor's toolbar) does every object at once, as a save
+  left as it was. **Project > Tools > Loum > Write footprints**
+  (or its button in the Loum dock) does every object at once, as a save
   would, leaving the unticked ones as they are: it rewrites `Generated/footprints.yaml` and says, in
-  a dialog and in the Output panel, which objects it wrote, which were unchanged, which have no
+  the Loum dock and in the Output panel, which objects it wrote, which were unchanged, which have no
   collider (their footprint removed) and which are unticked. It writes nothing if one shape can't be
   read, and never on Play. Commit the scene and the generated file together: the presenter's smoke
   run fails, naming the object, when a ticked scene's shapes and its footprint differ. From a

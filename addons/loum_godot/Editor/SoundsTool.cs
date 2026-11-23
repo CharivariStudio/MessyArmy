@@ -17,7 +17,7 @@ public sealed record SoundsSource(string File, SoundKeysWriter.Target Target, Fu
 /// </summary>
 public static class SoundsTool
 {
-    /// <summary>The tool's name, in Project > Tools.</summary>
+    /// <summary>The tool's name, in Project > Tools > Loum and the Loum dock.</summary>
     public const string Name = "Write sounds";
 
     /// <summary>Writes the game's keys; whether it could, and what it says.</summary>

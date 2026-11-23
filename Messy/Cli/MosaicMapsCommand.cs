@@ -125,18 +125,20 @@ internal static class MosaicMapsCommand
             CultureInfo.InvariantCulture,
             $"Messy's generator, `run --seed {seed}`: {map.Size} by {map.Size} tiles; bodies: {names.AsValueEnumerable().JoinToString(", ")}"
         );
-        var hashes = Written(path, writer =>
-            MosaicMapFile.Write(
-                writer,
-                title,
-                map.Size,
-                map.Size,
-                kinds,
-                map.Costs(),
-                map.Ground(),
-                map.Masks(),
-                map.MapObjects()
-            )
+        var hashes = Written(
+            path,
+            writer =>
+                MosaicMapFile.Write(
+                    writer,
+                    title,
+                    map.Size,
+                    map.Size,
+                    kinds,
+                    map.Costs(),
+                    map.Ground(),
+                    map.Masks(),
+                    map.MapObjects()
+                )
         );
         for (var kind = 0; kind < kinds; kind++)
             rows.Add(Row(Path.GetFileName(path), map.Size, kind, names[kind], terrains.Radius(kind), hashes[kind]));

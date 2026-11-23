@@ -19,7 +19,12 @@ public sealed class MosaicMapsCommandTests : IDisposable
 
     public void Dispose() => _folder.Delete(recursive: true);
 
-    public static TheoryData<string[]> Refused => new() { [], ["Messy/Data"], ["Messy/Data", "out", "more"] };
+    public static TheoryData<string[]> Refused =>
+        [
+            [],
+            ["Messy/Data"],
+            ["Messy/Data", "out", "more"],
+        ];
 
     [Theory]
     [MemberData(nameof(Refused))]

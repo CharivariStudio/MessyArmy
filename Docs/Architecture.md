@@ -9319,7 +9319,12 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   aside: VCAs left out (the banks had none: the volume settings never worked in MessyArmy), the buses' volumes instead
   (they're the mix's); an autoload `FmodBankLoader` (FMOD left in `project.godot` after a switch); loading the banks
   fully async (the synchronous part a millisecond for these banks); a source generator reading the bank (undocumented
-  format).
+  format). Built in #223: an export holds no bank's source, only the copy the FmodGodot importer made and the `.import`
+  file naming it, so a `res://banks/...` path loaded nothing there (every sound silent, the editor fine). The player
+  loads the source where it exists (the project, fresh before a reimport) and otherwise the copy, by the `.import`
+  file's remap as Godot reads it (`path`, or `path.<feature>` for a feature the platform has); checked on a Linux
+  export. Loading the bank as a resource was tried: it loads nothing into FMOD, its `FmodBank` holds no data. The
+  Linux export preset is committed, its output, `Build/`, ignored.
 - **The presenter changes and adds its scenes through `ISceneService`, and starts at a `Bootstrap`** (decided
   2026-11-23, decision 480). `Loum.Presentation.Scenes` holds the engine-agnostic contract: a `SceneKey`,
   `Preload` (in the background, not shown), `Replace` (in place of the main scene, the added ones going with it; true

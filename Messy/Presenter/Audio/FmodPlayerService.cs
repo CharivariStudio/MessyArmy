@@ -30,7 +30,7 @@ internal sealed class FmodPlayerService : ISoundPlayer
         if (Available)
         {
             foreach (var bank in Banks)
-                FmodAudioServer.LoadBank($"res://banks/Desktop/{bank}.bank", loadSamples: true);
+                FmodAudioServer.LoadBank(BankFile(bank), loadSamples: true);
             // Checked through the studio system (getBank("bank:/…")): HasBankLoaded crashes.
         }
         foreach (var channel in Enum.GetValues<MessyAudioChannel>())
@@ -39,6 +39,30 @@ internal sealed class FmodPlayerService : ISoundPlayer
                 _channels.Add(channel, new FmodAudioChannel(paths.Vca, paths.Bus));
         }
         _loading = Available ? WaitForBanks() : Task.CompletedTask;
+    }
+
+    // A bank's file: its source in the project, fresh even before the editor reimports it; in an export, which holds
+    // only the copy Godot imported it to (the FmodGodot importer) and the .import file naming it, that copy, found as
+    // Godot finds it: the remap's path, or its variant for a feature this platform has. The source when there's none.
+    private static string BankFile(string bank)
+    {
+        var source = $"res://banks/Desktop/{bank}.bank";
+        if (Godot.FileAccess.FileExists(source)) // false in an export: FileExists doesn't follow the remap
+            return source;
+        using var import = new ConfigFile();
+        if (import.Load($"{source}.import") != Godot.Error.Ok)
+            return source;
+        foreach (var key in import.GetSectionKeys("remap"))
+        {
+            var variant = key.StartsWith("path.", StringComparison.Ordinal) && OS.HasFeature(key["path.".Length..]);
+            if (key != "path" && !variant)
+                continue;
+            var imported = import.GetValue("remap", key, "").AsString();
+            if (imported.Length > 0 && Godot.FileAccess.FileExists(imported))
+                return imported;
+        }
+
+        return source;
     }
 
     /// <summary>

@@ -46,3 +46,6 @@ override.cfg
 !addons/FmodGodot/bin/
 # Windows' leftovers of a replaced library (a file in use, renamed with ~).
 addons/FmodGodot/bin/**/~*
+
+# Godot exports (export_presets.cfg writes Build/Messy.x86_64)
+/Build/

@@ -31,6 +31,7 @@ public static class MosaicMapFile
     /// <exception cref="ArgumentException"><paramref name="title"/> holds a line's end.</exception>
     /// <exception cref="ArgumentOutOfRangeException">As <see cref="SystemSetup.Map(int, int, int, ReadOnlySpan{byte}, MapGround, ReadOnlySpan{ulong}, ReadOnlySpan{MapObject}, Search)"/>'s.</exception>
     /// <exception cref="InsufficientMemoryException">The mosaic's memory can't be had.</exception>
+    /// <exception cref="Interop.LoumNativeException">The kernel refused the map.</exception>
     public static ulong[] Write(
         TextWriter output,
         string title,

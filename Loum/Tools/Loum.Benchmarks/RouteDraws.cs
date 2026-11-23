@@ -101,13 +101,15 @@ internal static class RouteDraws
     ]);
 
     /// <summary>
-    /// What crossing each tile of a map <paramref name="side"/> tiles a side costs, row by row, 0 for none, drawn from
-    /// <paramref name="random"/>: the two fields of noise, the first's widest 256 tiles a side and the second's 128; water
-    /// on the lowest 12 % of the first and rock on its highest 10 %; of the rest, grass, 1, on the lower half of the
-    /// second, dirt, 2, on the next 30 %, and mud, 3, above. The stream's first draws: a map's pairs come after.
+    /// What crossing each tile of the map of <paramref name="seed"/>, <paramref name="side"/> tiles a side, costs, row by
+    /// row, 0 for none: the two fields of noise, the first's widest 256 tiles a side and the second's 128; water on the
+    /// lowest 12 % of the first and rock on its highest 10 %; of the rest, grass, 1, on the lower half of the second, dirt,
+    /// 2, on the next 30 %, and mud, 3, above. They are the first draws of the seed's stream, <paramref name="random"/>,
+    /// which goes on for what's drawn after them, the map's pairs.
     /// </summary>
-    public static byte[] Costs(Random random, int side)
+    public static byte[] Costs(int seed, int side, out Random random)
     {
+        random = new Random(seed); // a tool's draw, outside any sim; seeded, so the same map each run
         var high = Noise(random, 256, side);
         var soil = Noise(random, 128, side);
         long water = Level(high, 120),

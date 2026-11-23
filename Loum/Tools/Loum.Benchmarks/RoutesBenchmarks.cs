@@ -73,8 +73,7 @@ internal sealed class RouteMap
     /// </summary>
     public static RouteMap Of(int seed, int side, bool routes)
     {
-        var random = new Random(seed); // a tool's draw, outside any sim; seeded, so the same map each run
-        var costs = RouteDraws.Costs(random, side);
+        var costs = RouteDraws.Costs(seed, side, out var random);
         if (!routes)
             return new RouteMap(side, costs, []);
         using var grid = new GridMap(side, side, 1, costs);

@@ -25,15 +25,11 @@ internal static class MosaicMapsCommand
     /// <summary>The generator's seeds it writes, from 1.</summary>
     internal const int Seeds = 6;
 
-    // The routes benchmark's seed and side, its reports' (RoutesReport and BodiesReport).
-    private const int BenchSeed = RouteDraws.Seed;
-    private const int BenchSide = RouteDraws.Side;
-
     /// <summary>
     /// Writes the maps into the folder <c>args[1]</c>, made if it isn't there, each <c>seed1.map</c> to
     /// <c>seed6.map</c>, <c>bare512.map</c> and <c>wooded512.map</c> written over, and a table of their hashes to
     /// <paramref name="output"/>, or why it refused. A file is opened before its map is checked: a map the kernel
-    /// refused would leave its file empty, though the data's and the benchmark's never are.
+    /// refused would leave its file empty and throw, though the data's and the benchmark's never are refused.
     /// </summary>
     /// <param name="assets">The assets root the data is loaded with, as <c>check</c> loads it.</param>
     /// <returns>The exit code: 0 when every map is written.</returns>
@@ -71,8 +67,8 @@ internal static class MosaicMapsCommand
                 if (!Generated(data, (ulong)seed, Path.Combine(to, $"seed{seed}.map"), rows, output))
                     return 1;
             }
-            Bench(wooded: false, Path.Combine(to, $"bare{BenchSide}.map"), rows);
-            Bench(wooded: true, Path.Combine(to, $"wooded{BenchSide}.map"), rows);
+            Bench(wooded: false, Path.Combine(to, $"bare{RouteDraws.Side}.map"), rows);
+            Bench(wooded: true, Path.Combine(to, $"wooded{RouteDraws.Side}.map"), rows);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -149,23 +145,30 @@ internal static class MosaicMapsCommand
     // route kind, a point.
     private static void Bench(bool wooded, string path, List<string> rows)
     {
-        var random = new Random(BenchSeed); // a tool's draw, as the benchmark's
-        var costs = RouteDraws.Costs(random, BenchSide);
+        var costs = RouteDraws.Costs(RouteDraws.Seed, RouteDraws.Side, out _);
         var title = string.Create(
             CultureInfo.InvariantCulture,
-            $"Loum's routes benchmark, RouteMap.{(wooded ? "Wooded" : "Of")}({BenchSeed}): {BenchSide} by {BenchSide} tiles, {(wooded ? "Messy's trees and boulders on it" : "bare")}; one body, a point"
+            $"Loum's routes benchmark, RouteMap.{(wooded ? "Wooded" : "Of")}({RouteDraws.Seed}): {RouteDraws.Side} by {RouteDraws.Side} tiles, {(wooded ? "Messy's trees and boulders on it" : "bare")}; one body, a point"
         );
+        (MapGround Ground, ulong[] Masks, MapObject[] Objects) woods = wooded
+            ? RouteDraws.Woods(RouteDraws.Seed, costs, RouteDraws.Side)
+            : (MapGround.None, [], []);
         var hashes = Written(
             path,
             writer =>
-            {
-                if (!wooded)
-                    return MosaicMapFile.Write(writer, title, BenchSide, BenchSide, 1, costs, MapGround.None, [], []);
-                var (ground, masks, objects) = RouteDraws.Woods(BenchSeed, costs, BenchSide);
-                return MosaicMapFile.Write(writer, title, BenchSide, BenchSide, 1, costs, ground, masks, objects);
-            }
+                MosaicMapFile.Write(
+                    writer,
+                    title,
+                    RouteDraws.Side,
+                    RouteDraws.Side,
+                    1,
+                    costs,
+                    woods.Ground,
+                    woods.Masks,
+                    woods.Objects
+                )
         );
-        rows.Add(Row(Path.GetFileName(path), BenchSide, 0, "a point", 0, hashes[0]));
+        rows.Add(Row(Path.GetFileName(path), RouteDraws.Side, 0, "a point", 0, hashes[0]));
     }
 
     // `write` given a writer of the file at `path`, UTF-8 and lines ended by "\n" on every machine, so the same map is

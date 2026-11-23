@@ -189,7 +189,7 @@ public sealed class SimSession : IDisposable
             // The box of the route drawn from its next waypoint, when that route is the box's search's (decision
             // 447): asked as Route was, so the same answer. None for the leg it walks now alone, whose answer was
             // asked from wherever it last asked, which the walk doesn't keep.
-            if (next != goal && map is Mosaic mosaic && mosaic.Box(kind, next, goal) is { } box)
+            if (next != goal && map is MosaicMap mosaic && mosaic.Box(kind, next, goal) is { } box)
                 chain.Box = new MapBox(box.Left, box.Top, box.Right, box.Bottom);
             // A portal is crossed between two turns of two pieces: its two sides are turns whichever way the route
             // goes on (loum_mosaic.h). The box's route crosses none, going from leaf to leaf, from the next waypoint

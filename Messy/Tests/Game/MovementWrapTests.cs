@@ -65,6 +65,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_turn_past_a_blocked_tile_on_a_diagonal_bends_a_milli_tile_off_its_corner(Search search)
     {
@@ -78,6 +79,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_route_round_a_blocks_side_hugs_it_bending_off_its_two_corners(Search search)
     {
@@ -92,6 +94,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void The_same_block_right_to_left_is_hugged_along_its_top(Search search)
     {
@@ -104,6 +107,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void With_a_radius_each_corner_is_rounded_on_an_arc_that_keeps_the_radius_off_it(Search search)
     {
@@ -310,7 +314,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
     public static TheoryData<Search, ulong> Seeds()
     {
         var seeds = new TheoryData<Search, ulong>();
-        foreach (var search in new[] { Search.Mosaic, Search.Jpsw })
+        foreach (var search in new[] { Search.Mosaic, Search.Mosaic2, Search.Jpsw })
         {
             for (var seed = 1UL; seed <= 6; seed++)
                 seeds.Add(search, seed);

@@ -292,7 +292,7 @@ public sealed partial class MessyMap
     /// True when a point is judged by its sub-tile (decision 460): the map is walked by the Mosaic and objects stand on
     /// it. A map with none is walked tile by tile under either search, as before m5b, and asks its routes nothing.
     /// </summary>
-    internal bool BySubTile => _routes is { Search: Search.Mosaic } && _placed.Length > 0;
+    internal bool BySubTile => _routes is { Search: Search.Mosaic or Search.Mosaic2 } && _placed.Length > 0;
 
     /// <summary>
     /// True when the walk asks the routes whether a line of the route kind at <paramref name="kind"/> is clear
@@ -300,7 +300,7 @@ public sealed partial class MessyMap
     /// with a radius, which the routes keep off the shapes, the tiles it can't cross and the map's edge.
     /// </summary>
     internal bool AsksLines(int kind) =>
-        _routes is { Search: Search.Mosaic } && (_placed.Length > 0 || Terrains.Radius(kind) > 0);
+        _routes is { Search: Search.Mosaic or Search.Mosaic2 } && (_placed.Length > 0 || Terrains.Radius(kind) > 0);
 
     /// <summary>
     /// True when a unit of the route kind at <paramref name="kind"/> walks the straight line from
@@ -944,6 +944,24 @@ public sealed partial class MessyMap
         var costs = new byte[_tiles.Length];
         for (var i = 0; i < costs.Length; i++)
             costs[i] = (byte)TileCost(kind, i);
+        return costs;
+    }
+
+    /// <summary>
+    /// What the map's routes are made from (#228, <c>SystemSetup.Map</c>): what crossing each tile costs each kind of
+    /// movement some route kind moves by, a kind of movement's tiles after another's, each row by row, its first route
+    /// kind's of <paramref name="firsts"/> (<see cref="MessyTerrains.RouteMovements"/>): its terrain's, 0 for a tile
+    /// it can't cross. A tile under a mask is costed as any, as <see cref="Costs()"/> has it.
+    /// </summary>
+    internal byte[] Costs(ReadOnlySpan<int> firsts)
+    {
+        var costs = new byte[(long)firsts.Length * _tiles.Length];
+        for (var movement = 0; movement < firsts.Length; movement++)
+        {
+            var first = (long)movement * _tiles.Length;
+            for (var i = 0; i < _tiles.Length; i++)
+                costs[first + i] = (byte)Terrains.Cost(firsts[movement], _tiles[i]);
+        }
         return costs;
     }
 

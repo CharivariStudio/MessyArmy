@@ -4,7 +4,9 @@ project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-6
 # loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
 # (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
 # ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420; src/mosaic: the Mosaic,
-# decisions 426 to 434 and 452). See "The native library" in Docs/Architecture.md.
+# decisions 426 to 434 and 452), with the Mosaic library beside it (extern/mosaic, a pinned submodule, decision
+# 478), wrapped in loum_mosaic2.h (src/kernels/mosaic2.cpp, #228). See "The native library" in
+# Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -29,7 +31,8 @@ add_library(loum_sources OBJECT
   src/profile.cpp
   src/save.cpp
   src/kernels/jpsw.cpp
-  src/kernels/path.cpp)
+  src/kernels/path.cpp
+  src/kernels/mosaic2.cpp)
 
 # Decision 452: the path-finding kernel, the Mosaic, in a folder of its own, kept ready to be extracted as a
 # library: it reaches the standard library, its C ABI headers (include/) and status.hpp, and nothing else of
@@ -62,6 +65,18 @@ set(LOUM_OWN loum_sources loum_mosaic loum_test_sources)
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
 set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/zstd)
 set(LZ4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/lz4)
+
+# Decision 478: the Mosaic library, its own repository pinned as a submodule, third-party to Loum as Flecs is: built
+# by its own CMake into a static library, C++23 inside, with its own warnings and none of ours, nor our clang-tidy,
+# nor our coverage floor, which its own gate holds it to (mosaic#3's Q6); its tests and benchmarks aren't built here.
+# Our wrapper (src/kernels/mosaic2.cpp, #228), C++20, reads its public headers alone, as a system's. Its CMake
+# refuses any compiler but the clang its determinism is checked with, the one Toolchain.props pins.
+block(SCOPE_FOR VARIABLES)   # its settings stay its own
+  set(MOSAIC_TESTS OFF)
+  set(MOSAIC_REQUIRED_CLANG 21.1.6)   # Toolchain.props' clang: they change together
+  add_subdirectory(extern/mosaic ${CMAKE_CURRENT_BINARY_DIR}/mosaic EXCLUDE_FROM_ALL SYSTEM)
+endblock()
+target_link_libraries(loum_sources PRIVATE mosaic::mosaic)   # its headers: the objects are linked below
 
 foreach(target loum_sources loum_test_sources)
   target_include_directories(${target} PRIVATE include src)   # src: headers shared inside the library (status.hpp)
@@ -193,9 +208,12 @@ if(LOUM_SHIPPED)
     endif()
   endforeach()
   if(NOT MSVC)
-    foreach(target ${LOUM_THIRD_PARTY})   # Flecs' switches aren't theirs, but no build machine's path goes in either
+    foreach(target ${LOUM_THIRD_PARTY} mosaic)   # Flecs' switches aren't theirs, but no build machine's path goes in either
       target_compile_options(${target} PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=)
     endforeach()
+    if(LOUM_LLVM_DIR)   # the Mosaic library is C++: the toolchain's headers' paths too, as ours
+      target_compile_options(mosaic PRIVATE -ffile-prefix-map=${LOUM_LLVM_DIR}/=llvm/)
+    endif()
   endif()
 endif()
 
@@ -226,6 +244,13 @@ if(LOUM_PROFILE)
   foreach(target ${LOUM_OWN} flecs_objects)
     target_compile_definitions(${target} PRIVATE FLECS_PERF_TRACE)
   endforeach()
+  # The library's own zones (mosaic#3, section 4): its parts are to be marked with MOSAIC_ZONE(name), nothing in its
+  # own builds, which src/kernels/mosaic_zone.hpp, included first in each of its sources, makes Tracy's named zone,
+  # inside the zone of the C# that called it (a header, as CMake drops a definition with parentheses). v2.0 marks none
+  # yet: no zone shows inside it until a version that does. Tracy's header is read as a system's, as ours read it.
+  target_compile_definitions(mosaic PRIVATE ${LOUM_TRACY_DEFINITIONS})
+  target_include_directories(mosaic SYSTEM PRIVATE ${TRACY_DIR}/public)
+  target_compile_options(mosaic PRIVATE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/kernels/mosaic_zone.hpp\"")
 endif()
 
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:flecs_objects>)
@@ -235,8 +260,8 @@ set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with
 # build at once, as the library's own code would.
 add_executable(loum_native_tests
   $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
-target_link_libraries(loum_native PRIVATE blosc2_static)
-target_link_libraries(loum_native_tests PRIVATE blosc2_static)
+target_link_libraries(loum_native PRIVATE blosc2_static mosaic::mosaic)
+target_link_libraries(loum_native_tests PRIVATE blosc2_static mosaic::mosaic)
 if(LOUM_PROFILE)
   find_package(Threads REQUIRED)
   foreach(target loum_native loum_native_tests)
@@ -249,15 +274,16 @@ if(LOUM_PROFILE)
   # Decision 369's debug info, for Tracy to resolve call stacks and show source lines: on Windows it
   # asks DbgHelp, which reads a PDB and no DWARF.
   if(MINGW)
-    foreach(target ${LOUM_OWN} flecs_objects tracy_objects ${LOUM_THIRD_PARTY})
+    foreach(target ${LOUM_OWN} flecs_objects tracy_objects ${LOUM_THIRD_PARTY} mosaic)
       target_compile_options(${target} PRIVATE -gcodeview)
     endforeach()
     target_link_options(loum_native PRIVATE -Wl,--pdb=)
   endif()
 endif()
 
-# Determinism: no contraction into FMA, no fast math (see "Determinism"), for what we link and for us.
-foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY})
+# Determinism: no contraction into FMA, no fast math (see "Determinism"), for what we link and for us (the Mosaic
+# library sets the same itself).
+foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY} mosaic)
   if(MSVC)
     target_compile_options(${target} PRIVATE /fp:precise /utf-8)
   else()
@@ -297,7 +323,7 @@ endif()
 # now; what it saves and costs is measured there, and a line in CMakePresets.json turns it on.
 option(LOUM_GC_SECTIONS "Keep only what the library's exports reach, at link time" OFF)
 if(LOUM_GC_SECTIONS AND NOT MSVC)
-  foreach(target loum_sources loum_mosaic flecs_objects ${LOUM_THIRD_PARTY})
+  foreach(target loum_sources loum_mosaic flecs_objects ${LOUM_THIRD_PARTY} mosaic)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections)
   endforeach()
   if(APPLE)
@@ -334,13 +360,14 @@ endif()
 #   __cxa_throw hook, so its unwinding may leave stack poisoning behind: if a run ever aborts on a
 #   stack overflow after such a throw, suspect this first.
 # If a UBSan check fires inside Flecs, exclude flecs.c for that check (-fsanitize-ignorelist),
-# never the check for our code too. Blosc2, zstd and lz4 are checked too: they read hostile files.
+# never the check for our code too. Blosc2, zstd and lz4 are checked too: they read hostile files; and the Mosaic
+# library, whose own gate runs it under them too, so that a fault our calls make in it stops the run here.
 option(LOUM_SANITIZE "Build with AddressSanitizer and UBSan (Clang, Linux)" OFF)
 if(LOUM_SANITIZE)
   if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "LOUM_SANITIZE needs Clang on Linux")
   endif()
-  foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY})
+  foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY} mosaic)
     target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
                                              -fno-omit-frame-pointer)
   endforeach()

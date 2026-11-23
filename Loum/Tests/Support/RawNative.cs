@@ -538,4 +538,167 @@ internal static unsafe partial class RawNative
         int capacity,
         int* count
     );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_new(
+        int width,
+        int height,
+        int movements,
+        byte* costs,
+        long length,
+        int kinds,
+        int* kindMovements,
+        int* radii,
+        int subTiles,
+        ulong* masks,
+        long masksLength,
+        int objectKinds,
+        int* shapes,
+        long shapesLength,
+        int* objects,
+        long objectsLength,
+        int searches,
+        ulong* mosaic
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_free(ulong mosaic);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_edit(
+        ulong mosaic,
+        int left,
+        int top,
+        int width,
+        int height,
+        byte* costs,
+        long length,
+        ulong* masks,
+        long masksLength,
+        int* objects,
+        long objectsLength
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_clear(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int toX,
+        int toY,
+        int* clear
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_masks(ulong mosaic, ulong* masks, long length);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_objects(ulong mosaic, int* objects, int capacity, int* count);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_leaf_pieces(
+        ulong mosaic,
+        int kind,
+        int x,
+        int y,
+        int* pieces,
+        byte* costs,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_rebuilt(
+        ulong mosaic,
+        int kind,
+        int* tiles,
+        long* tilesNs,
+        long* wholeNs
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_way_on(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* turns,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_route(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* points,
+        int capacity,
+        int* count,
+        long* cost
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_box(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* left,
+        int* top,
+        int* right,
+        int* bottom
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_reaches(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* reaches
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_tables_hash(ulong mosaic, int kind, ulong* hash);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_storage_hashes(
+        ulong mosaic,
+        int kind,
+        ulong* hashes,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_costs(ulong mosaic, int movement, byte* costs, long length);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_pieces(
+        ulong mosaic,
+        int kind,
+        int* pieces,
+        byte* costs,
+        long length
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic2_portals(
+        ulong mosaic,
+        int kind,
+        long* leaves,
+        int capacity,
+        int* count
+    );
 }

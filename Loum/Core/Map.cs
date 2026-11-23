@@ -18,6 +18,12 @@ public enum Search
 
     /// <summary>JPSW on the tile grid (decision 420), kept frozen beside the Mosaic to compare the two.</summary>
     Jpsw,
+
+    /// <summary>
+    /// The Mosaic library (decision 478), today's Mosaic ported into its own repository: the same tables, hashes and
+    /// routes, to the bit, beside it until it takes its place (#228).
+    /// </summary>
+    Mosaic2,
 }
 
 /// <summary>
@@ -173,7 +179,8 @@ public abstract class Map : IDisposable
     /// <param name="masks">The rectangle's tiles' masks, one a tile, row by row, or none for none of them masked: the rectangle covers every tile whose mask changes (decision 457).</param>
     /// <param name="objects">The map objects standing in the rectangle, by their points, which replace those there.</param>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, the costs aren't one a tile of it and kind, the masks aren't none or one a tile with no bit past <see cref="MapGround.SubTiles"/> squared, or an object stands outside the rectangle or is of no kind of <see cref="Ground"/>'s.</exception>
-    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route, and is only to be disposed.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route, and is only to be disposed; under the Mosaic library (<see cref="Core.Search.Mosaic2"/>) every later call that reads its tables throws this too (#228).</exception>
+    /// <exception cref="ArgumentException">Under the Mosaic library, two route kinds of one kind of movement are given different costs (#228): a map made by <see cref="SystemSetup.Map(int, int, int, ReadOnlySpan{byte}, ReadOnlySpan{int}, MapGround, ReadOnlySpan{ulong}, ReadOnlySpan{MapObject}, Search)"/> crosses each tile at its kind of movement's cost.</exception>
     /// <exception cref="LoumNativeException">The map is freed.</exception>
     internal abstract void Edit(
         int left,

@@ -23,8 +23,8 @@ words, so each entry stands alone. zstd, which may be taken under BSD or GPLv2, 
 Contents:
 
 - Compiled into `loum_native`: [Flecs](#flecs), [Blosc2](#blosc2) (with FastLZ and Bitshuffle),
-  [Zstandard](#zstandard) (with divsufsort), [LZ4](#lz4), [Warthog](#warthog) (ported), and the
-  [C and C++ runtimes](#the-c-and-c-runtimes) linked in.
+  [Zstandard](#zstandard) (with divsufsort), [LZ4](#lz4), [Mosaic](#mosaic), [Warthog](#warthog) (ported), and
+  the [C and C++ runtimes](#the-c-and-c-runtimes) linked in.
 - Managed: [YamlDotNet](#yamldotnet), [RandN](#randn), [ZLinq](#zlinq), [Pure.DI](#puredi) (generated code).
 - The engine and runtime: [Godot Engine](#godot-engine), [.NET](#net).
 - Audio: [FmodGodot](#fmodgodot), [FMOD Engine](#fmod-engine) (decision 479).
@@ -273,6 +273,38 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Mosaic
+
+Checked: submodule mosaic abead58ae12d3d00dec6c37824e9e994119fa90d
+
+Mosaic v2.0 (its tag `v2.0`), MIT, the path-finding library Messy's route kernel moved into (decision 478), our own
+repository (`ncadmin/mosaic`): `src/` compiled into `loum_native` as a static library (its tests and benchmarks
+aren't). Text: `Loum/Native/extern/mosaic/LICENSE`.
+
+```
+MIT License
+
+Copyright (c) 2026 Nicolas Constanty
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Warthog

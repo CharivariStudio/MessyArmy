@@ -45,8 +45,9 @@ public sealed partial class MessySimHost : SimHost
     }
 
     /// <summary>
-    /// The search that answers the routes (decision 433), by its word: <c>mosaic</c>, the default (decision 434), or
-    /// <c>jpsw</c>. Set in a dev build on the command line after Godot's own arguments, <c>godot-mono --path . --
+    /// The search that answers the routes (decision 433), by its word: <c>mosaic</c>, the default (decision 434),
+    /// <c>jpsw</c>, or <c>mosaic2</c>, the Mosaic library (#228). Set in a dev build on the command line after Godot's
+    /// own arguments, <c>godot-mono --path . --
     /// --search jpsw</c>, any other word stopping the game saying what to write; a release build ignores the
     /// argument and searches by the Mosaic.
     /// </summary>

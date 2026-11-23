@@ -40,7 +40,8 @@ internal readonly partial struct WalkersQuery;
 /// tolerantly across a data edit, its report printed, and with <c>--dev</c> as a hot reload loads (decision 396).
 /// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
 /// With <c>--watch</c> (decision 422), dev builds only, the sim reloaded from the data folder whenever a file in it changes.
-/// With <c>--search</c> (decision 433), which search answers the walk's routes: the Mosaic unless said, or JPSW.
+/// With <c>--search</c> (decision 433), which search answers the walk's routes: the Mosaic unless said, JPSW, or the
+/// Mosaic library, <c>mosaic2</c>, today's Mosaic ported (decision 478, #228).
 /// With <c>--edit</c> (decision 432), a rectangle of the map's tiles turned to a terrain by a <see cref="SetTerrain"/>
 /// sent before tick <c>--at</c>, with each walker whose way it cuts said as it asks on, and each that stops for want
 /// of a route; in a dev build <c>--dev</c> or <c>--watch</c> also has each edit checked against a fresh build of the
@@ -50,7 +51,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw|mosaic2] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -983,6 +984,8 @@ internal static class RunCommand
                     // Decision 433: which search answers the walk's routes, the Mosaic unless said.
                     "--search" when value == "mosaic" => options with { Search = Loum.Core.Search.Mosaic },
                     "--search" when value == "jpsw" => options with { Search = Loum.Core.Search.Jpsw },
+                    // #228: the Mosaic library beside today's, the same routes to the bit.
+                    "--search" when value == "mosaic2" => options with { Search = Loum.Core.Search.Mosaic2 },
                     // Decision 383: a save's sim, run on.
                     "--load" when value.Length > 0 => options with { Load = value },
                     // Decision 384: the checksums every 100 ticks, to that file.

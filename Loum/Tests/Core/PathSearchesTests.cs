@@ -37,9 +37,12 @@ public sealed class PathSearchesTests
 
     // A map of `costs` under `search`, made for `searches` of them at once.
     private static Map Under(Search search, byte[] costs, int searches = 1) =>
-        search == Search.Mosaic
-            ? new Mosaic(Map.Width, Map.Height, 1, costs, searches)
-            : new GridMap(Map.Width, Map.Height, 1, costs, searches);
+        search switch
+        {
+            Search.Mosaic => new Mosaic(Map.Width, Map.Height, 1, costs, searches),
+            Search.Mosaic2 => new Mosaic2(Map.Width, Map.Height, 1, costs, searches),
+            _ => new GridMap(Map.Width, Map.Height, 1, costs, searches),
+        };
 
     // The whole answer `searches` gives `unit` for `pair`, against what `alone`, a map nothing else searches, says.
     private static bool AnswersAs(PathSearches searches, Map map, Map alone, int unit, (int From, int Goal) pair)
@@ -53,8 +56,11 @@ public sealed class PathSearchesTests
 
     [Theory]
     [InlineData(Search.Mosaic, 0, false)]
+    [InlineData(Search.Mosaic2, 0, false)]
     [InlineData(Search.Mosaic, 3, false)]
+    [InlineData(Search.Mosaic2, 3, false)]
     [InlineData(Search.Mosaic, 3, true)] // each worker holds what it took: unsearched when the edit comes
+    [InlineData(Search.Mosaic2, 3, true)]
     [InlineData(Search.Jpsw, 0, false)]
     [InlineData(Search.Jpsw, 3, false)]
     [InlineData(Search.Jpsw, 3, true)]
@@ -880,8 +886,11 @@ public sealed class PathSearchesAllocationTests
     [InlineData(3, false, Search.Jpsw)]
     [InlineData(3, true, Search.Jpsw)] // each worker holds what it took until a delivery waits for it: the ticks do wait
     [InlineData(0, false, Search.Mosaic)]
+    [InlineData(0, false, Search.Mosaic2)]
     [InlineData(3, false, Search.Mosaic)]
+    [InlineData(3, false, Search.Mosaic2)]
     [InlineData(3, true, Search.Mosaic)]
+    [InlineData(3, true, Search.Mosaic2)]
     public void A_tick_that_asks_and_takes_its_answers_allocates_nothing(int workers, bool held, Search search)
     {
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);

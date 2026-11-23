@@ -21,3 +21,7 @@
 	path = Loum/Native/extern/lz4
 	url = https://github.com/lz4/lz4.git
 	shallow = true
+[submodule "Loum/Native/extern/mosaic"]
+	path = Loum/Native/extern/mosaic
+	url = https://forgejo.nchomelab.ovh/ncadmin/mosaic.git
+	shallow = true

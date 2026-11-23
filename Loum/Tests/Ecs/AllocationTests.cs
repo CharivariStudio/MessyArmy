@@ -201,15 +201,21 @@ public class AllocationTests
         Assert.Equal(0, disagreed); // the waypoint is the route's second tile, or neither is there
     }
 
-    [Fact]
-    public void A_search_of_a_mosaic_allocates_nothing()
+    [Theory]
+    [InlineData(Loum.Core.Search.Mosaic)]
+    [InlineData(Loum.Core.Search.Mosaic2)]
+    public void A_search_of_a_mosaic_allocates_nothing(Loum.Core.Search search)
     {
         // Decisions 427 and 429: what a walker asks each time it reaches a waypoint, the whole route into a span
         // the caller holds, and what it reaches, on terrain changing tile by tile, where a piece has the most
         // portals; with and without a route. Each search's state was reserved when the mosaic was made, sized to a
         // storage tile and the portals (CppRules A1): the search, each leg and what it remembers write only that.
+        // The Mosaic library's alike (#228), its states the wrapper's pool, each with room for a route's points.
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
-        using var mosaic = new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
+        using Loum.Core.Map mosaic =
+            search == Loum.Core.Search.Mosaic2
+                ? new Loum.Core.Mosaic2(map.Width, map.Height, 1, map.Costs)
+                : new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
         // And a pair that surely has no route: to a tile nothing crosses.
         (int, int)[] pairs = [.. map.Pairs, (map.Pairs[0].From, Array.IndexOf(map.Costs, (byte)0))];
         var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
@@ -244,12 +250,16 @@ public class AllocationTests
 
     [Theory]
     [InlineData(0, Loum.Core.Search.Mosaic)]
+    [InlineData(0, Loum.Core.Search.Mosaic2)]
     [InlineData(3, Loum.Core.Search.Mosaic)]
+    [InlineData(3, Loum.Core.Search.Mosaic2)]
+    [InlineData(3, Loum.Core.Search.Mosaic2, true)] // two route kinds of one kind of movement, an edit's costs collapsed
     [InlineData(0, Loum.Core.Search.Jpsw)]
     [InlineData(3, Loum.Core.Search.Jpsw)]
     public void Ticks_after_an_edit_allocate_nothing_and_no_check_of_the_edit_runs_unless_the_sim_asked(
         int workers,
-        Loum.Core.Search search
+        Loum.Core.Search search,
+        bool shared = false
     )
     {
         // Decisions 430 and 432. An edit rebuilds tables, and allocates as it does: once, never a tick's work. The
@@ -258,10 +268,27 @@ public class AllocationTests
         // native count would show, a mosaic made anew allocating its tables: the Dev check is off unless the sim
         // turns it on, which a release build has no way to (PathSearchesTests has it on).
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
-        using Loum.Core.Map routes =
-            search == Loum.Core.Search.Mosaic
-                ? new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1)
-                : new Loum.Core.GridMap(map.Width, map.Height, 1, map.Costs, workers + 1);
+        // Shared: the library's map of one kind of movement and two route kinds, a point and a body (#228), whose edits
+        // each route kind's costs hand on once, in a list of its own grown at the first edit and reused after.
+        using Loum.Core.Map routes = (search, shared) switch
+        {
+            (Loum.Core.Search.Mosaic2, true) => new Loum.Core.Mosaic2(
+                map.Width,
+                map.Height,
+                1,
+                map.Costs,
+                [0, 0],
+                workers + 1,
+                new Loum.Core.MapGround(5, [], [0, 300]),
+                [],
+                []
+            ),
+            (Loum.Core.Search.Mosaic, _) => new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1),
+            (Loum.Core.Search.Mosaic2, _) => new Loum.Core.Mosaic2(map.Width, map.Height, 1, map.Costs, workers + 1),
+            _ => new Loum.Core.GridMap(map.Width, map.Height, 1, map.Costs, workers + 1),
+        };
+        // Each route kind's rectangle of `one`, a route kind's after another's.
+        byte[] Each(byte[] one) => [.. one, .. shared ? one : []];
         using var searches = new Loum.Core.PathSearches(workers);
         var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
         var tick = 0L;
@@ -277,14 +304,28 @@ public class AllocationTests
             {
                 var (from, goal) = map.Pairs[i];
                 answered +=
-                    searches.Answer(new Loum.Core.SimId(i + 1), routes, 0, Centre(from), Centre(goal), turns) > 0
+                    searches.Answer(
+                        new Loum.Core.SimId(i + 1),
+                        routes,
+                        i % routes.Kinds,
+                        Centre(from),
+                        Centre(goal),
+                        turns
+                    ) > 0
                         ? 1
                         : 0;
             }
             for (var i = 0; i < map.Pairs.Length; i++)
             {
                 var (from, goal) = map.Pairs[i];
-                searches.Ask(tick + 2, new Loum.Core.SimId(i + 1), routes, 0, Centre(from), Centre(goal));
+                searches.Ask(
+                    tick + 2,
+                    new Loum.Core.SimId(i + 1),
+                    routes,
+                    i % routes.Kinds,
+                    Centre(from),
+                    Centre(goal)
+                );
             }
         }
         Ticked();
@@ -292,11 +333,11 @@ public class AllocationTests
         Ticked();
         // Two edits with requests in flight: a wall across the middle, which changes the nodes there are, then a
         // block of the dearest terrain.
-        searches.Edit(routes, 4, 30, 56, 1, new byte[56]);
+        searches.Edit(routes, 4, 30, 56, 1, Each(new byte[56]));
         Ticked();
         var dear = new byte[10 * 10];
         Array.Fill(dear, (byte)2);
-        searches.Edit(routes, 20, 40, 10, 10, dear);
+        searches.Edit(routes, 20, 40, 10, 10, Each(dear));
         Ticked();
         Ticked();
         var before = answered;

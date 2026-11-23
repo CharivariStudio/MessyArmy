@@ -46,12 +46,16 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         _footprints.Pressed += WriteFootprints;
         AddControlToContainer(CustomControlContainer.Toolbar, _footprints);
         SceneSaved += WriteSavedFootprint;
+        AddToolMenuItem(SoundsTool.Name, Callable.From(WriteSounds));
+        EditorInterface.Singleton.GetResourceFilesystem().ResourcesReimported += WriteSoundsOnBanks;
     }
 
     /// <inheritdoc/>
     public override void _ExitTree()
     {
         SceneSaved -= WriteSavedFootprint;
+        EditorInterface.Singleton.GetResourceFilesystem().ResourcesReimported -= WriteSoundsOnBanks;
+        RemoveToolMenuItem(SoundsTool.Name);
         // An assembly reload or the editor's quitting: no write is left running in an assembly that goes.
         Said(_writes.Drain());
         CloseProgress();
@@ -77,6 +81,42 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         else if (_progress is null && Time.GetTicksMsec() - _busySince >= ProgressAfter)
         {
             ShowProgress();
+        }
+    }
+
+    // Project > Tools > Write sounds: what it said in the Output panel, a warning for what it settled or couldn't do.
+    private static void WriteSounds()
+    {
+        bool done;
+        IReadOnlyList<string> lines;
+        try
+        {
+            (done, lines) = SoundsTool.Run(EditorGame.Load());
+        }
+        catch (Exception error) // whatever failed, the designer reads why, and the editor runs on
+        {
+            (done, lines) = (false, [error.Message]);
+        }
+
+        foreach (var line in lines)
+        {
+            if (done && !line.StartsWith(Warning, StringComparison.Ordinal))
+                GD.Print($"{SoundsTool.Name}: {line}");
+            else
+                GD.PushWarning($"{SoundsTool.Name}: {line}");
+        }
+    }
+
+    // A bank rebuilt and reimported: the keys follow it, with no one to remember the tool.
+    private static void WriteSoundsOnBanks(string[] paths)
+    {
+        foreach (var path in paths)
+        {
+            if (path.EndsWith(".bank", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteSounds();
+                return;
+            }
         }
     }
 

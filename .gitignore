@@ -38,3 +38,11 @@ artifacts/
 
 # A coverage run of an instrumented binary by hand writes its profile where it runs.
 *.profraw
+
+# Godot settings for one machine (FMOD Studio and project paths): each writes their own.
+override.cfg
+
+# The FmodGodot addon's native libraries ship with the game (decision 479): not a build output, unlike every other bin/.
+!addons/FmodGodot/bin/
+# Windows' leftovers of a replaced library (a file in use, renamed with ~).
+addons/FmodGodot/bin/**/~*

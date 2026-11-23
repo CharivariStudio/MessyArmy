@@ -29,7 +29,9 @@ asks. If it needs its own parameterless constructor, it declares it `public part
 it), or writes it and calls `InjectDependencies()`. Not with `[Export]` on the same member (Godot sets exports after
 the constructor), not in a `[Tool]` node (the editor would construct it): both are build errors, as each other rule.
 A subclass of an injected node needs nothing of its own: its base's constructor fills it, its own members too.
-A service that needs nodes (players, a canvas) takes a root node it's given; it's never a node itself.
+A service that needs nodes (players, scene containers) is never a node itself: it makes its own, under a node of
+its own added to the tree's root on the next frame (`CallDeferred`: the service is made while Godot may be making a
+scene), as `SceneManager` and Messy's `GodotPlayerService` do.
 
 ## Writing an editor tool
 

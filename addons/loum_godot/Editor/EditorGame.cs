@@ -45,6 +45,11 @@ public abstract partial class EditorGame : RefCounted
     /// </summary>
     public abstract IReadOnlyList<(string Element, string Scene)> Footprinted { get; }
 
+    /// <summary>
+    /// The game's sounds for Write sounds: where their keys come from and go; null, the default, for a game without.
+    /// </summary>
+    public virtual SoundsSource? Sounds => null;
+
     /// <summary>The game's, from the project's settings.</summary>
     /// <exception cref="InvalidOperationException">The setting is missing, or names no <c>[Tool]</c> script deriving this class.</exception>
     public static EditorGame Load()

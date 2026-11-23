@@ -113,10 +113,20 @@ resharper_heap_view_boxing_allocation_highlighting = none
 resharper_heap_view_possible_boxing_allocation_highlighting = none
 resharper_heap_view_can_avoid_closure_highlighting = none
 
-# Godot's project (Messy.csproj, root namespace Messy.Presenter) compiles the kit and the
-# presenter from their folders, so a namespace can't follow the folder there.
-[{Messy/Presenter,addons}/**.cs]
+# The kit sits where Godot wants a plugin, addons/loum_godot/, but its code is Loum's (Loum.GodotKit), so its
+# namespace can't follow its folder. The presenter's does: Godot's project (Messy.csproj) is at the repo root, with an
+# empty root namespace.
+[addons/**.cs]
 resharper_check_namespace_highlighting = none
+
+# Vendored third-party code (the FmodGodot addon, its own licence): kept as its authors wrote it, so our analyzers and
+# nullable rules treat it as generated code and leave it alone.
+[addons/FmodGodot/**.cs]
+generated_code = true
+
+# The audio interfaces name a method Stop, a Visual Basic keyword (CA1716): no Visual Basic consumes Loum.
+[Loum/Presentation/Audio/**.cs]
+dotnet_diagnostic.CA1716.severity = none
 
 # Tests: their names are sentences, and their string checks never ship (decision 133).
 [{Loum/Tests,Loum/Tools/Loum.Generators.Tests,Messy/Tests}/**.cs]

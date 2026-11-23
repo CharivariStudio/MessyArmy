@@ -19,8 +19,9 @@ public class UnsafeSurfaceTests
     private static readonly string Allowed = Path.Combine("Loum", "Interop", "ChunkMemory.cs");
 
     // Whole folders that don't ship or aren't held to the rule: build outputs, the old code, the
-    // trials, Claude's worktrees (other checkouts of this same repo), and Loum's own tools, tests
-    // and native sources (their raw mirror of the ABI included).
+    // trials, Claude's worktrees (other checkouts of this same repo), Loum's own tools, tests
+    // and native sources (their raw mirror of the ABI included), and vendored third-party code
+    // (the FmodGodot addon, decision 479: FMOD's own C# wrapper, kept as its authors wrote it).
     private static readonly string[] Skipped =
     [
         "Legacy",
@@ -33,6 +34,7 @@ public class UnsafeSurfaceTests
         Path.Combine("Loum", "Tests"),
         Path.Combine("Loum", "Native"),
         Path.Combine("Messy", "Tests"),
+        Path.Combine("addons", "FmodGodot"),
     ];
 
     private static readonly string[] AllowedCalls = ["Unsafe.SizeOf", "MemoryMarshal.AsBytes"];

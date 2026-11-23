@@ -69,7 +69,10 @@ env:
 # (decision 415), compared with the others, its searches and the edit's turn among them on other threads; and one under
 # JPSW (decision 433), whose checksums differ from the Mosaic's by design (its tables hash is 0), so it's written to
 # `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in `compare`. JPSW refuses
-# a unit with a body (decision 474), so it runs on `points`' copy of the data, its units points (#213).
+# a unit with a body (decision 474), so it runs on `points`' copy of the data, its units points (#213). And each of the
+# Mosaic's runs again under the Mosaic library, `--search mosaic2` (#228, decision 478), its file beside the Mosaic's
+# (`-mosaic2.txt`), so every comparison holds the library's checksums to today's kernel's; `fast` also saves after the
+# edit under each, and their map tables must be alike.
 #
 # Every Linux job starts the same way, as a new teammate does: the checkout, the cached SDK, the mirrors, ./setup.sh
 # (which builds in Debug). A fresh run gives each its own empty toolchain folder and no mirrors.
@@ -114,19 +117,36 @@ jobs:
       - name: Test, Debug
         run: dotnet test Messy.slnx
       - name: Checksums folder
-        run: mkdir -p artifacts/checksums/jpsw
+        run: mkdir -p artifacts/checksums/jpsw artifacts/saves
       - name: Checksums, Debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --save-at 600 artifacts/saves/linux-debug-1.sav --checksums artifacts/checksums/linux-debug-1.txt
+      - name: Checksums, Debug, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --save-at 600 artifacts/saves/linux-debug-1-mosaic2.sav --checksums artifacts/checksums/linux-debug-1-mosaic2.txt
       - name: Checksums, Debug, 4 threads
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-debug-4.txt
+      - name: Checksums, Debug, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/linux-debug-4-mosaic2.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/linux-debug-4-paths-3.txt
+      - name: Checksums, Debug, 4 threads, 3 path workers, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --search mosaic2 --checksums artifacts/checksums/linux-debug-4-paths-3-mosaic2.txt
       - name: The data with its units as points, for JPSW
         run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
         run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
+      # #228: a save taken after the edit under each, its map's route tables' hashes (`save info`'s `map tables`) the
+      # same, so a save made under either loads under the other.
+      - name: Map tables alike, mosaic and mosaic2
+        shell: bash
+        run: |
+          for search in "" "-mosaic2"; do
+            dotnet run --project Messy/Cli --no-build -- save info "artifacts/saves/linux-debug-1$search.sav" \
+              | grep '^map tables ' > "artifacts/saves/map-tables$search.txt"
+          done
+          cat artifacts/saves/map-tables.txt
+          diff artifacts/saves/map-tables.txt artifacts/saves/map-tables-mosaic2.txt
       # Kept for `checksums` and `compare`, below, and to read when one fails.
       - name: Keep the checksums
         if: always()
@@ -206,8 +226,12 @@ jobs:
         run: mkdir -p artifacts/checksums
       - name: Checksums, native debug, 1 thread
         run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-native-debug-1.txt
+      - name: Checksums, native debug, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/linux-native-debug-1-mosaic2.txt
       - name: Checksums, native debug, 4 threads
         run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-native-debug-4.txt
+      - name: Checksums, native debug, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/linux-native-debug-4-mosaic2.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       - name: Keep the checksums
@@ -248,8 +272,12 @@ jobs:
         run: mkdir -p artifacts/checksums
       - name: Checksums, Release, 1 thread
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-release-1.txt
+      - name: Checksums, Release, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/linux-release-1-mosaic2.txt
       - name: Checksums, Release, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-release-4.txt
+      - name: Checksums, Release, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/linux-release-4-mosaic2.txt
       # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
       # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
       - name: Build the game, Release
@@ -258,8 +286,12 @@ jobs:
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
         run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/linux-profile-1.txt
+      - name: Checksums, Profile, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/linux-profile-1-mosaic2.txt
       - name: Checksums, Profile, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-profile-4.txt
+      - name: Checksums, Profile, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/linux-profile-4-mosaic2.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -c Release -- checksums artifacts/checksums
       - name: Keep the checksums
@@ -413,10 +445,16 @@ jobs:
         run: mkdir artifacts/checksums/jpsw
       - name: Checksums, Debug, 1 thread
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-debug-1.txt
+      - name: Checksums, Debug, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/windows-debug-1-mosaic2.txt
       - name: Checksums, Debug, 4 threads
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-debug-4.txt
+      - name: Checksums, Debug, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/windows-debug-4-mosaic2.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/windows-debug-4-paths-3.txt
+      - name: Checksums, Debug, 4 threads, 3 path workers, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --search mosaic2 --checksums artifacts/checksums/windows-debug-4-paths-3-mosaic2.txt
       - name: The data with its units as points, for JPSW
         run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
@@ -425,22 +463,34 @@ jobs:
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-release-1.txt
+      - name: Checksums, Release, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/windows-release-1-mosaic2.txt
       - name: Checksums, Release, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-release-4.txt
+      - name: Checksums, Release, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/windows-release-4-mosaic2.txt
       - name: Build the game, Release
         run: dotnet build Messy.csproj -c Release
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
         run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-profile-1.txt
+      - name: Checksums, Profile, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/windows-profile-1-mosaic2.txt
       - name: Checksums, Profile, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-profile-4.txt
+      - name: Checksums, Profile, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/windows-profile-4-mosaic2.txt
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
       - name: Checksums, native debug, 1 thread
         run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/windows-native-debug-1.txt
+      - name: Checksums, native debug, 1 thread, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search mosaic2 --checksums artifacts/checksums/windows-native-debug-1-mosaic2.txt
       - name: Checksums, native debug, 4 threads
         run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-native-debug-4.txt
+      - name: Checksums, native debug, 4 threads, mosaic2
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --search mosaic2 --checksums artifacts/checksums/windows-native-debug-4-mosaic2.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       - name: Keep the checksums

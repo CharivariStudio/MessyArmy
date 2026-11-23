@@ -16,9 +16,15 @@ public sealed class MosaicTests
     private static readonly PathMap Wide = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 300);
 
     private static Map New(Search search, PathMap map, int searches = 1) =>
-        search == Search.Mosaic
-            ? new Mosaic(map.Width, map.Height, 1, map.Costs, searches)
-            : new GridMap(map.Width, map.Height, 1, map.Costs, searches);
+        search == Search.Jpsw
+            ? new GridMap(map.Width, map.Height, 1, map.Costs, searches)
+            : Made(search, map.Width, map.Height, 1, map.Costs, searches);
+
+    // Today's Mosaic, or under Search.Mosaic2 the Mosaic library's (#228), which answers the same, to the bit.
+    private static MosaicMap Made(Search search, int width, int height, int kinds, byte[] costs, int searches = 1) =>
+        search == Search.Mosaic2
+            ? new Mosaic2(width, height, kinds, costs, searches)
+            : new Mosaic(width, height, kinds, costs, searches);
 
     // What crossing tile (x, y) of `map` costs; 0 off it.
     private static long Cost(PathMap map, int x, int y) =>
@@ -59,6 +65,7 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_route_is_straight_walks_from_turn_to_turn_ending_on_the_goal_and_costs_what_they_do(Search search)
     {
@@ -105,6 +112,7 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_way_on_is_the_routes_first_turns_and_a_unit_asking_on_from_the_last_arrives(Search search)
     {
@@ -155,11 +163,13 @@ public sealed class MosaicTests
         Assert.Equal(other, turns[0]);
     }
 
-    [Fact]
-    public void A_short_routes_box_is_the_square_round_its_goal_and_a_long_ones_none()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_short_routes_box_is_the_square_round_its_goal_and_a_long_ones_none(Search search)
     {
-        using var map = New(Search.Mosaic, Wide);
-        var mosaic = (Mosaic)map;
+        using var map = New(search, Wide);
+        var mosaic = (MosaicMap)map;
         int boxed = 0,
             far = 0;
         foreach (var (from, goal) in Wide.Pairs)
@@ -219,6 +229,7 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void An_edited_map_answers_as_one_made_anew_from_the_edited_costs(Search search)
     {
@@ -264,7 +275,7 @@ public sealed class MosaicTests
             AnswersAlike(edited, anew, Wide, 0);
             AnswersAlike(edited, anew, Wide, 1);
             Assert.Equal((anew.TablesHash(0), anew.TablesHash(1)), (edited.TablesHash(0), edited.TablesHash(1)));
-            if (edited is not Mosaic mosaic || anew is not Mosaic fresh)
+            if (edited is not MosaicMap mosaic || anew is not MosaicMap fresh)
                 continue;
             Assert.Equal(fresh.StorageHashes(0), mosaic.StorageHashes(0));
             Assert.Equal(fresh.StorageHashes(1), mosaic.StorageHashes(1));
@@ -272,8 +283,10 @@ public sealed class MosaicTests
         }
     }
 
-    [Fact]
-    public void After_each_of_many_edits_a_mosaics_tables_hash_as_one_made_anew_tile_by_tile()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void After_each_of_many_edits_a_mosaics_tables_hash_as_one_made_anew_tile_by_tile(Search search)
     {
         // Decision 430, the many: the native tests compare a few edits table by table (mosaic_tests.cpp), held to
         // a minute in the debug build; here forty rectangles drawn on a map of three storage tiles by two, one in
@@ -281,7 +294,7 @@ public sealed class MosaicTests
         // where four storage tiles meet, shut, made dear and put back. After each, the tables' hash and every
         // storage tile's own, worked out again from its tables, are those of a mosaic made anew from the costs.
         var costs = (byte[])Wide.Costs.Clone();
-        using var edited = new Mosaic(Wide.Width, Wide.Height, 1, costs);
+        using var edited = Made(search, Wide.Width, Wide.Height, 1, costs);
         var random = new Mt19937(23);
         var rebuilt = 0;
         void Edit(int left, int top, int width, int height, Func<byte> cost)
@@ -293,7 +306,7 @@ public sealed class MosaicTests
             rebuilt += edited.Rebuilt(0).Tiles;
             for (var y = 0; y < height; y++)
                 patch.AsSpan(y * width, width).CopyTo(costs.AsSpan(((top + y) * Wide.Width) + left, width));
-            using var anew = new Mosaic(Wide.Width, Wide.Height, 1, costs);
+            using var anew = Made(search, Wide.Width, Wide.Height, 1, costs);
             Assert.Equal(anew.TablesHash(0), edited.TablesHash(0));
             Assert.Equal(anew.StorageHashes(0), edited.StorageHashes(0));
         }
@@ -333,18 +346,20 @@ public sealed class MosaicTests
     }
 
     private static Map New(Search search, byte[] costs, int kinds) =>
-        search == Search.Mosaic
-            ? new Mosaic(Wide.Width, Wide.Height, kinds, costs)
-            : new GridMap(Wide.Width, Wide.Height, kinds, costs);
+        search == Search.Jpsw
+            ? new GridMap(Wide.Width, Wide.Height, kinds, costs)
+            : Made(search, Wide.Width, Wide.Height, kinds, costs);
 
-    [Fact]
-    public void A_mosaic_says_what_its_last_edit_rebuilt_and_an_edit_to_the_costs_it_has_rebuilds_nothing()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_mosaic_says_what_its_last_edit_rebuilt_and_an_edit_to_the_costs_it_has_rebuilds_nothing(Search search)
     {
         // Decision 432: one tile well inside a storage tile and a piece rebuilds that storage tile; the same cost
         // again, none; a block across the corner four storage tiles meet at, the four at least.
         var costs = new byte[150 * 150];
         Array.Fill(costs, (byte)1);
-        using var mosaic = new Mosaic(150, 150, 1, costs);
+        using var mosaic = Made(search, 150, 150, 1, costs);
         Assert.Equal((0, TimeSpan.Zero, TimeSpan.Zero), mosaic.Rebuilt(0));
         Assert.Equal(9, mosaic.StorageHashes(0).Length); // three storage tiles a side
         var before = mosaic.TablesHash(0);
@@ -370,6 +385,7 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void An_edit_of_a_rectangle_off_the_map_or_with_other_costs_than_one_a_tile_and_kind_is_refused(
         Search search
@@ -392,8 +408,12 @@ public sealed class MosaicTests
         map.Edit(Wide.Width - 3, Wide.Height - 2, 3, 2, patch); // against the map's last corner: whole on it
     }
 
-    [Fact]
-    public void A_mosaic_edited_while_more_threads_search_it_than_it_has_searches_answers_each_on_the_map_before_or_after()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_mosaic_edited_while_more_threads_search_it_than_it_has_searches_answers_each_on_the_map_before_or_after(
+        Search search
+    )
     {
         // The header's promise (decision 432): an edit waits for the searches running and none starts until it's
         // done, so a search reads the tables before the edit or after it, never between. Eight threads on two
@@ -406,7 +426,7 @@ public sealed class MosaicTests
             Width = 70;
         var open = map.Costs.AsSpan((Top * map.Width) + Left, Width).ToArray();
         var walled = new byte[Width];
-        using var mosaic = new Mosaic(map.Width, map.Height, 1, map.Costs, searches: 2);
+        using var mosaic = Made(search, map.Width, map.Height, 1, map.Costs, searches: 2);
         long Asked(int pair) =>
             mosaic.Route(0, Centre(map, map.Pairs[pair].From), Centre(map, map.Pairs[pair].Goal), [], out var cost)
             + cost;
@@ -451,8 +471,10 @@ public sealed class MosaicTests
         Assert.Equal(before, ValueEnumerable.Range(0, map.Pairs.Length).Select(Asked).ToArray()); // open again
     }
 
-    [Fact]
-    public void A_map_holds_each_kind_of_movement_its_own_routes()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_map_holds_each_kind_of_movement_its_own_routes(Search search)
     {
         // Decision 429: a kind's tiles after another's. A walker crosses the land, a swimmer the lake in its
         // middle: each reaches what the other can't, and their tables aren't alike.
@@ -464,7 +486,7 @@ public sealed class MosaicTests
             costs[tile] = (byte)(lake ? 0 : 1);
             costs[(Side * Side) + tile] = (byte)(lake ? 2 : 0);
         }
-        using var mosaic = new Mosaic(Side, Side, 2, costs);
+        using var mosaic = Made(search, Side, Side, 2, costs);
         using var jpsw = new GridMap(Side, Side, 2, costs);
         var (shore, far, water, deep) = (
             new MapPoint(500, 500),
@@ -482,20 +504,22 @@ public sealed class MosaicTests
             Assert.Equal(1, map.Route(1, water, deep, new MapPoint[4], out var swum)); // across the lake, one diagonal
             Assert.Equal(3 * 4 * 2 * (long)Map.Diagonal, swum);
         }
-        Assert.Equal((Search.Mosaic, Search.Jpsw), (mosaic.Search, jpsw.Search));
+        Assert.Equal((search, Search.Jpsw), (mosaic.Search, jpsw.Search));
         Assert.NotEqual(mosaic.TablesHash(0), mosaic.TablesHash(1));
         Assert.Equal((0UL, 0UL), (jpsw.TablesHash(0), jpsw.TablesHash(1))); // decision 433: JPSW keeps no tables
     }
 
-    [Fact]
-    public void The_tables_hash_is_the_maps_whatever_its_searches_and_anothers_for_another_map()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void The_tables_hash_is_the_maps_whatever_its_searches_and_anothers_for_another_map(Search search)
     {
         // Decisions 428 and 430: a function of the costs alone.
-        using var one = new Mosaic(Wide.Width, Wide.Height, 1, Wide.Costs, searches: 1);
-        using var many = new Mosaic(Wide.Width, Wide.Height, 1, Wide.Costs, searches: 8);
+        using var one = Made(search, Wide.Width, Wide.Height, 1, Wide.Costs, searches: 1);
+        using var many = Made(search, Wide.Width, Wide.Height, 1, Wide.Costs, searches: 8);
         var edited = (byte[])Wide.Costs.Clone();
         edited[^1] = (byte)(edited[^1] == 1 ? 2 : 1);
-        using var other = new Mosaic(Wide.Width, Wide.Height, 1, edited);
+        using var other = Made(search, Wide.Width, Wide.Height, 1, edited);
 
         Assert.NotEqual(0UL, one.TablesHash(0));
         Assert.Equal(one.TablesHash(0), many.TablesHash(0));
@@ -503,15 +527,17 @@ public sealed class MosaicTests
         Assert.Equal((1, 8), (one.Searches, many.Searches));
     }
 
-    [Fact]
-    public void A_mosaics_pieces_and_portals_are_given_for_a_view()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_mosaics_pieces_and_portals_are_given_for_a_view(Search search)
     {
         // Decision 434's F3. Sixteen columns by four rows, the left eight costing 1 and the right eight 2: two
         // pieces, and one portal for their one stretch of border, the diagonal at its middle (mosaic_tests.cpp).
         var costs = new byte[16 * 4];
         for (var tile = 0; tile < costs.Length; tile++)
             costs[tile] = (byte)(tile % 16 < 8 ? 1 : 2);
-        using var mosaic = new Mosaic(16, 4, 1, costs);
+        using var mosaic = Made(search, 16, 4, 1, costs);
         var pieces = new int[costs.Length];
         var regions = new byte[costs.Length];
 
@@ -522,7 +548,7 @@ public sealed class MosaicTests
             Assert.Equal(tile % 16 < 8 ? 0 : 1, pieces[tile]);
         Assert.Equal([(new MapPoint(7_500, 1_500), new MapPoint(8_500, 2_500))], mosaic.Portals(0));
         // A tile nothing crosses is of no piece.
-        using var walled = new Mosaic(2, 1, 1, [1, 0]);
+        using var walled = Made(search, 2, 1, 1, [1, 0]);
         walled.Pieces(0, pieces.AsSpan(0, 2), regions.AsSpan(0, 2));
         Assert.Equal((0, Mosaic.NoPiece, 1, 0), (pieces[0], pieces[1], regions[0], regions[1]));
         Assert.Empty(walled.Portals(0));
@@ -531,6 +557,7 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_kind_that_isnt_the_maps_or_a_point_off_it_is_refused(Search search)
     {
@@ -555,13 +582,14 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_map_refuses_sides_kinds_costs_or_searches_it_cant_be_made_of(Search search)
     {
         Map Made(int width, int height, int kinds, byte[] costs, int searches) =>
-            search == Search.Mosaic
-                ? new Mosaic(width, height, kinds, costs, searches)
-                : new GridMap(width, height, kinds, costs, searches);
+            search == Search.Jpsw
+                ? new GridMap(width, height, kinds, costs, searches)
+                : MosaicTests.Made(search, width, height, kinds, costs, searches);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Made(0, 1, 1, [], 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => Made(1, 0, 1, [], 1));
@@ -579,10 +607,12 @@ public sealed class MosaicTests
         Assert.Equal((1_000, 707), (Map.Straight, Map.Diagonal));
     }
 
-    [Fact]
-    public void A_freed_mosaic_refuses_every_call_and_a_second_free_does_nothing()
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
+    public void A_freed_mosaic_refuses_every_call_and_a_second_free_does_nothing(Search search)
     {
-        var mosaic = new Mosaic(2, 1, 1, [1, 1]);
+        var mosaic = Made(search, 2, 1, 1, [1, 1]);
         var (a, b) = (new MapPoint(500, 500), new MapPoint(1_500, 500));
         mosaic.Dispose();
         mosaic.Dispose();
@@ -597,7 +627,7 @@ public sealed class MosaicTests
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Rebuilt(0)));
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.StorageHashes(0)));
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Costs()));
-        using var live = new Mosaic(2, 1, 1, [1, 1]);
+        using var live = Made(search, 2, 1, 1, [1, 1]);
         Assert.Throws<ArgumentOutOfRangeException>(() => live.Rebuilt(1));
         Assert.Throws<ArgumentOutOfRangeException>(() => live.StorageHashes(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => live.Pieces(0, new int[3], new byte[2]));
@@ -618,10 +648,11 @@ public sealed class MosaicTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
+    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_systems_map_is_made_at_setup_under_the_search_asked_and_freed_with_its_sim(Search search)
     {
-        var freed = search == Search.Mosaic ? LoumStatus.BadMosaic : LoumStatus.BadGrid;
+        var freed = search == Search.Jpsw ? LoumStatus.BadGrid : LoumStatus.BadMosaic;
         var sim = new Sim(1, TestSims.Minimal, SimStart.Empty, 1, Sim.DefaultRowsPerWorker, pathWorkers: 2);
         Mapped? mapped = null;
         sim.Add(setup => mapped = new Mapped(setup, search));

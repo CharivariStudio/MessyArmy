@@ -201,15 +201,21 @@ public class AllocationTests
         Assert.Equal(0, disagreed); // the waypoint is the route's second tile, or neither is there
     }
 
-    [Fact]
-    public void A_search_of_a_mosaic_allocates_nothing()
+    [Theory]
+    [InlineData(Loum.Core.Search.Mosaic)]
+    [InlineData(Loum.Core.Search.Mosaic2)]
+    public void A_search_of_a_mosaic_allocates_nothing(Loum.Core.Search search)
     {
         // Decisions 427 and 429: what a walker asks each time it reaches a waypoint, the whole route into a span
         // the caller holds, and what it reaches, on terrain changing tile by tile, where a piece has the most
         // portals; with and without a route. Each search's state was reserved when the mosaic was made, sized to a
         // storage tile and the portals (CppRules A1): the search, each leg and what it remembers write only that.
+        // The Mosaic library's alike (#228), its states the wrapper's pool, each with room for a route's points.
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
-        using var mosaic = new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
+        using Loum.Core.Map mosaic =
+            search == Loum.Core.Search.Mosaic2
+                ? new Loum.Core.Mosaic2(map.Width, map.Height, 1, map.Costs)
+                : new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
         // And a pair that surely has no route: to a tile nothing crosses.
         (int, int)[] pairs = [.. map.Pairs, (map.Pairs[0].From, Array.IndexOf(map.Costs, (byte)0))];
         var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
@@ -244,7 +250,9 @@ public class AllocationTests
 
     [Theory]
     [InlineData(0, Loum.Core.Search.Mosaic)]
+    [InlineData(0, Loum.Core.Search.Mosaic2)]
     [InlineData(3, Loum.Core.Search.Mosaic)]
+    [InlineData(3, Loum.Core.Search.Mosaic2)]
     [InlineData(0, Loum.Core.Search.Jpsw)]
     [InlineData(3, Loum.Core.Search.Jpsw)]
     public void Ticks_after_an_edit_allocate_nothing_and_no_check_of_the_edit_runs_unless_the_sim_asked(
@@ -258,10 +266,12 @@ public class AllocationTests
         // native count would show, a mosaic made anew allocating its tables: the Dev check is off unless the sim
         // turns it on, which a release build has no way to (PathSearchesTests has it on).
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
-        using Loum.Core.Map routes =
-            search == Loum.Core.Search.Mosaic
-                ? new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1)
-                : new Loum.Core.GridMap(map.Width, map.Height, 1, map.Costs, workers + 1);
+        using Loum.Core.Map routes = search switch
+        {
+            Loum.Core.Search.Mosaic => new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1),
+            Loum.Core.Search.Mosaic2 => new Loum.Core.Mosaic2(map.Width, map.Height, 1, map.Costs, workers + 1),
+            _ => new Loum.Core.GridMap(map.Width, map.Height, 1, map.Costs, workers + 1),
+        };
         using var searches = new Loum.Core.PathSearches(workers);
         var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
         var tick = 0L;

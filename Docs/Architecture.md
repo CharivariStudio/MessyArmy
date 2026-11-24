@@ -7915,6 +7915,15 @@ back into C# everywhere.
   into the Mosaic's, `Mosaic2Tests` became `MosaicMovementsTests` and its ABI tests `MosaicRawTests`; CI's doubled
   runs and its `map tables` diff go. Every checksum file of CI's runs is the one #229's merge wrote, tick for tick,
   and a save's `map tables` the same.
+- **The Mosaic library's zones keep Loum's profiling rule** (decided 2026-11-24, decision 481; #233). In the Profile
+  build `MOSAIC_ZONE(name)` (`src/kernels/mosaic_zone.hpp`) declares Loum's own zone, a small RAII type of
+  `profile.hpp`, not a bare `ZoneScopedN`: it opens a Tracy zone only while Loum's profiler runs, through the same guard
+  as Loum's own zones (`profile.cpp`'s `Inside`), and `loum_profile_stop` waits for it as for them (a second at most,
+  then Tracy left unfreed, #30). Tracy is built with `TRACY_MANUAL_LIFETIME`, so the profiler exists only between Loum's
+  start and stop (decision 369, #30): a bare zone in a Mosaic call before the start dereferences no profiler, and one
+  open at the stop reads freed data. Option A, Tracy's own "active" flag on a bare zone, fixed the first and not the
+  second; starting Tracy as the library loads goes against decision 369. The library keeps its rule that whatever the
+  includer defines only times: the fix is Loum's.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

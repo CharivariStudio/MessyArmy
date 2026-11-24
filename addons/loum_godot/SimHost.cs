@@ -2,6 +2,7 @@ using System.Globalization;
 using Godot;
 using Loum.Interop;
 using Loum.Presentation;
+using Loum.Presentation.Console;
 
 namespace Loum.GodotKit;
 
@@ -11,7 +12,8 @@ namespace Loum.GodotKit;
 /// frame's steps, its change lists emptied after a frame with none. The presenter's nodes read <see cref="Session"/>'s
 /// snapshot and <see cref="Alpha"/> in their own
 /// <c>_Process</c>, which runs after this one (<see cref="Node.ProcessPriority"/>). A game makes its session in
-/// <see cref="Start"/>.
+/// <see cref="Start"/>, and there its <see cref="Commands"/>, the sim's commands in the console (#227), which the host
+/// adds, answers after each step and abandons when the game ends. Its own commands: <c>pause</c> and <c>step</c>.
 /// </summary>
 public abstract partial class SimHost : Node
 {
@@ -38,6 +40,16 @@ public abstract partial class SimHost : Node
 
     private SimSession? _session;
 
+    /// <summary>The game's console, where the host's commands and the sim's go.</summary>
+    [Inject]
+    internal IConsole Console { get; set; } = null!; // !: filled by the composition, in the constructor
+
+    /// <summary>
+    /// The sim's commands in the console, made by the game in <see cref="Start"/> with its catalogue,
+    /// <c>new SimCommands(LoumCommands.Catalogue, session, Console)</c>; none when the game shows them nowhere.
+    /// </summary>
+    protected SimCommands? Commands { get; set; }
+
     /// <summary>Whether the session runs: false before <see cref="_Ready"/>, and after a start or a tick that failed.</summary>
     public bool Running => _session is not null;
 
@@ -60,6 +72,9 @@ public abstract partial class SimHost : Node
         {
             _session = Start(seed); // first, so a failure after it frees it
             _clock = new TickClock(_session.TickLength);
+            Console.Add(this);
+            if (Commands is not null)
+                Console.Add(Commands);
         }
         catch (Exception error) // whatever failed, the game stops saying so, rather than running on without a sim
         {
@@ -77,7 +92,7 @@ public abstract partial class SimHost : Node
         var ticks = Paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta));
         try
         {
-            _session.Step(ticks);
+            StepAndAnswer(ticks);
         }
         catch (Exception error) // a faulted sim refuses every step after: the game stops saying so
         {
@@ -85,10 +100,18 @@ public abstract partial class SimHost : Node
         }
     }
 
+    // The ticks, then the console's answers to its commands whose tick has run.
+    private void StepAndAnswer(int ticks)
+    {
+        Session.Step(ticks);
+        Commands?.Answer();
+    }
+
     // Says what failed and quits with 1: Godot would log it and run on, the sim gone or faulted.
     private void Fail(string what, Exception error)
     {
         GD.PushError($"The sim {what}: {error}");
+        LeaveConsole($"the sim {what}");
         var session = _session;
         _session = null;
         GetTree().Quit(1); // first: freeing a faulted sim may refuse too
@@ -103,13 +126,58 @@ public abstract partial class SimHost : Node
     }
 
     /// <summary>Runs <paramref name="ticks"/> ticks at once, outside the clock, and builds the snapshot: for a headless check.</summary>
-    public void StepNow(int ticks) => Session.Step(ticks);
+    public void StepNow(int ticks) => StepAndAnswer(ticks);
 
     /// <inheritdoc/>
     public override void _ExitTree()
     {
+        LeaveConsole("the game ended");
         _session?.Dispose();
         _session = null;
+    }
+
+    /// <summary>Stops the sim, no tick running until <c>pause off</c>; the game draws on.</summary>
+    /// <param name="on">True to pause, false to run again.</param>
+    [ConsoleCommand("pause")]
+    public string Pause(bool on = true)
+    {
+        Paused = on;
+        return on ? "paused" : "running";
+    }
+
+    /// <summary>Runs ticks at once while paused, then says the tick it's at.</summary>
+    /// <param name="ticks">How many, 1 unless said.</param>
+    [ConsoleCommand("step")]
+    public ConsoleResult StepCommand(int ticks = 1)
+    {
+        if (!Paused)
+            return ConsoleResult.Failed("the sim is running: pause first");
+        if (ticks < 1)
+            return ConsoleResult.Failed("step runs 1 tick at least");
+        try
+        {
+            StepNow(ticks);
+        }
+        catch (Exception error) // a faulted sim stops the game, as a tick of the clock's would
+        {
+            Fail("stopped", error);
+            return ConsoleResult.Failed("the sim stopped: see the error");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"tick {Session.Tick}");
+    }
+
+    // The host's commands and the sim's out of the console, those still waiting failed: no tick will answer them.
+    private void LeaveConsole(string why)
+    {
+        if (Commands is not null)
+        {
+            Commands.Abandon(why);
+            Console.Remove(Commands);
+            Commands = null;
+        }
+
+        Console.Remove(this);
     }
 
     // `-- --seed 7` on Godot's command line.

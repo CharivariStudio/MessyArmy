@@ -1,5 +1,6 @@
 using Godot;
 using Loum.GodotKit;
+using Loum.GodotKit.Console;
 
 namespace Messy.Presenter;
 
@@ -46,6 +47,8 @@ public sealed partial class CameraRig : Camera2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        if (ConsoleView.Typing(this))
+            return; // the arrow keys move the caret in the console's line, not the map
         var direction = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
         if (direction != Vector2.Zero)
             PanTo(Position + (direction * PanSpeed * (float)delta / Zoom.X));

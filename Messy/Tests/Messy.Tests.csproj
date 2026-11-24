@@ -34,6 +34,8 @@
   <!-- How the Godot presenter draws a unit between ticks (#171), compiled here without Godot. -->
   <ItemGroup>
     <Compile Include="../Presenter/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
+    <!-- A Position typed in the console (#227). -->
+    <Compile Include="../Presenter/PositionParser.cs" Link="Presenter/PositionParser.cs" />
   </ItemGroup>
 
   <ItemGroup>

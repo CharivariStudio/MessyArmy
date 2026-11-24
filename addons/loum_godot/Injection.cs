@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Godot;
 using Loum.Presentation;
+using Loum.Presentation.Console;
 using Loum.Presentation.Scenes;
 using Pure.DI;
 
@@ -23,5 +24,9 @@ internal static partial class Injection
             // The scenes: every game gets them.
             .Bind<ISceneService>()
             .As(Lifetime.Singleton)
-            .To<SceneService>();
+            .To<SceneService>()
+            // The in-game console (#227): one for the game, its view and every node with commands sharing it.
+            .Bind<IConsole>()
+            .As(Lifetime.Singleton)
+            .To<CommandConsole>();
 }

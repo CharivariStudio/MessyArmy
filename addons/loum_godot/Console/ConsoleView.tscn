@@ -1,0 +1,63 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://addons/loum_godot/Console/ConsoleView.cs" id="1_view"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
+bg_color = Color(0.06, 0.07, 0.09, 0.92)
+
+[node name="Console" type="CanvasLayer"]
+layer = 15
+
+[node name="ConsoleView" type="Control" parent="." node_paths=PackedStringArray("_log", "_input", "_hint", "_completions")]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_view")
+_log = NodePath("Panel/Rows/Log")
+_input = NodePath("Panel/Rows/Input")
+_hint = NodePath("Panel/Rows/Hint")
+_completions = NodePath("Panel/Rows/Completions")
+
+[node name="Panel" type="PanelContainer" parent="ConsoleView"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+anchor_bottom = 0.45
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Rows" type="VBoxContainer" parent="ConsoleView/Panel"]
+layout_mode = 2
+
+[node name="Log" type="RichTextLabel" parent="ConsoleView/Panel/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+focus_mode = 0
+bbcode_enabled = true
+scroll_following = true
+selection_enabled = true
+
+[node name="Completions" type="ItemList" parent="ConsoleView/Panel/Rows"]
+visible = false
+layout_mode = 2
+focus_mode = 0
+auto_height = true
+max_columns = 0
+same_column_width = true
+
+[node name="Hint" type="Label" parent="ConsoleView/Panel/Rows"]
+modulate = Color(1, 1, 1, 0.6)
+layout_mode = 2
+
+[node name="Input" type="LineEdit" parent="ConsoleView/Panel/Rows"]
+layout_mode = 2
+placeholder_text = "Type a command: help lists them, Tab completes"
+keep_editing_on_text_submit = true

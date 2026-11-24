@@ -1,4 +1,5 @@
 using Godot;
+using Loum.GodotKit;
 using Loum.Presentation;
 using Loum.Presentation.Scenes;
 using Messy.Presenter.Audio;
@@ -6,8 +7,10 @@ using Messy.Presenter.Audio;
 namespace Messy.Presenter;
 
 /// <summary>
-/// The game's start: prepares what the first scene needs, its scene and the sounds loading together, then shows it.
-/// Its services come from the composition (decision 477); it stays, the scenes change under the scene manager.
+/// The game's start: prepares what the first scene needs, its scene and the sounds loading together, then makes the
+/// one Replace of the game (#227), to the bare <see cref="MessyScenes.Root"/>, and adds the console and the main menu
+/// over it; every scene after is added and unloaded, so the console lives through them all. Its services come from the
+/// composition (decision 477); it stays, the scenes change under the scene manager.
 /// </summary>
 public sealed partial class Bootstrap : Node
 {
@@ -45,14 +48,22 @@ public sealed partial class Bootstrap : Node
             await SoundPlayer.Preload(sounds);
             foreach (var key in SoundPlayer.Missing(Sounds.All))
                 GD.PushWarning($"[Audio] no sound for {key.Name}: its key is in Sounds.g.cs, not in the banks");
-            if (await SceneService.Replace(mainMenu, shown))
+            if (!await SceneService.Replace(MessyScenes.Root))
             {
-                _loadingScreen.QueueFree();
+                GD.PrintErr("Failed to load the root scene");
+                return;
             }
-            else
+
+            // The console lives as long as the game: nothing but Replace removes it, and there's no other Replace.
+            if (!(await SceneService.Add(KitScenes.Console)).Added)
+                GD.PrintErr("Failed to load the console");
+            if (!(await SceneService.Add(mainMenu, SceneLayer.Overlay, shown)).Added)
             {
                 GD.PrintErr("Failed to load main menu");
+                return;
             }
+
+            _loadingScreen.QueueFree();
         }
         catch (Exception exception)
         {

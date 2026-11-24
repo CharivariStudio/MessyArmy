@@ -6,8 +6,9 @@ using Messy.Presenter.Audio;
 namespace Messy.Presenter;
 
 /// <summary>
-/// The main menu: Play shows the game, Quit closes it. The game preloads in the background as soon as the menu is
-/// shown, so Play finds it ready (Replace takes the preload over, finished or not).
+/// The main menu, an overlay over the root scene: Play adds the game to the world and unloads the menu (#227), Quit
+/// closes it. The game preloads in the background as soon as the menu is shown, so Play finds it ready (Add takes the
+/// preload over, finished or not).
 /// </summary>
 public sealed partial class MainMenu : Control
 {
@@ -38,8 +39,16 @@ public sealed partial class MainMenu : Control
         _play.Disabled = true; // one Play at a time
         try
         {
-            if (await SceneService.Replace(MessyScenes.Game))
+            // The game first, then the menu gone: never a frame with neither. The game stays as long as the root: its
+            // handle is kept by no one, Unload(MessyScenes.Game) ends it.
+            var game = await SceneService.Add(MessyScenes.Game, SceneLayer.World);
+            if (game.Added)
+            {
+                // Play isn't offered again: a second game would be a second sim beside the first.
+                if (!await SceneService.Unload(MessyScenes.MainMenu))
+                    GD.PrintErr("[Scenes] the game is shown, but the menu stayed over it");
                 return;
+            }
         }
         catch (Exception exception) // an async void's exception reaches nothing: said here, Play offered again
         {

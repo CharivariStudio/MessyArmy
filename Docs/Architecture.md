@@ -9424,7 +9424,12 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   starts the game's scene, `Main.tscn`, itself. Set aside: a loader returning `PackedScene` as the contract (ties every
   caller to Godot); a mode flag for additive scenes (two operations with different results); `[Export] PackedScene` for
   a scene to show later (loads it with the scene holding it, synchronously). `World` isn't depth-sorted with the main
-  scene: what must mix with its objects goes into its own sorted node.
+  scene: what must mix with its objects goes into its own sorted node. Built in #227 (the user's answer, 2026-11-24):
+  the game makes one `Replace`, the Bootstrap's, to a bare `Root.tscn` that stays for the whole game, and composes the
+  rest by adding and unloading scenes: the in-game console and the main menu added as overlays, Play adding the game
+  (`Main.tscn`) to the `World` then unloading the menu, so the console and its log live through every scene.
+  `Unload(SceneKey)` removes the added scenes of a key, in turn with `Replace` and `Add`, for a scene ended by another
+  than the one that added it; an added scene's handle says whether it was `Added` (false when it couldn't load).
 
 ### What analyzers can't enforce
 

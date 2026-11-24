@@ -1,6 +1,8 @@
 using Godot;
 using Loum.GodotKit;
+using Loum.GodotKit.Console;
 using Loum.Presentation;
+using Loum.Presentation.Scenes;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
@@ -91,6 +93,10 @@ public sealed partial class Smoke : Node
     /// <summary>The costs' debug view, which F2 shows.</summary>
     [Export]
     public NodePath Costs { get; set; } = new("../Costs");
+
+    /// <summary>The scenes, through which it adds the console as the Bootstrap does (#227).</summary>
+    [Inject]
+    internal ISceneService SceneService { get; set; } = null!; // !: filled by the composition, in the constructor
 
     /// <summary>The camera it zooms and pans before each click.</summary>
     [Export]
@@ -194,7 +200,8 @@ public sealed partial class Smoke : Node
                 && Bodied(host)
                 && await TurnedRound(host, units, projection)
                 && await Curved(host, units)
-                && await Sealed(host, units, mapView, camera, walk);
+                && await Sealed(host, units, mapView, camera, walk)
+                && await Consoled();
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
         return false;
@@ -1608,6 +1615,132 @@ public sealed partial class Smoke : Node
             File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
     }
 #endif
+
+    // The console (#227): added as the Bootstrap adds it, opened by its key, a command typed by keys (Tab completing
+    // it, Enter running it, Up bringing it back), then sim commands that run and that the sim refuses, Position read
+    // for one, each answered under its line once a step has run their tick; closed by Esc, then unloaded by its key.
+    private async Task<bool> Consoled()
+    {
+        var added = await SceneService.Add(KitScenes.Console);
+        if (!added.Added || GetTree().Root.FindChild(nameof(ConsoleView), true, false) is not ConsoleView view)
+        {
+            GD.PrintErr("smoke: the console didn't load");
+            return false;
+        }
+
+        Input.ParseInputEvent(new InputEventAction { Action = ConsoleView.ToggleAction, Pressed = true });
+        await Drawn();
+        if (!view.IsOpen || !ConsoleView.Typing(view))
+        {
+            GD.PrintErr("smoke: the console's key didn't open it, its line taking the keyboard");
+            return false;
+        }
+
+#if LOUM_NAMES
+        // A key the line doesn't take stops at the console: F1 doesn't reach the routes' view.
+        var routes = GetNode<RoutesView>(Routes);
+        var all = routes.All;
+        Typed(Key.F1);
+        await Drawn();
+        if (routes.All != all)
+        {
+            GD.PrintErr("smoke: F1 reached the game while the console was open");
+            return false;
+        }
+#endif
+
+        view.Line.Text = "pau";
+        view.Line.CaretColumn = 3;
+        Typed(Key.Tab);
+        if (view.Line.Text != "pause ")
+        {
+            GD.PrintErr($"smoke: Tab completed 'pau' to '{view.Line.Text}'");
+            return false;
+        }
+
+        Typed(Key.Enter);
+        await Drawn();
+        Typed(Key.Up);
+        if (view.Line.Text != "pause ")
+        {
+            GD.PrintErr($"smoke: Up brought back '{view.Line.Text}', not the line run");
+            return false;
+        }
+
+        view.Line.Clear();
+        view.Run("set_terrain 0 0 1 1 grass");
+        view.Run("set_terrain -5 0 1 1 rock");
+        view.Run("move_unit 999999 3,4.5");
+        view.Run("step");
+        await Drawn();
+        if (
+            !Answered(view, "pause ", "paused")
+            || !Answered(view, "set_terrain 0 0 1 1 grass", "ran")
+            || !Answered(view, "set_terrain -5 0 1 1 rock", "rejected: OffMap")
+            || !Answered(view, "move_unit 999999 3,4.5", "rejected: NoSuchUnit")
+            || !Answered(view, "step", "tick ", startsWith: true)
+        )
+        {
+            return false;
+        }
+
+        Typed(Key.Escape);
+        await Drawn();
+        if (view.IsOpen || ConsoleView.Typing(view))
+        {
+            GD.PrintErr("smoke: Esc didn't close the console, nor give the keyboard back");
+            return false;
+        }
+
+        if (
+            !await SceneService.Unload(KitScenes.Console)
+            || GetTree().Root.FindChild(nameof(ConsoleView), true, false) is not null
+        )
+        {
+            GD.PrintErr("smoke: unloading the console left it there");
+            return false;
+        }
+
+        GD.Print("smoke: the console completed, ran and brought back pause, ran a set_terrain and said two rejections");
+        return true;
+    }
+
+    // A key pressed and released, as the keyboard sends it to the window: the console's line has the keyboard.
+    private void Typed(Key key)
+    {
+        foreach (var pressed in (ReadOnlySpan<bool>)[true, false])
+            GetViewport().PushInput(new InputEventKey { Keycode = key, Pressed = pressed });
+    }
+
+    // Whether the line typed has its answer under it, the log's next line but Godot's own, mirrored there from any
+    // thread, as expected (or starting so); said if not.
+    private static bool Answered(ConsoleView view, string line, string expected, bool startsWith = false)
+    {
+        var entries = new List<Loum.Presentation.Console.ConsoleEntry>();
+        view.Console.Log.CopyTo(entries);
+        for (var i = 0; i + 1 < entries.Count; i++)
+        {
+            if (entries[i].Kind != Loum.Presentation.Console.ConsoleEntryKind.Input || entries[i].Text != line)
+                continue;
+            var next = i + 1;
+            while (
+                next + 1 < entries.Count
+                && entries[next].Text.StartsWith(ConsoleView.GodotLine, StringComparison.Ordinal)
+            )
+            {
+                next++;
+            }
+
+            var answer = entries[next].Text;
+            if (startsWith ? answer.StartsWith(expected, StringComparison.Ordinal) : answer == expected)
+                return true;
+            GD.PrintErr($"smoke: the console answered '{line}' with '{answer}', not '{expected}'");
+            return false;
+        }
+
+        GD.PrintErr($"smoke: the console's log has no line '{line}' answered:\n{view.LogText}");
+        return false;
+    }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,
     // headless too; the second says that's done. The host is paused, so no tick runs meanwhile.

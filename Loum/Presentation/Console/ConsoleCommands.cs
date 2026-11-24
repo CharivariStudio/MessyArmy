@@ -184,13 +184,20 @@ public readonly struct ConsoleArguments
         _context = context;
     }
 
+    /// <summary>The line typed, its command's name first; empty for arguments the console never made.</summary>
+    internal string Line => _line ?? "";
+
     /// <summary>How many arguments were typed.</summary>
     public int Count => _tokens.Count - 1;
 
     /// <summary>The argument at <paramref name="index"/>, for generated code.</summary>
     /// <exception cref="InvalidOperationException">The arguments are gone, or the type isn't the parameter's.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public T Get<T>(int index)
+    public T Get<T>(int index) => Read<T>(index);
+
+    /// <summary>The argument at <paramref name="index"/>: what <see cref="Get{T}(int)"/>, the door, reads with.</summary>
+    /// <exception cref="InvalidOperationException">The arguments are gone, or the type isn't the parameter's.</exception>
+    internal T Read<T>(int index)
     {
         if (_command is null)
             throw new InvalidOperationException("These arguments are the console's to make: it passes them to Run");

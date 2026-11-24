@@ -260,6 +260,39 @@ public sealed partial class ConsoleTests
     }
 
     [Fact]
+    public async Task A_dev_builds_failure_names_the_exception_and_its_methods_but_no_file()
+    {
+        await _console.Submit("camera.broken");
+
+#if LOUM_NAMES
+        Assert.StartsWith("InvalidOperationException: the camera is broken\n", LastText, StringComparison.Ordinal);
+        Assert.Contains("Broken", LastText, StringComparison.Ordinal);
+        Assert.DoesNotContain(".cs:line", LastText, StringComparison.Ordinal);
+#else
+        Assert.Equal("the camera is broken", LastText);
+#endif
+    }
+
+    [Fact]
+    public async Task A_dev_builds_failure_says_each_inner_exception_of_the_chain()
+    {
+        _console.Add(new Waits());
+
+        await _console.Submit("nested");
+
+#if LOUM_NAMES
+        Assert.Contains(
+            "TypeInitializationException: The type initializer for 'Broken' threw an exception.",
+            LastText,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("\n---> InvalidOperationException: the inner cause\n", LastText, StringComparison.Ordinal);
+#else
+        Assert.StartsWith("The type initializer for 'Broken' threw", LastText, StringComparison.Ordinal);
+#endif
+    }
+
+    [Fact]
     public async Task A_removed_objects_commands_are_gone_and_removing_it_again_is_nothing()
     {
         _console.Remove(_camera);
@@ -769,6 +802,10 @@ public sealed partial class ConsoleTests
             return "waited";
         }
 
+        [ConsoleCommand("nested")]
+        public static void Nested() =>
+            throw new TypeInitializationException("Broken", new InvalidOperationException("the inner cause"));
+
         [ConsoleCommand("turn")]
         public static string Turn(Facing facing) => facing.ToString();
 
@@ -787,11 +824,17 @@ public sealed partial class ConsoleTests
         public static string Half(double value) => (value / 2).ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>A command named as the console's own.</summary>
-    internal sealed partial class Helpful
+    /// <summary>
+    /// Commands written by hand, one named as the console's own: the generator refuses that name (LOUM1512), so only
+    /// an object it didn't write reaches the console's own check.
+    /// </summary>
+    internal sealed class Helpful : IConsoleCommands
     {
-        [ConsoleCommand("help")]
-        public static void Help() { }
+        private static readonly ConsoleCommandInfo[] Infos = [new("help", "", [])];
+
+        public ReadOnlySpan<ConsoleCommandInfo> Commands => Infos;
+
+        public ValueTask<ConsoleResult> Run(int command, ConsoleArguments arguments) => new(ConsoleResult.Done());
     }
 
     /// <summary>A new command, then one the camera holds.</summary>

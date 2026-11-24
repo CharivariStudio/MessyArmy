@@ -107,6 +107,18 @@ public sealed class WatchSetup
     public bool EffectHasAmount(EffectRef effect) => _content.EffectHasAmount(effect);
 
     /// <summary>
+    /// Whether the sim has events of kind <typeparamref name="T"/> to read (#226): a <see cref="CommandRejected"/> only
+    /// once a system has asked for <see cref="SystemSetup.Rejections"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    internal bool Publishes<T>()
+        where T : unmanaged
+    {
+        Open();
+        return _events.Has<T>();
+    }
+
+    /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/>, seeing what's published from now on, each event
     /// once. It's no system's, so no save holds where it is.
     /// </summary>

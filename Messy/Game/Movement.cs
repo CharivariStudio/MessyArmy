@@ -153,6 +153,7 @@ public record struct Mobile
 /// </summary>
 /// <param name="Unit">The unit, by its stable id.</param>
 /// <param name="To">The point, in milli-tiles.</param>
+[Refusals(typeof(MoveRefusal))]
 public readonly record struct MoveUnit(SimId Unit, Position To);
 
 /// <summary>Why a <see cref="MoveUnit"/> was rejected: a <see cref="CommandRejected.Reason"/>, as an int.</summary>
@@ -205,6 +206,7 @@ public enum MoveRefusal
 /// <param name="Width">How many columns, 1 at least.</param>
 /// <param name="Height">How many rows, 1 at least.</param>
 /// <param name="Terrain">The terrain, an entry of the data's <c>terrains:</c>: <c>data.Id(Terrains.Rock).AsRef</c>.</param>
+[Refusals(typeof(TerrainRefusal))]
 public readonly record struct SetTerrain(int X, int Y, int Width, int Height, Ref<TerrainEntry> Terrain)
 {
     /// <summary>The command for a terrain named by its handle (decision 117), <c>SetTerrain.Of(data, Terrains.Rock, 10, 12, 1, 20)</c>.</summary>

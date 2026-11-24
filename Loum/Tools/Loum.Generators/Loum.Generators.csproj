@@ -16,6 +16,11 @@
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
+  <!-- The console's own commands' names, refused as a command's: Loum's own file (#226). -->
+  <ItemGroup>
+    <Compile Include="../../Presentation/Console/ConsoleOwnNames.cs" Link="ConsoleOwnNames.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />

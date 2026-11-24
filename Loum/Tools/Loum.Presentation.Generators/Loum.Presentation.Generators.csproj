@@ -17,10 +17,13 @@
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
-  <!-- Shared with Loum.Generators: what netstandard2.0 lacks, and the array incremental steps compare by value. -->
+  <!-- Shared with Loum.Generators: what netstandard2.0 lacks, the array incremental steps compare by value, and the
+       doc comments read as a console's help. -->
   <ItemGroup>
     <Compile Include="../Loum.Generators/Polyfills.cs" Link="Polyfills.cs" />
     <Compile Include="../Loum.Generators/EquatableArray.cs" Link="EquatableArray.cs" />
+    <Compile Include="../Loum.Generators/DocComments.cs" Link="DocComments.cs" />
+    <Compile Include="../../Presentation/Console/ConsoleOwnNames.cs" Link="ConsoleOwnNames.cs" />
   </ItemGroup>
 
   <ItemGroup>

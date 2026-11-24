@@ -3,11 +3,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Xml;
-using System.Xml.Linq;
 using Loum.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -231,6 +228,8 @@ internal static class CommandClasses
         var name = mark.ConstructorArguments.Length == 1 ? mark.ConstructorArguments[0].Value as string ?? "" : "";
         if (!Name.IsMatch(name))
             problems.Add(new Problem(Diagnostics.BadName, place, name));
+        else if (Loum.Presentation.Console.ConsoleOwnNames.Contains(name))
+            problems.Add(new Problem(Diagnostics.ConsolesOwn, place, shown, name));
         else if (!names.Add(name))
             problems.Add(new Problem(Diagnostics.Duplicate, place, type.Name, name));
         var devOnly = mark.NamedArguments.Any(argument => argument.Key == "DevOnly" && argument.Value.Value is true);
@@ -242,7 +241,7 @@ internal static class CommandClasses
         else if (returns && !Readable(method.ReturnType))
             problems.Add(new Problem(Diagnostics.BadReturn, place, shown, method.ReturnType.ToDisplayString()));
 
-        var (summary, parameterSummaries) = Documentation(method);
+        var (summary, parameterSummaries) = DocComments.Of(method);
         var parameters = new List<CommandParameter>();
         foreach (var parameter in method.Parameters)
         {
@@ -368,82 +367,6 @@ internal static class CommandClasses
         : double.IsPositiveInfinity(value) ? $"{type}.PositiveInfinity"
         : double.IsNegativeInfinity(value) ? $"{type}.NegativeInfinity"
         : literal;
-
-    // The method's summary and each parameter's, as plain text on one line; empty where there's none.
-    private static (string Summary, Dictionary<string, string> Parameters) Documentation(IMethodSymbol method)
-    {
-        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
-        var xml = method.GetDocumentationCommentXml(expandIncludes: false);
-        if (string.IsNullOrWhiteSpace(xml))
-            return ("", parameters);
-        XElement root;
-        try
-        {
-            root = XElement.Parse(xml);
-        }
-        catch (XmlException)
-        {
-            return ("", parameters); // a broken comment has its own warning; the command just has no help
-        }
-
-        foreach (var parameter in root.Elements("param"))
-        {
-            if (parameter.Attribute("name")?.Value is { } name)
-                parameters[name] = Text(parameter);
-        }
-
-        return (root.Element("summary") is { } summary ? Text(summary) : "", parameters);
-    }
-
-    // An element's text, its references by name, its spaces folded.
-    private static string Text(XElement element)
-    {
-        var text = new StringBuilder();
-        Append(element, text);
-        return Regex.Replace(text.ToString(), "\\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
-    }
-
-    private static void Append(XElement element, StringBuilder text)
-    {
-        foreach (var node in element.Nodes())
-        {
-            switch (node)
-            {
-                case XText plain:
-                    text.Append(plain.Value);
-                    break;
-                case XElement { Name.LocalName: "see" or "seealso" } reference:
-                    if (reference.Nodes().Any())
-                        Append(reference, text);
-                    else
-                        text.Append(Referenced(reference));
-                    break;
-                case XElement { Name.LocalName: "paramref" or "typeparamref" } reference:
-                    text.Append(reference.Attribute("name")?.Value);
-                    break;
-                case XElement inner:
-                    Append(inner, text);
-                    break;
-            }
-        }
-    }
-
-    // What a <see/> names: a keyword, or its member's last name (T:Game.Door is Door, M:Game.Door.Open(System.Int32) Open).
-    private static string Referenced(XElement reference)
-    {
-        if (reference.Attribute("langword")?.Value is { } keyword)
-            return keyword;
-        var cref = reference.Attribute("cref")?.Value ?? "";
-        var colon = cref.IndexOf(':');
-        if (colon >= 0)
-            cref = cref.Substring(colon + 1);
-        var call = cref.IndexOf('(');
-        if (call >= 0)
-            cref = cref.Substring(0, call);
-        var name = cref.Substring(cref.LastIndexOf('.') + 1);
-        var arity = name.IndexOf('`');
-        return arity >= 0 ? name.Substring(0, arity) : name;
-    }
 
     /// <summary>Whether every declaration of the type says partial.</summary>
     private static bool IsPartial(INamedTypeSymbol type) =>

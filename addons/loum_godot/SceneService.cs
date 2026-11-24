@@ -36,9 +36,14 @@ internal sealed class SceneService : ISceneService
     // The last Replace or Add asked: the next one starts once it's done.
     private Task _last = Task.CompletedTask;
 
-    /// <summary>Its nodes, added to the tree on the next frame (the tree may be busy making a node).</summary>
+    /// <summary>
+    /// Its nodes, added to the tree on the next frame (the tree may be busy making a node); the game's scripts loaded
+    /// first, on the main thread (<see cref="ScriptWarmup"/>).
+    /// </summary>
     public SceneService()
     {
+        // Before any load on Godot's loader threads: they then only read GodotSharp's cache of native bases (#240).
+        ScriptWarmup.Run(typeof(SceneService).Assembly);
         _scenes.AddChild(_main);
         _scenes.AddChild(_world);
         _scenes.AddChild(_overlay);

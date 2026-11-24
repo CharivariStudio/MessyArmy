@@ -486,11 +486,11 @@ auto hand_on(std::span<const library::Point> points, std::int32_t count, const A
 extern "C" {
 
 auto loum_mosaic_new(std::int32_t width, std::int32_t height, std::int32_t movements, const std::uint8_t* costs,
-                      std::int64_t length, std::int32_t kinds, const std::int32_t* kind_movements,
-                      const std::int32_t* radii, std::int32_t sub_tiles, const std::uint64_t* masks,
-                      std::int64_t masks_length, std::int32_t object_kinds, const std::int32_t* shapes,
-                      std::int64_t shapes_length, const std::int32_t* objects, std::int64_t objects_length,
-                      std::int32_t searches, loum_mosaic* out) -> loum_status {
+                     std::int64_t length, std::int32_t kinds, const std::int32_t* kind_movements,
+                     const std::int32_t* radii, std::int32_t sub_tiles, const std::uint64_t* masks,
+                     std::int64_t masks_length, std::int32_t object_kinds, const std::int32_t* shapes,
+                     std::int64_t shapes_length, const std::int32_t* objects, std::int64_t objects_length,
+                     std::int32_t searches, loum_mosaic* out) -> loum_status {
     namespace wrapper = loum::mosaic;
     namespace library = ::mosaic;
     return loum::boundary([&]() -> loum::Status {
@@ -553,9 +553,9 @@ auto loum_mosaic_free(loum_mosaic mosaic) -> loum_status {
     return loum::boundary([&]() -> loum::Status { return loum::mosaic::mosaics().remove(mosaic); });
 }
 
-auto loum_mosaic_edit(loum_mosaic mosaic, std::int32_t left, std::int32_t top, std::int32_t width,
-                       std::int32_t height, const std::uint8_t* costs, std::int64_t length, const std::uint64_t* masks,
-                       std::int64_t masks_length, const std::int32_t* objects, std::int64_t objects_length)
+auto loum_mosaic_edit(loum_mosaic mosaic, std::int32_t left, std::int32_t top, std::int32_t width, std::int32_t height,
+                      const std::uint8_t* costs, std::int64_t length, const std::uint64_t* masks,
+                      std::int64_t masks_length, const std::int32_t* objects, std::int64_t objects_length)
     -> loum_status {
     namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
@@ -581,7 +581,7 @@ auto loum_mosaic_edit(loum_mosaic mosaic, std::int32_t left, std::int32_t top, s
 }
 
 auto loum_mosaic_rebuilt(loum_mosaic mosaic, std::int32_t kind, std::int32_t* tiles, std::int64_t* tiles_ns,
-                          std::int64_t* whole_ns) -> loum_status {
+                         std::int64_t* whole_ns) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
@@ -603,8 +603,8 @@ auto loum_mosaic_rebuilt(loum_mosaic mosaic, std::int32_t kind, std::int32_t* ti
 }
 
 auto loum_mosaic_way_on(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                         std::int32_t goal_x, std::int32_t goal_y, std::int32_t* turns, std::int32_t capacity,
-                         std::int32_t* count) -> loum_status {
+                        std::int32_t goal_x, std::int32_t goal_y, std::int32_t* turns, std::int32_t capacity,
+                        std::int32_t* count) -> loum_status {
     namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
         const auto held = wrapper::mosaics().find(mosaic);
@@ -630,8 +630,8 @@ auto loum_mosaic_way_on(loum_mosaic mosaic, std::int32_t kind, std::int32_t from
 }
 
 auto loum_mosaic_route(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                        std::int32_t goal_x, std::int32_t goal_y, std::int32_t* points, std::int32_t capacity,
-                        std::int32_t* count, std::int64_t* cost) -> loum_status {
+                       std::int32_t goal_x, std::int32_t goal_y, std::int32_t* points, std::int32_t capacity,
+                       std::int32_t* count, std::int64_t* cost) -> loum_status {
     namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
         const auto held = wrapper::mosaics().find(mosaic);
@@ -659,8 +659,8 @@ auto loum_mosaic_route(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_
 }
 
 auto loum_mosaic_box(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                      std::int32_t goal_x, std::int32_t goal_y, std::int32_t* left, std::int32_t* top,
-                      std::int32_t* right, std::int32_t* bottom) -> loum_status {
+                     std::int32_t goal_x, std::int32_t goal_y, std::int32_t* left, std::int32_t* top,
+                     std::int32_t* right, std::int32_t* bottom) -> loum_status {
     namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
         const auto held = wrapper::mosaics().find(mosaic);
@@ -687,7 +687,7 @@ auto loum_mosaic_box(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x,
 }
 
 auto loum_mosaic_reaches(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                          std::int32_t goal_x, std::int32_t goal_y, std::int32_t* reaches) -> loum_status {
+                         std::int32_t goal_x, std::int32_t goal_y, std::int32_t* reaches) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
@@ -706,7 +706,7 @@ auto loum_mosaic_reaches(loum_mosaic mosaic, std::int32_t kind, std::int32_t fro
 }
 
 auto loum_mosaic_clear(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                        std::int32_t to_x, std::int32_t to_y, std::int32_t* clear) -> loum_status {
+                       std::int32_t to_x, std::int32_t to_y, std::int32_t* clear) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
@@ -737,7 +737,7 @@ auto loum_mosaic_tables_hash(loum_mosaic mosaic, std::int32_t kind, std::uint64_
 }
 
 auto loum_mosaic_storage_hashes(loum_mosaic mosaic, std::int32_t kind, std::uint64_t* hashes, std::int32_t capacity,
-                                 std::int32_t* count) -> loum_status {
+                                std::int32_t* count) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
@@ -819,7 +819,7 @@ auto loum_mosaic_objects(loum_mosaic mosaic, std::int32_t* objects, std::int32_t
 }
 
 auto loum_mosaic_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t* pieces, std::uint8_t* costs,
-                         std::int64_t length) -> loum_status {
+                        std::int64_t length) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
@@ -836,7 +836,7 @@ auto loum_mosaic_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t* pie
 }
 
 auto loum_mosaic_leaf_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t column, std::int32_t row,
-                              std::int32_t* pieces, std::uint8_t* costs, std::int32_t capacity, std::int32_t* count)
+                             std::int32_t* pieces, std::uint8_t* costs, std::int32_t capacity, std::int32_t* count)
     -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
@@ -849,14 +849,14 @@ auto loum_mosaic_leaf_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t
         const auto room = static_cast<std::size_t>(capacity);
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
             return loum::mosaic::status_of(routes.leaf_pieces(kind, column, row,
-                                                               std::span{pieces, pieces == nullptr ? 0 : room},
-                                                               std::span{costs, costs == nullptr ? 0 : room}, *count));
+                                                              std::span{pieces, pieces == nullptr ? 0 : room},
+                                                              std::span{costs, costs == nullptr ? 0 : room}, *count));
         });
     });
 }
 
 auto loum_mosaic_portals(loum_mosaic mosaic, std::int32_t kind, std::int64_t* leaves, std::int32_t capacity,
-                          std::int32_t* count) -> loum_status {
+                         std::int32_t* count) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
         const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }

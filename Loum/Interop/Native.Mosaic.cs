@@ -264,12 +264,7 @@ internal static partial class Native
         loum_mosaic_objects(mosaic, objects, objects.Length / 3, out count);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_mosaic_objects(
-        ulong mosaic,
-        Span<int> objects,
-        int capacity,
-        out int count
-    );
+    private static partial LoumStatus loum_mosaic_objects(ulong mosaic, Span<int> objects, int capacity, out int count);
 
     /// <summary>The pieces of one tile's leaves and their regions' costs: as many as both spans hold, and how many there are.</summary>
     internal static LoumStatus MosaicLeafPieces(

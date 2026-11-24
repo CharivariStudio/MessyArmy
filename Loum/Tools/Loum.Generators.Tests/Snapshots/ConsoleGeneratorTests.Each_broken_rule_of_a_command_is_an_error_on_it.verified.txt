@@ -105,7 +105,20 @@
       }
     },
     {
-      Location: File0.cs: (28,22)-(28,27),
+      Location: File0.cs: (28,16)-(28,24),
+      Message: Broken.ClearAll is named 'clear', one of the console's own commands (help, commands, clear): name it otherwise,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1512,
+        Title: A console command isn't named as one of the console's own,
+        MessageFormat: {0} is named '{1}', one of the console's own commands (help, commands, clear): name it otherwise,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (31,22)-(31,27),
       Message: Broken.Later returns async void, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
       Severity: Error,
       Descriptor: {

@@ -8,9 +8,11 @@ namespace Loum.Presentation;
 /// It owns the sim, which a presenter only passes to it, never uses: the presenter profile refuses
 /// <c>Loum.Core</c>'s members. One thread, the sim's.
 /// </summary>
-public sealed class SimSession : IDisposable
+public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly Sim _sim;
+    private readonly RejectionWatcher _rejections;
+    private object? _rejectionTaker; // the one SimCommands taking them, null for none
     private bool _disposed;
 
     /// <summary>
@@ -33,6 +35,9 @@ public sealed class SimSession : IDisposable
             var data = sim.Content.Data;
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
+            RejectionWatcher? rejections = null;
+            sim.Watch(setup => rejections = new RejectionWatcher(setup, player));
+            _rejections = rejections!; // !: Watch made it, or threw
             snapshot = new Snapshot(sim, Looks);
             snapshot.Build();
             Snapshot = snapshot;
@@ -80,6 +85,44 @@ public sealed class SimSession : IDisposable
         _sim.Step();
         Snapshot.Build();
     }
+
+    /// <summary>The ticks run so far: 0 before the first. A command sent now runs on the next.</summary>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public long Tick
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _sim.Tick;
+        }
+    }
+
+    /// <summary>
+    /// Moves the commands of <see cref="Player"/>'s the sim refused since the last call into <paramref name="into"/>,
+    /// as it refused them (#226): what a console answers its commands from, however many steps ran in between. The
+    /// last <see cref="KeptRejections"/> are kept meanwhile, the oldest dropped first.
+    /// </summary>
+    internal void TakeRejections(List<CommandRejected> into) => _rejections.Take(into);
+
+    /// <summary>
+    /// Makes <paramref name="taker"/> the one taking the rejections, a session's <c>SimCommands</c>: a second would take
+    /// what the first needs, and say "ran" of a refused command. Null lets another take them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Another takes them.</exception>
+    internal void TakeRejectionsAs(object? taker)
+    {
+        if (taker is not null && _rejectionTaker is not null && !ReferenceEquals(taker, _rejectionTaker))
+        {
+            throw new InvalidOperationException(
+                "This session's commands are in a console already: abandon those (SimCommands.Abandon) before making others"
+            );
+        }
+
+        _rejectionTaker = taker;
+    }
+
+    /// <summary>How many rejections are kept until taken: with no console taking them, no more than this.</summary>
+    internal const int KeptRejections = 1024;
 
     /// <summary>The player this presenter sends commands as: 0, the one player of a game on one machine.</summary>
     public int Player { get; }
@@ -231,6 +274,36 @@ public sealed class SimSession : IDisposable
     // The piece of the leaf a point in milli-tiles is on.
     private static int PieceAt(MapStructure structure, (int X, int Y) point) => structure.PieceAt(point.X, point.Y);
 #endif
+
+    // The player's rejections until taken, the last KeptRejections: a watcher, so it changes nothing of the sim
+    // (decision 406). A sim none of whose systems rejects has none to read.
+    private sealed class RejectionWatcher(WatchSetup setup, int player) : IWatcher
+    {
+        private readonly WatchReader<CommandRejected>? _reader = setup.Publishes<CommandRejected>()
+            ? setup.Events<CommandRejected>()
+            : null;
+        private readonly Queue<CommandRejected> _rejected = new(); // grown once, then reused: no allocation a tick
+
+        public void Take(List<CommandRejected> into)
+        {
+            while (_rejected.TryDequeue(out var rejected))
+                into.Add(rejected);
+        }
+
+        public void Watch(in Tick tick)
+        {
+            if (_reader is null)
+                return;
+            foreach (var rejected in _reader.Read())
+            {
+                if (rejected.Player != player)
+                    continue;
+                if (_rejected.Count == KeptRejections)
+                    _rejected.Dequeue();
+                _rejected.Enqueue(rejected);
+            }
+        }
+    }
 
     /// <summary>Frees the snapshot's queries, then the sim.</summary>
     public void Dispose()

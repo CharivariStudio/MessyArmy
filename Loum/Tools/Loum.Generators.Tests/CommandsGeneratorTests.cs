@@ -1,0 +1,192 @@
+using Loum.Generators.Commands;
+using Loum.Generators.Components;
+using Loum.Generators.Data;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Loum.Generators.Tests;
+
+/// <summary>
+/// The command catalogue (#226): what it writes for an assembly's handled commands, each kind of field, refusals,
+/// names, dev-only and hidden ones among them, each of its errors, and that what it writes compiles. The catalogue's
+/// use is tested in Loum.Tests (SimCommandsTests) and Messy.Tests. The snapshots are in
+/// Snapshots/CommandsGeneratorTests.*.verified.*.
+/// </summary>
+public class CommandsGeneratorTests
+{
+    private const string Commands = """
+        using Loum.Authoring;
+        using Loum.Core;
+        namespace Game.Rules;
+
+        public enum Way { Left, Right }
+
+        public enum MoveRefusal { OffMap = 1, Unreachable = 5 }
+
+        [SectionData("units")]
+        public partial struct UnitEntry { }
+
+        /// <summary>Sends a <see cref="SimId"/> <c>somewhere</c>.</summary>
+        /// <param name="Unit">The unit, by its id.</param>
+        /// <param name="WayToGo">Which <paramref name="Unit"/> way.</param>
+        [Refusals(typeof(MoveRefusal))]
+        public readonly record struct MoveUnit(SimId Unit, Way WayToGo, Ref<UnitEntry> Kind, long Far);
+
+        [DevOnly]
+        public readonly record struct GiveGold(int Amount);
+
+        [ConsoleName("camera.shake")]
+        public readonly record struct Shake;
+
+        [ConsoleHidden]
+        public readonly struct Secret { }
+
+        internal sealed class Handler : ICommandHandler<MoveUnit>, ICommandHandler<GiveGold>, ICommandHandler<Shake>, ICommandHandler<Secret>
+        {
+            public void Handle(in Tick tick, in Command<MoveUnit> command) { }
+            public void Handle(in Tick tick, in Command<GiveGold> command) { }
+            public void Handle(in Tick tick, in Command<Shake> command) { }
+            public void Handle(in Tick tick, in Command<Secret> command) { }
+        }
+
+        // A command its system handles through a generic base: it's in the catalogue.
+        public readonly record struct Wave(int Size);
+
+        internal abstract class HandlerBase<T> : ICommandHandler<T>
+            where T : unmanaged
+        {
+            public void Handle(in Tick tick, in Command<T> command) { }
+        }
+
+        internal sealed class Waving : HandlerBase<Wave>;
+
+        // A command only its own file can name: no catalogue can make it.
+        file readonly record struct Local(int X);
+
+        file sealed class LocalHandler : ICommandHandler<Local>
+        {
+            public void Handle(in Tick tick, in Command<Local> command) { }
+        }
+
+        // A command only its own class can name: no catalogue can make it.
+        internal static class Tests
+        {
+            private readonly record struct Private(int X);
+
+            private sealed class Handler : ICommandHandler<Private>
+            {
+                public void Handle(in Tick tick, in Command<Private> command) { }
+            }
+        }
+        """;
+
+    [Fact]
+    public Task The_catalogue_names_each_handled_command_with_its_fields_and_refusals() =>
+        Verify(Generate.Run(new CommandsGenerator(), Commands));
+
+    [Theory]
+    [InlineData("a release build's")]
+    [InlineData("LOUM_NAMES")]
+    public void What_it_writes_compiles_in_a_release_build_and_a_dev_one(string symbol)
+    {
+        // With Loum's generators, as a build runs them: the data's gives UnitEntry its ISectionData<UnitEntry>.
+        var options =
+            symbol == "LOUM_NAMES"
+                ? CSharpParseOptions.Default.WithPreprocessorSymbols("LOUM_NAMES")
+                : CSharpParseOptions.Default;
+        IIncrementalGenerator[] loums = [new DataGenerator(), new ComponentsGenerator()];
+        var (files, problems) = Generate.CompileWithOutput(options, [new CommandsGenerator(), .. loums], Commands);
+        var (loumsFiles, _) = Generate.CompileWithOutput(options, loums, Commands);
+
+        Assert.Equal(1, files - loumsFiles);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public void An_assembly_with_no_command_gets_no_catalogue()
+    {
+        var run = Generate
+            .Run(
+                new CommandsGenerator(),
+                """
+                namespace Game.Rules;
+                public sealed class Plain : System.IDisposable { public void Dispose() { } }
+                """
+            )
+            .GetRunResult();
+
+        Assert.Empty(run.GeneratedTrees);
+        Assert.Empty(run.Diagnostics);
+    }
+
+    [Fact]
+    public Task Each_broken_rule_is_an_error_on_its_command_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                public readonly struct Plain { public int X { get; init; } }
+
+                [ConsoleName("Camera Shake")]
+                public readonly record struct Shake;
+
+                [Refusals(typeof(int))]
+                public readonly record struct Odd(int X);
+
+                public readonly record struct BuildHouse(int X);
+
+                [ConsoleName("build_house")]
+                public readonly record struct Build(int X);
+
+                public readonly record struct Help(int X);
+
+                public enum Big : long { Huge = 1L << 40 }
+
+                [Refusals(typeof(Big))]
+                public readonly record struct Far(int X);
+
+                internal sealed class Handler : ICommandHandler<Plain>, ICommandHandler<Shake>, ICommandHandler<Odd>, ICommandHandler<BuildHouse>, ICommandHandler<Build>, ICommandHandler<Help>, ICommandHandler<Far>
+                {
+                    public void Handle(in Tick tick, in Command<Help> command) { }
+                    public void Handle(in Tick tick, in Command<Far> command) { }
+                    public void Handle(in Tick tick, in Command<Plain> command) { }
+                    public void Handle(in Tick tick, in Command<Shake> command) { }
+                    public void Handle(in Tick tick, in Command<Odd> command) { }
+                    public void Handle(in Tick tick, in Command<BuildHouse> command) { }
+                    public void Handle(in Tick tick, in Command<Build> command) { }
+                }
+                """
+            )
+        );
+
+    [Fact]
+    public void An_edit_that_only_moves_a_command_writes_nothing_again()
+    {
+        var compilation = Generate.Compilation(Commands);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new CommandsGenerator().AsSourceGenerator()],
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, true)
+        );
+        driver = driver.RunGenerators(compilation);
+
+        var tree = compilation.SyntaxTrees.AsValueEnumerable().First();
+        var moved = compilation.ReplaceSyntaxTree(
+            tree,
+            tree.WithChangedText(Microsoft.CodeAnalysis.Text.SourceText.From("\n\n" + Commands))
+        );
+        var run = driver.RunGenerators(moved).GetRunResult().Results[0];
+
+        // The places differ, so the commands' step runs again; the catalogue's text is the same, so nothing is written.
+        Assert.All(
+            run.TrackedOutputSteps.AsValueEnumerable()
+                .SelectMany(step => step.Value)
+                .SelectMany(step => step.Outputs)
+                .ToArray(),
+            output =>
+                Assert.True(output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged)
+        );
+    }
+}

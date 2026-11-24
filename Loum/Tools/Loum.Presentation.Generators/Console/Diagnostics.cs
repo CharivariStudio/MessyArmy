@@ -108,4 +108,13 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor ConsolesOwn = new(
+        "LOUM1512",
+        "A console command isn't named as one of the console's own",
+        "{0} is named '{1}', one of the console's own commands (help, commands, clear): name it otherwise",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

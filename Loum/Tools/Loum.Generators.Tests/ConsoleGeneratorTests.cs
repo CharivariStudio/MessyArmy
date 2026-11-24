@@ -250,6 +250,9 @@ public class ConsoleGeneratorTests
                     [ConsoleCommand("generic")]
                     public void Generic<T>() { }
 
+                    [ConsoleCommand("clear")]
+                    public void ClearAll() { }
+
                     [ConsoleCommand("async.void")]
                     public async void Later() => await System.Threading.Tasks.Task.Yield();
                 }

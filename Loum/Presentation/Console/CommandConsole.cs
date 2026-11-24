@@ -64,9 +64,9 @@ public readonly record struct ConsoleHint(ConsoleCommandInfo Command, int Parame
 /// </summary>
 public sealed class CommandConsole : IConsole
 {
-    private const string Help = "help";
-    private const string CommandsName = "commands";
-    private const string Clear = "clear";
+    private const string Help = ConsoleOwnNames.Help;
+    private const string CommandsName = ConsoleOwnNames.Commands;
+    private const string Clear = ConsoleOwnNames.Clear;
     private static readonly string[] Own = [Clear, CommandsName, Help];
 
     // Each command by name, and the names in order, Loum's own among them.
@@ -368,10 +368,22 @@ public sealed class CommandConsole : IConsole
             text.Append('\n').Append(name);
             var summary = _commands.TryGetValue(name, out var registered) ? registered.Info.Summary : OwnHelp(name);
             if (summary.Length > 0)
-                text.Append(" — ").Append(summary);
+                text.Append(" — ").Append(Short(summary));
         }
 
         return text.ToString();
+    }
+
+    /// <summary>How long a summary the list of commands shows: help on one command shows it whole.</summary>
+    internal const int ListedSummary = 80;
+
+    // A summary for the list: cut at a space before its limit, with an ellipsis, when it's longer.
+    private static string Short(string summary)
+    {
+        if (summary.Length <= ListedSummary)
+            return summary;
+        var cut = summary.AsSpan(0, ListedSummary + 1).LastIndexOf(' ');
+        return string.Concat(summary.AsSpan(0, cut > 0 ? cut : ListedSummary), "…");
     }
 
     private static string OwnHelp(string name) =>
@@ -438,12 +450,26 @@ public sealed class CommandConsole : IConsole
         return previous[b.Length];
     }
 
-    private static ConsoleResult Thrown(Exception exception) =>
+    private static ConsoleResult Thrown(Exception exception)
+    {
 #if LOUM_NAMES
-        ConsoleResult.Failed(exception.ToString()); // dev builds: where it was thrown
+        // Dev builds: each exception of the chain, the outer first, with where it was thrown, by method, without file
+        // and line: reading them from the PDBs leaves the process allocating where it didn't (an allocation guard run
+        // after it failed by 32 bytes, #226).
+        var text = new StringBuilder();
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (text.Length > 0)
+                text.Append("\n---> ");
+            text.Append(current.GetType().Name).Append(": ").Append(current.Message).Append('\n');
+            text.Append(new System.Diagnostics.StackTrace(current, fNeedFileInfo: false).ToString().TrimEnd());
+        }
+
+        return ConsoleResult.Failed(text.ToString());
 #else
-        ConsoleResult.Failed(exception.Message);
+        return ConsoleResult.Failed(exception.Message);
 #endif
+    }
 
     private ConsoleStatus Answer(ConsoleResult result)
     {

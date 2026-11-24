@@ -17,7 +17,20 @@ internal static class Allocations
     /// the passes this thread split (decision 188): a split pass's allocations are seen whichever
     /// thread made them, and no other thread's are.
     /// </summary>
-    public static long ManagedBytes => GC.GetAllocatedBytesForCurrentThread() + _workerBytes;
+    /// <remarks>
+    /// The thread's own count is read last (#235): a thread's first access to <c>_workerBytes</c> can make the
+    /// thread's storage for it, a managed <c>sbyte[8]</c> of 32 bytes (when .NET doesn't inline the type's thread
+    /// statics, which hangs on how many types took a thread-static slot before it, so on the order a process ran its
+    /// code in), and a first reading taken before it would count those bytes as the work's.
+    /// </remarks>
+    public static long ManagedBytes
+    {
+        get
+        {
+            var workerBytes = _workerBytes; // first: its storage made, if this thread has none yet
+            return GC.GetAllocatedBytesForCurrentThread() + workerBytes;
+        }
+    }
 
     /// <summary>The workers' allocations during a pass this thread split, added by the pool after its barrier.</summary>
     public static void AddWorkerBytes(long bytes) => _workerBytes += bytes;

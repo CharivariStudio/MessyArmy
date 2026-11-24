@@ -41,6 +41,15 @@ A service that needs nodes (players, scene containers) is never a node itself: i
 its own added to the tree's root on the next frame (`CallDeferred`: the service is made while Godot may be making a
 scene), as the kit's `SceneService` and Messy's `GodotPlayerService` do.
 
+## Loading scenes in the background
+
+`SceneService` loads scenes on Godot's loader threads. Before the first one, it loads every C# script of the game on
+the main thread (`ScriptWarmup`, #240): GodotSharp fills a cache, with no lock, the first time a script of each native
+base loads, and two loader threads filling it at once corrupt it. A game adding scripts needs nothing more: they're
+found by their `[ScriptPath]`, and it says at start when one can't load. The smoke run checks the cache holds every
+script's base. One thing it can't cover: a Godot object of a type with no script path (a generic class), made while a
+scene loads, by a `Resource` script's constructor: such a constructor makes none.
+
 ## The in-game console
 
 `Console/ConsoleView.tscn` is the console's view (#227): the log, the line typed, its hint and its completions, over

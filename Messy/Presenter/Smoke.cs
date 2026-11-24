@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using Godot;
 using Loum.GodotKit;
 using Loum.GodotKit.Console;
@@ -139,6 +141,8 @@ public sealed partial class Smoke : Node
         var mapView = GetNode<MapView>(Map);
         var camera = GetNode<Camera2D>(Camera);
         host.Paused = true; // the smoke run steps by itself, not by the clock
+        if (!Warmed())
+            return false;
         var snapshot = host.Session.Snapshot;
         var positions = host.Positions;
         var map = host.Map;
@@ -1740,6 +1744,62 @@ public sealed partial class Smoke : Node
 
         GD.PrintErr($"smoke: the console's log has no line '{line}' answered:\n{view.LogText}");
         return false;
+    }
+
+    // The scripts' warm-up (#240) loaded every script of the game, missing none, and GodotSharp's cache of native bases
+    // holds each one's. That it ran before any background load is the scene service's constructor's to ensure: this
+    // checks it covered them all. The cache is read by reflection, its field GodotSharp's own: a Godot that renames it
+    // fails here, so the warm-up is checked again against it.
+    private static bool Warmed()
+    {
+        var field = typeof(GodotObject).GetField("_nativeNames", BindingFlags.NonPublic | BindingFlags.Static);
+        if (field?.GetValue(null) is not IDictionary cache)
+        {
+            GD.PrintErr(
+                "smoke: GodotSharp keeps no GodotObject._nativeNames any more: check #240's warm-up against it"
+            );
+            return false;
+        }
+
+        var scripts = 0;
+        var missing = new List<string>();
+        foreach (var type in typeof(Smoke).Assembly.GetTypes())
+        {
+            var paths = type.GetCustomAttributes<ScriptPathAttribute>(false).AsValueEnumerable().Count();
+            if (paths == 0)
+                continue;
+            scripts += paths;
+            var native = type;
+            while (native is not null && native.Assembly != typeof(GodotObject).Assembly)
+            {
+                native = native.BaseType;
+            }
+
+            // An editor-only script (its base GodotSharpEditor's, an EditorPlugin) is no scene's: no loader thread loads it.
+            if (native is null)
+                continue;
+            if (!cache.Contains(native))
+                missing.Add($"{type.Name} ({native.Name})");
+        }
+
+        if (missing.Count > 0)
+        {
+            GD.PrintErr(
+                $"smoke: native bases not in GodotSharp's cache, which a loader thread would write: {string.Join(", ", missing)}"
+            );
+            return false;
+        }
+
+        if (scripts == 0 || ScriptWarmup.Loaded != scripts || ScriptWarmup.Missed > 0)
+        {
+            GD.PrintErr(
+                $"smoke: the warm-up loaded {ScriptWarmup.Loaded} of the {scripts} scripts, missing {ScriptWarmup.Missed}"
+            );
+            return false;
+        }
+
+        GD.Print($"smoke: the warm-up loaded all {scripts} scripts; their native bases are in GodotSharp's cache");
+        return true;
     }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,

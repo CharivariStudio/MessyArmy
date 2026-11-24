@@ -9430,6 +9430,13 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   (`Main.tscn`) to the `World` then unloading the menu, so the console and its log live through every scene.
   `Unload(SceneKey)` removes the added scenes of a key, in turn with `Replace` and `Add`, for a scene ended by another
   than the one that added it; an added scene's handle says whether it was `Added` (false when it couldn't load).
+  Built in #240: GodotSharp 4.7 keeps each script's native base class in a plain static `Dictionary`
+  (`GodotObject._nativeNames`), written the first time a script of that base loads, from whichever thread loads it,
+  with no lock; two of Godot's loader threads loading scripts of new bases at once corrupted it, rarely (once in 35
+  runs of the Bootstrap's flow), every script loading after it failing. The kit's `SceneService` now loads every C#
+  script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
+  read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
+  renames it fails the check, which says to look at #240 again).
 
 ### What analyzers can't enforce
 

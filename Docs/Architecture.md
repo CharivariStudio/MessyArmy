@@ -9437,6 +9437,21 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
   read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
   renames it fails the check, which says to look at #240 again).
+- **The scenes are a set: each loaded and unloaded by its key, switched in one go behind a transition scene** (decided
+  2026-11-24, decision 483; #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the
+  scenes loaded: `Preload` (in the background, not shown), `Load(scene, layer)` (`World`, with the camera, or `Overlay`,
+  fixed on screen; false when it can't load, said, or when that key is loaded already, so a second Play can't make a
+  second game), `Unload(scene)` (false when it wasn't), `Loaded`, and `Switch(load, unload, transition)`, which with a
+  transition scene loads it over everything (the console included), plays its `AnimationPlayer`'s `cover`, loads the
+  new scenes while `Switching` (a `float?`, 0 to 1, null when none) moves, unloads the old ones, plays `uncover` and
+  unloads it; the scene reads `Switching` through `[Inject]`, and has no interface of its own: the kit plays the two
+  animations by name when they're there, at once when not, and warns when an `AnimationPlayer` lacks them. A load that
+  fails uncovers, leaves the old scenes as they were and says so. The calls take effect in order, each at a frame's
+  start. `Replace`, `Add`, `IAddedScene`, the main scene and `Root.tscn` go; the Bootstrap switches to the console and
+  the menu behind the same transition, its sounds' preloading a part of the progress, its own loading screen gone.
+  Set aside: Unity's mode and persistence (`Load(..., Single)` and `DontDestroyOnLoad`: one line for a switch, but a
+  scene not marked persistent leaves silently on the next one); keeping decision 480's model (an empty main scene to
+  fill its slot, two ways for a scene to leave); a transition contract of its own (`Cover`, `Progress`, `Uncover`).
 
 ### What analyzers can't enforce
 

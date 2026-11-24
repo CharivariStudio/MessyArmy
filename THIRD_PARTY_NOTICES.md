@@ -277,9 +277,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Mosaic
 
-Checked: submodule mosaic abead58ae12d3d00dec6c37824e9e994119fa90d
+Checked: submodule mosaic cc1f557099f157209bad85e59f9e2378f17b9e55
 
-Mosaic v2.0 (its tag `v2.0`), MIT, the path-finding library Messy's route kernel moved into (decision 478), our own
+Mosaic v2.0.1 (its tag `v2.0.1`), MIT, the path-finding library Messy's route kernel moved into (decision 478), our own
 repository (`ncadmin/mosaic`): `src/` compiled into `loum_native` as a static library (its tests and benchmarks
 aren't). Text: `Loum/Native/extern/mosaic/LICENSE`.
 

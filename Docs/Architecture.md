@@ -7924,6 +7924,9 @@ back into C# everywhere.
   open at the stop reads freed data. Option A, Tracy's own "active" flag on a bare zone, fixed the first and not the
   second; starting Tracy as the library loads goes against decision 369. The library keeps its rule that whatever the
   includer defines only times: the fix is Loum's.
+  Built in #233: the pin is `v2.0.1` (mosaic #6), which states its version alike and marks its calls and their steps
+  with `MOSAIC_ZONE`, so the Profile build shows its `mosaic::` zones inside the C#'s; nothing in the routes moves,
+  every checksum the same.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

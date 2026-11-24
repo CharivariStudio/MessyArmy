@@ -228,10 +228,11 @@ if(LOUM_PROFILE)
   foreach(target ${LOUM_OWN} flecs_objects)
     target_compile_definitions(${target} PRIVATE FLECS_PERF_TRACE)
   endforeach()
-  # The library's own zones (mosaic#3, section 4): its parts are to be marked with MOSAIC_ZONE(name), nothing in its
-  # own builds, which src/kernels/mosaic_zone.hpp, included first in each of its sources, makes Tracy's named zone,
-  # inside the zone of the C# that called it (a header, as CMake drops a definition with parentheses). v2.0 marks none
-  # yet: no zone shows inside it until a version that does. Tracy's header is read as a system's, as ours read it.
+  # The library's own zones (mosaic#3, section 4): its parts are marked with MOSAIC_ZONE(name), nothing in its own
+  # builds, which src/kernels/mosaic_zone.hpp, included first in each of its sources, makes Tracy's named zone, inside
+  # the zone of the C# that called it (a header, as CMake drops a definition with parentheses). Since v2.0.1 its calls
+  # and their steps are marked, each zone named for its part (`mosaic::Routes::route`, `mosaic::Layout::edit`).
+  # Tracy's header is read as a system's, as ours read it.
   target_compile_definitions(mosaic PRIVATE ${LOUM_TRACY_DEFINITIONS})
   target_include_directories(mosaic SYSTEM PRIVATE ${TRACY_DIR}/public)
   target_compile_options(mosaic PRIVATE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/kernels/mosaic_zone.hpp\"")

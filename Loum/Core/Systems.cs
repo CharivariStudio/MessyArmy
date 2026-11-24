@@ -285,7 +285,7 @@ public sealed class SystemSetup
     /// route kinds of one kind of movement the same costs. The Mosaic takes them so (decision 478); JPSW is given each
     /// route kind's, its kind of movement's.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">As the other's, or <paramref name="movements"/> or the route kinds aren't 1 to <see cref="Loum.Core.Map.MaxKinds"/>, or a route kind's kind of movement is none of them.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or <paramref name="movements"/> isn't 1 to <c>LOUM_MOSAIC_MAX_MOVEMENTS</c> nor the route kinds 1 to <see cref="Loum.Core.Map.MaxKinds"/>, or a route kind's kind of movement is none of them.</exception>
     /// <exception cref="ArgumentException">A kind of movement no route kind moves by.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
@@ -313,7 +313,7 @@ public sealed class SystemSetup
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(movements, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Core.Map.MaxKinds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Interop.Native.MosaicMaxMovements);
         ArgumentOutOfRangeException.ThrowIfLessThan(kinds.Length, 1, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(kinds.Length, Loum.Core.Map.MaxKinds, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * movements, nameof(costs));

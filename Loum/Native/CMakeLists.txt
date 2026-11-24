@@ -3,8 +3,8 @@ project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-6
 
 # loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
 # (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
-# ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420), with the Mosaic, decisions 426 to
-# 434, the Mosaic library (extern/mosaic, a pinned submodule, decision 478), wrapped in loum_mosaic.h
+# ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420), and the Mosaic (decisions 426 to 434),
+# the Mosaic library (extern/mosaic, a pinned submodule, decision 478), wrapped in loum_mosaic.h
 # (src/kernels/mosaic.cpp, #230). See "The native library" in Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)

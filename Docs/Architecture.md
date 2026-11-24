@@ -7924,6 +7924,16 @@ back into C# everywhere.
   open at the stop reads freed data. Option A, Tracy's own "active" flag on a bare zone, fixed the first and not the
   second; starting Tracy as the library loads goes against decision 369. The library keeps its rule that whatever the
   includer defines only times: the fix is Loum's.
+  Built in #233: the pin is `v2.0.1` (mosaic #6), which states its version alike and marks its calls and their steps
+  with `MOSAIC_ZONE`, so the Profile build shows its `mosaic::` zones inside the C#'s; nothing in the routes moves,
+  every checksum the same. `loum::profile::Zone` begins its Tracy zone under one `Inside` and ends it under another, as
+  each of Loum's own zone calls goes in: the stop waits for a begin or an end under way, and a zone still open then, or
+  begun before the start, ends nothing. Its source location is a static the macro declares, the library's name with its
+  function, file and line, as Tracy's own zones have. `profile.hpp` names Flecs' `ecs_os_api_t` rather than including
+  `flecs.h`, the library's sources reading it under their own warnings. The native tests call the Mosaic before Tracy
+  starts, while it runs and after it stops (`profile_tests.cpp`), the first a crash with the bare zone. A zone open at
+  the stop has no test: with no viewer connected Tracy's zone comes back inactive and its end never reads the profiler,
+  so only a viewer shows that case.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

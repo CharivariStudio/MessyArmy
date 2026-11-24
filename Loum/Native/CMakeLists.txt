@@ -3,10 +3,9 @@ project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-6
 
 # loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
 # (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
-# ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420; src/mosaic: the Mosaic,
-# decisions 426 to 434 and 452), with the Mosaic library beside it (extern/mosaic, a pinned submodule, decision
-# 478), wrapped in loum_mosaic2.h (src/kernels/mosaic2.cpp, #228). See "The native library" in
-# Docs/Architecture.md.
+# ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420), and the Mosaic (decisions 426 to 434),
+# the Mosaic library (extern/mosaic, a pinned submodule, decision 478), wrapped in loum_mosaic.h
+# (src/kernels/mosaic.cpp, #230). See "The native library" in Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -32,17 +31,7 @@ add_library(loum_sources OBJECT
   src/save.cpp
   src/kernels/jpsw.cpp
   src/kernels/path.cpp
-  src/kernels/mosaic2.cpp)
-
-# Decision 452: the path-finding kernel, the Mosaic, in a folder of its own, kept ready to be extracted as a
-# library: it reaches the standard library, its C ABI headers (include/) and status.hpp, and nothing else of
-# Loum's. Its target is given those alone, status.hpp copied into a folder of the build where it's the only
-# header, so an include of anything else of src/ fails to compile here rather than in a review.
-configure_file(src/status.hpp ${CMAKE_CURRENT_BINARY_DIR}/mosaic_shared/status.hpp COPYONLY)
-add_library(loum_mosaic OBJECT
-  src/mosaic/layout.cpp
-  src/mosaic/mosaic.cpp
-  src/mosaic/mosaics.cpp)
+  src/kernels/mosaic.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -55,12 +44,10 @@ add_library(loum_test_sources OBJECT
   tests/save_tests.cpp
   tests/ecs_tests.cpp
   tests/path_tests.cpp
-  src/mosaic/tests/mosaic_tests.cpp
-  src/mosaic/tests/leaves_tests.cpp
   tests/profile_tests.cpp)
 
 # Every target of our own code, which gets our warnings, clang-tidy and each preset's instrumentation.
-set(LOUM_OWN loum_sources loum_mosaic loum_test_sources)
+set(LOUM_OWN loum_sources loum_test_sources)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
 set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/zstd)
@@ -69,7 +56,7 @@ set(LZ4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/lz4)
 # Decision 478: the Mosaic library, its own repository pinned as a submodule, third-party to Loum as Flecs is: built
 # by its own CMake into a static library, C++23 inside, with its own warnings and none of ours, nor our clang-tidy,
 # nor our coverage floor, which its own gate holds it to (mosaic#3's Q6); its tests and benchmarks aren't built here.
-# Our wrapper (src/kernels/mosaic2.cpp, #228), C++20, reads its public headers alone, as a system's. Its CMake
+# Our wrapper (src/kernels/mosaic.cpp), C++20, reads its public headers alone, as a system's. Its CMake
 # refuses any compiler but the clang its determinism is checked with, the one Toolchain.props pins.
 block(SCOPE_FOR VARIABLES)   # its settings stay its own
   set(MOSAIC_TESTS OFF)
@@ -84,7 +71,6 @@ foreach(target loum_sources loum_test_sources)
   target_include_directories(${target} SYSTEM PRIVATE ${FLECS_DIR} ${BLOSC2_DIR}/include ${ZSTD_DIR}/lib/common)
   target_compile_definitions(${target} PRIVATE XXH_NAMESPACE=ZSTD_)   # zstd's XXH64, as it's built below
 endforeach()
-target_include_directories(loum_mosaic PRIVATE include ${CMAKE_CURRENT_BINARY_DIR}/mosaic_shared)
 foreach(target ${LOUM_OWN})
   target_compile_definitions(${target} PRIVATE LOUM_BUILDING)   # the tests link our code in: nothing is imported
   if(MSVC)
@@ -94,8 +80,6 @@ foreach(target ${LOUM_OWN})
                                              -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
   endif()
 endforeach()
-# The Mosaic's tests sit beside it (decision 452) and share the tests' check.hpp.
-target_include_directories(loum_test_sources PRIVATE tests)
 # The tests also reach each library's own allocators, to see them counted.
 target_include_directories(loum_test_sources SYSTEM PRIVATE ${ZSTD_DIR}/lib ${LZ4_DIR}/lib)
 
@@ -253,13 +237,13 @@ if(LOUM_PROFILE)
   target_compile_options(mosaic PRIVATE "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/kernels/mosaic_zone.hpp\"")
 endif()
 
-add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:flecs_objects>)
+add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:flecs_objects>)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler
 
 # Built with the library on every build, on purpose: a test that no longer compiles fails the
 # build at once, as the library's own code would.
 add_executable(loum_native_tests
-  $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
+  $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
 target_link_libraries(loum_native PRIVATE blosc2_static mosaic::mosaic)
 target_link_libraries(loum_native_tests PRIVATE blosc2_static mosaic::mosaic)
 if(LOUM_PROFILE)
@@ -323,7 +307,7 @@ endif()
 # now; what it saves and costs is measured there, and a line in CMakePresets.json turns it on.
 option(LOUM_GC_SECTIONS "Keep only what the library's exports reach, at link time" OFF)
 if(LOUM_GC_SECTIONS AND NOT MSVC)
-  foreach(target loum_sources loum_mosaic flecs_objects ${LOUM_THIRD_PARTY} mosaic)
+  foreach(target loum_sources flecs_objects ${LOUM_THIRD_PARTY} mosaic)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections)
   endforeach()
   if(APPLE)
@@ -341,9 +325,7 @@ if(LOUM_COVERAGE)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "LOUM_COVERAGE needs Clang")
   endif()
-  foreach(target loum_sources loum_mosaic)
-    target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
-  endforeach()
+  target_compile_options(loum_sources PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(loum_native PRIVATE -fprofile-instr-generate)
   target_link_options(loum_native_tests PRIVATE -fprofile-instr-generate)   # the tests' own code isn't measured
 endif()

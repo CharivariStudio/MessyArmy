@@ -192,7 +192,6 @@ public sealed class StructureTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_kind_of_movement_the_map_hasn_t_has_no_structure(Search search)
     {

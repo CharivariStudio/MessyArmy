@@ -202,14 +202,13 @@ public sealed partial class Smoke : Node
 
     // F3 shows the Mosaic's view, and it draws the structure of the search the run was started with (decisions 433
     // and 434), unit 0 selected and standing: under the Mosaic tinted tiles, the sub-tiles of those footprints cut
-    // among them (m5b), outlines, storage borders and portals, no grid, the Mosaic library's alike (`--search mosaic2`,
-    // #228); under `--search jpsw` the tile grid alone. A release build has no such view: nothing to check.
+    // among them (m5b), outlines, storage borders and portals, no grid; under `--search jpsw` the tile grid alone. A release build has no such view: nothing to check.
     private async Task<bool> Structured()
     {
 #if LOUM_NAMES
         var jpsw = Search() == "jpsw";
         var host = GetNode<MessySimHost>(Host);
-        if (host.Search != Search())
+        if (host.Search != (jpsw ? "jpsw" : "mosaic"))
         {
             GD.PrintErr($"smoke: started with `--search {Search()}`, but the host searches by {host.Search}");
             return false;
@@ -344,7 +343,7 @@ public sealed partial class Smoke : Node
         var stood = new List<Position> { positions.Current(0) };
         if (!Stands(host, goal, stood))
             return false;
-        var mosaic = host.Search != "jpsw"; // either Mosaic: today's, or the library's (#228)
+        var mosaic = host.Search == "mosaic";
         var through = stood
             .AsValueEnumerable()
             .Any(at => at.X / MessyMap.TileSize == tile.X && at.Y / MessyMap.TileSize == tile.Y);

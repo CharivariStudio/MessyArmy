@@ -1108,7 +1108,6 @@ public sealed class MovementTests
     [Theory]
     [InlineData(Search.Jpsw)]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     public void Between_tile_centres_a_walk_on_mixed_terrain_is_the_cheapest_route_within_a_few_ticks_a_diagonal(
         Search search
     )
@@ -1849,9 +1848,7 @@ public sealed class MovementTests
     [InlineData(1, Search.Jpsw)]
     [InlineData(4, Search.Jpsw)]
     [InlineData(1, Search.Mosaic)]
-    [InlineData(1, Search.Mosaic2)]
     [InlineData(4, Search.Mosaic)]
-    [InlineData(4, Search.Mosaic2)]
     public void The_route_of_a_seed_is_the_same_on_every_build_and_at_any_number_of_threads(int threads, Search search)
     {
         // Seed 1's map and starts, unit 1 sent toward a corner: the waypoints it's given one after the other, and

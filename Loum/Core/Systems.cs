@@ -271,7 +271,6 @@ public sealed class SystemSetup
         {
             Search.Mosaic => new Mosaic(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
             Search.Jpsw => new GridMap(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
-            Search.Mosaic2 => new Mosaic2(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
             _ => throw new ArgumentOutOfRangeException(nameof(search), search, "No such search."),
         };
         _maps.Add(map);
@@ -283,10 +282,10 @@ public sealed class SystemSetup
     /// after another's, each row by row, for <paramref name="movements"/> of them; and the route kinds, each its kind
     /// of movement's place in <paramref name="kinds"/> and its radius <paramref name="ground"/>'s, every kind of
     /// movement some route kind's. A route kind crosses each tile at its kind of movement's cost, so an edit gives the
-    /// route kinds of one kind of movement the same costs. The Mosaic library takes them so (decision 478); today's
-    /// Mosaic and JPSW are given each route kind's, its kind of movement's.
+    /// route kinds of one kind of movement the same costs. The Mosaic takes them so (decision 478); JPSW is given each
+    /// route kind's, its kind of movement's.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">As the other's, or <paramref name="movements"/> or the route kinds aren't 1 to <see cref="Loum.Core.Map.MaxKinds"/>, or a route kind's kind of movement is none of them.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or <paramref name="movements"/> isn't 1 to <c>LOUM_MOSAIC_MAX_MOVEMENTS</c> nor the route kinds 1 to <see cref="Loum.Core.Map.MaxKinds"/>, or a route kind's kind of movement is none of them.</exception>
     /// <exception cref="ArgumentException">A kind of movement no route kind moves by.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
@@ -304,21 +303,21 @@ public sealed class SystemSetup
     )
     {
         Open();
-        if (search == Search.Mosaic2)
+        if (search == Search.Mosaic)
         {
-            var library = new Mosaic2(width, height, movements, costs, kinds, _pathWorkers + 1, ground, masks, objects);
-            _maps.Add(library);
-            return library;
+            var mosaic = new Mosaic(width, height, movements, costs, kinds, _pathWorkers + 1, ground, masks, objects);
+            _maps.Add(mosaic);
+            return mosaic;
         }
-        // Refused as the library's map refuses them (Mosaic2), before anything the size of the map is made.
+        // Refused as the Mosaic refuses them, before anything the size of the map is made.
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(movements, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Core.Map.MaxKinds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(movements, Loum.Interop.Native.MosaicMaxMovements);
         ArgumentOutOfRangeException.ThrowIfLessThan(kinds.Length, 1, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(kinds.Length, Loum.Core.Map.MaxKinds, nameof(kinds));
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * movements, nameof(costs));
-        _ = Mosaic2.FirstsOf(movements, kinds);
+        _ = Mosaic.FirstsOf(movements, kinds);
         var tiles = width * height; // a span's length divided: an int
         var each = new byte[(long)tiles * kinds.Length];
         for (var kind = 0; kind < kinds.Length; kind++)

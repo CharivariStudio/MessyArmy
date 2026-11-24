@@ -4,7 +4,7 @@
 // `footprints`, Loum's door for an editor tool's shapes (#143), writing Messy's `footprints:` section into its own
 // generated file (decision 441); `wait-for-writes`, which the bake runs before it reads the data, waiting for the
 // editor's (decision 448); `points`, a copy of the data whose units have no body, for JPSW's runs on it (#213);
-// `mosaic-maps`, Messy's maps for the Mosaic library's tests, with today's kernel's tables hashes (#217, decision 478).
+// `mosaic-maps`, Messy's maps for the Mosaic library's tests, with the Mosaic's tables hashes (#217, decision 478).
 const string Assets = "Messy/Art";
 if (args is ["footprints", .. var shapes])
 {

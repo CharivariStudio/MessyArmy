@@ -1,11 +1,11 @@
-// loum_mosaic2.h: the Mosaic library's routes (decision 478, extern/mosaic) as checked handles, and the searches on
-// them (decisions 415 and 429), as loum_mosaic.h's are (src/mosaic/mosaics.cpp). The library starts no thread and
-// takes no lock: queries on distinct searches may run at once on one map, and an edit needs it to itself, the
-// caller's to see to (mosaic/routes.hpp). So the handles, the pool of search states and an edit's turn are Loum's,
-// here, as they were the old kernel's: a mosaic is reached through a table whose lock only the look-up takes, and is
-// held for the length of each call, so a free on another thread can't take it away under a search; and an edit holds
-// the mosaic's own lock from the moment no search runs until its tables are rebuilt and every state refitted, so none
-// reads them meanwhile, whoever calls. The library's public headers are C++20: nothing of its C++23 inside is read.
+// loum_mosaic.h: the Mosaic library's routes (decision 478, extern/mosaic) as checked handles, and the searches on them
+// (decisions 415 and 429). The library starts no thread and takes no lock: queries on distinct searches may run at once
+// on one map, and an edit needs it to itself, the caller's to see to (mosaic/routes.hpp). So the handles, the pool of
+// search states and an edit's turn are Loum's, here, as they were before the kernel became the library (#230): a mosaic
+// is reached through a table whose lock only the look-up takes, and is held for the length of each call, so a free on
+// another thread can't take it away under a search; and an edit holds the mosaic's own lock from the moment no search
+// runs until its tables are rebuilt and every state refitted, so none reads them meanwhile, whoever calls. The
+// library's public headers are C++20: nothing of its C++23 inside is read.
 
 #include <algorithm>
 #include <condition_variable>
@@ -20,14 +20,13 @@
 #include <vector>
 
 #include "loum_mosaic.h"
-#include "loum_mosaic2.h"
 #include "loum_native.h"
 #include "loum_path.h"
 #include "mosaic/routes.hpp"
 #include "mosaic/types.hpp"
 #include "status.hpp"
 
-namespace loum::mosaic2 {
+namespace loum::mosaic {
 
 namespace {
 
@@ -36,7 +35,7 @@ namespace library = ::mosaic;
 // What loum_mosaic.h says the kernel holds to, the library's own numbers: a change of either is a build error here.
 static_assert(LOUM_MOSAIC_MAX_SIDE == library::most_side);
 static_assert(LOUM_MOSAIC_MAX_KINDS == library::most_bodies);
-static_assert(LOUM_MOSAIC2_MAX_MOVEMENTS == library::most_movements);
+static_assert(LOUM_MOSAIC_MAX_MOVEMENTS == library::most_movements);
 static_assert(LOUM_MOSAIC_MAX_RADIUS == library::most_radius);
 static_assert(LOUM_MOSAIC_MAX_REACH == library::most_reach);
 static_assert(LOUM_MOSAIC_MAX_SPAN == library::most_span);
@@ -47,10 +46,10 @@ static_assert(LOUM_MOSAIC_LEAVES_PER_TILE == library::leaves_per_tile);
 static_assert(LOUM_MOSAIC_NO_PIECE == library::no_piece);
 static_assert(LOUM_PATH_MAX_COST == library::most_cost);
 
-// The library's status as the ABI's (loum_mosaic2.h): an argument it refuses, whatever it found wrong with it, is
-// bad_argument, as loum_mosaic.h's are; a map whose tables an edit left half rebuilt (broken), or a search state an
-// edit couldn't refit (search_unfit), is out_of_memory, the only thing that leaves either. A map that holds none
-// (no_map) is never one a handle names: failed, were it ever.
+// The library's status as the ABI's (loum_mosaic.h): an argument it refuses, whatever it found wrong with it, is
+// bad_argument; a map whose tables an edit left half rebuilt (broken), or a search state an edit couldn't refit
+// (search_unfit), is out_of_memory, the only thing that leaves either. A map that holds none (no_map) is never one a
+// handle names: failed, were it ever.
 [[nodiscard]] constexpr auto status_of(library::Status status) noexcept -> Status {
     switch (status) {
         case library::Status::ok:
@@ -284,15 +283,15 @@ private:
 // Every live mosaic. A handle is never used twice, its own generation: so a stale one can't reach another's memory.
 class Mosaics {
 public:
-    [[nodiscard]] auto add(std::shared_ptr<Held> held) -> loum_mosaic2 {
+    [[nodiscard]] auto add(std::shared_ptr<Held> held) -> loum_mosaic {
         const std::scoped_lock lock{mutex_};
-        const loum_mosaic2 handle = next_;
+        const loum_mosaic handle = next_;
         live_.emplace(handle, std::move(held));
         ++next_;
         return handle;
     }
 
-    [[nodiscard]] auto remove(loum_mosaic2 handle) -> Status {
+    [[nodiscard]] auto remove(loum_mosaic handle) -> Status {
         std::shared_ptr<Held> last;   // declared before the lock: the memory goes after it's released
         const std::scoped_lock lock{mutex_};
         const auto found = live_.find(handle);
@@ -303,7 +302,7 @@ public:
     }
 
     // The mosaic, or null for a handle that isn't live. A1: a look-up and a count, no allocation.
-    [[nodiscard]] auto find(loum_mosaic2 handle) -> std::shared_ptr<Held> {
+    [[nodiscard]] auto find(loum_mosaic handle) -> std::shared_ptr<Held> {
         const std::scoped_lock lock{mutex_};
         const auto found = live_.find(handle);
         return found == live_.end() ? nullptr : found->second;
@@ -311,8 +310,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::map<loum_mosaic2, std::shared_ptr<Held>> live_;
-    loum_mosaic2 next_ = 1;   // no handle is 0
+    std::map<loum_mosaic, std::shared_ptr<Held>> live_;
+    loum_mosaic next_ = 1;   // no handle is 0
 };
 
 // Never freed: another thread may still be in a call as the process exits. Throws std::bad_alloc the first time,
@@ -482,17 +481,17 @@ auto hand_on(std::span<const library::Point> points, std::int32_t count, const A
 
 }   // namespace
 
-}   // namespace loum::mosaic2
+}   // namespace loum::mosaic
 
 extern "C" {
 
-auto loum_mosaic2_new(std::int32_t width, std::int32_t height, std::int32_t movements, const std::uint8_t* costs,
-                      std::int64_t length, std::int32_t kinds, const std::int32_t* kind_movements,
-                      const std::int32_t* radii, std::int32_t sub_tiles, const std::uint64_t* masks,
-                      std::int64_t masks_length, std::int32_t object_kinds, const std::int32_t* shapes,
-                      std::int64_t shapes_length, const std::int32_t* objects, std::int64_t objects_length,
-                      std::int32_t searches, loum_mosaic2* out) -> loum_status {
-    namespace mosaic2 = loum::mosaic2;
+auto loum_mosaic_new(std::int32_t width, std::int32_t height, std::int32_t movements, const std::uint8_t* costs,
+                     std::int64_t length, std::int32_t kinds, const std::int32_t* kind_movements,
+                     const std::int32_t* radii, std::int32_t sub_tiles, const std::uint64_t* masks,
+                     std::int64_t masks_length, std::int32_t object_kinds, const std::int32_t* shapes,
+                     std::int64_t shapes_length, const std::int32_t* objects, std::int64_t objects_length,
+                     std::int32_t searches, loum_mosaic* out) -> loum_status {
+    namespace wrapper = loum::mosaic;
     namespace library = ::mosaic;
     return loum::boundary([&]() -> loum::Status {
         std::span<const std::uint8_t> given_costs;
@@ -500,13 +499,13 @@ auto loum_mosaic2_new(std::int32_t width, std::int32_t height, std::int32_t move
         std::span<const std::int32_t> given_shapes;
         std::span<const std::int32_t> given_objects;
         // B2: what the spans below are cut from; the rest of the map, the library checks.
-        if (out == nullptr || kind_movements == nullptr || radii == nullptr || !mosaic2::is_side(width) ||
-            !mosaic2::is_side(height) || movements < 1 || movements > LOUM_MOSAIC2_MAX_MOVEMENTS || kinds < 1 ||
+        if (out == nullptr || kind_movements == nullptr || radii == nullptr || !wrapper::is_side(width) ||
+            !wrapper::is_side(height) || movements < 1 || movements > LOUM_MOSAIC_MAX_MOVEMENTS || kinds < 1 ||
             kinds > LOUM_MOSAIC_MAX_KINDS || searches < 1 || searches > LOUM_MOSAIC_MAX_SEARCHES || object_kinds < 0 ||
-            length != std::int64_t{width} * height * movements || !mosaic2::spanned(costs, length, given_costs) ||
-            !mosaic2::spanned(masks, masks_length, given_masks) ||
-            !mosaic2::spanned(shapes, shapes_length, given_shapes) ||
-            !mosaic2::spanned(objects, objects_length, given_objects)) {
+            length != std::int64_t{width} * height * movements || !wrapper::spanned(costs, length, given_costs) ||
+            !wrapper::spanned(masks, masks_length, given_masks) ||
+            !wrapper::spanned(shapes, shapes_length, given_shapes) ||
+            !wrapper::spanned(objects, objects_length, given_objects)) {
             return loum::Status::bad_argument;
         }
         const auto tiles = static_cast<std::size_t>(std::int64_t{width} * height);   // both checked above
@@ -522,9 +521,9 @@ auto loum_mosaic2_new(std::int32_t width, std::int32_t height, std::int32_t move
         for (std::size_t kind = 0; kind < given_movements.size(); ++kind) {
             bodies.push_back(library::BodyDesc{.movement = given_movements[kind], .radius = given_radii[kind]});
         }
-        mosaic2::Kinds read;
+        wrapper::Kinds read;
         std::vector<library::Placed> placed;
-        if (!mosaic2::read_kinds(given_shapes, object_kinds, read) || !mosaic2::read_objects(given_objects, placed)) {
+        if (!wrapper::read_kinds(given_shapes, object_kinds, read) || !wrapper::read_objects(given_objects, placed)) {
             return loum::Status::bad_argument;
         }
         const library::RoutesDesc desc{.width = width,
@@ -536,33 +535,33 @@ auto loum_mosaic2_new(std::int32_t width, std::int32_t height, std::int32_t move
                                        .object_kinds = read.kinds,
                                        .objects = placed};
         library::Routes routes;
-        if (const loum::Status made = mosaic2::status_of(library::Routes::create(desc, routes));
+        if (const loum::Status made = wrapper::status_of(library::Routes::create(desc, routes));
             made != loum::Status::ok) {
             return made;
         }
-        auto held = std::make_shared<mosaic2::Held>(
+        auto held = std::make_shared<wrapper::Held>(
             std::move(routes),
-            mosaic2::Held::Sizes{.width = width, .height = height, .movements = movements, .kinds = kinds},
+            wrapper::Held::Sizes{.width = width, .height = height, .movements = movements, .kinds = kinds},
             static_cast<std::size_t>(searches));
         if (const loum::Status ready = held->ready(); ready != loum::Status::ok) { return ready; }
-        *out = mosaic2::mosaics().add(std::move(held));
+        *out = wrapper::mosaics().add(std::move(held));
         return loum::Status::ok;
     });
 }
 
-auto loum_mosaic2_free(loum_mosaic2 mosaic) -> loum_status {
-    return loum::boundary([&]() -> loum::Status { return loum::mosaic2::mosaics().remove(mosaic); });
+auto loum_mosaic_free(loum_mosaic mosaic) -> loum_status {
+    return loum::boundary([&]() -> loum::Status { return loum::mosaic::mosaics().remove(mosaic); });
 }
 
-auto loum_mosaic2_edit(loum_mosaic2 mosaic, std::int32_t left, std::int32_t top, std::int32_t width,
-                       std::int32_t height, const std::uint8_t* costs, std::int64_t length, const std::uint64_t* masks,
-                       std::int64_t masks_length, const std::int32_t* objects, std::int64_t objects_length)
+auto loum_mosaic_edit(loum_mosaic mosaic, std::int32_t left, std::int32_t top, std::int32_t width, std::int32_t height,
+                      const std::uint8_t* costs, std::int64_t length, const std::uint64_t* masks,
+                      std::int64_t masks_length, const std::int32_t* objects, std::int64_t objects_length)
     -> loum_status {
-    namespace mosaic2 = loum::mosaic2;
+    namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
-        const auto held = mosaic2::mosaics().find(mosaic);
+        const auto held = wrapper::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
-        const mosaic2::Held::Sizes sizes = held->sizes();
+        const wrapper::Held::Sizes sizes = held->sizes();
         std::span<const std::uint8_t> given_costs;
         std::span<const std::uint64_t> given_masks;
         std::span<const std::int32_t> given_objects;
@@ -570,28 +569,28 @@ auto loum_mosaic2_edit(loum_mosaic2 mosaic, std::int32_t left, std::int32_t top,
         // objects, the library checks before it changes anything.
         if (left < 0 || top < 0 || width < 1 || height < 1 || std::int64_t{left} + width > sizes.width ||
             std::int64_t{top} + height > sizes.height || length != std::int64_t{width} * height * sizes.movements ||
-            !mosaic2::spanned(costs, length, given_costs) || !mosaic2::spanned(masks, masks_length, given_masks) ||
-            !mosaic2::spanned(objects, objects_length, given_objects)) {
+            !wrapper::spanned(costs, length, given_costs) || !wrapper::spanned(masks, masks_length, given_masks) ||
+            !wrapper::spanned(objects, objects_length, given_objects)) {
             return loum::Status::bad_argument;
         }
         std::vector<::mosaic::Placed> placed;
-        if (!mosaic2::read_objects(given_objects, placed)) { return loum::Status::bad_argument; }
+        if (!wrapper::read_objects(given_objects, placed)) { return loum::Status::bad_argument; }
         return held->edit(::mosaic::Rect{.left = left, .top = top, .width = width, .height = height}, given_costs,
                           given_masks, placed);
     });
 }
 
-auto loum_mosaic2_rebuilt(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t* tiles, std::int64_t* tiles_ns,
-                          std::int64_t* whole_ns) -> loum_status {
+auto loum_mosaic_rebuilt(loum_mosaic mosaic, std::int32_t kind, std::int32_t* tiles, std::int64_t* tiles_ns,
+                         std::int64_t* whole_ns) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (tiles == nullptr || tiles_ns == nullptr || whole_ns == nullptr || !held->has(kind)) {
             return loum::Status::bad_argument;
         }
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
             ::mosaic::BodyStats stats{};
-            if (const loum::Status read = loum::mosaic2::status_of(routes.stats(kind, stats));
+            if (const loum::Status read = loum::mosaic::status_of(routes.stats(kind, stats));
                 read != loum::Status::ok) {
                 return read;
             }
@@ -603,55 +602,55 @@ auto loum_mosaic2_rebuilt(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t* 
     });
 }
 
-auto loum_mosaic2_way_on(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                         std::int32_t goal_x, std::int32_t goal_y, std::int32_t* turns, std::int32_t capacity,
-                         std::int32_t* count) -> loum_status {
-    namespace mosaic2 = loum::mosaic2;
+auto loum_mosaic_way_on(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                        std::int32_t goal_x, std::int32_t goal_y, std::int32_t* turns, std::int32_t capacity,
+                        std::int32_t* count) -> loum_status {
+    namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
-        const auto held = mosaic2::mosaics().find(mosaic);
+        const auto held = wrapper::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (count == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
-        const mosaic2::Asked asked{.from = {.x = from_x, .y = from_y},
+        const wrapper::Asked asked{.from = {.x = from_x, .y = from_y},
                                    .goal = {.x = goal_x, .y = goal_y},
                                    .into = turns,
                                    .capacity = capacity};
-        if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
+        if (const loum::Status checked = wrapper::check(*held, asked); checked != loum::Status::ok) { return checked; }
         return held->search(kind, asked.from, asked.goal, static_cast<std::size_t>(capacity),
-                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                            [&](const ::mosaic::Routes& routes, wrapper::Searching& state,
                                 std::span<::mosaic::Point> room) noexcept -> loum::Status {
                                 std::int32_t given = 0;
-                                const loum::Status status = mosaic2::status_of(
+                                const loum::Status status = wrapper::status_of(
                                     routes.way_on(state.search, kind, asked.from, asked.goal, room, given));
                                 if (status != loum::Status::ok) { return status; }
-                                mosaic2::hand_on(room, given, asked);
+                                wrapper::hand_on(room, given, asked);
                                 *count = given;
                                 return loum::Status::ok;
                             });
     });
 }
 
-auto loum_mosaic2_route(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                        std::int32_t goal_x, std::int32_t goal_y, std::int32_t* points, std::int32_t capacity,
-                        std::int32_t* count, std::int64_t* cost) -> loum_status {
-    namespace mosaic2 = loum::mosaic2;
+auto loum_mosaic_route(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                       std::int32_t goal_x, std::int32_t goal_y, std::int32_t* points, std::int32_t capacity,
+                       std::int32_t* count, std::int64_t* cost) -> loum_status {
+    namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
-        const auto held = mosaic2::mosaics().find(mosaic);
+        const auto held = wrapper::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (count == nullptr || cost == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
-        const mosaic2::Asked asked{.from = {.x = from_x, .y = from_y},
+        const wrapper::Asked asked{.from = {.x = from_x, .y = from_y},
                                    .goal = {.x = goal_x, .y = goal_y},
                                    .into = points,
                                    .capacity = capacity};
-        if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
+        if (const loum::Status checked = wrapper::check(*held, asked); checked != loum::Status::ok) { return checked; }
         return held->search(kind, asked.from, asked.goal, static_cast<std::size_t>(capacity),
-                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                            [&](const ::mosaic::Routes& routes, wrapper::Searching& state,
                                 std::span<::mosaic::Point> room) noexcept -> loum::Status {
                                 std::int32_t turns = 0;
                                 ::mosaic::Cost costing = 0;
-                                const loum::Status status = mosaic2::status_of(
+                                const loum::Status status = wrapper::status_of(
                                     routes.route(state.search, kind, asked.from, asked.goal, room, turns, costing));
                                 if (status != loum::Status::ok) { return status; }
-                                mosaic2::hand_on(room, turns, asked);
+                                wrapper::hand_on(room, turns, asked);
                                 *count = turns;
                                 *cost = costing;
                                 return loum::Status::ok;
@@ -659,24 +658,24 @@ auto loum_mosaic2_route(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t fro
     });
 }
 
-auto loum_mosaic2_box(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                      std::int32_t goal_x, std::int32_t goal_y, std::int32_t* left, std::int32_t* top,
-                      std::int32_t* right, std::int32_t* bottom) -> loum_status {
-    namespace mosaic2 = loum::mosaic2;
+auto loum_mosaic_box(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                     std::int32_t goal_x, std::int32_t goal_y, std::int32_t* left, std::int32_t* top,
+                     std::int32_t* right, std::int32_t* bottom) -> loum_status {
+    namespace wrapper = loum::mosaic;
     return loum::boundary([&]() -> loum::Status {
-        const auto held = mosaic2::mosaics().find(mosaic);
+        const auto held = wrapper::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (left == nullptr || top == nullptr || right == nullptr || bottom == nullptr || !held->has(kind)) {
             return loum::Status::bad_argument;
         }
-        const mosaic2::Asked asked{.from = {.x = from_x, .y = from_y}, .goal = {.x = goal_x, .y = goal_y}};
-        if (const loum::Status checked = mosaic2::check(*held, asked); checked != loum::Status::ok) { return checked; }
+        const wrapper::Asked asked{.from = {.x = from_x, .y = from_y}, .goal = {.x = goal_x, .y = goal_y}};
+        if (const loum::Status checked = wrapper::check(*held, asked); checked != loum::Status::ok) { return checked; }
         return held->search(kind, asked.from, asked.goal, 0,
-                            [&](const ::mosaic::Routes& routes, mosaic2::Searching& state,
+                            [&](const ::mosaic::Routes& routes, wrapper::Searching& state,
                                 std::span<::mosaic::Point> /*room*/) noexcept -> loum::Status {
                                 ::mosaic::Box box{};
                                 const loum::Status status =
-                                    mosaic2::status_of(routes.box(state.search, kind, asked.from, asked.goal, box));
+                                    wrapper::status_of(routes.box(state.search, kind, asked.from, asked.goal, box));
                                 if (status != loum::Status::ok) { return status; }
                                 *left = box.left;
                                 *top = box.top;
@@ -687,10 +686,10 @@ auto loum_mosaic2_box(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_
     });
 }
 
-auto loum_mosaic2_reaches(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                          std::int32_t goal_x, std::int32_t goal_y, std::int32_t* reaches) -> loum_status {
+auto loum_mosaic_reaches(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                         std::int32_t goal_x, std::int32_t goal_y, std::int32_t* reaches) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (reaches == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
         const ::mosaic::Point from{.x = from_x, .y = from_y};
@@ -698,7 +697,7 @@ auto loum_mosaic2_reaches(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t f
         if (!held->holds(from) || !held->holds(goal)) { return loum::Status::bad_argument; }
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
             bool joined = false;
-            const loum::Status status = loum::mosaic2::status_of(routes.reaches(kind, from, goal, joined));
+            const loum::Status status = loum::mosaic::status_of(routes.reaches(kind, from, goal, joined));
             if (status != loum::Status::ok) { return status; }
             *reaches = joined ? 1 : 0;
             return loum::Status::ok;
@@ -706,10 +705,10 @@ auto loum_mosaic2_reaches(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t f
     });
 }
 
-auto loum_mosaic2_clear(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
-                        std::int32_t to_x, std::int32_t to_y, std::int32_t* clear) -> loum_status {
+auto loum_mosaic_clear(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                       std::int32_t to_x, std::int32_t to_y, std::int32_t* clear) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (clear == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
         const ::mosaic::Point from{.x = from_x, .y = from_y};
@@ -718,7 +717,7 @@ auto loum_mosaic2_clear(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t fro
         // Under the lock, as a reach: a line's few cells, no search state taken, so it never waits for a search.
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
             bool open = false;
-            const loum::Status status = loum::mosaic2::status_of(routes.clear(kind, from, onto, open));
+            const loum::Status status = loum::mosaic::status_of(routes.clear(kind, from, onto, open));
             if (status != loum::Status::ok) { return status; }
             *clear = open ? 1 : 0;
             return loum::Status::ok;
@@ -726,68 +725,68 @@ auto loum_mosaic2_clear(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t fro
     });
 }
 
-auto loum_mosaic2_tables_hash(loum_mosaic2 mosaic, std::int32_t kind, std::uint64_t* out) -> loum_status {
+auto loum_mosaic_tables_hash(loum_mosaic mosaic, std::int32_t kind, std::uint64_t* out) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (out == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.tables_hash(kind, *out));
+            return loum::mosaic::status_of(routes.tables_hash(kind, *out));
         });
     });
 }
 
-auto loum_mosaic2_storage_hashes(loum_mosaic2 mosaic, std::int32_t kind, std::uint64_t* hashes, std::int32_t capacity,
-                                 std::int32_t* count) -> loum_status {
+auto loum_mosaic_storage_hashes(loum_mosaic mosaic, std::int32_t kind, std::uint64_t* hashes, std::int32_t capacity,
+                                std::int32_t* count) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (count == nullptr || capacity < 0 || (hashes == nullptr && capacity != 0) || !held->has(kind)) {
             return loum::Status::bad_argument;
         }
         const std::span<std::uint64_t> room{hashes, hashes == nullptr ? 0 : static_cast<std::size_t>(capacity)};
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.storage_hashes(kind, room, *count));
+            return loum::mosaic::status_of(routes.storage_hashes(kind, room, *count));
         });
     });
 }
 
-auto loum_mosaic2_costs(loum_mosaic2 mosaic, std::int32_t movement, std::uint8_t* costs, std::int64_t length)
+auto loum_mosaic_costs(loum_mosaic mosaic, std::int32_t movement, std::uint8_t* costs, std::int64_t length)
     -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
-        const loum::mosaic2::Held::Sizes sizes = held->sizes();
+        const loum::mosaic::Held::Sizes sizes = held->sizes();
         if (costs == nullptr || movement < 0 || movement >= sizes.movements ||
             length != std::int64_t{sizes.width} * sizes.height) {
             return loum::Status::bad_argument;
         }
         const std::span<std::uint8_t> into{costs, static_cast<std::size_t>(length)};
         return held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.costs(movement, into));
+            return loum::mosaic::status_of(routes.costs(movement, into));
         });
     });
 }
 
-auto loum_mosaic2_masks(loum_mosaic2 mosaic, std::uint64_t* masks, std::int64_t length) -> loum_status {
+auto loum_mosaic_masks(loum_mosaic mosaic, std::uint64_t* masks, std::int64_t length) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
-        const loum::mosaic2::Held::Sizes sizes = held->sizes();
+        const loum::mosaic::Held::Sizes sizes = held->sizes();
         if (masks == nullptr || length != std::int64_t{sizes.width} * sizes.height) {
             return loum::Status::bad_argument;
         }
         const std::span<std::uint64_t> into{masks, static_cast<std::size_t>(length)};
         return held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.masks(into));
+            return loum::mosaic::status_of(routes.masks(into));
         });
     });
 }
 
-auto loum_mosaic2_objects(loum_mosaic2 mosaic, std::int32_t* objects, std::int32_t capacity, std::int32_t* count)
+auto loum_mosaic_objects(loum_mosaic mosaic, std::int32_t* objects, std::int32_t capacity, std::int32_t* count)
     -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (count == nullptr || capacity < 0 || (objects == nullptr && capacity != 0)) {
             return loum::Status::bad_argument;
@@ -799,7 +798,7 @@ auto loum_mosaic2_objects(loum_mosaic2 mosaic, std::int32_t* objects, std::int32
         std::int32_t held_count = 0;
         while (true) {
             const loum::Status status = held->read_inputs([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-                return loum::mosaic2::status_of(routes.objects(placed, held_count));
+                return loum::mosaic::status_of(routes.objects(placed, held_count));
             });
             if (status != loum::Status::ok) { return status; }
             const auto wanted = static_cast<std::size_t>(std::min(capacity, held_count));   // both at least 0
@@ -819,54 +818,54 @@ auto loum_mosaic2_objects(loum_mosaic2 mosaic, std::int32_t* objects, std::int32
     });
 }
 
-auto loum_mosaic2_pieces(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t* pieces, std::uint8_t* costs,
-                         std::int64_t length) -> loum_status {
+auto loum_mosaic_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t* pieces, std::uint8_t* costs,
+                        std::int64_t length) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
-        const loum::mosaic2::Held::Sizes sizes = held->sizes();
+        const loum::mosaic::Held::Sizes sizes = held->sizes();
         if (pieces == nullptr || costs == nullptr || !held->has(kind) ||
             length != std::int64_t{sizes.width} * sizes.height) {
             return loum::Status::bad_argument;
         }
         const auto tiles = static_cast<std::size_t>(length);
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.pieces(kind, std::span{pieces, tiles}, std::span{costs, tiles}));
+            return loum::mosaic::status_of(routes.pieces(kind, std::span{pieces, tiles}, std::span{costs, tiles}));
         });
     });
 }
 
-auto loum_mosaic2_leaf_pieces(loum_mosaic2 mosaic, std::int32_t kind, std::int32_t column, std::int32_t row,
-                              std::int32_t* pieces, std::uint8_t* costs, std::int32_t capacity, std::int32_t* count)
+auto loum_mosaic_leaf_pieces(loum_mosaic mosaic, std::int32_t kind, std::int32_t column, std::int32_t row,
+                             std::int32_t* pieces, std::uint8_t* costs, std::int32_t capacity, std::int32_t* count)
     -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
-        const loum::mosaic2::Held::Sizes sizes = held->sizes();
+        const loum::mosaic::Held::Sizes sizes = held->sizes();
         if (count == nullptr || capacity < 0 || ((pieces == nullptr || costs == nullptr) && capacity != 0) ||
             !held->has(kind) || column < 0 || row < 0 || column >= sizes.width || row >= sizes.height) {
             return loum::Status::bad_argument;
         }
         const auto room = static_cast<std::size_t>(capacity);
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.leaf_pieces(kind, column, row,
-                                                               std::span{pieces, pieces == nullptr ? 0 : room},
-                                                               std::span{costs, costs == nullptr ? 0 : room}, *count));
+            return loum::mosaic::status_of(routes.leaf_pieces(kind, column, row,
+                                                              std::span{pieces, pieces == nullptr ? 0 : room},
+                                                              std::span{costs, costs == nullptr ? 0 : room}, *count));
         });
     });
 }
 
-auto loum_mosaic2_portals(loum_mosaic2 mosaic, std::int32_t kind, std::int64_t* leaves, std::int32_t capacity,
-                          std::int32_t* count) -> loum_status {
+auto loum_mosaic_portals(loum_mosaic mosaic, std::int32_t kind, std::int64_t* leaves, std::int32_t capacity,
+                         std::int32_t* count) -> loum_status {
     return loum::boundary([&]() -> loum::Status {
-        const auto held = loum::mosaic2::mosaics().find(mosaic);
+        const auto held = loum::mosaic::mosaics().find(mosaic);
         if (!held) { return loum::Status::bad_mosaic; }
         if (count == nullptr || capacity < 0 || (leaves == nullptr && capacity != 0) || !held->has(kind)) {
             return loum::Status::bad_argument;
         }
         const std::span<std::int64_t> room{leaves, leaves == nullptr ? 0 : static_cast<std::size_t>(capacity) * 2};
         return held->read([&](const ::mosaic::Routes& routes) noexcept -> loum::Status {
-            return loum::mosaic2::status_of(routes.portals(kind, room, *count));
+            return loum::mosaic::status_of(routes.portals(kind, room, *count));
         });
     });
 }

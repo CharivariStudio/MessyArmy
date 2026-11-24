@@ -7,7 +7,7 @@ namespace Loum.Tests.Core;
 /// What stands on a map, as its routes take it (m5b; decisions 445, 454, 457, 459 and 460): the ground, each tile's
 /// mask and the placed objects, under the Mosaic its sub-tile leaves, under JPSW a masked tile blocked whole (decision
 /// 433); the line test; an edit's masks and objects; what a view reads. The kernel's own tests hold the leaves, their
-/// prices and their shapes against references (leaves_tests.cpp); here is what C# sees.
+/// prices and their shapes against references (the Mosaic library's leaves_tests.cpp); here is what C# sees.
 /// </summary>
 public sealed class MapGroundTests
 {
@@ -61,12 +61,9 @@ public sealed class MapGroundTests
     private static Map Made(Search search, int searches = 1)
     {
         var (masks, objects) = Stand(5, 3, Trunks);
-        return search switch
-        {
-            Search.Mosaic => new Mosaic(5, 3, 1, Column, searches, Ground, masks, objects),
-            Search.Mosaic2 => new Mosaic2(5, 3, 1, Column, searches, Ground, masks, objects),
-            _ => new GridMap(5, 3, 1, Column, searches, Ground, masks),
-        };
+        return search == Search.Mosaic
+            ? new Mosaic(5, 3, 1, Column, searches, Ground, masks, objects)
+            : new GridMap(5, 3, 1, Column, searches, Ground, masks);
     }
 
     [Fact]
@@ -348,7 +345,6 @@ public sealed class MapGroundTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_map_made_at_setup_with_a_ground_stands_as_its_search_has_it(Search search)
     {
@@ -358,6 +354,6 @@ public sealed class MapGroundTests
 
         var map = made!.Map; // !: the factory ran
         Assert.Equal((search, Ground), (map.Search, map.Ground));
-        Assert.Equal(search != Search.Jpsw, map.Reaches(0, new MapPoint(500, 1_500), new MapPoint(4_500, 1_500)));
+        Assert.Equal(search == Search.Mosaic, map.Reaches(0, new MapPoint(500, 1_500), new MapPoint(4_500, 1_500)));
     }
 }

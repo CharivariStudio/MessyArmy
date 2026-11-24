@@ -292,7 +292,7 @@ public sealed partial class MessyMap
     /// True when a point is judged by its sub-tile (decision 460): the map is walked by the Mosaic and objects stand on
     /// it. A map with none is walked tile by tile under either search, as before m5b, and asks its routes nothing.
     /// </summary>
-    internal bool BySubTile => _routes is { Search: Search.Mosaic or Search.Mosaic2 } && _placed.Length > 0;
+    internal bool BySubTile => _routes is { Search: Search.Mosaic } && _placed.Length > 0;
 
     /// <summary>
     /// True when the walk asks the routes whether a line of the route kind at <paramref name="kind"/> is clear
@@ -300,7 +300,7 @@ public sealed partial class MessyMap
     /// with a radius, which the routes keep off the shapes, the tiles it can't cross and the map's edge.
     /// </summary>
     internal bool AsksLines(int kind) =>
-        _routes is { Search: Search.Mosaic or Search.Mosaic2 } && (_placed.Length > 0 || Terrains.Radius(kind) > 0);
+        _routes is { Search: Search.Mosaic } && (_placed.Length > 0 || Terrains.Radius(kind) > 0);
 
     /// <summary>
     /// True when a unit of the route kind at <paramref name="kind"/> walks the straight line from

@@ -637,9 +637,7 @@ public sealed class MovementSaveTests
 
     [Theory]
     [InlineData(Search.Mosaic, false, true)]
-    [InlineData(Search.Mosaic2, false, true)]
     [InlineData(Search.Mosaic, true, false)]
-    [InlineData(Search.Mosaic2, true, false)]
     [InlineData(Search.Jpsw, false, false)]
     public void A_load_across_a_data_edit_tells_its_repairs_whether_the_routes_are_the_saves(
         Search search,
@@ -1614,7 +1612,6 @@ public sealed class MovementSaveTests
 
     [Theory]
     [InlineData(Search.Mosaic)]
-    [InlineData(Search.Mosaic2)]
     [InlineData(Search.Jpsw)]
     public void A_tolerant_load_that_closes_a_walkers_goal_tile_moves_the_goal_where_an_order_goes_and_it_arrives(
         Search search

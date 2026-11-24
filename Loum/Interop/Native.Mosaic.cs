@@ -4,38 +4,44 @@ namespace Loum.Interop;
 
 /// <summary>
 /// <c>loum_mosaic.h</c>: the Mosaic (decisions 426 to 434), a map cut into pieces of one cost and the route search
-/// over them. Loum calls them through <c>Mosaic</c>, in Loum.Core.
+/// over them, answered by the Mosaic library (decision 478): a map made from each kind of movement's costs once, each
+/// route kind naming its kind of movement. Loum calls them through <c>Mosaic</c>, in Loum.Core.
 /// </summary>
 internal static partial class Native
 {
     /// <summary>
-    /// A mosaic of <paramref name="width"/> by <paramref name="height"/> tiles for <paramref name="kinds"/> kinds of
-    /// movement from <paramref name="costs"/>, a kind's tiles after another's, <paramref name="searches"/> of which
-    /// run at once; and what stands on it (m5b, decision 457): <paramref name="subTiles"/> a side where a footprint
-    /// stands, each tile's mask or none, <paramref name="objectKinds"/> kinds' shapes as one stream, the placed objects
-    /// three numbers each, and a radius a kind of movement.
+    /// A mosaic of <paramref name="width"/> by <paramref name="height"/> tiles for <paramref name="movements"/> kinds of
+    /// movement from <paramref name="costs"/>, a kind of movement's tiles after another's; its route kinds, each its
+    /// kind of movement's place in <paramref name="kinds"/> and its radius in <paramref name="radii"/>;
+    /// <paramref name="searches"/> of which run at once; and what stands on it (m5b, decision 457):
+    /// <paramref name="subTiles"/> a side where a footprint stands, each tile's mask or none, <paramref name="objectKinds"/>
+    /// kinds' shapes as one stream, and the placed objects three numbers each.
     /// </summary>
     internal static LoumStatus MosaicNew(
         int width,
         int height,
-        int kinds,
+        int movements,
         ReadOnlySpan<byte> costs,
+        ReadOnlySpan<int> kinds,
+        ReadOnlySpan<int> radii,
         int subTiles,
         ReadOnlySpan<ulong> masks,
         int objectKinds,
         ReadOnlySpan<int> shapes,
         ReadOnlySpan<int> objects,
-        ReadOnlySpan<int> radii,
         int searches,
         out ulong mosaic
     ) =>
-        radii.Length == kinds
+        radii.Length == kinds.Length
             ? loum_mosaic_new(
                 width,
                 height,
-                kinds,
+                movements,
                 costs,
                 costs.Length,
+                kinds.Length,
+                kinds,
+                radii,
                 subTiles,
                 masks,
                 masks.Length,
@@ -44,19 +50,28 @@ internal static partial class Native
                 shapes.Length,
                 objects,
                 objects.Length,
-                radii,
                 searches,
                 out mosaic
             )
             : Refused(out mosaic);
 
+    // A radius a route kind, or the call is refused before it's made: the native side reads as many as there are.
+    private static LoumStatus Refused(out ulong mosaic)
+    {
+        mosaic = 0;
+        return LoumStatus.BadArgument;
+    }
+
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_mosaic_new(
         int width,
         int height,
-        int kinds,
+        int movements,
         ReadOnlySpan<byte> costs,
         long length,
+        int kinds,
+        ReadOnlySpan<int> kindMovements,
+        ReadOnlySpan<int> radii,
         int subTiles,
         ReadOnlySpan<ulong> masks,
         long masksLength,
@@ -65,26 +80,18 @@ internal static partial class Native
         long shapesLength,
         ReadOnlySpan<int> objects,
         long objectsLength,
-        ReadOnlySpan<int> radii,
         int searches,
         out ulong mosaic
     );
-
-    // A radius a kind, or the call is refused before it's made: the native side reads as many as there are kinds.
-    private static LoumStatus Refused(out ulong mosaic)
-    {
-        mosaic = 0;
-        return LoumStatus.BadArgument;
-    }
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
 
     /// <summary>
     /// The tiles of the rectangle <paramref name="width"/> by <paramref name="height"/> from tile
-    /// (<paramref name="left"/>, <paramref name="top"/>) given <paramref name="costs"/>, a kind's rectangle after
-    /// another's, each row by row (decision 432), and <paramref name="masks"/>, none or one a tile, and the placed
-    /// objects whose point lies in it, three numbers each (decision 457).
+    /// (<paramref name="left"/>, <paramref name="top"/>) given <paramref name="costs"/>, a kind of movement's rectangle
+    /// after another's, each row by row (decision 432), and <paramref name="masks"/>, none or one a tile, and the
+    /// placed objects whose point lies in it, three numbers each (decision 457).
     /// </summary>
     internal static LoumStatus MosaicEdit(
         ulong mosaic,
@@ -238,12 +245,12 @@ internal static partial class Native
         out int count
     );
 
-    /// <summary>A kind's costs, row by row, as the mosaic holds them: <paramref name="costs"/> one a tile.</summary>
-    internal static LoumStatus MosaicCosts(ulong mosaic, int kind, Span<byte> costs) =>
-        loum_mosaic_costs(mosaic, kind, costs, costs.Length);
+    /// <summary>A kind of movement's costs, row by row, as the mosaic holds them: <paramref name="costs"/> one a tile.</summary>
+    internal static LoumStatus MosaicCosts(ulong mosaic, int movement, Span<byte> costs) =>
+        loum_mosaic_costs(mosaic, movement, costs, costs.Length);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_mosaic_costs(ulong mosaic, int kind, Span<byte> costs, long length);
+    private static partial LoumStatus loum_mosaic_costs(ulong mosaic, int movement, Span<byte> costs, long length);
 
     /// <summary>Each tile's mask, row by row, as the mosaic holds them: <paramref name="masks"/> one a tile.</summary>
     internal static LoumStatus MosaicMasks(ulong mosaic, Span<ulong> masks) =>

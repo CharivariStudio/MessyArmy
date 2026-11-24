@@ -6,10 +6,10 @@ namespace Loum.Core;
 /// <summary>
 /// A map's routes written as the Mosaic library's tests read a map (decision 478, mosaic#3's step 1): what
 /// <c>loum_mosaic_new</c> is made from, read back from a mosaic made of it as decision 430's check reads what it makes
-/// one anew from, and each route kind's tables hash today's kernel gives it (decision 428). The library's frozen copy
-/// of today's kernel, built from the file, must give the same hashes: the first check of the kernel's move. The format
-/// is the library's, set out in its <c>tests/maps/SOURCE.md</c>: lines of words and whole numbers, versioned by
-/// <see cref="Format"/>. A tool's door, outside any sim.
+/// one anew from, and each route kind's tables hash the Mosaic gives it (decision 428). The library's frozen copy of
+/// the kernel it was ported from, built from the file, must give the same hashes: the first check of the kernel's move.
+/// The format is the library's, set out in its <c>tests/maps/SOURCE.md</c>: lines of words and whole numbers, versioned
+/// by <see cref="Format"/>. A tool's door, outside any sim.
 /// </summary>
 // D7: a tool's file, written outside the sim: every number in the invariant culture.
 public static class MosaicMapFile

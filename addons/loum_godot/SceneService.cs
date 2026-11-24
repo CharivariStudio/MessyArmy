@@ -9,7 +9,8 @@ namespace Loum.GodotKit;
 /// <see cref="Replace"/> and <see cref="Add"/> take effect one after another in the order they're called, each at the
 /// start of a frame (never inside a physics callback); <see cref="Preload"/> runs beside them. The main scene lives
 /// under <c>Scenes/Scene</c>; the added ones under <c>Scenes/World</c>, beside it in the same canvas (its camera
-/// moves them), or <c>Scenes/Overlay</c>, a canvas layer over everything, fixed on screen. The service's own nodes,
+/// moves them), or <c>Scenes/Overlay</c>, a canvas layer over everything, fixed on screen; <see cref="Unload"/> removes
+/// an added scene by its key. The service's own nodes,
 /// added to the tree's root on Godot's next frame (decision 477: a service that needs nodes isn't one). It lives as
 /// long as the game. Godot's main thread only.
 /// </summary>
@@ -25,6 +26,9 @@ internal sealed class SceneService : ISceneService
     private readonly Node _main = new() { Name = "Scene" };
     private readonly Node _world = new() { Name = "World" };
     private readonly CanvasLayer _overlay = new() { Name = "Overlay", Layer = 10 };
+
+    // The metadata an added scene's root holds its key in.
+    private static readonly StringName SceneMeta = "loum_scene";
 
     // Loads asked by Preload, not taken yet: Replace or Add take one, finished or not, so none is left behind.
     private readonly Dictionary<string, Task<PackedScene?>> _loads = [];
@@ -91,8 +95,32 @@ internal sealed class SceneService : ISceneService
         {
             if (await Take(scene, progress) is not { } node)
                 return new AddedScene(scene, null); // said by Take; a handle that does nothing
+            node.SetMeta(SceneMeta, scene.Name); // what Unload finds it by
             container.AddChild(node);
             return new AddedScene(scene, node);
+        });
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> Unload(SceneKey scene)
+    {
+        Check(scene);
+        return InTurn(() =>
+        {
+            var removed = false;
+            foreach (var container in (ReadOnlySpan<Node>)[_world, _overlay])
+            {
+                foreach (var added in container.GetChildren())
+                {
+                    if (added.GetMeta(SceneMeta, "").AsString() != scene.Name)
+                        continue;
+                    container.RemoveChild(added);
+                    added.QueueFree();
+                    removed = true;
+                }
+            }
+
+            return Task.FromResult(removed);
         });
     }
 
@@ -199,6 +227,8 @@ internal sealed class SceneService : ISceneService
         private Node? _node = node;
 
         public SceneKey Scene { get; } = scene;
+
+        public bool Added { get; } = node is not null;
 
         public void Dispose()
         {

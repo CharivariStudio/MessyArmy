@@ -1,5 +1,6 @@
 using Loum.GodotKit;
 using Loum.Presentation;
+using Loum.Presentation.Console;
 using Messy.Content;
 using Messy.Game;
 
@@ -75,6 +76,10 @@ public sealed partial class MessySimHost : SimHost
         {
             _positions = session.Snapshot.Component<Position>();
             _mobiles = session.Snapshot.Component<Mobile>();
+            // The sim's commands in the console (#227): Position's parser and the data's entries first, so they read.
+            Console.Context.Parsers.Add(new PositionParser());
+            Console.Context.Data = BakedContent.Data;
+            Commands = new SimCommands(LoumCommands.Catalogue, session, Console);
         }
         catch
         {

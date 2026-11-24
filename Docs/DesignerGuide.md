@@ -1177,6 +1177,21 @@ data with a warning never ships. A new trait fails nothing: it only shows in the
 
 ---
 
+### Trying things in the game: the console
+
+In the game, the key under Esc (` on a QWERTY keyboard, ² on an AZERTY one) opens the console; the same key or Esc
+closes it. Type a command and Enter: `help` lists the commands, `help set_terrain` says how one is typed, Tab completes
+a command's name or an argument that has choices (a terrain's key from the data, `true` or `false`), Up and Down bring
+back what you typed. A unit is its number, the one the game gave it.
+
+- `set_terrain 10 12 3 1 rock`: three tiles from tile (10, 12) become rock. `move_unit 4 40,30.5`: unit 4 walks to
+  that point, in tiles. Each answers once its tick has run: `ran`, or `rejected:` and why (`OffMap`, `Unreachable`…);
+  a move found unreachable later says so on a line of its own.
+- `pause`, `pause off`, and `step 5` to run five ticks while paused.
+- Every command the game's systems handle is there, by its name in snake_case, without anyone writing it: a new one
+  in the code is a new one here; a cheat is in dev builds only, and a command the code hides isn't there. In a dev
+  build, Godot's warnings and errors show in it too.
+
 ## 7. Rules of thumb
 
 - **Few traits.** Reuse a trait that exists before inventing one. A new trait is code someone has

@@ -34,6 +34,13 @@ public interface ISceneService
     /// <param name="layer">Where it goes: fixed on screen over everything, or in the world with the main scene.</param>
     /// <param name="progress">Told from 0 to 1 as it loads.</param>
     Task<IAddedScene> Add(SceneKey scene, SceneLayer layer = SceneLayer.Overlay, IProgress<float>? progress = null);
+
+    /// <summary>
+    /// Removes the scenes of that key added over the main one, in turn with Replace and Add (#227): the main menu,
+    /// once Play has added the game, the one who adds a scene not always the one who ends it. Done once they're out
+    /// of the tree: true, or false when none was there.
+    /// </summary>
+    Task<bool> Unload(SceneKey scene);
 }
 
 /// <summary>Where an added scene goes.</summary>
@@ -55,4 +62,7 @@ public interface IAddedScene : IDisposable
 {
     /// <summary>The scene added.</summary>
     SceneKey Scene { get; }
+
+    /// <summary>Whether it was added: false when it couldn't load (said), the handle then doing nothing.</summary>
+    bool Added { get; }
 }

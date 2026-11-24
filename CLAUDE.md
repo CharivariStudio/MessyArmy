@@ -81,8 +81,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   An export holds the banks' imported copies, not their sources: the player loads them by their `.import` remap.
   Export with the committed preset, `./godot --headless --path . --export-release Linux Build/Messy.x86_64`
   (`Build/` ignored; Godot's export templates 4.7.2 .NET installed once, from its Export dialog).
-  Scenes through `ISceneService` (`Preload`, `Replace`, `Add`), keyed in `Messy/Presenter/MessyScenes.cs`; the game
-  starts at `Bootstrap.tscn` (sounds and the main menu preloaded behind a loading bar), then `MainMenu.tscn`.
+  Scenes through `ISceneService` (`Preload`, `Replace`, `Add`, `Unload`), keyed in `Messy/Presenter/MessyScenes.cs`; the
+  game starts at `Bootstrap.tscn` (sounds and the main menu preloaded behind a loading bar), which makes the game's one
+  `Replace`, to a bare `Root.tscn`, then adds the console and `MainMenu.tscn` as overlays; Play adds the game,
+  `Main.tscn`, to the world and unloads the menu (#227): later scenes are added and unloaded, never replaced.
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`). A
   partial class's `[ConsoleCommand("camera.goto")]` methods are its commands, written into it by
   Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`, its snapshot tests beside the other
@@ -96,8 +98,12 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   snake_case (`move_unit`, or `[ConsoleName]`), its fields in order, its rejections' reasons by the enum its record
   names, `[Refusals(typeof(MoveRefusal))]`; `[DevOnly]` and `[ConsoleHidden]` on the record. `SimCommands` puts them
   in the console, sent through the `SimSession`: a line stays pending until its tick has run, then says `ran` or
-  `rejected: <reason>`, a later rejection (a move's `Unreachable`) a line of its own; the presenter calls
-  `SimCommands.Answer()` after each step.
+  `rejected: <reason>`, a later rejection (a move's `Unreachable`) a line of its own; the kit's `SimHost` answers them
+  after each step. In the game (#227): the kit's `Console/ConsoleView.tscn`, added once by the Bootstrap, opened by the
+  key under Esc (the `loum_console` action), Godot's warnings and errors mirrored in a dev build; `IConsole` bound in
+  the kit's global setup; `SimHost`'s own `pause` and `step`; Messy's `PositionParser` (tiles typed, `40,30.5`). How to
+  add a command: `addons/loum_godot/README.md`, "Adding a console command". The smoke run opens it, runs `pause`,
+  `step`, a `set_terrain`, and checks two rejections said by their reasons.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its

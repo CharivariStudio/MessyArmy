@@ -41,6 +41,59 @@ A service that needs nodes (players, scene containers) is never a node itself: i
 its own added to the tree's root on the next frame (`CallDeferred`: the service is made while Godot may be making a
 scene), as the kit's `SceneService` and Messy's `GodotPlayerService` do.
 
+## The in-game console
+
+`Console/ConsoleView.tscn` is the console's view (#227): the log, the line typed, its hint and its completions, over
+everything. The game adds it once, as an overlay, after its one `Replace` (`KitScenes.Console`, Messy's `Bootstrap`), so
+it lives as long as the game. The key under Esc opens and closes it, by its place (` on QWERTY, ² on AZERTY): the
+`loum_console` action, rebindable in Project Settings > Input Map. Enter runs the line, Tab completes, Up and Down
+browse what was typed, Esc closes. It's on a canvas layer of its own (15), above the other overlays. While it's open
+its line has the keyboard and the keys it doesn't take stop at it, so the game's `_UnhandledInput` gets none; a node
+that polls the keyboard (`Input.GetVector`, `Input.IsActionPressed`) skips its keys while `ConsoleView.Typing(this)`,
+as Messy's `CameraRig` does. A dev build shows Godot's warnings and errors in it too. Its look is the scene's: restyle it in the editor.
+`IConsole` (Loum's `CommandConsole`, `Loum.Presentation.Console`) is bound in the kit's global setup: a node takes it by
+`[Inject]`.
+
+The sim's commands come by themselves (#226): the game's `SimHost` makes `Commands = new SimCommands(LoumCommands.Catalogue,
+session, Console)` in `Start`, after adding the parsers of its own types (Messy's `PositionParser`), and the host adds
+them, answers them after each step and abandons them when the game ends. `SimHost`'s own commands are `pause [on|off]`
+and `step [ticks]`.
+
+### Adding a console command
+
+A method of a node (or of any class) marked `[ConsoleCommand]` is a command; its class is `partial`:
+
+```csharp
+public partial class CameraRig : Camera2D
+{
+    [Inject]
+    internal IConsole Console { get; set; } = null!;
+
+    public override void _EnterTree() => Console.Add(this);
+    public override void _ExitTree() => Console.Remove(this);
+
+    /// <summary>Centres the camera on a tile.</summary>
+    /// <param name="x">The tile's column.</param>
+    /// <param name="y">The tile's row.</param>
+    [ConsoleCommand("camera.goto")]
+    public void GoTo(int x, int y) => CenterOn(x, y);
+}
+```
+
+- Loum.Presentation.Generators writes the rest: no registration, no reflection. Its `<summary>` is `help`'s text, each
+  `<param>` the parameter's. A command lives as long as the object added: `Add` when it's there, `Remove` when it goes.
+- The name is lowercase words of letters, digits and `_`, joined by dots; `help`, `commands` and `clear` are the
+  console's own. `DevOnly = true` leaves it out of a release build, for a cheat.
+- A parameter is read from what's typed: `int`, `long`, `float`, `double`, `bool` (`true`, `on`…), `string` (quotes
+  keep spaces), a unit's `SimId` (its number), an enum's member by name, a data entry's `Ref<T>` by key (completed
+  from the data). A default value makes it optional. Another type needs a parser of the game's: a class implementing
+  `IConsoleParser<T>`, marked `[ConsoleParser(typeof(T))]`, added before the commands that use it,
+  `Console.Context.Parsers.Add(new PositionParser())`.
+- It returns `void` (it says "done"), a `string` (said), a `ConsoleResult` (`ConsoleResult.Failed("why")` for a refusal),
+  or a `ValueTask`/`Task` of one for an answer that comes later. What it throws is its failure, said in the log.
+- A mistake is a build error with its place: LOUM1501 to 1512 (a class not partial, a parameter no parser reads, a
+  return the console can't read…).
+
 ## Writing an editor tool
 
 The first one is **Write footprints** (#143, decision 437). The next ones follow its pattern; what

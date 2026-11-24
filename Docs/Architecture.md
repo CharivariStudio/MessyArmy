@@ -7934,6 +7934,15 @@ back into C# everywhere.
   starts, while it runs and after it stops (`profile_tests.cpp`), the first a crash with the bare zone. A zone open at
   the stop has no test: with no viewer connected Tracy's zone comes back inactive and its end never reads the profiler,
   so only a viewer shows that case.
+- **A thread that ticks is prepared before its first tick, a moved sim's too** (decided 2026-11-24, decision 482; #235's
+  follow-up). A thread's first access to `Allocations`' per-thread count of its workers' bytes (decision 188) can make
+  that count's storage, a 32-byte array on .NET 11 when its thread statics aren't inlined, as its first wait makes its
+  wait state (#191): `Wakes.Prepare` now touches the count too, and `Sim.MoveToCurrentThread` calls it, so a sim handed
+  to its runner's thread (decision 59) makes neither in its first tick there, where until now it made both. A test holds
+  it: a sim moved to a fresh thread ticks there under the allocation guard, nothing allowed, so a new way to tick on a
+  thread that skips the preparing fails it. Set aside: the count kept by the sim, not per thread, which removes the
+  cause but changes how decision 188 hands workers' bytes to the guard, which reads with no sim; and `Wakes.Prepare`
+  alone, which missed the moved sim.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

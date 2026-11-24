@@ -75,7 +75,15 @@ var below = false;
 
 // The C# assemblies the floor covers: one coverlet couldn't instrument is skipped with a mere
 // warning, and the floor would pass on what's left.
-string[] measured = ["Loum", "Loum.Analyzers", "Loum.Generators", "Loum.Godot.Generators", "Messy.Game"];
+string[] measured =
+[
+    "Loum",
+    "Loum.Analyzers",
+    "Loum.Generators",
+    "Loum.Godot.Generators",
+    "Loum.Presentation.Generators",
+    "Messy.Game",
+];
 if (minCSharp is { } csharpFloor)
     below |= Below("C#", csharpReports, csharpFloor, measured);
 if (minNative is { } nativeFloor && nativeReports is not null)

@@ -13,6 +13,7 @@
     <Project Path="Loum/Tools/Loum.Benchmarks/Loum.Benchmarks.csproj" />
     <Project Path="Loum/Tools/Loum.Generators/Loum.Generators.csproj" />
     <Project Path="Loum/Tools/Loum.Godot.Generators/Loum.Godot.Generators.csproj" />
+    <Project Path="Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj" />
     <Project Path="Loum/Tools/Loum.TestGame/Loum.TestGame.csproj" />
     <Project Path="Loum/Tools/Loum.TestSupport/Loum.TestSupport.csproj" />
   </Folder>

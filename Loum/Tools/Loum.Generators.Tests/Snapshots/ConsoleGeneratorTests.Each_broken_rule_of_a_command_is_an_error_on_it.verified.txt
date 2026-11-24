@@ -1,0 +1,121 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (7,16)-(7,23),
+      Message: 'Camera Go' isn't a console command's name: lowercase words of letters, digits and _, each starting with a letter, joined by dots (camera.goto),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1504,
+        Title: A console command's name is lowercase words joined by dots,
+        MessageFormat: '{0}' isn't a console command's name: lowercase words of letters, digits and _, each starting with a letter, joined by dots (camera.goto),
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (13,16)-(13,21),
+      Message: Broken names two console commands 'twice': rename one,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1505,
+        Title: A class names each console command once,
+        MessageFormat: {0} names two console commands '{1}': rename one,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (16,15)-(16,21),
+      Message: Broken.Number returns int, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1506,
+        Title: A console command returns what the console reads,
+        MessageFormat: {0} returns {1}, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (19,53)-(19,57),
+      Message: Broken.List returns System.Threading.Tasks.Task<System.Collections.Generic.List<string>>, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1506,
+        Title: A console command returns what the console reads,
+        MessageFormat: {0} returns {1}, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (22,30)-(22,35),
+      Message: Broken.ByRef's parameter value is ref, and the console passes each argument by value: take it as a plain parameter,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1507,
+        Title: A console command's parameter is a plain value,
+        MessageFormat: {0}'s parameter {1} is {2}, and the console passes each argument by value: take it as a plain parameter,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (22,45)-(22,51),
+      Message: Broken.ByRef's parameter result is out, and the console passes each argument by value: take it as a plain parameter,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1507,
+        Title: A console command's parameter is a plain value,
+        MessageFormat: {0}'s parameter {1} is {2}, and the console passes each argument by value: take it as a plain parameter,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (22,66)-(22,70),
+      Message: Broken.ByRef's parameter rest is params, and the console passes each argument by value: take it as a plain parameter,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1507,
+        Title: A console command's parameter is a plain value,
+        MessageFormat: {0}'s parameter {1} is {2}, and the console passes each argument by value: take it as a plain parameter,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (25,16)-(25,23),
+      Message: Broken.Generic is generic, and the console can't choose its type arguments: write a command for each type,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1508,
+        Title: A console command isn't generic,
+        MessageFormat: {0} is generic, and the console can't choose its type arguments: write a command for each type,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (28,22)-(28,27),
+      Message: Broken.Later returns async void, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1506,
+        Title: A console command returns what the console reads,
+        MessageFormat: {0} returns {1}, which the console can't read: return void (not async void, which answers before it ends), string, ConsoleResult, or a ValueTask or Task of nothing, a string or a ConsoleResult,
+        Category: Loum.Console,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

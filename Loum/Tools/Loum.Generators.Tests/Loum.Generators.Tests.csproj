@@ -62,6 +62,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Loum.Godot.Generators/Loum.Godot.Generators.csproj" />
+    <ProjectReference Include="../Loum.Presentation.Generators/Loum.Presentation.Generators.csproj" />
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
     <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->
   </ItemGroup>

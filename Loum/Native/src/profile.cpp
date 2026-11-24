@@ -1,4 +1,4 @@
-// profile.hpp: Tracy in the Profile build (decisions 358 and 369 to 373), and the loum_profile_*
+// profile.cpp: Tracy in the Profile build (decisions 358 and 369 to 373), and the loum_profile_*
 // exports, LOUM_UNAVAILABLE in any other build.
 
 #include "profile.hpp"
@@ -22,6 +22,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+
+#include "flecs.h"
 
 #include "tracy/TracyC.h"
 #endif
@@ -350,6 +352,20 @@ void freed(const void* pointer, Pool pool) noexcept {
 void trace_flecs(ecs_os_api_t& api) noexcept {
     api.perf_trace_push_ = trace_push;
     api.perf_trace_pop_ = trace_pop;
+}
+
+// Never starts Tracy (decision 369: a loum_profile_* call does), so a Mosaic call before the start times nothing.
+Zone::Zone(const ___tracy_source_location_data& source) noexcept {
+    if (const Inside tracy; tracy) {
+        zone_ = ___tracy_emit_zone_begin(&source, 1);
+        begun_ = true;
+    }
+}
+
+// Only a zone this one began: Tracy started meanwhile has none to end. Once stopped, Tracy is gone, so nothing.
+Zone::~Zone() {
+    if (!begun_) { return; }
+    if (const Inside tracy; tracy) { ___tracy_emit_zone_end(zone_); }
 }
 
 #endif

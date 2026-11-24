@@ -40,6 +40,40 @@ public class AllocationTests
     }
 
     [Fact]
+    public void The_guard_names_the_step_that_allocated()
+    {
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
+            AllocationGuard.AssertNone(
+                10,
+                ("quiet", static () => { }),
+                ("allocating", static () => GC.KeepAlive(new int[4])) // escapes: never on the stack
+            )
+        );
+        Assert.Contains("allocating (step 2) allocated", error.Message);
+        Assert.DoesNotContain("quiet", error.Message);
+    }
+
+    [Fact]
+    public void A_threads_first_reading_of_its_managed_bytes_counts_none_of_its_own()
+    {
+        // #235: a thread's first access to the workers' count can make its storage, 32 bytes, when .NET doesn't inline
+        // Allocations' thread statics, which hangs on how many thread-static types took a slot before it: a reading
+        // taken before that would count them. A fresh thread has none yet. Only a suite's order that leaves the slot
+        // out of line can catch the old order (2 full Loum.Tests runs of 9 did here, none alone): a pass alone proves
+        // nothing, and a failure is always this bug, never noise.
+        var counted = -1L;
+        var reader = new Thread(() =>
+        {
+            var before = Allocations.ManagedBytes;
+            counted = Allocations.ManagedBytes - before;
+        });
+        reader.Start();
+        reader.Join();
+
+        Assert.Equal(0, counted);
+    }
+
+    [Fact]
     public void The_guard_sees_a_Flecs_allocation()
     {
         using var world = new World();

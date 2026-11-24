@@ -22,6 +22,31 @@ internal static class AllocationGuard
                 + $"and {ownCalls} loum_native allocations; expected none."
         );
     }
+
+    /// <summary>
+    /// As <see cref="AssertNone(Action, int)"/>, for a piece of work cut into named <paramref name="steps"/> run in
+    /// turn: a failure says which steps allocated and how much, each read in the runs that count (#235).
+    /// </summary>
+    internal static void AssertNone(int times, params ReadOnlySpan<(string Name, Action Work)> steps)
+    {
+        var works = new Action[steps.Length];
+        for (var s = 0; s < steps.Length; s++)
+            works[s] = steps[s].Work;
+        var allocated = Loum.TestSupport.Allocated.ByStep(times, works);
+        var failures = new List<string>();
+        for (var s = 0; s < steps.Length; s++)
+        {
+            var (managedBytes, flecsCalls, ownCalls) = allocated[s];
+            if (managedBytes != 0 || flecsCalls != 0 || ownCalls != 0)
+            {
+                failures.Add(
+                    $"{steps[s].Name} (step {s + 1}) allocated {managedBytes} managed bytes, made {flecsCalls} Flecs "
+                        + $"allocations and {ownCalls} loum_native allocations"
+                );
+            }
+        }
+        Assert.True(failures.Count == 0, $"Over {times} runs, {string.Join("; ", failures)}; expected none.");
+    }
 }
 
 /// <summary>Tests that read the process-wide native counts: xunit runs them after the others, alone.</summary>

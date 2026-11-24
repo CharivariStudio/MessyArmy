@@ -392,14 +392,11 @@ public sealed class CommandTests
             sim.Add(setup => counting = new Counting(setup));
 
             AllocationGuard.AssertNone(
-                () =>
-                {
-                    sim.Send(1, new Poke(1));
-                    sim.Send(0, new Poke(1));
-                    sim.Step();
-                    sim.Step();
-                },
-                times: 100
+                100,
+                ("player 1's Send", () => sim.Send(1, new Poke(1))),
+                ("player 0's Send", () => sim.Send(0, new Poke(1))),
+                ("the tick with commands", sim.Step),
+                ("the tick with none", sim.Step)
             );
             Assert.Equal(202, counting!.Handled); // !: Add ran the factory
         }

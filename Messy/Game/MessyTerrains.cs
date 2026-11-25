@@ -75,6 +75,76 @@ public sealed class MessyTerrains
         _refs = new Ref<TerrainEntry>[_keys.Length];
     }
 
+    // A table made whole: what `OfCosts` makes, no terrain a command or a save can name.
+    private MessyTerrains(string[] keys, string[] moves, byte[] costs, RouteKind[] kinds)
+    {
+        _keys = keys;
+        _moves = moves;
+        _costs = costs;
+        _kinds = kinds;
+        _refs = new Ref<TerrainEntry>[keys.Length];
+    }
+
+    /// <summary>
+    /// The terrains of a map read from a file (decisions 487 and 488): <paramref name="costs"/> holds what crossing each
+    /// of <paramref name="tiles"/> tiles costs each kind of movement, a movement's tiles after another's, the first
+    /// <see cref="Moves"/>' count of them this table's kinds of movement in their order. Each distinct set of costs a
+    /// tile has, in the order the tiles first show it, is a terrain keyed as the first of these terrains with exactly
+    /// those costs, else <c>cost_3</c>, its costs joined by <c>_</c>, which no command can name; the kinds of movement
+    /// and the route kinds are these, the units' own. <paramref name="places"/> gives each tile its terrain's place.
+    /// Null when the tiles have more than <see cref="MaxCount"/> sets of costs.
+    /// </summary>
+    internal MessyTerrains? OfCosts(ReadOnlySpan<byte> costs, int tiles, out byte[] places)
+    {
+        var moves = _moves.Length;
+        places = new byte[tiles];
+        var found = new Dictionary<UInt128, int>(); // looked up only (D2): each set by its costs, packed a byte each
+        var sets = new List<byte[]>();
+        for (var tile = 0; tile < tiles; tile++)
+        {
+            UInt128 packed = 0;
+            for (var move = 0; move < moves; move++)
+                packed = (packed << 8) | costs[(move * tiles) + tile];
+            if (!found.TryGetValue(packed, out var place))
+            {
+                place = sets.Count;
+                if (place == MaxCount)
+                    return null;
+                found.Add(packed, place);
+                var set = new byte[moves];
+                for (var move = 0; move < moves; move++)
+                    set[move] = costs[(move * tiles) + tile];
+                sets.Add(set);
+            }
+            places[tile] = (byte)place;
+        }
+        var keys = new string[sets.Count];
+        var table = new byte[moves * sets.Count];
+        for (var place = 0; place < sets.Count; place++)
+        {
+            var set = sets[place];
+            for (var move = 0; move < moves; move++)
+                table[(move * sets.Count) + place] = set[move];
+            keys[place] = KeyOf(set);
+        }
+        return new MessyTerrains(keys, _moves, table, _kinds);
+    }
+
+    // The key of the terrain whose costs are `set`, by kind of movement: the first of these terrains with exactly
+    // those, else `cost_` and them joined by `_` (decision 487).
+    private string KeyOf(byte[] set)
+    {
+        for (var terrain = 0; terrain < _keys.Length; terrain++)
+        {
+            var same = true;
+            for (var move = 0; move < set.Length && same; move++)
+                same = _costs[(move * _keys.Length) + terrain] == set[move];
+            if (same)
+                return _keys[terrain];
+        }
+        return $"cost_{set.AsValueEnumerable().JoinToString("_")}";
+    }
+
     // The route kinds of `used`, those whose kind of movement is one of `moves`, each once, by its kind of movement's
     // place, the point first, then by body in ordinal order (D5).
     private static RouteKind[] KindsOf(string[] moves, (string Moves, string? Body, int Radius)[] used)

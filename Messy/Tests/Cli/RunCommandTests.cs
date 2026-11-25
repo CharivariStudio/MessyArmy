@@ -2095,6 +2095,76 @@ public sealed class RunCommandTests
         Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
     }
 
+    [Fact]
+    public void A_run_on_a_map_file_says_it_read_it_and_walks_on_it_in_a_dev_build()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-map-run-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "seed1.map");
+            Assert.True(MosaicMapsCommand.Generated(GameDataFileTests.Data, 1, path, [], TextWriter.Null));
+
+            var (code, lines) = Run(GameDataFileTests.Folder, "--map", path, "--ticks", "40", "--every", "40");
+
+#if LOUM_NAMES
+            Assert.Equal(0, code);
+            Assert.Contains(
+                $"Map read from {path}: 64 by 64 tiles, terrains grass, dirt, rock; 233 map object(s); read-only",
+                lines
+            );
+            Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal));
+#else
+            Assert.Equal(1, code);
+            Assert.Equal(RunCommand.Usage, Assert.Single(lines)); // a release build has no --map
+#endif
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+#if LOUM_NAMES
+    [Theory]
+    [InlineData("--edit", "1,1,2,2", "rock")]
+    [InlineData("--save-at", "10", "a.sav")]
+    [InlineData("--load", "a.sav")]
+    [InlineData("--watch")]
+    public void A_run_on_a_map_file_refuses_an_edit_a_save_a_load_and_a_reload_saying_why(params string[] words)
+    {
+        var (code, lines) = Run([GameDataFileTests.Folder, .. words, "--map", "none.map"]);
+
+        Assert.Equal(1, code);
+        var line = Assert.Single(lines);
+        Assert.StartsWith("With --map, ", line, StringComparison.Ordinal);
+        Assert.EndsWith($"leave out {words[0]}.", line, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("(decision 490)", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_map_file_that_doesnt_parse_or_cant_be_read_is_refused_saying_where()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-map-run-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "broken.map");
+            File.WriteAllText(path, "# a map\nmosaic-map 2\n");
+            var missing = Path.Combine(folder.FullName, "none.map");
+
+            var (code, lines) = Run(GameDataFileTests.Folder, "--map", path);
+            var (missingCode, missingLines) = Run(GameDataFileTests.Folder, "--map", missing);
+
+            Assert.Equal((1, 1), (code, missingCode));
+            Assert.Equal([$"{path}: refused at line 2: 2 isn't within 1 to 1"], lines);
+            Assert.StartsWith($"Couldn't read {missing}: ", Assert.Single(missingLines), StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+#endif
+
     private static int FreePort()
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

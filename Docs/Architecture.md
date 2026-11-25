@@ -7995,22 +7995,40 @@ back into C# everywhere.
   today and a made-up one as its fallback tile. Set aside: snapping each cost to the nearest data terrain, which changes
   the lab's maps and defeats the comparison; a lab copy of the data, as `points` makes, or the lab's terrains in Messy's
   own data, a design choice not made for a benchmark (the data takes up to 256 terrains, a cost 1 to 255 each).
+  Built in m5e (#135, part A): `MosaicMapFile.Read` (`Loum/Core`) reads the format as the library's `tests/map_file.cpp`
+  does, every bound the file alone sets checked as it's read and the first that fails refused as a `MapFileException`
+  with its line, and each part's line kept (`MosaicMapText.Lines`) for what a game refuses later; `MessyMapFile`
+  (`Messy/Game`) makes the map, its terrains `MessyTerrains.OfCosts`'s, each set of costs in the order the tiles first
+  show it, a data terrain's key the first in the data's order with exactly those costs. `run --map <file>`, dev builds
+  only, says `Map read from <file>: 64 by 64 tiles, terrains grass, dirt, rock; 233 map object(s); read-only` and walks
+  on it; a file it refuses is said `<file>: refused at line 12: ...`. A map `mosaic-maps` writes, read back and written
+  again, is the same file but for its title. Godot's `-- --map` comes with `--orders`, part A's second PR.
 - **A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
   m is the data's kind of movement at place m; a file with fewer movements than the data is refused at its `movements`
   line. The file's `bodies` and tables hash are read and not used: the data's units keep their own bodies, so the route
   kinds are the game's, and JPSW runs on `points`' copy as today. Set aside: route kinds from the file's bodies matched
   to units by radius, which walks units at a radius not theirs.
+  Built in m5e (#135, part A): the map's kinds of movement and route kinds are the data's own table's, so a unit's
+  route kind, baked from the data, means the same on it; a data kind of movement the file crosses nowhere leaves its
+  units no tile to start on, said as for any map too small for the start.
 - **A `--map` run's objects take the file's shapes, and its masks must be Messy's** (decided 2026-11-25, decision 489;
   #135). File object kind k is the data's map object at place k (`mosaic-maps`' order); the run uses the file's shapes
   for them, Messy builds the masks from those shapes by its own rule (`Footprints.Of`) and refuses the file at the first
   `masks` line that differs, so the masks, the line test and the turn wraps come from one rule (decision 461's promise).
   The lab's converter ports `Footprints.Of` (the library's `tests/grounds.cpp` `mask` is a C++ port to follow). Set
   aside: the file's masks taken as given with a warning, which lets masks and line test disagree.
+  Built in m5e (#135, part A): a file's vertices, in half milli-tiles, must be even, a game's shapes being whole
+  milli-tiles, and within a footprint's reach and span (decision 446), refused at their kind's line otherwise; a file with
+  more object kinds than the data has map objects is refused at its `object_kinds` line; the masks are compared tile by
+  tile, row by row, a tile the file lists none for refused at its `masks` line.
 - **A `--map` run is read-only** (decided 2026-11-25, decision 490; #135). `--map` refuses `--edit`, `--save-at`,
   `--load` and `--watch`, each with its reason; every `SetTerrain` is rejected in play; a map not square or past
   `MaxDataSize` (2048) is refused; `--checksums` stays. A save would name terrains and shapes a load can't find, and an
   edit would have no fresh-build reference (decision 430). Edits on the lab's maps are timed by the library's `edits`
   bench instead. Set aside: edits allowed with saves refused.
+  Built in m5e (#135, part A): `MessyMap.ReadOnly`, and `TerrainRefusal.ReadOnlyMap` (3), the reason a `SetTerrain` on
+  such a map is rejected; `MessySystems.Add(sim, data, search, map)` adds the walk on it with no save table of the map
+  (decision 449's), the data's turn cuts its own.
 - **Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
   stream from the run's seed draws every pair up front, goals on unmasked tiles every kind crosses and the unit reaches,
   at least 16 tiles away (the bench's rule); the start's mobile units take them in turn, each its next on arrival, so

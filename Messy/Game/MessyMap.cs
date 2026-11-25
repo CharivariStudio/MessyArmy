@@ -594,6 +594,12 @@ public sealed partial class MessyMap
     /// <summary>Tiles a side.</summary>
     public int Size { get; }
 
+    /// <summary>
+    /// True for a map read from a file (<see cref="MessyMapFile"/>, decision 490): every <see cref="SetTerrain"/> is
+    /// rejected, its terrains being the file's costs and not the data's, which no save or fresh build could name.
+    /// </summary>
+    public bool ReadOnly { get; init; }
+
     /// <summary>The terrains a tile can be, and what crossing each costs each kind of movement.</summary>
     public MessyTerrains Terrains { get; }
 

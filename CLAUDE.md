@@ -154,7 +154,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432 and 433:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433 and 487 to 490:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -219,6 +219,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the template and how many, where a plain load refuses the save; and `--dev`, with a save or with `--edit`, has each
   edit of the map checked against a fresh build of its routes on a path worker (decision 430), a difference printed as
   a warning naming the tick, the kind and the storage tile, as `--watch` does too;
+  `--map`, dev builds only (decisions 487 to 490), plays a map read from a file in the Mosaic library's test format
+  (`tests/maps/SOURCE.md` in `Loum/Native/extern/mosaic`, what `mosaic-maps` writes) in place of the seed's generator:
+  each set of costs a terrain, the data's key where one has those costs, else made up (`cost_3`); the data's kinds of
+  movement and bodies; object kind k the data's map object at place k with the file's shapes, the file's masks having to
+  be what those shapes give (`Footprints.Of`); a file it can't play refused saying its line; read-only, so `--edit`,
+  `--save-at`, `--load` and `--watch` are refused with it and every `SetTerrain` rejected `ReadOnlyMap`; map files are
+  never committed;
   `--watch`, dev builds only (decision 422), paces the run at the data's speed and reloads the sim from the data folder
   whenever a file in it changes, once the writes settle, printing the report; a data error or a refusal keeps the old sim
   and says why; with `--explorer`, the new sim serves on the same port. Every

@@ -9512,6 +9512,26 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   switch's unloads free the holder at a frame's start, the scene with it; one unloaded while it loads is freed when it
   arrives, and the call that loaded it says false. The scenes' smoke run (`ScenesSmoke.tscn`, local) drives the real
   Bootstrap, the menu and Play through the service.
+- **A scene's services are provided and injected through the tree** (decided 2026-11-25, decision 486; #252). A
+  service some scenes have and others don't (a time manager for the game's scene, none for the menu's) isn't the
+  composition's: `[Inject]` fills a node in its constructor, before it's in a tree, and a missing binding is a build
+  error. A node class marked `[ProvideToScene(typeof(T))]` (`Loum.Presentation`, several allowed) implements each `T`,
+  checked at build; Loum.Godot.Generators writes, in its constructor (with its `[Inject]`, if any), hooks on its own
+  `TreeEntered` and `TreeExiting` that offer it as each `T` to its scene's root (its `Owner`, else its parent) and
+  withdraw it, so the node keeps `_EnterTree` free; a subclass inherits them, its own attribute adding to them. A node
+  marks a `partial` get-only property `[InjectFromScene]`, and the generator writes its getter: the nearest `T`
+  provided above the node, looked up once it's in the tree (from `_Ready` on: every `TreeEntered` comes before any
+  `_Ready`), kept once found; a nullable one gives null in a scene without one, a non-nullable one throws at the read,
+  saying which. The kit's `SceneServices` holds them as hidden metadata on the scene's root (`Offer`, `Withdraw`, a
+  second provider of a `T` in one scene replacing the first with a warning) and finds them by walking up
+  (`TryGetInScene<T>(this Node, out T)`), so a node spawned in play under a scene finds that scene's. The names pair
+  as in Vue, Dagger and Guice: a provider above, a user below; `InjectFromScene` stays apart from `[Inject]`, whose
+  guarantees it doesn't give. Set aside: scene scopes in Pure.DI (`Lifetime.Scoped`, current while `SceneService`
+  instantiates a scene: a scene can't opt in, and a node spawned in play silently gets the root's instance); a registry
+  singleton registered by hand (no check on the provider); `[Inject(typeof(Scene))]` (its first argument is Pure.DI's
+  tag: a build error); `[Inject<Scene>]` (the same name with other rules, and generic attributes are past Unity's C#);
+  a marker interface `ISceneProvides<T>` (an attribute, as `[Inject]` and `[ConsoleCommand]`); a base class (one base
+  only: a `Node2D` or `Control` provider couldn't).
 
 ### What analyzers can't enforce
 

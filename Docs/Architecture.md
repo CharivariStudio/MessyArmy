@@ -9472,7 +9472,14 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   `float? Progress` it read through `[Inject]` (amended 2026-11-25: the caller shows its own screen and passes it as
   the progress, so the service only loads); the calls taking effect one after another (each call starts at once, an
   await orders them); a dictionary of the scenes by key (a few scenes: the list is enough); a record for a switch's
-  two lists (named arguments name them as well).
+  two lists (named arguments name them as well). Built in #246: the kit's `SceneService` keeps the scenes asked for in
+  a list (`Find` a scan, a game showing a few), a holder a plain `Node` named after the key's last part (a `uid://`
+  key's is its uid), the scene its child: drawing and input unchanged, a canvas item under a plain `Node` being drawn
+  at its layer's root as before. `Load` is a one-scene `Switch`, its progress passed straight to the load rather than
+  through `SharedProgress`, whose parts post their reports. `TryGet` refuses a root that freed itself. `Unload` and a
+  switch's unloads free the holder at a frame's start, the scene with it; one unloaded while it loads is freed when it
+  arrives, and the call that loaded it says false. The scenes' smoke run (`ScenesSmoke.tscn`, local) drives the real
+  Bootstrap, the menu and Play through the service.
 
 ### What analyzers can't enforce
 

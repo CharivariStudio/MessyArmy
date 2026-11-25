@@ -4,11 +4,12 @@ namespace Loum.Ecs;
 
 /// <summary>
 /// Allocation counters, for tests and benchmarks that check a tick allocates nothing (decisions 49
-/// and 51): read them before and after the work, and compare. The sim itself never reads them.
+/// and 51): read them before and after the work, and compare. The sim never uses them: it only makes a thread's
+/// count before that thread ticks (decision 482).
 /// </summary>
 internal static class Allocations
 {
-    // S1: diagnostics, not sim state: tests and benchmarks compare two readings, the sim never reads it.
+    // S1: diagnostics, not sim state: tests and benchmarks compare two readings, the sim never uses it.
     [ThreadStatic]
     private static long _workerBytes; // what Loum's workers allocated for this thread's passes (decision 188)
 
@@ -31,6 +32,12 @@ internal static class Allocations
             return GC.GetAllocatedBytesForCurrentThread() + workerBytes;
         }
     }
+
+    /// <summary>
+    /// Makes this thread's storage for its count of the workers' bytes now, which its first access makes otherwise
+    /// (#235): called on a thread before it ticks (decision 482).
+    /// </summary>
+    public static void PrepareThread() => _ = Volatile.Read(ref _workerBytes); // a volatile read: never left out
 
     /// <summary>The workers' allocations during a pass this thread split, added by the pool after its barrier.</summary>
     public static void AddWorkerBytes(long bytes) => _workerBytes += bytes;

@@ -9437,25 +9437,36 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
   read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
   renames it fails the check, which says to look at #240 again).
-- **The scenes are a set: each loaded and unloaded by its key, switched in one go behind a transition scene** (decided
-  2026-11-24, decision 483; #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the
-  scenes loaded: `Preload` (in the background, not shown), `Load(scene, layer, progress)` (`World`, with the camera,
-  or `Overlay`, fixed on screen; false when it can't load, said, or when that key is loaded already, so a second Play
-  can't make a second game), `Unload(scene)` (false when it wasn't), `Loaded`, and
-  `Switch(load, unload, transition, progress)`, plain parameters (the scenes to load with their layers, the keys to
-  unload): with a transition scene it loads it over everything (the console included), plays its `AnimationPlayer`'s
-  `cover`, loads the new scenes, unloads the old ones, plays `uncover` and unloads it. Progress is pushed to a caller's
-  `IProgress<float>` (the parameters, as before, a caller composing several loads with `SharedProgress`) and pulled by
-  the transition scene: `Progress`, the switch in flight's, 0 to 1, null when none, read through `[Inject]`; the scene
-  has no interface of its own: the kit plays the two animations by name when they're there, at once when not, and warns
-  when an `AnimationPlayer` lacks them. A load that fails uncovers, leaves the old scenes as they were and says so. The
-  calls take effect in order, each at a frame's start. `Replace`, `Add`, `IAddedScene`, the main scene and `Root.tscn`
-  go. The Bootstrap keeps its own loading screen: it loads the sounds, the console and the menu with `Load`, a part of
-  its `SharedProgress` each; `Switch` is for the changes after it (Play, back to the menu). Set aside: Unity's mode and
-  persistence (`Load(..., Single)` and `DontDestroyOnLoad`: one line for a switch, but a scene not marked persistent
-  leaves silently on the next one); keeping decision 480's model (an empty main scene to fill its slot, two ways for a
-  scene to leave); a transition contract of its own (`Cover`, `Progress`, `Uncover`); a record for a switch's two lists
-  (named arguments name them as well); other loading handed to `Switch` to count (`SharedProgress` composes it).
+- **The scenes are a set, each loaded and unloaded by its key** (decided 2026-11-24, amended 2026-11-25, decision 483;
+  #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the scenes loaded: `Preload`
+  (in the background, not shown; a later `Load` or `Switch` takes it over, finished or not), `Load(scene, layer,
+  progress)` (`World`, with the camera, or `Overlay`, fixed on screen; false when it can't load, said, or when that key
+  is loaded or loading already, so a second Play can't make a second game), `Unload(scene)` (false when it wasn't),
+  `Switch(load, unload, progress)`, plain parameters (the scenes to load with their layers, the keys to unload), all or
+  none: the new scenes shown and the old ones unloaded at the same frame's start, or, when one can't load, nothing
+  changed, said; `TryGet<T>(scene, out root)`, the scene's root when it's shown and is a `T` (the contract staying free
+  of the engine's types); and `Loaded`, the scenes shown in the order they were asked for, a live view. Every call
+  starts at once, beside the others: a caller wanting one after another awaits. What a call means is fixed when it's
+  made: each scene takes its place in its layer by its call (the kit adds a node of its own for it at once, its
+  holder, the scene its child when it arrives), so the overlays stack in the order asked whenever each loads; an
+  `Unload` of a scene still loading drops it. A key that names none, or a switch naming a scene twice (in a list, or in
+  both), is an `ArgumentException` at the call, before anything changes. Progress is pushed only, to a caller's
+  `IProgress<float>`, a caller composing several loads with `SharedProgress`. A loading screen is the caller's: Messy's
+  `Loading.tscn` (`LoadingScreen`, itself an `IProgress<float>`, `Open` and `Close`) is loaded once by the Bootstrap
+  and kept for the whole game, shown around a wait and passed as its progress. The Bootstrap opens it, preloads the
+  menu, the console and the sounds together, loads the console and the menu, closes it and frees itself; Play opens
+  it, `Switch([(Game, World)], [MainMenu], screen)`, and closes it. `Replace`, `Add`, `IAddedScene`, the main scene and
+  `Root.tscn` go. Set aside: Unity's mode and persistence (`Load(..., Single)` and `DontDestroyOnLoad`: one line for a
+  switch, but a scene not marked persistent leaves silently on the next one); keeping decision 480's model (an empty
+  main scene to fill its slot, two ways for a scene to leave); the first answer's transition scene passed to `Switch`,
+  loaded over everything for each switch with its `AnimationPlayer`'s `cover` and `uncover` played by the kit, and the
+  `float? Progress` it read through `[Inject]` (amended 2026-11-25: the caller shows its own screen and passes it as
+  the progress, so the service only loads); the calls taking effect one after another (each call starts at once, an
+  await orders them); a dictionary of the scenes by key (a few scenes: the list is enough); a record for a switch's
+  two lists (named arguments name them as well).
+
+### What analyzers can't enforce
+
 - **Until `Loum.Analyzers` has its rules**, every *(analyzer, planned)* row above is checked by the
   `csharp-reviewer` agent instead (decided 2026-10-30): `Docs/CSharpRules.md` lists the C# rules
   with ids and what enforces each today, and the agent reviews C# changes against it, like

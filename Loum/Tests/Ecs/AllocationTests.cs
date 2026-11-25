@@ -1326,6 +1326,102 @@ public class AllocationTests
         Assert.Equal(watcher.Changes, watcher.Sorted);
     }
 
+    // A system that delivers its tick's searches and asks one for the next tick, as a game's walk does.
+    private sealed class Asker : Loum.Core.ISystem
+    {
+        private readonly Loum.Core.Map _grid;
+
+        public Asker(Loum.Core.SystemSetup setup)
+        {
+            Searches = setup.PathSearches();
+            _grid = setup.Map(2, 1, 1, [1, 1], Loum.Core.Search.Jpsw);
+        }
+
+        public Loum.Core.PathSearches Searches { get; }
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            Searches.Deliver(tick);
+            Searches.Ask(
+                tick.Number + 1,
+                new Loum.Core.SimId(1),
+                _grid,
+                0,
+                new Loum.Core.MapPoint(500, 500),
+                new Loum.Core.MapPoint(1_500, 500)
+            );
+        }
+    }
+
+    [Fact]
+    public void A_sims_first_tick_on_a_thread_it_moved_to_allocates_nothing()
+    {
+        // Decision 482 (#243): a sim handed to a fresh thread, as a runner hands it to its own (decision 59), ticks
+        // there from its first tick allocating nothing: MoveToCurrentThread prepares the thread (Wakes.Prepare), its
+        // wait state and its count of the workers' bytes, which the tick would make otherwise. Each tick splits its
+        // passes and waits in its delivery for a held path worker, spinning long enough to sleep: a fresh thread's
+        // first sleep makes its wait state, 192 bytes on .NET 11, which the first tick counted shows without the
+        // preparing (every run did here). The count's storage it can't show: the guard's first reading makes it, out of
+        // the count (#235), and only when .NET doesn't inline the count's thread static. In the Profile build the
+        // first tick would make the thread's Tracy state too, its name, its owners' table and loum_native's state for
+        // its zones (decision 484), which MoveToCurrentThread makes beforehand as well.
+        var data = GaugeData();
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads: 4,
+            rowsPerWorker: 50,
+            pathWorkers: 1
+        );
+        Asker? asker = null;
+        sim.Add(setup => asker = new Asker(setup));
+        var searches = asker!.Searches; // !: Add ran the factory
+        searches.HoldWorkers();
+        for (var tick = 0; tick < 5; tick++)
+            sim.Step(); // the first tick places every unit, growing the events once
+        Assert.True(
+            SpinWait.SpinUntil(() => searches.Searching == 1, TimeSpan.FromSeconds(60)),
+            "No worker took the next tick's search."
+        );
+        var (split, waits) = (sim.SplitPasses, searches.Waits);
+        Exception? failure = null;
+        var moved = false;
+        var ticker = new Thread(() =>
+        {
+            try
+            {
+                // The guard's warm-up run is the move, so its first run counted is the sim's first tick here.
+                AllocationGuard.AssertNone(
+                    20,
+                    (
+                        "a tick",
+                        () =>
+                        {
+                            if (moved)
+                                sim.Step();
+                            else
+                                sim.MoveToCurrentThread();
+                            moved = true;
+                        }
+                    )
+                );
+            }
+            catch (Exception error)
+            {
+                failure = error; // thrown on the test's thread, once the sim is back
+            }
+        });
+        ticker.Start();
+        ticker.Join();
+        sim.MoveToCurrentThread(); // back, to dispose it here
+
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        Assert.True(sim.SplitPasses - split >= 20, $"Only {sim.SplitPasses - split} passes split in 20 ticks.");
+        Assert.True(searches.Waits - waits >= 20, $"Only {searches.Waits - waits} deliveries waited in 20 ticks.");
+    }
+
     [Fact]
     public void Ticks_after_a_loads_first_allocate_nothing()
     {

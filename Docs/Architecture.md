@@ -7942,7 +7942,12 @@ back into C# everywhere.
   it: a sim moved to a fresh thread ticks there under the allocation guard, nothing allowed, so a new way to tick on a
   thread that skips the preparing fails it. Set aside: the count kept by the sim, not per thread, which removes the
   cause but changes how decision 188 hands workers' bytes to the guard, which reads with no sim; and `Wakes.Prepare`
-  alone, which missed the moved sim.
+  alone, which missed the moved sim. Built in #243: `Allocations.PrepareThread`, a volatile read of the count, called
+  by `Wakes.Prepare`, which `MoveToCurrentThread` calls before it claims the sim. The test
+  (`A_sims_first_tick_on_a_thread_it_moved_to_allocates_nothing`) has the guard's warm-up run be the move, so its first
+  run counted is the first tick there, each tick splitting its passes and waiting in its delivery for a held path
+  worker long enough to sleep: without the call it fails every run on the wait state's 192 bytes. The count's storage
+  it can't show, the guard's own first reading making it out of the count (#235).
 - **The Profile build prepares a ticking thread's Tracy state too** (decided 2026-11-25, decision 484; #243). Decision
   482 holds in every build: in the Profile build a thread's first tick also makes Tracy's per-thread state, the thread
   named "Loum sim" (a UTF-8 name and a native call), its table of zone owners (about 1 KB) and the native side's state
@@ -7953,6 +7958,13 @@ back into C# everywhere.
   through its warm-up. If an empty zone doesn't make the native state, a native entry point does, with the ABI's next
   version. Set aside: compiling the test out of the Profile build, which would leave the build meant for finding
   allocations breaking decision 49 once a thread.
+  Built in #243: in the Profile build that first tick made the thread's Tracy state too, 1 392 managed bytes and one
+  loum_native allocation (its name, its owners' table, loum_native's state for its zones), decision 484:
+  `Tracy.PrepareThread`, conditional on `LOUM_PROFILE`, names the thread, makes its owners' table and opens and closes
+  one empty zone, "Thread prepared", made with Loum's other locations; `MoveToCurrentThread` calls it beside
+  `Wakes.Prepare`. Through the existing calls, no ABI change: Tracy starts at loum_native's first profile call, with no
+  viewer needed, so the empty zone makes the thread's state as a tick's first zone would; once Tracy has stopped (the
+  process ending) neither makes any. The test passes in the Profile build, as CI runs it, with no viewer connected.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -1,3 +1,5 @@
+using Loum.Ecs;
+
 namespace Loum.Core;
 
 /// <summary>
@@ -44,9 +46,15 @@ internal sealed class Wakes : IDisposable
     /// make it too. It waits, without sleeping, on a semaphore no one releases, so it takes no thread's wake.
     /// Each of Loum's threads calls it as it starts, and a <see cref="Wakes"/>' constructor on the thread that makes
     /// it: a worker would otherwise first sleep in its own wait, or in a spin lock's back-off inside a search a tick
-    /// counts.
+    /// counts. It makes the thread's count of the workers' bytes too (<see cref="Allocations.PrepareThread"/>, #235),
+    /// which a tick's split pass or delivery adds to: so <see cref="Sim.MoveToCurrentThread"/> calls it on the thread
+    /// it moves the sim to (decision 482).
     /// </summary>
-    public static void Prepare() => _ = Unreleased.WaitOne(0);
+    public static void Prepare()
+    {
+        _ = Unreleased.WaitOne(0);
+        Allocations.PrepareThread();
+    }
 
     /// <summary>
     /// Gives <paramref name="count"/> wakes: as many waiting threads go on, or the next ones to wait don't sleep.

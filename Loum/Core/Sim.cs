@@ -1099,10 +1099,14 @@ public sealed partial class Sim : IDisposable
 
     /// <summary>
     /// Makes the calling thread the sim's: the runner's call when it moves the sim to its own
-    /// thread (decision 59). Between ticks: refused while another operation runs.
+    /// thread (decision 59). Between ticks: refused while another operation runs. Prepares the calling thread
+    /// (<see cref="Wakes.Prepare"/>, decision 482, and Tracy's state in the Profile build, decision 484), so its first
+    /// tick there allocates nothing.
     /// </summary>
     public void MoveToCurrentThread()
     {
+        Wakes.Prepare(); // its wait state and its count of the workers' bytes now, not in its first tick here
+        Tracy.PrepareThread(); // decision 484: its Tracy state too, in the Profile build
         // A faulted sim moves too: whoever holds it next must be able to dispose it.
         var from = ClaimFrom(Idle, Faulted);
         Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);

@@ -7975,6 +7975,47 @@ back into C# everywhere.
   collect after their warm-up, and a test that reads `GC.GetAllocatedBytesForCurrentThread()` itself does the same;
   decision 49's zero stays strict. Set aside: concurrent GC turned off in the test projects, which would test under a GC
   the game doesn't ship with.
+- **A `--map` run's terrains come from the file's costs** (decided 2026-11-25, decision 487; #135). A dev-only `run
+  --map <file>` (and Godot's `-- --map <file>`) plays a map read from a file in the Mosaic library's test format (its
+  `tests/maps/SOURCE.md`, what `mosaic-maps` writes) instead of the seed's generator, so the lab's maps can be measured
+  in the game (#135, m5e). The file holds costs, not terrains: each distinct set of costs in it (one per kind of
+  movement) becomes a terrain for that run, the data terrain's key where one has exactly those costs, else a made-up key
+  (`cost_3`) no command can name; both searches and the walk's pace use the file's costs, and Godot draws a data key as
+  today and a made-up one as its fallback tile. Set aside: snapping each cost to the nearest data terrain, which changes
+  the lab's maps and defeats the comparison; a lab copy of the data, as `points` makes, or the lab's terrains in Messy's
+  own data, a design choice not made for a benchmark (the data takes up to 256 terrains, a cost 1 to 255 each).
+- **A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
+  m is the data's kind of movement at place m; a file with fewer movements than the data is refused at its `movements`
+  line. The file's `bodies` and tables hash are read and not used: the data's units keep their own bodies, so the route
+  kinds are the game's, and JPSW runs on `points`' copy as today. Set aside: route kinds from the file's bodies matched
+  to units by radius, which walks units at a radius not theirs.
+- **A `--map` run's objects take the file's shapes, and its masks must be Messy's** (decided 2026-11-25, decision 489;
+  #135). File object kind k is the data's map object at place k (`mosaic-maps`' order); the run uses the file's shapes
+  for them, Messy builds the masks from those shapes by its own rule (`Footprints.Of`) and refuses the file at the first
+  `masks` line that differs, so the masks, the line test and the turn wraps come from one rule (decision 461's promise).
+  The lab's converter ports `Footprints.Of` (the library's `tests/grounds.cpp` `mask` is a C++ port to follow). Set
+  aside: the file's masks taken as given with a warning, which lets masks and line test disagree.
+- **A `--map` run is read-only** (decided 2026-11-25, decision 490; #135). `--map` refuses `--edit`, `--save-at`,
+  `--load` and `--watch`, each with its reason; every `SetTerrain` is rejected in play; a map not square or past
+  `MaxDataSize` (2048) is refused; `--checksums` stays. A save would name terrains and shapes a load can't find, and an
+  edit would have no fresh-build reference (decision 430). Edits on the lab's maps are timed by the library's `edits`
+  bench instead. Set aside: edits allowed with saves refused.
+- **Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
+  stream from the run's seed draws every pair up front, goals on unmasked tiles every kind crosses and the unit reaches,
+  at least 16 tiles away (the bench's rule); the start's mobile units take them in turn, each its next on arrival, so
+  both searches get the same pairs. A line an order (unit, from, goal, ticks, effort walked, `Map.Route`'s whole cost,
+  whether the box answered); `--orders-out <csv>` the same for the optimum tool; a pair JPSW refuses is reported and
+  left out of the comparison. Set aside: a `Loum.Benchmarks` report over `Map`, which leaves out the path workers, the
+  tick and the walk's fitting.
+- **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
+  with the cheapest over the same leaves by a tool in the Mosaic library (a mosaic issue: `mosaic_bench cheapest <map>
+  <pairs>`, its tests' Dijkstra over leaves with the kernel's one pricing rule), fed by `--orders-out`; it arrives by a
+  tag and a new pin, and part A's optimum column waits for it. Set aside: a C# Dijkstra over leaves (a second copy of
+  the pricing, which can drift) and JPSW as the optimum (exact only without masks).
+- **Headless Tracy capture through the Tracy tool** (decided 2026-11-25, decision 493; #135).
+  `Loum/Tools/Tracy/Tracy.cs` gains `--capture`: it builds Tracy's own `capture` and `csvexport` from the pinned
+  submodule as it builds the viewer, and records a run to a file without the viewer, then exports its zones to CSV; on
+  Linux and Windows. Set aside: building them by hand for one run.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

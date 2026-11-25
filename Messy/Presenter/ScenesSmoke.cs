@@ -1,6 +1,7 @@
 using Godot;
 using Loum.GodotKit;
 using Loum.Presentation;
+using Loum.Presentation.Console;
 using Loum.Presentation.Scenes;
 
 namespace Messy.Presenter;
@@ -10,8 +11,10 @@ namespace Messy.Presenter;
 /// from the real Bootstrap to the game. <c>./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn</c>
 /// starts the Bootstrap as its child, waits for the loading screen, the console and the menu, checks a second Load of a
 /// loaded key refused, a scene that can't load (alone, then in a switch) leaving the scenes as they were, and a switch
-/// naming a scene twice thrown, then presses Play: the loading screen shown, then the game in, the menu out, the screen
-/// hidden. Exits 0, or 1 saying what failed. A missing scene's errors in the output are its own.
+/// naming a scene twice thrown, then types the console's <c>play</c> (the menu's Play button there and pressable):
+/// the loading screen shown, a second <c>play</c> refused while it starts, then the game in, the menu out, the screen
+/// hidden, the first answered done and <c>play</c> gone with the menu. Exits 0, or 1 saying what failed. A missing
+/// scene's errors in the output are its own.
 /// </summary>
 public sealed partial class ScenesSmoke : Node
 {
@@ -24,6 +27,9 @@ public sealed partial class ScenesSmoke : Node
 
     [Inject]
     internal ISceneService SceneService { get; set; } = null!; // !: filled by the composition, in the constructor
+
+    [Inject]
+    internal IConsole Console { get; set; } = null!; // !: filled by the composition, in the constructor
 
     /// <inheritdoc/>
     public override void _Ready() => _ = Run();
@@ -90,19 +96,25 @@ public sealed partial class ScenesSmoke : Node
         }
         GD.Print("smoke: a second Load refused, a missing scene changing nothing, a scene named twice thrown");
 
-        // Play: the screen shown at once, then the game in and the menu out at the same frame, the screen hidden.
+        // Play, typed: the screen shown at once, then the game in and the menu out at the same frame, the screen
+        // hidden.
         if (
             !SceneService.TryGet<MainMenu>(MessyScenes.MainMenu, out var menu)
-            || menu.GetNodeOrNull<Button>("Center/Buttons/Play") is not { Disabled: false, Visible: true } play
+            || menu.GetNodeOrNull<Button>("Center/Buttons/Play") is not { Disabled: false, Visible: true }
         )
         {
             GD.PrintErr("smoke: no menu, or no Play button a player can press in it");
             return false;
         }
-        play.EmitSignal(BaseButton.SignalName.Pressed);
+        var typed = Console.Submit("play").AsTask();
         if (Screen() is not { Visible: true })
         {
-            GD.PrintErr("smoke: Play didn't show the loading screen");
+            GD.PrintErr("smoke: play didn't show the loading screen");
+            return false;
+        }
+        if (!await Answered("play", ConsoleStatus.Failed, "starting already"))
+        {
+            GD.PrintErr("smoke: a second play while the game starts wasn't refused");
             return false;
         }
         SceneKey[] played = [MessyScenes.Loading, KitScenes.Console, MessyScenes.Game];
@@ -113,9 +125,21 @@ public sealed partial class ScenesSmoke : Node
             GD.PrintErr("smoke: after Play the menu's node stayed in the tree, or the game's isn't shown");
             return false;
         }
-        GD.Print("smoke: Play showed the loading screen, then the game in place of the menu, the screen hidden");
+        if (await typed != ConsoleStatus.Done || !await Answered("play", ConsoleStatus.Failed, "unknown command"))
+        {
+            GD.PrintErr("smoke: play wasn't answered done, or it's still there with the menu gone");
+            return false;
+        }
+        GD.Print(
+            "smoke: play showed the loading screen, refused a second, then the game in place of the menu, the screen"
+                + " hidden, and play went with the menu"
+        );
         return true;
     }
+
+    // Whether the typed line was answered with this status, its answer saying this: which failure, not just any.
+    private async Task<bool> Answered(string line, ConsoleStatus status, string says) =>
+        await Console.Submit(line) == status && Console.Log.Last?.Text.Contains(says, StringComparison.Ordinal) == true;
 
     // The loading screen the Bootstrap keeps; null when it isn't shown.
     private LoadingScreen? Screen() =>

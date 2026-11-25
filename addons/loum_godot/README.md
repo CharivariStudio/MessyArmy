@@ -43,6 +43,21 @@ scene), as the kit's `SceneService` and Messy's `GodotPlayerService` do.
 
 ## Loading scenes in the background
 
+The scenes are a set, each loaded and unloaded by its key (decision 483), through `ISceneService`, bound by the kit:
+
+```csharp
+await scenes.Load(MyScenes.Hud, SceneLayer.Overlay);       // false when it can't load, or is loaded already (said)
+await scenes.Switch([(MyScenes.Game, SceneLayer.World)], [MyScenes.Menu], screen); // all or none, at one frame
+if (scenes.TryGet<Hud>(MyScenes.Hud, out var hud)) hud.Show(); // the scene's root, once it's shown
+await scenes.Unload(MyScenes.Hud);
+```
+
+A key's name is the scene's `res://` or `uid://` path. `World` follows the game's camera, `Overlay` is fixed on
+screen; each scene sits in a node of its own in its layer, added when it's asked for, so scenes stack in the order
+they were asked for. Every call starts at once: await one before the next to order them. `Preload` loads a scene
+without showing it, and a later `Load` or `Switch` takes it over. Progress goes to an `IProgress<float>`; a loading
+screen is the game's own scene, shown around the wait and passed as the progress (Messy's `LoadingScreen`).
+
 `SceneService` loads scenes on Godot's loader threads. Before the first one, it loads every C# script of the game on
 the main thread (`ScriptWarmup`, #240): GodotSharp fills a cache, with no lock, the first time a script of each native
 base loads, and two loader threads filling it at once corrupt it. A game adding scripts needs nothing more: they're
@@ -53,8 +68,8 @@ scene loads, by a `Resource` script's constructor: such a constructor makes none
 ## The in-game console
 
 `Console/ConsoleView.tscn` is the console's view (#227): the log, the line typed, its hint and its completions, over
-everything. The game adds it once, as an overlay, after its one `Replace` (`KitScenes.Console`, Messy's `Bootstrap`), so
-it lives as long as the game. The key under Esc opens and closes it, by its place (` on QWERTY, ² on AZERTY): the
+everything. The game loads it once, as an overlay, at its start (`KitScenes.Console`, Messy's `Bootstrap`), so it lives
+as long as the game. The key under Esc opens and closes it, by its place (` on QWERTY, ² on AZERTY): the
 `loum_console` action, rebindable in Project Settings > Input Map. Enter runs the line, Tab completes, Up and Down
 browse what was typed, Esc closes. It's on a canvas layer of its own (15), above the other overlays. While it's open
 its line has the keyboard and the keys it doesn't take stop at it, so the game's `_UnhandledInput` gets none; a node

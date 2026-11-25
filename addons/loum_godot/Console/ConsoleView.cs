@@ -8,7 +8,7 @@ namespace Loum.GodotKit.Console;
 /// <summary>
 /// The in-game console's view (#227, ConsoleView.tscn): the console's log, the line typed, its hint and its
 /// completions, over everything, opened and closed by the <see cref="ToggleAction"/> key (the one under Esc unless
-/// rebound in Project Settings > Input Map). Added once as an overlay after the main scene's one Replace, it lives as
+/// rebound in Project Settings > Input Map). Loaded once as an overlay at the game's start, it lives as
 /// long as the game, on a canvas layer of its own above the other overlays (the menu's, a HUD's). While it's open its
 /// line has the keyboard, and the keys it doesn't take stop at it: the game's <c>_UnhandledInput</c> gets none, and a
 /// node polling keys skips them while <see cref="Typing"/>; a click outside its panel still reaches the game. Enter

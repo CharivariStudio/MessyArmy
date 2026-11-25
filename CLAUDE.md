@@ -81,10 +81,12 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   An export holds the banks' imported copies, not their sources: the player loads them by their `.import` remap.
   Export with the committed preset, `./godot --headless --path . --export-release Linux Build/Messy.x86_64`
   (`Build/` ignored; Godot's export templates 4.7.2 .NET installed once, from its Export dialog).
-  Scenes through `ISceneService` (`Preload`, `Replace`, `Add`, `Unload`), keyed in `Messy/Presenter/MessyScenes.cs`; the
-  game starts at `Bootstrap.tscn` (sounds and the main menu preloaded behind a loading bar), which makes the game's one
-  `Replace`, to a bare `Root.tscn`, then adds the console and `MainMenu.tscn` as overlays; Play adds the game,
-  `Main.tscn`, to the world and unloads the menu (#227): later scenes are added and unloaded, never replaced.
+  Scenes through `ISceneService` (`Preload`, `Load`, `Unload`, `Switch`, `TryGet`), a set keyed in
+  `Messy/Presenter/MessyScenes.cs`, each in its layer (`World` or `Overlay`); a loading screen is the caller's scene,
+  bound to a switch's progress. The game starts at `Bootstrap.tscn`, which loads `Loading.tscn` (the transition, a bar
+  over everything, kept for the whole game: `LoadingScreen.Open` and `Close`), preloads the main menu and the sounds
+  behind it, loads the console and `MainMenu.tscn` as overlays, closes the loading screen and frees itself; Play opens
+  it, switches to the game, `Main.tscn` in the world, the menu unloaded (#227), and closes it.
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`). A
   partial class's `[ConsoleCommand("camera.goto")]` methods are its commands, written into it by
   Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`, its snapshot tests beside the other
@@ -99,7 +101,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   names, `[Refusals(typeof(MoveRefusal))]`; `[DevOnly]` and `[ConsoleHidden]` on the record. `SimCommands` puts them
   in the console, sent through the `SimSession`: a line stays pending until its tick has run, then says `ran` or
   `rejected: <reason>`, a later rejection (a move's `Unreachable`) a line of its own; the kit's `SimHost` answers them
-  after each step. In the game (#227): the kit's `Console/ConsoleView.tscn`, added once by the Bootstrap, opened by the
+  after each step. In the game (#227): the kit's `Console/ConsoleView.tscn`, loaded once by the Bootstrap, opened by the
   key under Esc (the `loum_console` action), Godot's warnings and errors mirrored in a dev build; `IConsole` bound in
   the kit's global setup; `SimHost`'s own `pause` and `step`; Messy's `PositionParser` (tiles typed, `40,30.5`). How to
   add a command: `addons/loum_godot/README.md`, "Adding a console command". The smoke run opens it, runs `pause`,
@@ -331,7 +333,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   against every shape, under JPSW go round the tile), then edits the map (a wall with one
   gap, the unit sent through it, the gap walled as it walks: it must stop before the wall, an order
   across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
-  (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
+  (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:
+  `./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
+  screen, the console and the menu loaded and the screen hidden, a second `Load` refused, a scene that can't load
+  changing nothing (its own errors in the output), a switch naming a scene twice thrown, then presses Play: the screen
+  shown, the game in place of the menu, the screen hidden; exits 0, or 1 saying what failed. After new art,
   `./godot --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the

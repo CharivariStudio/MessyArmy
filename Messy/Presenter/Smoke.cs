@@ -96,7 +96,7 @@ public sealed partial class Smoke : Node
     [Export]
     public NodePath Costs { get; set; } = new("../Costs");
 
-    /// <summary>The scenes, through which it adds the console as the Bootstrap does (#227).</summary>
+    /// <summary>The scenes, through which it loads the console as the Bootstrap does (#227).</summary>
     [Inject]
     internal ISceneService SceneService { get; set; } = null!; // !: filled by the composition, in the constructor
 
@@ -1620,13 +1620,16 @@ public sealed partial class Smoke : Node
     }
 #endif
 
-    // The console (#227): added as the Bootstrap adds it, opened by its key, a command typed by keys (Tab completing
+    // The console (#227): loaded as the Bootstrap loads it, opened by its key, a command typed by keys (Tab completing
     // it, Enter running it, Up bringing it back), then sim commands that run and that the sim refuses, Position read
     // for one, each answered under its line once a step has run their tick; closed by Esc, then unloaded by its key.
     private async Task<bool> Consoled()
     {
-        var added = await SceneService.Add(KitScenes.Console);
-        if (!added.Added || GetTree().Root.FindChild(nameof(ConsoleView), true, false) is not ConsoleView view)
+        if (
+            !await SceneService.Load(KitScenes.Console, SceneLayer.Overlay)
+            || !SceneService.TryGet<CanvasLayer>(KitScenes.Console, out var layer)
+            || layer.GetNodeOrNull<ConsoleView>(nameof(ConsoleView)) is not { } view // the root is its canvas layer
+        )
         {
             GD.PrintErr("smoke: the console didn't load");
             return false;
@@ -1698,7 +1701,8 @@ public sealed partial class Smoke : Node
 
         if (
             !await SceneService.Unload(KitScenes.Console)
-            || GetTree().Root.FindChild(nameof(ConsoleView), true, false) is not null
+            || SceneService.TryGet<Node>(KitScenes.Console, out _)
+            || (GodotObject.IsInstanceValid(view) && view.IsInsideTree())
         )
         {
             GD.PrintErr("smoke: unloading the console left it there");

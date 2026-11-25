@@ -135,6 +135,24 @@ internal static class Tracy
 #endif
     }
 
+    /// <summary>
+    /// Makes the calling thread's Tracy state now, which its first tick makes otherwise (decision 484): its name, its
+    /// owners' table, and loum_native's state for its zones, made by one empty zone.
+    /// <see cref="Sim.MoveToCurrentThread"/> calls it beside <see cref="Wakes.Prepare"/>, so a moved sim's first tick
+    /// allocates nothing in the Profile build either. While Tracy isn't running the zone makes nothing, and no zone of
+    /// a tick would.
+    /// </summary>
+    [Conditional("LOUM_PROFILE")]
+    internal static void PrepareThread()
+    {
+#if LOUM_PROFILE
+        NameThread("Loum sim");
+        _owners ??= new (ulong, string)[MostOwners];
+        Begin(Location("Thread prepared"));
+        End();
+#endif
+    }
+
     /// <summary>Names this thread in Tracy, once.</summary>
     [Conditional("LOUM_PROFILE")]
     internal static void NameThread(string name)
@@ -214,10 +232,11 @@ internal static class Tracy
             _ = Location(type);
             made++;
         }
-        // The tick's zone and plots (BeginTick, EndTick).
+        // The tick's zone and plots (BeginTick, EndTick), and the zone that prepares a thread (PrepareThread).
         string[] names =
         [
             "Tick",
+            "Thread prepared",
             "Managed heap (bytes)",
             "Managed bytes allocated in the tick",
             "Gen 0 collections",

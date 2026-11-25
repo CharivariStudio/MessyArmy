@@ -1362,7 +1362,9 @@ public class AllocationTests
         // passes and waits in its delivery for a held path worker, spinning long enough to sleep: a fresh thread's
         // first sleep makes its wait state, 192 bytes on .NET 11, which the first tick counted shows without the
         // preparing (every run did here). The count's storage it can't show: the guard's first reading makes it, out of
-        // the count (#235), and only when .NET doesn't inline the count's thread static.
+        // the count (#235), and only when .NET doesn't inline the count's thread static. In the Profile build the
+        // first tick would make the thread's Tracy state too, its name, its owners' table and loum_native's state for
+        // its zones (decision 484), which MoveToCurrentThread makes beforehand as well.
         var data = GaugeData();
         using var sim = new Loum.Core.Sim(
             9,

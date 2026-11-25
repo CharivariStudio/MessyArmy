@@ -7943,6 +7943,16 @@ back into C# everywhere.
   thread that skips the preparing fails it. Set aside: the count kept by the sim, not per thread, which removes the
   cause but changes how decision 188 hands workers' bytes to the guard, which reads with no sim; and `Wakes.Prepare`
   alone, which missed the moved sim.
+- **The Profile build prepares a ticking thread's Tracy state too** (decided 2026-11-25, decision 484; #243). Decision
+  482 holds in every build: in the Profile build a thread's first tick also makes Tracy's per-thread state, the thread
+  named "Loum sim" (a UTF-8 name and a native call), its table of zone owners (about 1 KB) and the native side's state
+  for its first zone, which a moved sim made in its first tick on its new thread (about 1,400 managed bytes and one
+  native allocation, caught by #243's test in CI's Profile step). A `Tracy.PrepareThread()`,
+  `[Conditional("LOUM_PROFILE")]`, names the thread, makes its owners' table and opens and closes one empty zone, so the
+  native state is made too; `MoveToCurrentThread` calls it beside `Wakes.Prepare`, as the sim's first thread does
+  through its warm-up. If an empty zone doesn't make the native state, a native entry point does, with the ABI's next
+  version. Set aside: compiling the test out of the Profile build, which would leave the build meant for finding
+  allocations breaking decision 49 once a thread.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

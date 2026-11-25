@@ -42,7 +42,15 @@ var captureTo = at >= 0 ? Path.GetFullPath(args[at + 1]) : null;
 // records that run alone.
 var portAt = Array.IndexOf(args, "--port");
 var port = 8086;
-if (portAt >= 0 && (portAt + 1 >= args.Length || !int.TryParse(args[portAt + 1], out port) || port is < 1 or > 65535))
+if (
+    portAt >= 0
+    && (
+        captureTo is null
+        || portAt + 1 >= args.Length
+        || !int.TryParse(args[portAt + 1], out port)
+        || port is < 1 or > 65535
+    )
+)
 {
     Console.Error.WriteLine("usage: Tracy.cs [--build | --capture <file.tracy> [--port <port>]]");
     return 1;

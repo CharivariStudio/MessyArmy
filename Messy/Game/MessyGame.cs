@@ -67,8 +67,14 @@ public sealed class MessyGame
     /// <see cref="MessyMapFile"/>), read-only; the seed's map when <paramref name="map"/> is null: what a presenter's
     /// <c>--map</c> picks, in a dev build.
     /// </summary>
-    /// <exception cref="ArgumentException">As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.</exception>
-    /// <exception cref="InvalidOperationException">As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>, or <paramref name="map"/>
+    /// names no file.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The data has no terrain, or cuts tiles into sub-tiles it can't; or the map has fewer tiles every unit can stand
+    /// on than mobile units, or there are units with a body under <c>jpsw</c> (decision 474).
+    /// </exception>
     /// <exception cref="Loum.Core.MapFileException">The file isn't a map this data can play: its line and why.</exception>
     /// <exception cref="IOException">The file can't be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The file can't be read.</exception>
@@ -83,8 +89,11 @@ public sealed class MessyGame
         ArgumentNullException.ThrowIfNull(data);
         if (map is null)
             return New(data, seed, search, factions);
+        var searched = SearchOf(search); // the word first: a bad one is said before a file is read
+        if (map.Length == 0)
+            throw new ArgumentException("`--map` names no file: write `-- --map <file>`.", nameof(map));
         var read = MessyMapFile.Read(data, map); // before the sim: a file refused leaves nothing to free
-        return New(data, seed, SearchOf(search), factions, read);
+        return New(data, seed, searched, factions, read);
     }
 
     /// <summary>

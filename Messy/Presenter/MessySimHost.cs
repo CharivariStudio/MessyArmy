@@ -67,8 +67,8 @@ public sealed partial class MessySimHost : SimHost
     }
 
     // `-- --map <file>` on Godot's command line, in a dev build (decisions 487 to 490): the map a file in the Mosaic
-    // library's test format holds, read-only, in place of the seed's; null when not asked. A `--map` left last is a
-    // file named nothing, which the game refuses as one it can't read.
+    // library's test format holds, read-only, in place of the seed's; null when not asked. A `--map` left last names no
+    // file, which the game refuses saying what to write.
     private static string? MapArgument()
     {
 #if LOUM_NAMES

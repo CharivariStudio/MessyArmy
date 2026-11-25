@@ -197,20 +197,36 @@ public sealed class MapFileTests : IDisposable
     }
 
     [Fact]
-    public void A_presenters_game_plays_the_map_a_file_holds_when_given_one_and_the_seeds_when_not()
+    public void A_presenters_game_plays_the_map_a_file_holds_when_given_one()
     {
         var path = Path.Combine(_folder.FullName, "seed3.map");
         Assert.True(MosaicMapsCommand.Generated(GameDataFileTests.Data, 3, path, [], TextWriter.Null));
 
         var read = MessyGame.New(GameDataFileTests.Data, 1, "mosaic", path, Factions.Goblin, Factions.Orc);
+        using var sim = read.Sim;
+
+        Assert.True(read.Map.ReadOnly);
+        Assert.Equal(MessyMapFile.Read(GameDataFileTests.Data, path).Tiles.ToArray(), read.Map.Tiles.ToArray());
+    }
+
+    [Fact]
+    public void A_presenters_game_plays_the_seeds_map_when_given_no_file()
+    {
         var seeded = MessyGame.New(GameDataFileTests.Data, 1, "mosaic", (string?)null, Factions.Goblin, Factions.Orc);
-        using (read.Sim)
-        using (seeded.Sim)
-        {
-            Assert.True(read.Map.ReadOnly);
-            Assert.False(seeded.Map.ReadOnly);
-            Assert.Equal(MessyMapFile.Read(GameDataFileTests.Data, path).Tiles.ToArray(), read.Map.Tiles.ToArray());
-        }
+        using var sim = seeded.Sim;
+
+        Assert.False(seeded.Map.ReadOnly);
+    }
+
+    [Fact]
+    public void A_presenters_map_that_names_no_file_is_refused_saying_what_to_write()
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            MessyGame.New(GameDataFileTests.Data, 1, "mosaic", "", Factions.Goblin, Factions.Orc)
+        );
+
+        Assert.Equal("map", error.ParamName);
+        Assert.StartsWith("`--map` names no file", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

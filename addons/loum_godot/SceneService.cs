@@ -1,20 +1,28 @@
+using System.Diagnostics.CodeAnalysis;
 using Godot;
+using Loum.Presentation;
 using Loum.Presentation.Scenes;
 
 namespace Loum.GodotKit;
 
 /// <summary>
-/// The scenes on Godot: a key's name is the scene's path, <c>res://</c> or <c>uid://</c> (a uid survives the scene's
-/// moving), loaded on Godot's loader threads (its dependencies on sub threads), instantiated on the main thread.
-/// <see cref="Replace"/> and <see cref="Add"/> take effect one after another in the order they're called, each at the
-/// start of a frame (never inside a physics callback); <see cref="Preload"/> runs beside them. The main scene lives
-/// under <c>Scenes/Scene</c>; the added ones under <c>Scenes/World</c>, beside it in the same canvas (its camera
-/// moves them), or <c>Scenes/Overlay</c>, a canvas layer over everything, fixed on screen; <see cref="Unload"/> removes
-/// an added scene by its key. The service's own nodes,
-/// added to the tree's root on Godot's next frame (decision 477: a service that needs nodes isn't one). It lives as
-/// long as the game. Godot's main thread only.
+/// The scenes on Godot, a set loaded and unloaded by key (decision 483): a key's name is the scene's path,
+/// <c>res://</c> or <c>uid://</c> (a uid survives the scene's moving), loaded on Godot's loader threads (its
+/// dependencies on sub threads) while the game renders on, instantiated on the main thread. A scene goes under
+/// <c>Scenes/World</c>, in the root's canvas (the game's camera moves it), or <c>Scenes/Overlay</c>, a canvas layer fixed
+/// on screen, inside a node of its own named after its key's last part, its holder, added to the layer when the scene's
+/// asked for: the scenes stack in the order they were asked for, whenever each arrives. <see cref="Switch"/> only
+/// reports its progress: a loading screen is the caller's.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
+/// <remarks>
+/// Every call starts at once, beside the others: a caller wanting one after another awaits. What a call means is fixed
+/// when it's made: a key whose <see cref="Load"/> is pending is refused again; an <see cref="Unload"/> of a scene still
+/// loading drops it, freed when it arrives instead of shown; and a scene takes its place in its layer by its call, not by
+/// when its load ends, so the overlays stack in the order they were asked for. A change shows at a frame's start, never
+/// inside a physics callback. The service's own nodes are added to the tree's root on Godot's next frame (decision 477:
+/// a service that needs nodes isn't one). It lives as long as the game. Godot's main thread only.
+/// </remarks>
+[SuppressMessage(
     "Reliability",
     "CA1001",
     Justification = "Its nodes belong to Godot's scene tree, which frees them; the service lives as long as the game."
@@ -23,18 +31,17 @@ internal sealed class SceneService : ISceneService
 {
     private readonly SceneTree? _tree = Engine.GetMainLoop() as SceneTree;
     private readonly Node _scenes = new() { Name = "Scenes" };
-    private readonly Node _main = new() { Name = "Scene" };
     private readonly Node _world = new() { Name = "World" };
     private readonly CanvasLayer _overlay = new() { Name = "Overlay", Layer = 10 };
 
-    // The metadata an added scene's root holds its key in.
-    private static readonly StringName SceneMeta = "loum_scene";
+    // Every scene asked for and not unloaded, loading or shown, in the order asked.
+    private readonly List<Entry> _entries = [];
 
-    // Loads asked by Preload, not taken yet: Replace or Add take one, finished or not, so none is left behind.
+    // The shown ones' keys, in the same order: Loaded, kept beside _entries.
+    private readonly List<SceneKey> _loaded = [];
+
+    // Loads asked by Preload, not taken yet: Load or Switch take one, finished or not, so none is left behind.
     private readonly Dictionary<string, Task<PackedScene?>> _loads = [];
-
-    // The last Replace or Add asked: the next one starts once it's done.
-    private Task _last = Task.CompletedTask;
 
     /// <summary>
     /// Its nodes, added to the tree on the next frame (the tree may be busy making a node); the game's scripts loaded
@@ -44,13 +51,29 @@ internal sealed class SceneService : ISceneService
     {
         // Before any load on Godot's loader threads: they then only read GodotSharp's cache of native bases (#240).
         ScriptWarmup.Run(typeof(SceneService).Assembly);
-        _scenes.AddChild(_main);
+        Loaded = _loaded.AsReadOnly(); // live, and a caller can't cast it back to the list and write to it
         _scenes.AddChild(_world);
         _scenes.AddChild(_overlay);
         if (_tree is null)
             GD.PrintErr("[Scenes] no scene tree: no scene is shown.");
         else
             _tree.Root.CallDeferred(Node.MethodName.AddChild, _scenes);
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<SceneKey> Loaded { get; }
+
+    /// <inheritdoc/>
+    public bool TryGet<T>(SceneKey scene, [NotNullWhen(true)] out T? root)
+        where T : class
+    {
+        Check(scene);
+        // A root that freed itself (or was freed elsewhere) isn't handed back: its first use would throw.
+        root =
+            Find(scene)?.Node is { } node && GodotObject.IsInstanceValid(node) && !node.IsQueuedForDeletion()
+                ? node as T
+                : null;
+        return root is not null;
     }
 
     /// <inheritdoc/>
@@ -67,66 +90,149 @@ internal sealed class SceneService : ISceneService
     }
 
     /// <inheritdoc/>
-    public Task<bool> Replace(SceneKey scene, IProgress<float>? progress = null)
-    {
-        Check(scene);
-        return InTurn(async () =>
-        {
-            if (await Take(scene, progress) is not { } node)
-                return false; // said by Take; the current scenes stay
-            Clear(_overlay);
-            Clear(_world);
-            Clear(_main);
-            _main.AddChild(node);
-            return true;
-        });
-    }
-
-    /// <inheritdoc/>
-    public Task<IAddedScene> Add(
-        SceneKey scene,
-        SceneLayer layer = SceneLayer.Overlay,
-        IProgress<float>? progress = null
-    )
-    {
-        Check(scene);
-        var container = layer switch
-        {
-            SceneLayer.World => _world,
-            SceneLayer.Overlay => (Node)_overlay,
-            _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "A scene is added to World or Overlay."),
-        };
-        return InTurn<IAddedScene>(async () =>
-        {
-            if (await Take(scene, progress) is not { } node)
-                return new AddedScene(scene, null); // said by Take; a handle that does nothing
-            node.SetMeta(SceneMeta, scene.Name); // what Unload finds it by
-            container.AddChild(node);
-            return new AddedScene(scene, node);
-        });
-    }
+    public Task<bool> Load(SceneKey scene, SceneLayer layer, IProgress<float>? progress = null) =>
+        Switch([(scene, layer)], [], progress);
 
     /// <inheritdoc/>
     public Task<bool> Unload(SceneKey scene)
     {
         Check(scene);
-        return InTurn(() =>
+        if (Find(scene) is not { } entry)
+            return Task.FromResult(false);
+        Forget(entry); // its key free from now on; a load still running frees what it brings
+        return Leave(entry);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> Switch(
+        IReadOnlyList<(SceneKey Scene, SceneLayer Layer)> load,
+        IReadOnlyList<SceneKey> unload,
+        IProgress<float>? progress = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        ArgumentNullException.ThrowIfNull(unload);
+        for (var i = 0; i < load.Count; i++)
         {
-            var removed = false;
-            foreach (var container in (ReadOnlySpan<Node>)[_world, _overlay])
+            var (scene, layer) = load[i];
+            Check(scene);
+            _ = Container(layer);
+
+            // Twice, it would be shown twice and unloaded once; in unload too, shown then taken away at once.
+            if (
+                load.AsValueEnumerable().Take(i).Any(earlier => earlier.Scene == scene)
+                || unload.AsValueEnumerable().Contains(scene)
+            )
             {
-                foreach (var added in container.GetChildren())
-                {
-                    if (added.GetMeta(SceneMeta, "").AsString() != scene.Name)
-                        continue;
-                    container.RemoveChild(added);
-                    added.QueueFree();
-                    removed = true;
-                }
+                throw new ArgumentException(
+                    $"{scene.Name} is named twice: a switch loads a scene once, and doesn't unload what it loads.",
+                    nameof(load)
+                );
+            }
+        }
+
+        for (var i = 0; i < unload.Count; i++)
+        {
+            var scene = unload[i];
+            Check(scene);
+            if (unload.AsValueEnumerable().Take(i).Contains(scene))
+            {
+                throw new ArgumentException(
+                    $"{scene.Name} is named twice: a switch unloads a scene once.",
+                    nameof(unload)
+                );
+            }
+        }
+
+        foreach (var (scene, _) in load)
+        {
+            if (Find(scene) is not null)
+            {
+                GD.PrintErr($"[Scenes] {scene.Name} is loaded already, or loading: unload it first; nothing changed");
+                return Task.FromResult(false);
+            }
+        }
+
+        // Their places taken now, in the order given, so a call made meanwhile sees them: each holder in its layer at
+        // once, an empty node, so the scenes stack in the order of the calls whenever each arrives.
+        var entries = new Entry[load.Count];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var (scene, layer) = load[i];
+            var holder = new Node { Name = scene.Name.GetFile().GetBaseName() };
+            Container(layer).AddChild(holder);
+            entries[i] = new Entry(scene, holder);
+            _entries.Add(entries[i]);
+        }
+
+        return Swap(entries, unload, progress);
+    }
+
+    // An Unload's scene gone at a frame's start, with its holder; a scene still loading is freed when it arrives.
+    private async Task<bool> Leave(Entry entry)
+    {
+        await NextFrame();
+        Free(entry.Holder);
+        return true;
+    }
+
+    // A Switch's scenes (a Load's one), their places taken, loaded at once, then shown and the old ones unloaded at the
+    // same frame's start; none shown when one couldn't load. True when every one is shown: false too when one was
+    // unloaded while it loaded, the rest switched all the same.
+    private async Task<bool> Swap(Entry[] entries, IReadOnlyList<SceneKey> unload, IProgress<float>? progress)
+    {
+        // Every new scene loading at once, the bar the average of their parts; a single one (a Load's) reports
+        // straight to it, not through a Progress<T> part, which would post its reports after the load is done.
+        var shared = entries.Length > 1 && progress is not null ? new SharedProgress(progress.Report) : null;
+        var parts = new IProgress<float>?[entries.Length];
+        for (var i = 0; i < parts.Length; i++)
+            parts[i] = shared is null ? progress : shared.Part();
+        var taking = new Task<Node?>[entries.Length];
+        for (var i = 0; i < taking.Length; i++)
+            taking[i] = Take(entries[i].Scene, parts[i]);
+        var made = await Task.WhenAll(taking);
+        await NextFrame();
+
+        // All or none: one that couldn't load leaves the old scenes as they were.
+        if (Array.IndexOf(made, null) >= 0)
+        {
+            for (var i = 0; i < entries.Length; i++)
+            {
+                _entries.Remove(entries[i]);
+                Free(entries[i].Holder);
+                Free(made[i]);
             }
 
-            return Task.FromResult(removed);
-        });
+            return false; // said by Take
+        }
+
+        var shown = true;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (entries[i].Dropped)
+            {
+                Free(made[i]); // unloaded while it loaded: not shown
+                shown = false;
+            }
+            else
+            {
+                Show(entries[i], made[i]!); // !: none is null, checked above
+            }
+        }
+        foreach (var scene in unload)
+        {
+            if (Find(scene) is { } old)
+            {
+                Forget(old);
+                Free(old.Holder);
+            }
+            else
+            {
+                GD.PushWarning($"[Scenes] {scene.Name} wasn't loaded: nothing to unload");
+            }
+        }
+
+        return shown;
     }
 
     private static void Check(SceneKey scene)
@@ -140,24 +246,58 @@ internal sealed class SceneService : ISceneService
         }
     }
 
-    // After the call before it, at the start of a frame: the calls take effect in order, outside physics callbacks.
-    private Task<T> InTurn<T>(Func<Task<T>> act)
+    private Node Container(SceneLayer layer) =>
+        layer switch
+        {
+            SceneLayer.World => _world,
+            SceneLayer.Overlay => _overlay,
+            _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "A scene goes to World or Overlay."),
+        };
+
+    // The scene asked for and not unloaded, loading or shown; null when none.
+    private Entry? Find(SceneKey scene) => _entries.AsValueEnumerable().FirstOrDefault(entry => entry.Scene == scene);
+
+    // Into its holder, which keeps its place in its layer; in Loaded after every scene asked before it and shown.
+    private void Show(Entry entry, Node node)
     {
-        var turn = After(_last, act);
-        _last = turn;
-        return turn;
+        var listed = _entries
+            .AsValueEnumerable()
+            .TakeWhile(other => !ReferenceEquals(other, entry))
+            .Count(other => other.Node is not null);
+
+        entry.Holder.AddChild(node);
+        entry.Node = node;
+        _loaded.Insert(listed, entry.Scene);
     }
 
-    private async Task<T> After<T>(Task previous, Func<Task<T>> act)
+    // Out of the scenes asked for, and of Loaded when it was shown; a load still running frees what it brings.
+    private void Forget(Entry entry)
     {
-        await Task.WhenAny(previous); // done, however it ended
+        _entries.Remove(entry);
+        entry.Dropped = true;
+        if (entry.Node is not null)
+            _loaded.Remove(entry.Scene);
+    }
+
+    // Out of the tree at once, so the next scene never meets it (two cameras, a name taken twice), then freed at the
+    // frame's end; nothing for none, or for one freed already (a holder an Unload freed, then its failed switch).
+    private static void Free(Node? node)
+    {
+        if (node is null || !GodotObject.IsInstanceValid(node) || node.IsQueuedForDeletion())
+            return;
+        node.GetParent()?.RemoveChild(node);
+        node.QueueFree();
+    }
+
+    // The next frame's start: a change of the tree there, never inside a physics callback.
+    private async Task NextFrame()
+    {
         if (_tree is not null)
             await _tree.ToSignal(_tree, SceneTree.SignalName.ProcessFrame);
-        return await act();
     }
 
     // The scene instantiated, from a Preload before (taken, finished or not) or loaded now; null, said, when it can't
-    // load or instantiate. Nothing is cleared before this succeeds.
+    // load or instantiate.
     private async Task<Node?> Take(SceneKey scene, IProgress<float>? progress)
     {
         PackedScene? packed;
@@ -176,17 +316,6 @@ internal sealed class SceneService : ISceneService
         if (packed is not null)
             GD.PrintErr($"[Scenes] couldn't instantiate {scene.Name}");
         return null;
-    }
-
-    // Out of the tree at once, so the next scene never meets the old one (two cameras, a name taken twice), then
-    // freed at the frame's end.
-    private static void Clear(Node container)
-    {
-        foreach (var old in container.GetChildren())
-        {
-            container.RemoveChild(old);
-            old.QueueFree();
-        }
     }
 
     // The scene loaded on Godot's loader threads, checked once a frame, its progress reported as it changes, up to 1;
@@ -225,25 +354,15 @@ internal sealed class SceneService : ISceneService
         return null;
     }
 
-    // A scene added over the main one: disposing it takes its node out of the tree at once and frees it, once; a
-    // Replace that freed it already leaves it nothing to do.
-    private sealed class AddedScene(SceneKey scene, Node? node) : IAddedScene
+    // A scene asked for: its key, its holder in its layer, its node once shown; dropped when unloaded before it arrived.
+    private sealed class Entry(SceneKey scene, Node holder)
     {
-        private Node? _node = node;
-
         public SceneKey Scene { get; } = scene;
 
-        public bool Added { get; } = node is not null;
+        public Node Holder { get; } = holder;
 
-        public void Dispose()
-        {
-            if (_node is not null && GodotObject.IsInstanceValid(_node))
-            {
-                _node.GetParent()?.RemoveChild(_node);
-                _node.QueueFree();
-            }
+        public Node? Node { get; set; }
 
-            _node = null;
-        }
+        public bool Dropped { get; set; }
     }
 }

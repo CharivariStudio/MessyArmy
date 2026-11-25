@@ -7975,6 +7975,17 @@ back into C# everywhere.
   collect after their warm-up, and a test that reads `GC.GetAllocatedBytesForCurrentThread()` itself does the same;
   decision 49's zero stays strict. Set aside: concurrent GC turned off in the test projects, which would test under a GC
   the game doesn't ship with.
+  Built in #202, #200 and #196: `Allocated.By` and `ByStep` run a blocking `GC.Collect()` and wait for finalizers after
+  their warm-up, as well as before it (an undisposed world's finalizer freeing through Flecs). `WakesTests` collects
+  after `Wakes.Prepare`; the drawn motion's frames (#200), the worker pool's counted allocation, two steps of a sim and
+  a checksum's bytes collect before their first reading. A test whose first reading itself makes the thread's storage
+  for the workers' count (#235) has nothing to collect before. #200 was the same miscount, not a warm-up: alone, with
+  its 10 frames of warm-up, the test measures every kind of segment at 0 B (20 fresh runs, tiering on and off). #196 was
+  BenchmarkDotNet counting the whole process over ops of about 100 ms: outside it, the sim's thread allocates 0 B a
+  tick, and a test holds it (`A_tick_searching_300_long_routes_on_the_sims_thread_allocates_nothing`: no path worker,
+  300 asks a tick on the routes benchmark's 512 by 512 map, about 1 s). Shown by a throwaway program: a background GC
+  begun during the guard's warm-up, the warm-up taking a fresh context, then 300 runs allocating nothing: 8,176 B
+  counted with the old order, 4 of 4, 0 with `Allocated.By`, 4 of 4.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

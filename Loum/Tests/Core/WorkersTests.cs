@@ -364,6 +364,10 @@ public sealed class WorkersTests
         var set = new ChunkSet();
         var job = new Allocator();
         workers.Run(query, 0, set, job); // warm: the set's arrays, the threads' first run
+        // A blocking GC before the reading (decision 485): it waits out a background GC's mark under way, whose end
+        // would void a context taken during it and count its unused part as allocated (.NET's accounting, #202). The
+        // workers take contexts in the run, so a mark begun by another test meanwhile and ending in it still could.
+        GC.Collect();
 
         var before = Allocations.ManagedBytes;
         workers.Run(query, 0, set, job);

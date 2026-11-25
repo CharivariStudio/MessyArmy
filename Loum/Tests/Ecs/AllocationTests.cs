@@ -277,6 +277,59 @@ public class AllocationTests
         Assert.Equal(0, disagreed); // the way on is the route's start, or neither is there
     }
 
+    [Fact]
+    public void A_tick_searching_300_long_routes_on_the_sims_thread_allocates_nothing()
+    {
+        // #196: with no path worker, the sim's thread searches every route itself when its answer is due, 300 a tick
+        // on the routes benchmark's 512 by 512 Mosaic map (RouteDraws), its pairs drawn as the benchmark draws its own:
+        // at least 16 tiles apart and joined by a route, here the Mosaic's. BenchmarkDotNet read 400 to 730 B/op there,
+        // counting the whole process over ops of about 100 ms; a tick here, read on the sim's thread alone, allocates
+        // nothing.
+        const int Asks = 300;
+        var side = Loum.Benchmarks.RouteDraws.Side;
+        var costs = Loum.Benchmarks.RouteDraws.Costs(Loum.Benchmarks.RouteDraws.Seed, side, out var random);
+        using var mosaic = new Loum.Core.Mosaic(side, side, 1, costs);
+        Loum.Core.MapPoint Centre(int tile) => new(((tile % side) * 1_000) + 500, ((tile / side) * 1_000) + 500);
+        var pairs = new (Loum.Core.MapPoint From, Loum.Core.MapPoint Goal)[Asks * 2]; // a tick's asks, then the next's
+        for (var made = 0; made < pairs.Length; )
+        {
+            int from = random.Next(costs.Length),
+                goal = random.Next(costs.Length);
+            var far = Math.Max(Math.Abs((from % side) - (goal % side)), Math.Abs((from / side) - (goal / side)));
+            if (far >= 16 && costs[from] != 0 && costs[goal] != 0 && mosaic.Reaches(0, Centre(from), Centre(goal)))
+                pairs[made++] = (Centre(from), Centre(goal));
+        }
+        using var searches = new Loum.Core.PathSearches(0);
+        var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
+        var tick = 0L;
+        var routes = 0;
+        // The pair unit `i` asks on `asked`: the two halves in turn, so each tick's routes are other than the last's.
+        (Loum.Core.MapPoint From, Loum.Core.MapPoint Goal) Pair(long asked, int i) => pairs[((asked % 2) * Asks) + i];
+        // A tick: the last tick's asks answered, searched now on this thread, and as many asked for the next.
+        void Ticked()
+        {
+            tick++;
+            searches.Deliver(new Loum.Core.Tick(tick));
+            for (var i = 0; i < Asks && tick > 1; i++)
+            {
+                var (from, goal) = Pair(tick - 1, i);
+                routes += searches.Answer(new Loum.Core.SimId(i + 1), mosaic, 0, from, goal, turns) > 0 ? 1 : 0;
+            }
+            for (var i = 0; i < Asks; i++)
+            {
+                var (from, goal) = Pair(tick, i);
+                searches.Ask(tick + 1, new Loum.Core.SimId(i + 1), mosaic, 0, from, goal);
+            }
+        }
+        Ticked();
+        Ticked(); // the requests' room grown to 300, every answer's too
+
+        AllocationGuard.AssertNone(Ticked, times: 6);
+
+        Assert.Equal(Asks * 8, routes); // every route of the 8 ticks with answers found
+        Assert.Equal(0, searches.UnaskedAnswers); // each searched as Deliver's, on this thread, none as Answer's
+    }
+
     [Theory]
     [InlineData(0, Loum.Core.Search.Mosaic)]
     [InlineData(3, Loum.Core.Search.Mosaic)]
@@ -645,6 +698,7 @@ public class AllocationTests
             DeleteHalf(sim);
             using var values = CalmValues(sim, data);
             Flip(values);
+            GC.Collect(); // as the guard does before its first reading (decision 485): no context left to void
             var managed = Allocations.ManagedBytes;
 
             sim.Step(); // the first: every unit placed, each a zone change

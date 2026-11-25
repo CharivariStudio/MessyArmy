@@ -293,9 +293,16 @@ internal static class RunCommand
             }
             sim.Step();
             WriteMismatches(run, wait: false);
-            // Decision 491: every order done, the run ends as if this tick were its last asked for.
-            if (run.Orders is { Done: true } && lastStep == options.Ticks)
+            // Decision 491: every order done, the run ends as if this tick were its last asked for, its row written as
+            // the census writes the last one; but not before a save still to take.
+            if (
+                run.Orders is { Done: true }
+                && lastStep == options.Ticks
+                && (options.SaveAt is null || saving is not null)
+            )
             {
+                if (sim.Tick % options.Every != 0)
+                    census.WriteRow(sim.Tick);
                 output.WriteLine($"Every order done at tick {sim.Tick}: the run stops.");
                 lastStep = step + 1;
             }
@@ -307,13 +314,14 @@ internal static class RunCommand
             }
         }
         WriteMismatches(run, wait: true); // decision 430: a check takes a whole build, and the run waited for none
+        var ordersFailed = false; // said; the run's exit is 1 once its save and checksums are done with
         if (run.Orders is { } walked)
         {
             walked.Summary(sim.Tick);
             if (walked.CsvFailure is { } failure)
             {
                 output.WriteLine($"Couldn't write the orders to {options.OrdersOut}: {failure}");
-                return 1;
+                ordersFailed = true;
             }
         }
         // The last lines written now, so a disk that fails says so: Dispose would throw instead.
@@ -340,7 +348,7 @@ internal static class RunCommand
             }
             output.WriteLine($"Saved tick {savedTick} to {options.SaveTo}.");
         }
-        if (checksumsFailed)
+        if (checksumsFailed || ordersFailed)
             return 1;
         // Decision 384: several threads asked, rows a worker given so a small world splits, ticks run, and no pass split.
         if (options is { Threads: > 1, RowsPerWorker: { } rows } && sim.Tick > first && run.SplitPasses == 0)

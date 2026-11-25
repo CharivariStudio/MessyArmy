@@ -2201,6 +2201,31 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void A_run_whose_orders_are_done_ends_with_its_row_and_the_units_traits_at_that_tick()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--orders",
+            "4",
+            "--ticks",
+            "100000",
+            "--every",
+            "100000",
+            "--unit",
+            "1"
+        );
+
+        Assert.Equal(0, code);
+        var done = Assert.Single(
+            lines,
+            static l => l.StartsWith("Every order done at tick ", StringComparison.Ordinal)
+        );
+        var tick = done["Every order done at tick ".Length..done.IndexOf(':', StringComparison.Ordinal)];
+        Assert.Contains(lines, l => l.TrimStart().StartsWith($"{tick} ", StringComparison.Ordinal));
+        Assert.Contains($"unit 1, after tick {tick}:", lines);
+    }
+
+    [Fact]
     public void Orders_draw_the_same_pairs_under_either_search_and_write_a_row_each()
     {
         InFolder(static folder =>

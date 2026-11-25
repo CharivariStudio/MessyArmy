@@ -8047,8 +8047,8 @@ back into C# everywhere.
   drawn under either search, and a run on `points`' copy draws the same 300 pairs under both (s512_dense: 300 of 300).
   "Effort walked" is the walk's line effort (`Walking.Straight`) between the unit's points tick by tick, through each
   point of last tick's walk it passed (its waypoint, then its cut's or wrap's points), halved to the search's units once
-  summed; a stretch the line test refuses (a new answer's points passed within a tick) is left out and the effort marked
-  `~`. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the order is sent, between
+  summed; a stretch the line test refuses is left out and the effort marked `~`, and where a new answer is taken and its
+  first points passed within one tick the stretch goes straight past them, the effort a little short unmarked. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the order is sent, between
   two ticks. Once every order is done the run ends as if that tick were the last asked for; `--orders` refuses `--move`,
   `--watch` and `--edit`, which would change the pairs' map, and a unit off the map takes none.
 - **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared

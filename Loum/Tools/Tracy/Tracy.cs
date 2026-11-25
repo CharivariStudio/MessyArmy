@@ -34,6 +34,11 @@ if (at >= 0 && (at + 1 >= args.Length || args[at + 1].StartsWith("--", StringCom
     return 1;
 }
 var captureTo = at >= 0 ? Path.GetFullPath(args[at + 1]) : null;
+if (captureTo is not null && string.Equals(Path.GetExtension(captureTo), ".csv", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("The capture is a .tracy file: its zones go to the .csv beside it.");
+    return 1;
+}
 
 Run(
     "dotnet",
@@ -95,9 +100,11 @@ if (captureTo is not null)
         File.WriteAllText(csv, export.StandardOutput.ReadToEnd());
         export.WaitForExit();
         if (export.ExitCode != 0)
+        {
             throw new InvalidOperationException(
                 $"tracy-csvexport exited with {export.ExitCode}: see its output above."
             );
+        }
     }
     Console.WriteLine($"Recorded {captureTo}; its zones in {csv}.");
     return 0;
@@ -214,7 +221,7 @@ static void Run(string file, string arguments)
     {
         throw new InvalidOperationException(
             $"{Path.GetFileName(file)} exited with {process.ExitCode}: see its output above. On Linux, "
-                + "./setup.sh names the GUI development packages the viewer needs."
+                + "./setup.sh names the GUI development packages the viewer needs (the capture needs none)."
         );
     }
 }

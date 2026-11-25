@@ -8039,6 +8039,16 @@ back into C# everywhere.
   whether the box answered); `--orders-out <csv>` the same for the optimum tool; a pair JPSW refuses is reported and
   left out of the comparison. Set aside: a `Loum.Benchmarks` report over `Map`, which leaves out the path workers, the
   tick and the walk's fitting.
+  Built in m5e (#135, part A), `Messy/Cli/Orders.cs`, a watcher. "The unit reaches" is said without a search, so the
+  pairs hang on no search: a goal's tile is in the same four-connected stretch of tiles every kind of movement crosses
+  whole and no footprint masks as the order's start, at least 16 tiles away either way, drawn by a SplitMix64 stream of
+  the seed, each order's start the goal of its unit's order before; a unit whose stretch has no goal far enough takes no
+  more. An order rejected, or a walk that lets its goal go, ends its unit's orders, so every pair walked is the one
+  drawn under either search, and a run on `points`' copy draws the same 300 pairs under both (s512_dense: 300 of 300).
+  "Effort walked" is the walk's line effort (`Walking.Straight`) between the unit's points tick by tick, through the
+  waypoint it passed, halved to the search's units; a stretch the line test refuses (a corner cut within a tick) is left
+  out and the effort marked `~`. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the
+  order is sent, between two ticks. The run stops once every order is done; `--orders` refuses `--move` and `--watch`.
 - **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
   with the cheapest over the same leaves by a tool in the Mosaic library (a mosaic issue: `mosaic_bench cheapest <map>
   <pairs>`, its tests' Dijkstra over leaves with the kernel's one pricing rule), fed by `--orders-out`; it arrives by a

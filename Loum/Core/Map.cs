@@ -135,6 +135,15 @@ public abstract class Map : IDisposable
     public abstract int Route(int kind, MapPoint from, MapPoint goal, Span<MapPoint> points, out long cost);
 
     /// <summary>
+    /// The box the route <see cref="Route"/> gives was found in (decisions 436 and 447), its first and last tile each
+    /// way; null when the route is the portals', or there's none, and under a search that has no box. A search, as
+    /// <see cref="Route"/>'s: a debug view's and a tool's (<c>run --orders</c>, decision 491), never the walk's.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
+    /// <exception cref="LoumNativeException">The map is freed.</exception>
+    public virtual (int Left, int Top, int Right, int Bottom)? Box(int kind, MapPoint from, MapPoint goal) => null;
+
+    /// <summary>
     /// True when a route leads from <paramref name="from"/> to <paramref name="goal"/> for kind
     /// <paramref name="kind"/>: what a search would find, known without one, so an order is refused the tick it runs
     /// (decision 374) though its route comes later (decision 415).

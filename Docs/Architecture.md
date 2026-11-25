@@ -7965,6 +7965,16 @@ back into C# everywhere.
   `Wakes.Prepare`. Through the existing calls, no ABI change: Tracy starts at loum_native's first profile call, with no
   viewer needed, so the empty zone makes the thread's state as a tick's first zone would; once Tracy has stopped (the
   process ending) neither makes any. The test passes in the Profile build, as CI runs it, with no viewer connected.
+- **An allocation test reads its first count after a blocking collection** (decided 2026-11-25, decision 485; #202,
+  #200, #196). .NET's background GC, at the end of its mark phase, empties every thread's allocation context without
+  taking its unused part off the thread's allocated bytes (`repair_allocation_contexts(FALSE)` through
+  `void_allocation`, where a blocking GC's `fix_allocation_context` credits it), so a thread that took a context during
+  the concurrent mark and allocates nothing can read up to about 8 KB more (#202's 7,856 B, likely #200's 7,240 B; .NET
+  10 and 11 alike; a runtime report drafted on #202). A blocking `GC.Collect()` right before a test's first reading
+  credits every context and leaves the measured thread none for a background GC to empty: `Allocated.By` and `ByStep`
+  collect after their warm-up, and a test that reads `GC.GetAllocatedBytesForCurrentThread()` itself does the same;
+  decision 49's zero stays strict. Set aside: concurrent GC turned off in the test projects, which would test under a GC
+  the game doesn't ship with.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -8066,7 +8066,9 @@ back into C# everywhere.
   count, total, mean, least and most, by name and source line, to `run.csv`. Checked on Linux: a `run --map --orders`
   of the lab's s512_dense, Messy's zones (`Tick`, `Walking`, the systems) and the library's (`mosaic::Routes::way_on`,
   `mosaic::Search::portals`, `box`, `leg`, the build's `Hierarchy::*`) in one file. Windows: built with the viewer's
-  Windows flags but its GUI libraries', not yet run there.
+  Windows flags but its GUI libraries', not yet run there. `--port 8197` listens on a port of its own, the run given
+  `TRACY_PORT=8197`: a capture on Tracy's 8086 recorded a Profile test run of the machine's CI runner instead of the
+  run asked for, with nothing to tell it but its zones.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

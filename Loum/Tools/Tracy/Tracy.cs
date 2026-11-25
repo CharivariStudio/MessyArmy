@@ -21,7 +21,9 @@
 // into artifacts/tracy/capture/ and csvexport/ (no GUI library needed), waits for the Profile run on
 // 127.0.0.1 and records it until it ends, then writes each zone's statistics (count, total, mean,
 // min, max, by name and source line) to the file beside it, `run.csv`. The `.tracy` file opens in
-// the viewer: File > Open.
+// the viewer: File > Open. `--port 8197` listens on a port of its own, the run given it as
+// `TRACY_PORT=8197`: another Profile process on the machine (tests, a CI runner) holds Tracy's 8086
+// first, and the capture would record that one instead.
 
 using System.Diagnostics;
 
@@ -30,10 +32,21 @@ var openIt = !args.AsValueEnumerable().Contains("--build");
 var at = Array.IndexOf(args, "--capture");
 if (at >= 0 && (at + 1 >= args.Length || args[at + 1].StartsWith("--", StringComparison.Ordinal)))
 {
-    Console.Error.WriteLine("usage: Tracy.cs [--build | --capture <file.tracy>]");
+    Console.Error.WriteLine("usage: Tracy.cs [--build | --capture <file.tracy> [--port <port>]]");
     return 1;
 }
 var captureTo = at >= 0 ? Path.GetFullPath(args[at + 1]) : null;
+
+// The port the capture listens for: Tracy's own, 8086, unless said. Another Profile process on the machine (a test
+// run, CI's runner) takes 8086 first, and the capture would record it: a port of its own, given the run as TRACY_PORT,
+// records that run alone.
+var portAt = Array.IndexOf(args, "--port");
+var port = 8086;
+if (portAt >= 0 && (portAt + 1 >= args.Length || !int.TryParse(args[portAt + 1], out port) || port is < 1 or > 65535))
+{
+    Console.Error.WriteLine("usage: Tracy.cs [--build | --capture <file.tracy> [--port <port>]]");
+    return 1;
+}
 if (captureTo is not null && string.Equals(Path.GetExtension(captureTo), ".csv", StringComparison.OrdinalIgnoreCase))
 {
     Console.Error.WriteLine("The capture is a .tracy file: its zones go to the .csv beside it.");
@@ -84,11 +97,12 @@ if (captureTo is not null)
     var capture = Built("capture", "tracy-capture");
     var csvexport = Built("csvexport", "tracy-csvexport");
     _ = Directory.CreateDirectory(Path.GetDirectoryName(captureTo)!); // !: a full path has a folder
+    var asPort = port == 8086 ? "" : $"TRACY_PORT={port} ";
     Console.WriteLine(
-        $"Waiting for a Profile run on 127.0.0.1 to record it to {captureTo}: "
-            + "dotnet run -c Profile --project Messy/Cli -- run Messy/Data"
+        $"Waiting for a Profile run on 127.0.0.1:{port} to record it to {captureTo}: "
+            + $"{asPort}dotnet run -c Profile --project Messy/Cli -- run Messy/Data"
     );
-    Run(capture, $"-o \"{captureTo}\" -a 127.0.0.1 -f");
+    Run(capture, $"-o \"{captureTo}\" -a 127.0.0.1 -p {port} -f");
     var csv = Path.ChangeExtension(captureTo, ".csv");
     var exporting = new ProcessStartInfo(csvexport, $"\"{captureTo}\"")
     {

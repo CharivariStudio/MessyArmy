@@ -2142,21 +2142,37 @@ public sealed class RunCommandTests
     }
 
     [Fact]
-    public void A_map_file_that_doesnt_parse_or_cant_be_read_is_refused_saying_where()
+    public void A_map_file_that_doesnt_parse_is_refused_saying_its_line()
     {
         var folder = Directory.CreateTempSubdirectory("messy-map-run-");
         try
         {
             var path = Path.Combine(folder.FullName, "broken.map");
             File.WriteAllText(path, "# a map\nmosaic-map 2\n");
-            var missing = Path.Combine(folder.FullName, "none.map");
 
             var (code, lines) = Run(GameDataFileTests.Folder, "--map", path);
-            var (missingCode, missingLines) = Run(GameDataFileTests.Folder, "--map", missing);
 
-            Assert.Equal((1, 1), (code, missingCode));
+            Assert.Equal(1, code);
             Assert.Equal([$"{path}: refused at line 2: 2 isn't within 1 to 1"], lines);
-            Assert.StartsWith($"Couldn't read {missing}: ", Assert.Single(missingLines), StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_map_file_that_cant_be_read_is_refused_saying_why()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-map-run-");
+        try
+        {
+            var missing = Path.Combine(folder.FullName, "none.map");
+
+            var (code, lines) = Run(GameDataFileTests.Folder, "--map", missing);
+
+            Assert.Equal(1, code);
+            Assert.StartsWith($"Couldn't read {missing}: ", Assert.Single(lines), StringComparison.Ordinal);
         }
         finally
         {

@@ -83,51 +83,101 @@ public sealed class MapFileTests : IDisposable
         Assert.Equal(own.Kinds, map.Terrains.Kinds);
     }
 
-    [Fact]
-    public void A_file_mask_the_files_shapes_dont_give_is_refused_at_its_line_or_at_masks_for_one_it_lacks()
+    // Seed 1's map file as lines, the place of its `masks` line, and its first listed mask's words.
+    private string[] SeedLines(out int head, out string[] first)
     {
         var path = Path.Combine(_folder.FullName, "seed1.map");
         Assert.True(MosaicMapsCommand.Generated(GameDataFileTests.Data, 1, path, [], TextWriter.Null));
         var lines = File.ReadAllLines(path);
-        var head = Array.FindIndex(lines, static l => l.StartsWith("masks ", StringComparison.Ordinal));
-        var first = lines[head + 1].Split(' ');
+        head = Array.FindIndex(lines, static l => l.StartsWith("masks ", StringComparison.Ordinal));
+        first = lines[head + 1].Split(' ');
+        return lines;
+    }
 
-        // The first listed mask with one more bit; then that mask left out, its count one less.
-        var other = (string[])lines.Clone();
-        other[head + 1] = $"{first[0]} {first[1]} {ulong.Parse(first[2], CultureInfo.InvariantCulture) ^ 1}";
+    private static MapFileException RefusedWithBodies(string[] lines) =>
+        Assert.Throws<MapFileException>(() =>
+            MessyMapFile.Of(GameDataFileTests.Data, MosaicMapFile.Read(new StringReader(string.Join('\n', lines))))
+        );
+
+    [Fact]
+    public void A_file_mask_the_files_shapes_dont_give_is_refused_at_its_line()
+    {
+        var lines = SeedLines(out var head, out var first);
+        lines[head + 1] = $"{first[0]} {first[1]} {ulong.Parse(first[2], CultureInfo.InvariantCulture) ^ 1}";
+
+        var error = RefusedWithBodies(lines);
+
+        Assert.Equal(head + 2, error.Line);
+        Assert.StartsWith($"tile ({first[0]}, {first[1]}) has mask ", error.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_file_lacking_a_mask_its_shapes_give_is_refused_at_its_masks_line()
+    {
+        var lines = SeedLines(out var head, out var first);
         string[] lacking = [.. lines[..(head + 1)], .. lines[(head + 2)..]];
         var count = int.Parse(lines[head]["masks ".Length..], CultureInfo.InvariantCulture);
         lacking[head] = $"masks {count - 1}";
 
-        var wrong = Assert.Throws<MapFileException>(() =>
-            MessyMapFile.Of(GameDataFileTests.Data, MosaicMapFile.Read(new StringReader(string.Join('\n', other))))
-        );
-        var missing = Assert.Throws<MapFileException>(() =>
-            MessyMapFile.Of(GameDataFileTests.Data, MosaicMapFile.Read(new StringReader(string.Join('\n', lacking))))
-        );
+        var error = RefusedWithBodies(lacking);
 
-        Assert.Equal(head + 2, wrong.Line);
-        Assert.StartsWith($"tile ({first[0]}, {first[1]}) has mask ", wrong.Reason, StringComparison.Ordinal);
-        Assert.Equal(head + 1, missing.Line);
+        Assert.Equal(head + 1, error.Line);
         Assert.StartsWith(
             $"tile ({first[0]}, {first[1]}) has mask 0 in the file",
-            missing.Reason,
+            error.Reason,
             StringComparison.Ordinal
         );
     }
 
     [Fact]
-    public void A_map_not_square_or_past_messys_largest_is_refused_at_its_size_line()
+    public void A_map_not_square_is_refused_at_its_size_line()
     {
-        var oblong = Refused(Text(4, static (_, _) => 1, sizeY: 3));
-        var costs = new StringBuilder().Insert(0, "1 ", 2_049 * 2_049).ToString();
-        var large = Refused($"mosaic-map 1\nsize 2049 2049\nsub_tiles 5\nmovements 1\n{costs}\nbodies 1 0 0\n{Bare}");
+        var error = Refused(Text(4, static (_, _) => 1, sizeY: 3));
 
-        Assert.Equal((2, "a map of 4 by 3 tiles: Messy's map is square (decision 490)"), (oblong.Line, oblong.Reason));
+        Assert.Equal((2, "a map of 4 by 3 tiles: Messy's map is square (decision 490)"), (error.Line, error.Reason));
+    }
+
+    [Fact]
+    public void A_map_past_messys_largest_is_refused_at_its_size_line()
+    {
+        var costs = new StringBuilder().Insert(0, "1 ", 2_049 * 2_049).ToString();
+
+        var error = Refused($"mosaic-map 1\nsize 2049 2049\nsub_tiles 5\nmovements 1\n{costs}\nbodies 1 0 0\n{Bare}");
+
         Assert.Equal(
             (2, "a map of 2049 tiles a side: Messy plays at most 2048 (decision 490)"),
-            (large.Line, large.Reason)
+            (error.Line, error.Reason)
         );
+    }
+
+    [Fact]
+    public void More_sets_of_costs_than_a_map_tells_terrains_apart_make_no_terrains()
+    {
+        // Two kinds of movement, so a tile has up to 256 × 256 sets: one past MaxCount is refused, MaxCount kept.
+        var two = new MessyTerrains([("a", [("walk", 1)]), ("b", [("swim", 1)])], ["walk", "swim"]);
+        static byte[] Costs(int tiles)
+        {
+            var costs = new byte[2 * tiles];
+            for (var tile = 0; tile < tiles; tile++)
+                (costs[tile], costs[tiles + tile]) = ((byte)(tile % 256), (byte)(tile / 256));
+            return costs;
+        }
+
+        Assert.Null(two.OfCosts(Costs(MessyTerrains.MaxCount + 1), MessyTerrains.MaxCount + 1, out _));
+        var kept = two.OfCosts(Costs(MessyTerrains.MaxCount), MessyTerrains.MaxCount, out _);
+        Assert.Equal(MessyTerrains.MaxCount, kept?.Count);
+    }
+
+    [Fact]
+    public void A_map_not_read_from_a_file_is_refused_by_the_door_for_one()
+    {
+        using var sim = new Sim(1, GameDataFileTests.Points, SimStart.Empty, 1);
+
+        var error = Assert.Throws<ArgumentException>(() =>
+            MessySystems.Add(sim, GameDataFileTests.Points, Search.Mosaic, MovementTests.Grid(8))
+        );
+
+        Assert.Equal("map", error.ParamName);
     }
 
     [Fact]

@@ -8010,7 +8010,10 @@ back into C# everywhere.
   to units by radius, which walks units at a radius not theirs.
   Built in m5e (#135, part A): the map's kinds of movement and route kinds are the data's own table's, so a unit's
   route kind, baked from the data, means the same on it; a data kind of movement the file crosses nowhere leaves its
-  units no tile to start on, said as for any map too small for the start.
+  units no tile to start on, said as for any map too small for the start. `MosaicMapFile.Write` writes a movement for
+  each set of costs among the route kinds, which are the data's kinds of movement in their order while each is some
+  unit's and no two cost the same on the map: so with today's `walk` alone; data with a kind of movement no unit uses,
+  or two costing alike, would need the writer to write one per kind of movement for its files to read back.
 - **A `--map` run's objects take the file's shapes, and its masks must be Messy's** (decided 2026-11-25, decision 489;
   #135). File object kind k is the data's map object at place k (`mosaic-maps`' order); the run uses the file's shapes
   for them, Messy builds the masks from those shapes by its own rule (`Footprints.Of`) and refuses the file at the first

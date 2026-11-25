@@ -10,6 +10,7 @@ namespace Loum.Core;
 /// </summary>
 public sealed class MosaicMapText
 {
+    /// <summary>A map as <see cref="MosaicMapFile.Read"/> read it, each part checked there.</summary>
     internal MosaicMapText(
         int width,
         int height,
@@ -85,24 +86,54 @@ public sealed class MosaicMapText
 /// Where a map file's parts are (<see cref="MosaicMapText.Lines"/>), each a line from 1: what a game that refuses a part
 /// names.
 /// </summary>
-/// <param name="Size">The <c>size</c> line.</param>
-/// <param name="Movements">The <c>movements</c> line.</param>
-/// <param name="ObjectKinds">The <c>object_kinds</c> line.</param>
-/// <param name="Kinds">Each object kind's first line, by its place.</param>
-/// <param name="MasksHead">The <c>masks</c> line.</param>
-/// <param name="Masks">Each listed mask's tile, row by row from 0, and its line, in tile order.</param>
-/// <param name="ObjectsHead">The <c>objects</c> line.</param>
-/// <param name="Objects">Each placed object's line, by its place in <see cref="MosaicMapText.Objects"/>.</param>
-public sealed record MosaicMapLines(
-    int Size,
-    int Movements,
-    int ObjectKinds,
-    IReadOnlyList<int> Kinds,
-    int MasksHead,
-    IReadOnlyList<(int Tile, int Line)> Masks,
-    int ObjectsHead,
-    IReadOnlyList<int> Objects
-);
+public sealed class MosaicMapLines
+{
+    /// <summary>The lines <see cref="MosaicMapFile.Read"/> read each part at.</summary>
+    internal MosaicMapLines(
+        int size,
+        int movements,
+        int objectKinds,
+        int[] kinds,
+        int masksHead,
+        (int Tile, int Line)[] masks,
+        int objectsHead,
+        int[] objects
+    )
+    {
+        Size = size;
+        Movements = movements;
+        ObjectKinds = objectKinds;
+        Kinds = kinds;
+        MasksHead = masksHead;
+        Masks = masks;
+        ObjectsHead = objectsHead;
+        Objects = objects;
+    }
+
+    /// <summary>The <c>size</c> line.</summary>
+    public int Size { get; }
+
+    /// <summary>The <c>movements</c> line.</summary>
+    public int Movements { get; }
+
+    /// <summary>The <c>object_kinds</c> line.</summary>
+    public int ObjectKinds { get; }
+
+    /// <summary>Each object kind's first line, by its place.</summary>
+    public IReadOnlyList<int> Kinds { get; }
+
+    /// <summary>The <c>masks</c> line.</summary>
+    public int MasksHead { get; }
+
+    /// <summary>Each listed mask's tile, row by row from 0, and its line, in tile order.</summary>
+    public IReadOnlyList<(int Tile, int Line)> Masks { get; }
+
+    /// <summary>The <c>objects</c> line.</summary>
+    public int ObjectsHead { get; }
+
+    /// <summary>Each placed object's line, by its place in <see cref="MosaicMapText.Objects"/>.</summary>
+    public IReadOnlyList<int> Objects { get; }
+}
 
 /// <summary>
 /// A map file refused (decisions 478 and 489): the line it's refused at, from 1, and why, as
@@ -113,15 +144,17 @@ public sealed class MapFileException : FormatException
 {
     /// <summary>Refused for no reason said, at no line.</summary>
     public MapFileException()
-        : base("A map file refused.") { }
+        : base(NoReason) => Reason = NoReason;
 
     /// <summary>Refused as <paramref name="message"/> says, at no line.</summary>
     public MapFileException(string message)
-        : base(message) { }
+        : base(message) => Reason = message;
 
     /// <summary>Refused as <paramref name="message"/> says, at no line, <paramref name="inner"/> what found it.</summary>
     public MapFileException(string message, Exception inner)
-        : base(message, inner) { }
+        : base(message, inner) => Reason = message;
+
+    private const string NoReason = "A map file refused.";
 
     /// <summary>Refused at line <paramref name="line"/>, from 1, for <paramref name="reason"/>.</summary>
     public MapFileException(int line, string reason)
@@ -135,5 +168,5 @@ public sealed class MapFileException : FormatException
     public int Line { get; }
 
     /// <summary>Why, without the line.</summary>
-    public string Reason { get; } = "";
+    public string Reason { get; }
 }

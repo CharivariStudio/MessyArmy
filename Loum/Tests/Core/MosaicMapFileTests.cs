@@ -140,12 +140,26 @@ public sealed class MosaicMapFileTests
         {
             { 1, "mosaic-map 2", 2, "2 isn't within 1 to 1" },
             { 2, "size 3 0", 3, "0 isn't within 1 to 32768" },
+            { 2, "size 32768 32768", 5, "more costs than the file holds" },
             { 3, "sub_tiles 3", 4, "sub_tiles is 2, 4, 5 or 8" },
             { 5, "1 0 x", 6, "a whole number expected, `x` found" },
+            { 5, "+1 0 1", 6, "a whole number expected, `+1` found" },
             { 6, "2 1 256", 7, "256 isn't within 0 to 255" },
             { 10, "2 0", 11, "2 isn't within 0 to 1" },
             { 14, "1 1 3 1 0 0 2 2 0", 15, "a vertex (1, 0) of half milli-tiles that aren't whole milli-tiles" },
             { 14, "1 1 2 0 0 2 2", 15, "2 isn't within 3 to" },
+            {
+                14,
+                "1 1 3 0 0 2000002 0 0 2",
+                15,
+                "a vertex (2000002, 0) more than 1000000 milli-tiles from its object's point"
+            },
+            {
+                14,
+                "1 1 3 0 0 30000 0 0 2",
+                15,
+                "an object kind whose shapes span 15000 milli-tiles or more (decision 446)"
+            },
             { 16, "1 1 0", 17, "a mask of 0" },
             { 16, "1 1 33554432", 17, "a mask with a bit past sub_tiles squared" },
             { 16, "3 1 1", 17, "3 isn't within 0 to 2" },
@@ -172,16 +186,38 @@ public sealed class MosaicMapFileTests
     }
 
     [Fact]
-    public void A_file_cut_short_or_with_more_after_its_last_section_is_refused()
+    public void A_file_cut_short_is_refused_saying_what_was_expected()
     {
         var text = Written(out _);
         var cut = text[..text.IndexOf("bodies", StringComparison.Ordinal)];
 
-        var shortError = Assert.Throws<MapFileException>(() => MosaicMapFile.Read(new StringReader(cut)));
-        var longError = Assert.Throws<MapFileException>(() => MosaicMapFile.Read(new StringReader(text + "more\n")));
+        var error = Assert.Throws<MapFileException>(() => MosaicMapFile.Read(new StringReader(cut)));
 
-        Assert.Equal("`bodies` expected, the file ends", shortError.Reason);
-        Assert.Equal((24, "more after the map's last section"), (longError.Line, longError.Reason));
+        Assert.Equal("`bodies` expected, the file ends", error.Reason);
+    }
+
+    [Fact]
+    public void A_file_with_more_after_its_last_section_is_refused_at_that_line()
+    {
+        var error = Assert.Throws<MapFileException>(() =>
+            MosaicMapFile.Read(new StringReader(Written(out _) + "more\n"))
+        );
+
+        Assert.Equal((24, "more after the map's last section"), (error.Line, error.Reason));
+    }
+
+    [Fact]
+    public void Masks_out_of_tile_order_are_refused_at_the_first_that_goes_back()
+    {
+        var lines = Written(out _).Split('\n');
+        lines[15] = "masks 2";
+        lines[16] = "1 1 1\n0 1 1";
+
+        var error = Assert.Throws<MapFileException>(() =>
+            MosaicMapFile.Read(new StringReader(lines.AsValueEnumerable().JoinToString("\n")))
+        );
+
+        Assert.Equal((18, "the masks aren't in tile order, each tile once"), (error.Line, error.Reason));
     }
 
     [Fact]

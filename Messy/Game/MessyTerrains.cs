@@ -1,3 +1,4 @@
+using System.Globalization;
 using Loum.Authoring;
 using Loum.Core;
 
@@ -142,7 +143,8 @@ public sealed class MessyTerrains
             if (same)
                 return _keys[terrain];
         }
-        return $"cost_{set.AsValueEnumerable().JoinToString("_")}";
+        // D7: a key made once as the map is read, before any tick, the same whatever the culture.
+        return string.Create(CultureInfo.InvariantCulture, $"cost_{set.AsValueEnumerable().JoinToString("_")}");
     }
 
     // The route kinds of `used`, those whose kind of movement is one of `moves`, each once, by its kind of movement's

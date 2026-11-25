@@ -13,7 +13,7 @@ namespace Loum.Core;
 /// by <see cref="Format"/>. Read back by <see cref="Read"/>, which a game plays a map from (decisions 487 to 490). A
 /// tool's door, outside any sim.
 /// </summary>
-// D7: a tool's file, written outside the sim: every number in the invariant culture.
+// D7: a tool's file, written and read outside the sim: every number in the invariant culture.
 public static class MosaicMapFile
 {
     /// <summary>The format's name and version: the file's first line after its title.</summary>
@@ -336,8 +336,14 @@ public static class MosaicMapFile
         {
             if (!Next(out var word))
                 throw Refused("a number expected, the file ends");
-            if (!long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+            // As the library's std::from_chars: a minus sign, never a plus.
+            if (
+                word.StartsWith('+')
+                || !long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
+            )
+            {
                 throw Refused($"a whole number expected, `{word}` found");
+            }
             if (value < low || value > high)
                 throw Refused($"{value} isn't within {low} to {high}");
             return value;
@@ -384,11 +390,14 @@ public static class MosaicMapFile
             Skip();
             _wordLine = _line;
             var start = _at;
-            while (_at < text.Length && !char.IsWhiteSpace(text[_at]))
+            while (_at < text.Length && !IsSpace(text[_at]))
                 _at++;
             word = text.AsSpan(start, _at - start);
             return word.Length > 0;
         }
+
+        // What separates words: C++'s isspace in the C locale, as the library's reader has it, no other.
+        private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\v' or '\f' or '\r';
 
         // Spaces, and comments: a word that starts with `#` starts one, to the line's end.
         private void Skip()
@@ -402,7 +411,7 @@ public static class MosaicMapFile
                         _at++;
                     continue;
                 }
-                if (!char.IsWhiteSpace(c))
+                if (!IsSpace(c))
                     return;
                 if (c == '\n')
                     _line++;

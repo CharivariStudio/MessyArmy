@@ -271,12 +271,21 @@ public static class MessySystems
     /// generator's and its turns cut as the data says; no save holds it, a run on it taking none (decision 490).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="map"/> isn't one <see cref="MessyMapFile"/> read.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">The map has fewer tiles every unit can stand on than mobile units, or units with a body under JPSW (decision 474).</exception>
     public static MessyMap Add(Sim sim, GameData data, Search search, MessyMap map)
     {
+        ArgumentNullException.ThrowIfNull(sim);
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(map);
+        if (!map.ReadOnly)
+        {
+            throw new ArgumentException(
+                "Only a map MessyMapFile read is added this way (decision 490): a new game's comes from its seed.",
+                nameof(map)
+            );
+        }
         return Add(sim, _ => map, Walking.SearchDelay, search, data.Settings<MapSettings>().Cuts);
     }
 

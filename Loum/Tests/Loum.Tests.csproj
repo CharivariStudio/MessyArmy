@@ -48,6 +48,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The routes benchmark's map, drawn as the benchmark draws it, from its own file: #196's allocation test. -->
+    <Compile Include="../Tools/Loum.Benchmarks/RouteDraws.cs" Link="Support/RouteDraws.cs" />
+  </ItemGroup>
+
   <!-- loum_native_tests (CppRules T3, decision 128), copied beside the tests as Loum's build
        copies the library, from the same preset's folder (Native.props). NativeTests.cs runs it. -->
   <Import Project="../Native/Native.props" />

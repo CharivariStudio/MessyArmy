@@ -645,6 +645,7 @@ public class AllocationTests
             DeleteHalf(sim);
             using var values = CalmValues(sim, data);
             Flip(values);
+            GC.Collect(); // as the guard does before its first reading (decision 485): no context left to void
             var managed = Allocations.ManagedBytes;
 
             sim.Step(); // the first: every unit placed, each a zone change

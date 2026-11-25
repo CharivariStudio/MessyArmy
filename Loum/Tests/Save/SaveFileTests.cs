@@ -1179,6 +1179,8 @@ public sealed partial class SaveFileTests : IDisposable
         {
             using var sim = Beasts.New(Data, cubs);
             _ = sim.Checksum(); // what's made once
+            // A background GC's mark waited out: its end would count a context's unused part (decision 485).
+            GC.Collect();
             var before = GC.GetAllocatedBytesForCurrentThread();
             _ = sim.Checksum();
             return GC.GetAllocatedBytesForCurrentThread() - before;

@@ -1445,6 +1445,11 @@ public sealed class DrawnMotionTests
         var unit = DrawnUnit.Standing(0, 0);
         Frames(ref unit, track, ring, ordered, 10); // warm up
         unit = DrawnUnit.Standing(0, 0);
+        // A blocking GC before the reading (#200, decision 485): a background GC whose mark began before the thread's
+        // last allocation and ends during the frames would void its allocation context and count the unused part, up
+        // to about 8 KB, as the thread's (.NET's accounting). The blocking GC waits out such a mark and leaves the
+        // thread no context to void.
+        GC.Collect();
         var before = GC.GetAllocatedBytesForCurrentThread();
         Frames(ref unit, track, ring, ordered, 1_500);
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());

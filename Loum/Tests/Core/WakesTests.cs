@@ -111,7 +111,11 @@ public sealed class WakesTests
     {
         // #191: a thread's first OS wait makes its wait state, 192 bytes on .NET 11 (none on .NET 10, #189), unless
         // Prepare made it first. A fresh thread, prepared, then asleep in the OS (far past its spin) until woken: its
-        // own count is all the wait's, and the wakes are made on this thread, so their making prepares no other.
+        // own count is all the wait's, and the wakes are made on this thread, so their making prepares no other. A
+        // blocking GC after the preparing and before the reading (#202, decision 485): the preparing's allocation took
+        // the thread an allocation context, and a background GC whose mark began before it and ends during the wait
+        // would void that context and count its unused part, up to about 8 KB, as the thread's (.NET's accounting).
+        // The blocking GC waits out such a mark and leaves the thread no context to void.
         using var wakes = new Wakes();
         var allocated = -1L;
         var waited = 0L;
@@ -119,6 +123,7 @@ public sealed class WakesTests
         var taker = new Thread(() =>
         {
             Wakes.Prepare();
+            GC.Collect();
             var since = Environment.TickCount64;
             var before = GC.GetAllocatedBytesForCurrentThread();
             Volatile.Write(ref ready, 1); // the 200 ms count from here: a slow start can't cut the wait short

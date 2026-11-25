@@ -20,6 +20,7 @@ public static class Allocated
         GC.WaitForPendingFinalizers(); // an undisposed world's finalizer frees it through Flecs: not in the window
         work();
         _ = (Allocations.Flecs, Allocations.OwnNative); // binding the counters' own native calls
+        Quiesce();
         var flecs = Allocations.Flecs;
         var own = Allocations.OwnNative;
         var managed = Allocations.ManagedBytes;
@@ -45,6 +46,7 @@ public static class Allocated
         foreach (var step in steps)
             step();
         _ = (Allocations.Flecs, Allocations.OwnNative); // as By
+        Quiesce(); // as By
         for (var i = 0; i < times; i++)
         {
             for (var s = 0; s < steps.Length; s++)
@@ -59,5 +61,18 @@ public static class Allocated
             }
         }
         return allocated;
+    }
+
+    // A blocking GC between the warm-up and the first reading (#202, decision 485). The end of a background GC's mark
+    // phase voids every thread's allocation context without taking its unused part off the thread's count, as a
+    // blocking GC does (.NET's own accounting, a runtime report drafted on #202): a thread that took a context while a
+    // background GC was marking, as the warm-up may, reads up to about 8 KB more when that mark ends, with nothing
+    // allocated. A blocking GC waits out a background one under way and leaves every thread, the workers' too, with no
+    // context, credited: work that allocates nothing then takes none, so no background GC's end can count one in the
+    // window.
+    private static void Quiesce()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers(); // as before the warm-up: a finalizer's frees not in the window
     }
 }

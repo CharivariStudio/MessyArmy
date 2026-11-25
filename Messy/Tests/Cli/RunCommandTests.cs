@@ -1,4 +1,3 @@
-using System.Globalization;
 using Messy.Cli;
 using Messy.Game;
 using Messy.Tests.Data;
@@ -2261,7 +2260,9 @@ public sealed class RunCommandTests
                     .. rows[1..]
                         .AsValueEnumerable()
                         .Select(static r => string.Join(',', r.Split(',')[..7]))
-                        .OrderBy(static r => int.Parse(r.Split(',')[0], CultureInfo.InvariantCulture)),
+                        .OrderBy(static r =>
+                            int.Parse(r.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture)
+                        ),
                 ];
             }
             // Each goal at least 16 tiles from its start either way, the library bench's rule.
@@ -2269,7 +2270,7 @@ public sealed class RunCommandTests
             {
                 var n = pair.Split(',')
                     .AsValueEnumerable()
-                    .Select(static w => int.Parse(w, CultureInfo.InvariantCulture))
+                    .Select(static w => int.Parse(w, System.Globalization.CultureInfo.InvariantCulture))
                     .ToArray();
                 Assert.True(Math.Max(Math.Abs(n[3] - n[5]), Math.Abs(n[4] - n[6])) >= Orders.LeastApart * 1_000, pair);
             }

@@ -47,21 +47,45 @@ public sealed class MessyGame
         ulong seed,
         string search,
         params ReadOnlySpan<EntryKey<FactionEntry>> factions
-    ) =>
-        New(
-            data,
-            seed,
-            search switch
-            {
-                "mosaic" => Search.Mosaic,
-                "jpsw" => Search.Jpsw,
-                _ => throw new ArgumentException(
-                    $"`{search}` is no search: write `--search mosaic` or `--search jpsw`.",
-                    nameof(search)
-                ),
-            },
-            factions
-        );
+    ) => New(data, seed, SearchOf(search), factions);
+
+    // The search the word after `--search` names (decision 433).
+    private static Search SearchOf(string search) =>
+        search switch
+        {
+            "mosaic" => Search.Mosaic,
+            "jpsw" => Search.Jpsw,
+            _ => throw new ArgumentException(
+                $"`{search}` is no search: write `--search mosaic` or `--search jpsw`.",
+                nameof(search)
+            ),
+        };
+
+    /// <summary>
+    /// A new game as <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, on the
+    /// map the file at <paramref name="map"/> holds in place of the seed's generator (decisions 487 to 490,
+    /// <see cref="MessyMapFile"/>), read-only; the seed's map when <paramref name="map"/> is null: what a presenter's
+    /// <c>--map</c> picks, in a dev build.
+    /// </summary>
+    /// <exception cref="ArgumentException">As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.</exception>
+    /// <exception cref="InvalidOperationException">As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.</exception>
+    /// <exception cref="Loum.Core.MapFileException">The file isn't a map this data can play: its line and why.</exception>
+    /// <exception cref="IOException">The file can't be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file can't be read.</exception>
+    public static MessyGame New(
+        GameData data,
+        ulong seed,
+        string search,
+        string? map,
+        params ReadOnlySpan<EntryKey<FactionEntry>> factions
+    )
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (map is null)
+            return New(data, seed, search, factions);
+        var read = MessyMapFile.Read(data, map); // before the sim: a file refused leaves nothing to free
+        return New(data, seed, SearchOf(search), factions, read);
+    }
 
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
@@ -75,6 +99,15 @@ public sealed class MessyGame
         ulong seed,
         Search search,
         params ReadOnlySpan<EntryKey<FactionEntry>> factions
+    ) => New(data, seed, search, factions, null);
+
+    // A new game on `map`, a map a file held, or the seed's generator's when it's null.
+    private static MessyGame New(
+        GameData data,
+        ulong seed,
+        Search search,
+        ReadOnlySpan<EntryKey<FactionEntry>> factions,
+        MessyMap? map
     )
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -87,7 +120,10 @@ public sealed class MessyGame
         var sim = new Sim(seed, data, MessyStart.Of(data, picks));
         try
         {
-            return new MessyGame(sim, MessySystems.Add(sim, data, search));
+            return new MessyGame(
+                sim,
+                map is null ? MessySystems.Add(sim, data, search) : MessySystems.Add(sim, data, search, map)
+            );
         }
         catch
         {

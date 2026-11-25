@@ -326,7 +326,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `SimSession.Structure` and `SimSession.Chain`): each piece tinted by its region's cost and
   outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare (m5b), the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
-  own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
+  own arguments picks the seed, in a dev build `-- --map <file>` a map file in place of the seed's (decisions 487 to
+  490, as `run --map`), and in a dev build `-- --search jpsw` the search (decision 433):
   the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
   the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in

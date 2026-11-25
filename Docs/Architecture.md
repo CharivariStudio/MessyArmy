@@ -8002,7 +8002,9 @@ back into C# everywhere.
   show it, a data terrain's key the first in the data's order with exactly those costs. `run --map <file>`, dev builds
   only, says `Map read from <file>: 64 by 64 tiles, terrains grass, dirt, rock; 233 map object(s); read-only` and walks
   on it; a file it refuses is said `<file>: refused at line 12: ...`. A map `mosaic-maps` writes, read back and written
-  again, is the same file but for its title. Godot's `-- --map` comes with `--orders`, part A's second PR.
+  again, is the same file but for its title. Godot's `-- --map <file>`, dev builds only, reads it through
+  `MessyGame.New(data, seed, search, map, factions)`, before the sim is made; a file refused stops the game saying its
+  line (`The sim couldn't start: ... line 1: ...`), as any failed start does; checked headless on the lab's s512_dense.
 - **A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
   m is the data's kind of movement at place m; a file with fewer movements than the data is refused at its `movements`
   line. The file's `bodies` and tables hash are read and not used: the data's units keep their own bodies, so the route

@@ -130,7 +130,10 @@ is the kit's is shared, what is the tool's is its own.
   sentence saying what it does, how it runs) in the plugin's list, which makes it an item of
   Project > Tools > Loum and a row of the **Loum dock** (`Editor/ToolsDock.cs`: its button, what it
   does, what it said when it last ran, coloured by how it went), both added in `_EnterTree` and
-  removed in `_ExitTree`; nothing in the editor's toolbar. It runs only when pressed, never on Play,
+  removed in `_ExitTree`; nothing in the editor's toolbar. An assembly reload calls neither: the menu
+  and the dock stay as they were made, their handlers the plugin's methods by name (never a closure,
+  which a reload can't restore), finding the tool by its name, so a tool added or renamed shows once
+  the plugin is disabled and enabled again (Project Settings > Plugins). It runs only when pressed, never on Play,
   and says what it did in the Output panel and in the dock, which it brings to the front. A tool's
   editor settings (each user's own, under `loum/`) are boxes at the dock's foot: Write sounds' run
   on a bank's reimport, ticked unless unticked. What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
@@ -218,9 +221,9 @@ is the kit's is shared, what is the tool's is its own.
   the generated file deleted. While any is queued, the editor holds Loum's `WriteLock` on
   `artifacts/data-writes.lock` (decision 448), which the bake waits for, at most 5 s, before it reads
   the data: Godot runs Play's save and then its build in one call, so the build waits for the writes
-  the save queued. Write footprints, and the plugin leaving the tree (an assembly
-  reload, the editor quitting), wait for them first, the editor's thread blocked meanwhile (5 s at
-  most each), its window then not redrawn. A failure is a
+  the save queued. Write footprints, the plugin leaving the tree (disabled, the editor quitting) and
+  an assembly reload (the outgoing assembly's `Unloading`: a reload never calls `_ExitTree`) wait for
+  them first, the editor's thread blocked meanwhile (5 s at most each), its window then not redrawn. A failure is a
   warning in the Output panel, the node then warning of its footprint out of date; the scene is
   saved anyway. An unticked scene is
   never written, by a save or by Write footprints; a scene whose root isn't the kit's node counts

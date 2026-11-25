@@ -17,36 +17,41 @@ internal sealed record KitTool(
 /// <summary>
 /// The Loum dock: each of the kit's tools with a button, what it does and what it said when it last ran (from the dock,
 /// the menu or by itself), and the tools' editor settings as boxes following them. Built by
-/// <see cref="LoumEditorPlugin"/>, which runs the tools. The dock in the editor is a plain <see cref="EditorDock"/>,
-/// no script of ours on it, so nothing of this assembly stays in the editor's tree when it reloads.
+/// <see cref="LoumEditorPlugin"/>, which runs the tools. The dock is a plain <see cref="EditorDock"/>, no script of
+/// ours on it, its buttons and boxes calling the plugin's methods by name: an assembly reload makes a new plugin
+/// without entering the tree again, and only a Godot object and a callable naming a method on one survive it, never a
+/// C# object or a closure. Its parts carry their tool's name or their setting's key as metadata, so a reload that
+/// changed the tools finds them by what they are, not where they were; the buttons share a <see cref="ButtonGroup"/>,
+/// whose signal names the button pressed (a C# callable binds no argument).
 /// </summary>
-internal sealed class ToolsDock
+internal static class ToolsDock
 {
     /// <summary>How a tool's line that's a warning starts.</summary>
     public const string Warning = "warning: ";
 
-    // Each tool's result label, by its name.
-    private readonly Dictionary<string, Label> _results = new(StringComparer.Ordinal);
+    // The metadata a tool's button and result label hold its name in, and a box its setting's key.
+    private static readonly StringName ToolMeta = "loum_tool";
+    private static readonly StringName KeyMeta = "loum_key";
 
-    // Each setting's box, with its key in the editor's settings.
-    private readonly List<(string Key, CheckBox Box)> _boxes = [];
-
-    private readonly Callable _settingsChanged;
-
-    /// <summary>Its tools' rows, each button running its tool through <paramref name="run"/>, and the settings' boxes.</summary>
+    /// <summary>
+    /// The dock: each tool's row, its button calling <paramref name="pressed"/> with the button (its tool by
+    /// <see cref="ToolOf"/>), and each setting's box calling <paramref name="toggled"/> (the boxes stored by
+    /// <see cref="Store"/>).
+    /// </summary>
     /// <param name="tools">The kit's tools, in the order shown.</param>
-    /// <param name="run">Runs a tool, as its menu item does.</param>
-    /// <param name="settings">Each editor setting shown as a box: its key in the editor's settings and its label.</param>
-    public ToolsDock(
+    /// <param name="settings">Each editor setting shown as a box: its key in the editor's settings, its label.</param>
+    /// <param name="pressed">The plugin's method a button pressed calls: (BaseButton button).</param>
+    /// <param name="toggled">The plugin's method a box ticked or unticked calls: (bool on).</param>
+    public static EditorDock Make(
         IReadOnlyList<KitTool> tools,
-        Action<KitTool> run,
-        IReadOnlyList<(string Key, string Label)> settings
+        IReadOnlyList<(string Key, string Label)> settings,
+        Callable pressed,
+        Callable toggled
     )
     {
         ArgumentNullException.ThrowIfNull(tools);
-        ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(settings);
-        Dock = new EditorDock
+        var dock = new EditorDock
         {
             Title = "Loum",
             LayoutKey = "Loum",
@@ -58,16 +63,25 @@ internal sealed class ToolsDock
         var rows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rows.AddThemeConstantOverride("separation", (int)(8 * scale));
         scroll.AddChild(rows);
-        Dock.AddChild(scroll);
+        dock.AddChild(scroll);
 
+        // Toggle buttons, unpressed by the plugin as it runs the tool: a group's signal says which was pressed.
+        var group = new ButtonGroup { AllowUnpress = true };
+        _ = group.Connect(ButtonGroup.SignalName.Pressed, pressed);
         foreach (var tool in tools)
         {
-            var button = new Button { Text = tool.Name, TooltipText = tool.Description };
-            button.Pressed += () => run(tool);
+            var button = new Button
+            {
+                Text = tool.Name,
+                TooltipText = tool.Description,
+                ToggleMode = true,
+                ButtonGroup = group,
+            };
+            button.SetMeta(ToolMeta, tool.Name);
             rows.AddChild(button);
             rows.AddChild(Wrapped(tool.Description));
             var result = Wrapped("Not run yet.");
-            _results[tool.Name] = result;
+            result.SetMeta(ToolMeta, tool.Name);
             rows.AddChild(result);
             rows.AddChild(new HSeparator());
         }
@@ -81,25 +95,26 @@ internal sealed class ToolsDock
                 ButtonPressed = editor.GetSetting(key).AsBool(),
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
             };
-            box.Toggled += on => EditorInterface.Singleton.GetEditorSettings().SetSetting(key, on);
+            box.SetMeta(KeyMeta, key);
+            _ = box.Connect(BaseButton.SignalName.Toggled, toggled);
             rows.AddChild(box);
-            _boxes.Add((key, box));
         }
 
-        // A setting changed in Editor Settings too: the boxes follow it, as the plugin does.
-        _settingsChanged = Callable.From(Follow);
-        editor.Connect(EditorSettings.SignalName.SettingsChanged, _settingsChanged);
+        return dock;
     }
 
-    /// <summary>The dock the plugin adds to the editor.</summary>
-    public EditorDock Dock { get; }
-
-    /// <summary>What a tool said when it last ran, coloured by how it went, with the time it ran.</summary>
-    public void Said(KitTool tool, bool done, IReadOnlyList<string> lines)
+    /// <summary>What the tool said when it last ran, coloured by how it went, timed; nothing without a row.</summary>
+    public static void Said(EditorDock dock, string tool, bool done, IReadOnlyList<string> lines)
     {
-        ArgumentNullException.ThrowIfNull(tool);
+        ArgumentNullException.ThrowIfNull(dock);
         ArgumentNullException.ThrowIfNull(lines);
-        if (!_results.TryGetValue(tool.Name, out var result))
+        Label? result = null;
+        foreach (var label in dock.FindChildren("*", nameof(Label), true, false))
+        {
+            if (label is Label found && Tagged(found, ToolMeta) == tool)
+                result = found;
+        }
+        if (result is null)
             return;
         var warned = false;
         foreach (var line in lines)
@@ -117,21 +132,46 @@ internal sealed class ToolsDock
         result.Modulate = Colors.White;
     }
 
-    /// <summary>Gone from the editor: its signal cut and its nodes freed now, before the assembly may unload.</summary>
-    public void Free()
+    /// <summary>The name of the tool whose button this is; null for another button.</summary>
+    public static string? ToolOf(BaseButton button)
     {
-        var editor = EditorInterface.Singleton.GetEditorSettings();
-        if (editor.IsConnected(EditorSettings.SignalName.SettingsChanged, _settingsChanged))
-            editor.Disconnect(EditorSettings.SignalName.SettingsChanged, _settingsChanged);
-        Dock.Free();
+        ArgumentNullException.ThrowIfNull(button);
+        return Tagged(button, ToolMeta);
     }
 
-    private void Follow()
+    /// <summary>The settings' boxes following the editor's settings, changed in Editor Settings too.</summary>
+    public static void Follow(EditorDock dock)
     {
+        ArgumentNullException.ThrowIfNull(dock);
         var editor = EditorInterface.Singleton.GetEditorSettings();
-        foreach (var (key, box) in _boxes)
+        foreach (var (key, box) in Boxes(dock))
             box.SetPressedNoSignal(editor.GetSetting(key).AsBool());
     }
+
+    /// <summary>Each setting set from its box.</summary>
+    public static void Store(EditorDock dock)
+    {
+        ArgumentNullException.ThrowIfNull(dock);
+        var editor = EditorInterface.Singleton.GetEditorSettings();
+        foreach (var (key, box) in Boxes(dock))
+            editor.SetSetting(key, box.ButtonPressed);
+    }
+
+    // Every box of the dock with its setting's key.
+    private static List<(string Key, CheckBox Box)> Boxes(EditorDock dock)
+    {
+        var boxes = new List<(string, CheckBox)>();
+        foreach (var node in dock.FindChildren("*", nameof(CheckBox), true, false))
+        {
+            if (node is CheckBox box && Tagged(box, KeyMeta) is { } key)
+                boxes.Add((key, box));
+        }
+        return boxes;
+    }
+
+    // The string a node holds in that metadata; null when it holds none.
+    private static string? Tagged(Node node, StringName meta) =>
+        node.HasMeta(meta) ? node.GetMeta(meta).AsString() : null;
 
     // A line of text wrapped to the dock's width, dimmed until it says something of its own.
     private static Label Wrapped(string text) =>

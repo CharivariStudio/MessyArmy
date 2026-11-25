@@ -9446,6 +9446,33 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
   read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
   renames it fails the check, which says to look at #240 again).
+- **The scenes are a set, each loaded and unloaded by its key** (decided 2026-11-24, amended 2026-11-25, decision 483;
+  #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the scenes loaded: `Preload`
+  (in the background, not shown; a later `Load` or `Switch` takes it over, finished or not), `Load(scene, layer,
+  progress)` (`World`, with the camera, or `Overlay`, fixed on screen; false when it can't load, said, or when that key
+  is loaded or loading already, so a second Play can't make a second game), `Unload(scene)` (false when it wasn't),
+  `Switch(load, unload, progress)`, plain parameters (the scenes to load with their layers, the keys to unload), all or
+  none: the new scenes shown and the old ones unloaded at the same frame's start, or, when one can't load, nothing
+  changed, said; `TryGet<T>(scene, out root)`, the scene's root when it's shown and is a `T` (the contract staying free
+  of the engine's types); and `Loaded`, the scenes shown in the order they were asked for, a live view. Every call
+  starts at once, beside the others: a caller wanting one after another awaits. What a call means is fixed when it's
+  made: each scene takes its place in its layer by its call (the kit adds a node of its own for it at once, its
+  holder, the scene its child when it arrives), so the overlays stack in the order asked whenever each loads; an
+  `Unload` of a scene still loading drops it. A key that names none, or a switch naming a scene twice (in a list, or in
+  both), is an `ArgumentException` at the call, before anything changes. Progress is pushed only, to a caller's
+  `IProgress<float>`, a caller composing several loads with `SharedProgress`. A loading screen is the caller's: Messy's
+  `Loading.tscn` (`LoadingScreen`, itself an `IProgress<float>`, `Open` and `Close`) is loaded once by the Bootstrap
+  and kept for the whole game, shown around a wait and passed as its progress. The Bootstrap opens it, preloads the
+  menu, the console and the sounds together, loads the console and the menu, closes it and frees itself; Play opens
+  it, `Switch([(Game, World)], [MainMenu], screen)`, and closes it. `Replace`, `Add`, `IAddedScene`, the main scene and
+  `Root.tscn` go. Set aside: Unity's mode and persistence (`Load(..., Single)` and `DontDestroyOnLoad`: one line for a
+  switch, but a scene not marked persistent leaves silently on the next one); keeping decision 480's model (an empty
+  main scene to fill its slot, two ways for a scene to leave); the first answer's transition scene passed to `Switch`,
+  loaded over everything for each switch with its `AnimationPlayer`'s `cover` and `uncover` played by the kit, and the
+  `float? Progress` it read through `[Inject]` (amended 2026-11-25: the caller shows its own screen and passes it as
+  the progress, so the service only loads); the calls taking effect one after another (each call starts at once, an
+  await orders them); a dictionary of the scenes by key (a few scenes: the list is enough); a record for a switch's
+  two lists (named arguments name them as well).
 
 ### What analyzers can't enforce
 

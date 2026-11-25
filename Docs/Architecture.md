@@ -8045,10 +8045,12 @@ back into C# everywhere.
   the seed, each order's start the goal of its unit's order before; a unit whose stretch has no goal far enough takes no
   more. An order rejected, or a walk that lets its goal go, ends its unit's orders, so every pair walked is the one
   drawn under either search, and a run on `points`' copy draws the same 300 pairs under both (s512_dense: 300 of 300).
-  "Effort walked" is the walk's line effort (`Walking.Straight`) between the unit's points tick by tick, through the
-  waypoint it passed, halved to the search's units; a stretch the line test refuses (a corner cut within a tick) is left
-  out and the effort marked `~`. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the
-  order is sent, between two ticks. The run stops once every order is done; `--orders` refuses `--move` and `--watch`.
+  "Effort walked" is the walk's line effort (`Walking.Straight`) between the unit's points tick by tick, through each
+  point of last tick's walk it passed (its waypoint, then its cut's or wrap's points), halved to the search's units once
+  summed; a stretch the line test refuses (a new answer's points passed within a tick) is left out and the effort marked
+  `~`. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the order is sent, between
+  two ticks. Once every order is done the run ends as if that tick were the last asked for; `--orders` refuses `--move`,
+  `--watch` and `--edit`, which would change the pairs' map, and a unit off the map takes none.
 - **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
   with the cheapest over the same leaves by a tool in the Mosaic library (a mosaic issue: `mosaic_bench cheapest <map>
   <pairs>`, its tests' Dijkstra over leaves with the kernel's one pricing rule), fed by `--orders-out`; it arrives by a
@@ -8058,6 +8060,13 @@ back into C# everywhere.
   `Loum/Tools/Tracy/Tracy.cs` gains `--capture`: it builds Tracy's own `capture` and `csvexport` from the pinned
   submodule as it builds the viewer, and records a run to a file without the viewer, then exports its zones to CSV; on
   Linux and Windows. Set aside: building them by hand for one run.
+  Built in m5e (#135, part A): `dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --capture artifacts/tracy/run.tracy`
+  builds both into `artifacts/tracy/capture/` and `csvexport/` (configured again when their options change, as the
+  viewer is; no GUI library), waits on 127.0.0.1 for a Profile run, records it until it ends, and writes each zone's
+  count, total, mean, least and most, by name and source line, to `run.csv`. Checked on Linux: a `run --map --orders`
+  of the lab's s512_dense, Messy's zones (`Tick`, `Walking`, the systems) and the library's (`mosaic::Routes::way_on`,
+  `mosaic::Search::portals`, `box`, `leg`, the build's `Hierarchy::*`) in one file. Windows: built with the viewer's
+  Windows flags but its GUI libraries', not yet run there.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

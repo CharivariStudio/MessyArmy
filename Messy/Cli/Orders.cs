@@ -72,7 +72,7 @@ internal sealed class Orders : IWatcher
         _walking = new Order?[_units.Length];
         _ended = new bool[_units.Length];
         Plan(count, seed);
-        _csv?.WriteLine(Header);
+        Csv(Header);
     }
 
     /// <summary>How many orders were drawn: the count asked, less those a unit's stretch of the map had no goal for.</summary>
@@ -107,6 +107,11 @@ internal sealed class Orders : IWatcher
             var slot = i % _units.Length;
             if (stopped[slot])
                 continue;
+            if (!_map.Holds(from[slot]))
+            {
+                stopped[slot] = true; // a unit off the map, unplaced or a smaller map's, takes none
+                continue;
+            }
             var start = _map.TileOf(from[slot]);
             var goal = -1;
             for (var tries = 0; tries < MostTries && open[start] && goal < 0; tries++)
@@ -201,6 +206,11 @@ internal sealed class Orders : IWatcher
             if (_walking[slot] is not null || _ended[slot] || _taken[slot] >= _plans[slot].Count)
                 continue;
             var order = _plans[slot][_taken[slot]];
+            if (!_map.Holds(_at[slot]))
+            {
+                _ended[slot] = true; // off the map: nothing to ask from
+                continue;
+            }
             order.From = _at[slot];
             Priced(order);
             due.Add(order);
@@ -215,7 +225,7 @@ internal sealed class Orders : IWatcher
         order.Sequence = stamp.Sequence;
         order.Ran = ran;
         order.Prev = _at[slot];
-        order.PrevNext = _at[slot];
+        order.Before = Walking.Standing(_at[slot]);
         _walking[slot] = order;
         _taken[slot]++;
     }
@@ -265,7 +275,7 @@ internal sealed class Orders : IWatcher
                 if (_walking[slot] is not { } order || tick.Number < order.Ran)
                     continue;
                 order.WalkGoal ??= walk.Goal; // the order ran this tick: the goal the walk took, the nearest it crosses
-                Walked(order, at, walk.Next);
+                Walked(order, at, walk);
                 if (at == order.WalkGoal && walk.Left == 0)
                 {
                     order.Arrived = tick.Number;
@@ -279,24 +289,28 @@ internal sealed class Orders : IWatcher
         }
     }
 
-    // The effort walked since the last tick, in the search's units (half the walk's, decision 420's scale): the
-    // straight stretches from where the unit stood to where it stands, through the waypoint it passed when its
-    // waypoint changed; a stretch the walk's own line test refuses, a corner cut within the tick, is left out and the
-    // order's effort said inexact.
-    private void Walked(Order order, Position at, Position next)
+    // The effort walked since the last tick, in the walk's own units: the straight stretches from where the unit stood,
+    // through each point it was to walk through that it passed (last tick's waypoint, then its cut's or wrap's points,
+    // decisions 468 to 471: those before the waypoint it walks to now, all of them when that's a new answer's), to
+    // where it stands. A stretch the walk's line test refuses, which skips a new answer's points passed within the
+    // tick, is left out and the order's effort said inexact.
+    private void Walked(Order order, Position at, in Walk now)
     {
-        var through = next != order.PrevNext && order.PrevNext != order.Prev && order.PrevNext != at;
-        if (through)
+        var before = order.Before;
+        Span<Position> chain = [before.Next, before.Cut1, before.Cut2, before.Cut3];
+        chain = chain[..(1 + Math.Clamp((int)before.CutsLeft, 0, 3))];
+        var passed = chain.IndexOf(now.Next);
+        if (passed < 0)
+            passed = chain.Length;
+        var from = order.Prev;
+        foreach (var point in chain[..passed])
         {
-            Stretch(order, order.Prev, order.PrevNext);
-            Stretch(order, order.PrevNext, at);
+            Stretch(order, from, point);
+            from = point;
         }
-        else
-        {
-            Stretch(order, order.Prev, at);
-        }
+        Stretch(order, from, at);
         order.Prev = at;
-        order.PrevNext = next;
+        order.Before = now;
     }
 
     private void Stretch(Order order, Position from, Position to)
@@ -304,9 +318,26 @@ internal sealed class Orders : IWatcher
         if (from == to)
             return;
         if (Walking.Straight(_map, order.Kind, from, to, out var effort))
-            order.Walked += effort / 2;
+            order.Walked += effort;
         else
             order.Exact = false;
+    }
+
+    /// <summary>Why the CSV couldn't be written, a full disk or a drive gone; null while it could. Nothing more is written to it then.</summary>
+    public string? CsvFailure { get; private set; }
+
+    private void Csv(string row)
+    {
+        if (_csv is null || CsvFailure is not null)
+            return;
+        try
+        {
+            _csv.WriteLine(row);
+        }
+        catch (IOException error)
+        {
+            CsvFailure = error.Message;
+        }
     }
 
     // The order in flight in `slot` ended at `tick` for `why`, and with it the unit's orders.
@@ -323,7 +354,7 @@ internal sealed class Orders : IWatcher
         order.Outcome = outcome;
         _walking[slot] = null;
         _output.WriteLine(Line(order));
-        _csv?.WriteLine(Row(order));
+        Csv(Row(order));
     }
 
     /// <summary>
@@ -338,13 +369,13 @@ internal sealed class Orders : IWatcher
             {
                 order.Outcome = $"still walking at tick {tick}";
                 _output.WriteLine(Line(order));
-                _csv?.WriteLine(Row(order));
+                Csv(Row(order));
             }
             for (var i = _taken[slot]; i < _plans[slot].Count; i++)
             {
                 var unsent = _plans[slot][i];
                 unsent.Outcome = _ended[slot] ? "not sent: the unit's orders ended" : $"not sent by tick {_last}";
-                _csv?.WriteLine(Row(unsent));
+                Csv(Row(unsent));
             }
         }
         var arrived = _all.AsValueEnumerable().Count(static o => o.Outcome == "arrived");
@@ -360,29 +391,34 @@ internal sealed class Orders : IWatcher
     private static string Line(Order o) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"  order {o.Number}  unit {o.Unit.Value}  {Tiles(o.From)} → {Tiles(o.Goal)}  {o.Outcome}{(o.Outcome == "arrived" ? $" after {o.Arrived - o.Ran + 1} ticks" : "")}, walked {o.Walked}{(o.Exact ? "" : "~")}, route {o.RouteCost}{(o.Box is true ? ", the box's" : "")}"
+            $"  order {o.Number}  unit {o.Unit.Value}  {Tiles(o.From)} → {Tiles(o.Goal)}  {o.Outcome}{(o.Outcome == "arrived" ? $" after {o.Arrived - o.Ran + 1} ticks" : "")}, walked {o.Walked / 2}{(o.Exact ? "" : "~")}, route {o.RouteCost}{(o.Box is true ? ", the box's" : "")}"
         );
 
     private static string Row(Order o) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{o.Number},{o.Unit.Value},{o.Kind},{o.From.X},{o.From.Y},{o.Goal.X},{o.Goal.Y},{o.Ran},{o.Arrived},{(o.Outcome == "arrived" ? o.Arrived - o.Ran + 1 : 0)},{o.Walked},{(o.Exact ? 1 : 0)},{o.RouteCost},{(o.Box is { } box ? (box ? "1" : "0") : "")},\"{o.Outcome}\""
+            $"{o.Number},{o.Unit.Value},{o.Kind},{o.From.X},{o.From.Y},{o.Goal.X},{o.Goal.Y},{o.Ran},{o.Arrived},{(o.Outcome == "arrived" ? o.Arrived - o.Ran + 1 : 0)},{o.Walked / 2},{(o.Exact ? 1 : 0)},{o.RouteCost},{(o.Box is { } box ? (box ? "1" : "0") : "")},\"{o.Outcome}\""
         );
 
     /// <summary>An order drawn, and what became of it.</summary>
     internal sealed class Order(int number, SimId unit, int kind, Position from, Position goal)
     {
+        /// <summary>Its place among the orders drawn, from 0.</summary>
         public int Number { get; } = number;
 
+        /// <summary>The unit that takes it.</summary>
         public SimId Unit { get; } = unit;
 
+        /// <summary>That unit's route kind (decision 474).</summary>
         public int Kind { get; } = kind;
 
         /// <summary>Where the unit stood when it was sent: the goal of its order before it, or its start.</summary>
         public Position From { get; set; } = from;
 
+        /// <summary>Where it sends the unit: a tile's centre, in milli-tiles.</summary>
         public Position Goal { get; } = goal;
 
+        /// <summary>The sequence it was sent as, which a rejection names.</summary>
         public long Sequence { get; set; }
 
         /// <summary>The tick it ran on, 0 for one never sent.</summary>
@@ -391,14 +427,19 @@ internal sealed class Orders : IWatcher
         /// <summary>The tick it arrived on, or ended on.</summary>
         public long Arrived { get; set; }
 
+        /// <summary>The goal the walk took for it, the nearest point the unit crosses; null before it ran.</summary>
         public Position? WalkGoal { get; set; }
 
+        /// <summary>Where the unit stood at the last tick watched, while it walks this order.</summary>
         public Position Prev { get; set; }
 
-        public Position PrevNext { get; set; }
+        /// <summary>The unit's walk at the last tick watched: the points it was to walk through from there.</summary>
+        public Walk Before { get; set; }
 
+        /// <summary>The effort walked, in the walk's units (twice the search's, decision 420's scale).</summary>
         public long Walked { get; set; }
 
+        /// <summary>False when a stretch of its walk couldn't be priced, its effort then a little short.</summary>
         public bool Exact { get; set; } = true;
 
         /// <summary><see cref="Map.Route"/>'s whole cost from where it was sent; -1 when not asked.</summary>
@@ -407,6 +448,7 @@ internal sealed class Orders : IWatcher
         /// <summary>Whether the box found its route (decision 447); null under JPSW, which has none.</summary>
         public bool? Box { get; set; }
 
+        /// <summary>What became of it: <c>arrived</c>, its rejection, its stop, or why it wasn't walked.</summary>
         public string Outcome { get; set; } = "";
     }
 

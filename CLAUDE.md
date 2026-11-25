@@ -133,7 +133,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   --project Messy/Cli -- run Messy/Data --explorer` (paced, so there's time to look). Every tick,
   system and worker's share is a zone, Flecs' own steps inside them, every native allocation in
   Tracy's memory view; game code times its parts with `using (Profile.Zone()) { ... }`
-  (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only.
+  (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only. Headless (decision 493):
+  `dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --capture artifacts/tracy/run.tracy` builds Tracy's `capture` and
+  `csvexport` instead, waits for the Profile run, records it to that file and writes its zones' statistics to
+  `run.csv` beside it (the `.tracy` file opens in the viewer).
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. The Mosaic library (decision 478,
   `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0.1`),
   which `setup.sh` fetches: third-party to Loum as Flecs is, built by its own CMake into a static library (C++23, the

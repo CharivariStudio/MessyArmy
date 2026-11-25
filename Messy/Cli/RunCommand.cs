@@ -136,7 +136,15 @@ internal static class RunCommand
         {
             try
             {
-                ordersOut = new StreamWriter(ordersFile, append: false, new UTF8Encoding(false)) { NewLine = "\n" };
+                // Unbuffered, as the checksums' file: a write that fails says so then, never at Dispose.
+                var stream = new FileStream(
+                    ordersFile,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.Read,
+                    bufferSize: 0
+                );
+                ordersOut = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -245,6 +253,7 @@ internal static class RunCommand
         Task? saving = null;
         var savedTick = 0L;
         var checksumsFailed = false; // said; the run stops, and a save begun is still written
+        var lastStep = options.Ticks; // the ticks asked for, or fewer once `--orders` are all done (decision 491)
         for (var step = 0L; step <= options.Ticks; step++)
         {
             if (step == options.SaveAt)
@@ -256,11 +265,11 @@ internal static class RunCommand
             }
             // Decisions 178 and 243: the unit's and template's traits after the ticks asked for, as the last row,
             // written by the last tick's watching, shows the sim; written after the table.
-            if (step == options.Ticks && census.Unit is { } entity)
+            if (step == lastStep && census.Unit is { } entity)
                 traits = sim.TraitsOf(entity);
-            if (step == options.Ticks && template is not null)
+            if (step == lastStep && template is not null)
                 templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
-            if (step == options.Ticks || stop.IsCancellationRequested)
+            if (step == lastStep || stop.IsCancellationRequested)
                 break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
             // Paced at the data's speed with the Explorer, and with --watch, so there's time to edit (decision 422).
             var waited = (options.Explorer is null && !options.Watch) || Wait(run, clock, step, watch, assets, stop);
@@ -284,10 +293,11 @@ internal static class RunCommand
             }
             sim.Step();
             WriteMismatches(run, wait: false);
-            if (run.Orders is { Done: true })
+            // Decision 491: every order done, the run ends as if this tick were its last asked for.
+            if (run.Orders is { Done: true } && lastStep == options.Ticks)
             {
                 output.WriteLine($"Every order done at tick {sim.Tick}: the run stops.");
-                break;
+                lastStep = step + 1;
             }
             if (checksums is not null && sim.Tick % ChecksumEvery == 0)
             {
@@ -297,7 +307,15 @@ internal static class RunCommand
             }
         }
         WriteMismatches(run, wait: true); // decision 430: a check takes a whole build, and the run waited for none
-        run.Orders?.Summary(sim.Tick);
+        if (run.Orders is { } walked)
+        {
+            walked.Summary(sim.Tick);
+            if (walked.CsvFailure is { } failure)
+            {
+                output.WriteLine($"Couldn't write the orders to {options.OrdersOut}: {failure}");
+                return 1;
+            }
+        }
         // The last lines written now, so a disk that fails says so: Dispose would throw instead.
         if (checksums is not null && !checksumsFailed)
             checksumsFailed = !Written(checksums.Flush, options.Checksums!, output); // !: with its file
@@ -382,8 +400,8 @@ internal static class RunCommand
             Options options,
             long last,
             TextWriter output,
-            ulong seed = 0,
-            TextWriter? ordersOut = null
+            ulong seed,
+            TextWriter? ordersOut
         )
         {
             _seed = seed;
@@ -771,6 +789,8 @@ internal static class RunCommand
             return "With --orders, the orders are drawn for every unit: leave out --move.";
         if (options.Orders is not null && options.Watch)
             return "With --orders, the orders are drawn once for the sim the run starts: leave out --watch.";
+        if (options.Orders is not null && options.Edit is not null)
+            return "With --orders, every pair is walked on the map as it starts, which an edit would change: leave out --edit.";
         if (options.Map is null)
             return null;
         if (options.Edit is not null)

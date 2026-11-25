@@ -2255,7 +2255,8 @@ public sealed class RunCommandTests
     [Theory]
     [InlineData("--move", "1", "40,30.5")]
     [InlineData("--watch")]
-    public void A_run_with_orders_refuses_another_order_or_a_reload_saying_why(params string[] words)
+    [InlineData("--edit", "1,1,2,2", "rock")]
+    public void A_run_with_orders_refuses_another_order_a_reload_or_an_edit_saying_why(params string[] words)
     {
         var (code, lines) = Run([GameDataFileTests.Folder, "--orders", "4", .. words]);
 
@@ -2267,6 +2268,11 @@ public sealed class RunCommandTests
     public void A_file_for_orders_without_orders_is_refused_with_the_usage()
     {
         Assert.Null(RunCommand.Options.Parse(["folder", "--orders-out", "a.csv"]));
+    }
+
+    [Fact]
+    public void An_order_count_below_one_is_refused_with_the_usage()
+    {
         Assert.Null(RunCommand.Options.Parse(["folder", "--orders", "0"]));
     }
 #endif

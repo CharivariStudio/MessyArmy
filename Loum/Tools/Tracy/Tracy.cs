@@ -11,11 +11,29 @@
 // session runs (the viewer's LEGACY backend); its GUI development libraries are setup.sh's to
 // check. Windows needs nothing else: TracyMingw.hpp supplies what its toolchain lacks. `--build`
 // builds without opening it.
+//
+// Headless (decision 493), a run recorded to a file with no viewer, its zones then exported to CSV:
+//
+//   dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --capture artifacts/tracy/run.tracy
+//   dotnet run -c Profile --project Messy/Cli -- run Messy/Data
+//
+// builds Tracy's own `capture` and `csvexport` from the same submodule, with the same toolchain,
+// into artifacts/tracy/capture/ and csvexport/ (no GUI library needed), waits for the Profile run on
+// 127.0.0.1 and records it until it ends, then writes each zone's statistics (count, total, mean,
+// min, max, by name and source line) to the file beside it, `run.csv`. The `.tracy` file opens in
+// the viewer: File > Open.
 
 using System.Diagnostics;
 
 var root = FindRoot();
 var openIt = !args.AsValueEnumerable().Contains("--build");
+var at = Array.IndexOf(args, "--capture");
+if (at >= 0 && (at + 1 >= args.Length || args[at + 1].StartsWith("--", StringComparison.Ordinal)))
+{
+    Console.Error.WriteLine("usage: Tracy.cs [--build | --capture <file.tracy>]");
+    return 1;
+}
+var captureTo = at >= 0 ? Path.GetFullPath(args[at + 1]) : null;
 
 Run(
     "dotnet",
@@ -53,6 +71,36 @@ if (OperatingSystem.IsWindows())
             Environment.GetEnvironmentVariable("PATH")
         )
     );
+}
+
+if (captureTo is not null)
+{
+    // Decision 493: the capture and the export, then the run they wait for.
+    var capture = Built("capture", "tracy-capture");
+    var csvexport = Built("csvexport", "tracy-csvexport");
+    _ = Directory.CreateDirectory(Path.GetDirectoryName(captureTo)!); // !: a full path has a folder
+    Console.WriteLine(
+        $"Waiting for a Profile run on 127.0.0.1 to record it to {captureTo}: "
+            + "dotnet run -c Profile --project Messy/Cli -- run Messy/Data"
+    );
+    Run(capture, $"-o \"{captureTo}\" -a 127.0.0.1 -f");
+    var csv = Path.ChangeExtension(captureTo, ".csv");
+    var exporting = new ProcessStartInfo(csvexport, $"\"{captureTo}\"")
+    {
+        UseShellExecute = false,
+        RedirectStandardOutput = true,
+    };
+    using (var export = Process.Start(exporting)!) // !: Start returns null only for a shell-executed document
+    {
+        File.WriteAllText(csv, export.StandardOutput.ReadToEnd());
+        export.WaitForExit();
+        if (export.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"tracy-csvexport exited with {export.ExitCode}: see its output above."
+            );
+    }
+    Console.WriteLine($"Recorded {captureTo}; its zones in {csv}.");
+    return 0;
 }
 
 // Wayland unless no Wayland session runs: the viewer's X11 backend is its LEGACY one.
@@ -114,6 +162,37 @@ Console.WriteLine(
     $"Opened Tracy's viewer on 127.0.0.1. Run a Profile build to see it: dotnet run -c Profile --project Messy/Cli -- run Messy/Data"
 );
 return 0;
+
+// One of Tracy's command-line programs, the submodule's `folder`, built as the viewer is, configured
+// again only when its options changed, into artifacts/tracy/<folder>: the program's path. It needs no
+// GUI library; on Windows the same flags as the viewer's but its GUI libraries'.
+string Built(string folder, string program)
+{
+    var into = Path.Combine(root, "artifacts", "tracy", folder);
+    var options =
+        $"-S \"{Path.Combine(root, "Loum", "Native", "extern", "tracy", folder)}\" -B \"{into}\" -G Ninja "
+        + "-DCMAKE_BUILD_TYPE=Release "
+        + $"\"-DCMAKE_C_COMPILER={clang}\" "
+        + $"\"-DCMAKE_CXX_COMPILER={clangxx}\" "
+        + $"\"-DCMAKE_MAKE_PROGRAM={ninja}\" "
+        + $"\"-DCPM_SOURCE_CACHE={Path.Combine(root, "artifacts", "tracy", "cpm").Replace('\\', '/')}\" "
+        + "-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DNO_LTO=ON"
+        + (
+            OperatingSystem.IsWindows()
+                ? " -DNO_ISA_EXTENSIONS=ON -DCMAKE_C_FLAGS=-march=native "
+                    + $"\"-DCMAKE_CXX_FLAGS=-march=native -include \\\"{mingw}\\\"\" "
+                    + "\"-DCMAKE_EXE_LINKER_FLAGS=-static -lsecur32\""
+                : ""
+        );
+    var stamp = Path.Combine(into, ".loum-configured");
+    if (!File.Exists(Path.Combine(into, "build.ninja")) || !File.Exists(stamp) || File.ReadAllText(stamp) != options)
+    {
+        Run(cmake, "--fresh " + options);
+        File.WriteAllText(stamp, options);
+    }
+    Run(cmake, $"--build \"{into}\" --parallel");
+    return Path.Combine(into, program + exe);
+}
 
 static string FindRoot()
 {

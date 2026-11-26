@@ -2225,6 +2225,44 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void An_orders_row_names_its_kind_of_movement_and_the_radius_its_unit_walked_with()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "orders.csv");
+            var (code, _) = Run(
+                GameDataFileTests.Folder,
+                "--orders",
+                "5",
+                "--ticks",
+                "100000",
+                "--every",
+                "100000",
+                "--orders-out",
+                path
+            );
+            Assert.Equal(0, code);
+
+            var rows = File.ReadAllLines(path);
+            Assert.Equal(
+                "order,unit,kind,movement,radius,from_x,from_y,goal_x,goal_y,ran,arrived,ticks,walked,walked_exact,route_cost,box,outcome",
+                rows[0]
+            );
+            // Decision 495: the data's one kind of movement, walk, at place 0; the route kinds by body key, `large`
+            // (0.4 tile) before `small` (0.2 tile). Seed 1's first unit is a small one; a row is written as its order ends.
+            Assert.StartsWith(
+                "0,1,1,0,200,",
+                rows[1..].AsValueEnumerable().First(static r => r.StartsWith("0,", StringComparison.Ordinal)),
+                StringComparison.Ordinal
+            );
+            Assert.All(
+                rows[1..],
+                static r => Assert.Contains(string.Join(',', r.Split(',')[2..5]), (string[])["0,0,400", "1,0,200"])
+            );
+        });
+    }
+
+    [Fact]
     public void Orders_draw_the_same_pairs_under_either_search_and_write_a_row_each()
     {
         InFolder(static folder =>
@@ -2254,12 +2292,14 @@ public sealed class RunCommandTests
                 var rows = File.ReadAllLines(paths[i]);
                 Assert.Equal(Orders.Header, rows[0]);
                 Assert.Equal(9, rows.Length);
-                // order, unit, kind, from and goal: the first seven columns, by order (a row is written as it ends).
+                // order, unit, kind, movement, radius, from and goal: the first nine columns, by order (a row is
+                // written as it ends). `points`' copy has no bodies: each unit walks the one kind of movement as a point.
+                Assert.All(rows[1..], static r => Assert.Equal(["0", "0"], r.Split(',')[3..5]));
                 pairs[i] =
                 [
                     .. rows[1..]
                         .AsValueEnumerable()
-                        .Select(static r => string.Join(',', r.Split(',')[..7]))
+                        .Select(static r => string.Join(',', r.Split(',')[..9]))
                         .OrderBy(static r =>
                             int.Parse(r.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture)
                         ),
@@ -2272,7 +2312,7 @@ public sealed class RunCommandTests
                     .AsValueEnumerable()
                     .Select(static w => int.Parse(w, System.Globalization.CultureInfo.InvariantCulture))
                     .ToArray();
-                Assert.True(Math.Max(Math.Abs(n[3] - n[5]), Math.Abs(n[4] - n[6])) >= Orders.LeastApart * 1_000, pair);
+                Assert.True(Math.Max(Math.Abs(n[5] - n[7]), Math.Abs(n[6] - n[8])) >= Orders.LeastApart * 1_000, pair);
             }
             Assert.Equal(pairs[0], pairs[1]);
         });

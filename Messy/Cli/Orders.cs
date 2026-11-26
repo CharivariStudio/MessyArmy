@@ -19,9 +19,13 @@ internal sealed class Orders : IWatcher
     /// <summary>The fewest tiles apart, either way, an order's goal is from its start: the library bench's rule.</summary>
     internal const int LeastApart = 16;
 
-    /// <summary>The CSV's header, a row an order after it (decision 491's <c>--orders-out</c>, for the optimum tool).</summary>
+    /// <summary>
+    /// The CSV's header, a row an order after it (decision 491's <c>--orders-out</c>, for the optimum tool): with each
+    /// order's kind of movement, by its place in the data, and the radius in milli-tiles its unit walked with, 0 for a
+    /// point (decision 495).
+    /// </summary>
     internal const string Header =
-        "order,unit,kind,from_x,from_y,goal_x,goal_y,ran,arrived,ticks,walked,walked_exact,route_cost,box,outcome";
+        "order,unit,kind,movement,radius,from_x,from_y,goal_x,goal_y,ran,arrived,ticks,walked,walked_exact,route_cost,box,outcome";
 
     // Draws of a tile for one goal before the unit's orders end, its stretch of the map having too few far enough.
     private const int MostTries = 1 << 16;
@@ -394,10 +398,10 @@ internal sealed class Orders : IWatcher
             $"  order {o.Number}  unit {o.Unit.Value}  {Tiles(o.From)} → {Tiles(o.Goal)}  {o.Outcome}{(o.Outcome == "arrived" ? $" after {o.Arrived - o.Ran + 1} ticks" : "")}, walked {o.Walked / 2}{(o.Exact ? "" : "~")}, route {o.RouteCost}{(o.Box is true ? ", the box's" : "")}"
         );
 
-    private static string Row(Order o) =>
+    private string Row(Order o) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{o.Number},{o.Unit.Value},{o.Kind},{o.From.X},{o.From.Y},{o.Goal.X},{o.Goal.Y},{o.Ran},{o.Arrived},{(o.Outcome == "arrived" ? o.Arrived - o.Ran + 1 : 0)},{o.Walked / 2},{(o.Exact ? 1 : 0)},{o.RouteCost},{(o.Box is { } box ? (box ? "1" : "0") : "")},\"{o.Outcome}\""
+            $"{o.Number},{o.Unit.Value},{o.Kind},{_map.Terrains.Movement(o.Kind)},{_map.Terrains.Radius(o.Kind)},{o.From.X},{o.From.Y},{o.Goal.X},{o.Goal.Y},{o.Ran},{o.Arrived},{(o.Outcome == "arrived" ? o.Arrived - o.Ran + 1 : 0)},{o.Walked / 2},{(o.Exact ? 1 : 0)},{o.RouteCost},{(o.Box is { } box ? (box ? "1" : "0") : "")},\"{o.Outcome}\""
         );
 
     /// <summary>An order drawn, and what became of it.</summary>

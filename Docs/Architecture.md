@@ -9649,7 +9649,16 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   singleton registered by hand (no check on the provider); `[Inject(typeof(Scene))]` (its first argument is Pure.DI's
   tag: a build error); `[Inject<Scene>]` (the same name with other rules, and generic attributes are past Unity's C#);
   a marker interface `ISceneProvides<T>` (an attribute, as `[Inject]` and `[ConsoleCommand]`); a base class (one base
-  only: a `Node2D` or `Control` provider couldn't).
+  only: a `Node2D` or `Control` provider couldn't). Built in #253: the injection generator takes `[ProvideToScene]`
+  classes beside its `[Inject]` ones, the hooks in the same `InjectDependencies()` (an own constructor calling it gets
+  them), through the node (`var node = (Node)this`), so a member of the class named `Owner` can't capture them; a
+  class providing alone needs no composition, and a subclass of an injected base gets a constructor for its providing
+  only. A provider that isn't a node, or isn't what it provides, is LOUM1410. The getter drops a provider that left
+  the tree or was freed and looks again; a miss isn't kept, so a scene that may have none reads it once in `_Ready`.
+  An `[InjectFromScene]` property of a Godot class is LOUM1411 with what it can't write: Godot would show it as the
+  script's variable and read it itself. The metadata's name is one to one with the type's full name (an underscore
+  doubled, any other character not a letter or digit its code). The scenes' smoke run makes a provider and a user by
+  code in real Godot.
 
 ### What analyzers can't enforce
 

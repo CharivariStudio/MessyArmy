@@ -446,6 +446,9 @@ internal static class RoutesReport
             var sharp = into < 0 || onto < 0 ? -1 : into + onto;
             var made =
                 wrap && sharp >= 0 ? TurnWraps.Wrap(ref line, ref corners, at, next, after, sharp, 0, 125, points) : 0;
+            // As a game's walk keeps a wrap (#263): only where every point it holds stands off what it bends round.
+            if (made > 0 && !corners.Off(at, next, after, points[..made]))
+                made = 0;
             var byWrap = made > 0;
             if (!byWrap && sharp >= 0)
                 made = cuts.Cut(ref line, at, next, after, sharp, 125, points);
@@ -475,6 +478,11 @@ internal static class RoutesReport
     {
         public ReadOnlySpan<MapPoint> Corners(MapPoint walker, MapPoint turn, MapPoint after) =>
             corners.Find(walker, turn, after);
+
+        // True when each of `points` stands on a cell that isn't an obstacle of the turn, as Messy's walk asks of a
+        // wrap's (`MessyMap.OffObstacles`, #263).
+        public bool Off(MapPoint walker, MapPoint turn, MapPoint after, ReadOnlySpan<MapPoint> points) =>
+            corners.Off(walker, turn, after, points);
     }
 
     // What `Cornered` reads: the map, its objects sorted by row with their shapes' bending vertices, and a scratch the
@@ -565,6 +573,20 @@ internal static class RoutesReport
                 }
             }
             return _scratch.AsSpan(0, count);
+        }
+
+        // True when each of `points` costs something to cross and no more than the dearest of the turn's three points,
+        // the cells `Find` takes as no obstacle of it.
+        public bool Off(MapPoint walker, MapPoint turn, MapPoint after, ReadOnlySpan<MapPoint> points)
+        {
+            var dearest = Math.Max(Cost(walker), Math.Max(Cost(turn), Cost(after)));
+            foreach (var point in points)
+            {
+                var cost = Cost(point);
+                if (cost == 0 || cost > dearest)
+                    return false;
+            }
+            return true;
         }
 
         // True when `point` is in or on the triangle of `a`, `b` and `c`.

@@ -1153,8 +1153,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // Where a unit at `from`, a point of the map, walks next on its way to `goal`, given its route's next `turns`
     // from there, into `way`, room for TurnCuts.MostPoints: the waypoint it pulls to (`Pull`), or where it pulled to
     // one of the turns and that turn is wrapped round the obstacle corners it bends at (decision 470), the chain's
-    // first corners' bends or arcs' points in its place, as many corners whole as the walk holds (decision 471), or
-    // where it isn't, cut (decision 468), the cut's points in its place, the walk going on from the last. A turn is wrapped or cut toward the one the walk would pull to from it
+    // first corners' bends or arcs' points in its place, as many corners whole as the walk holds (decision 471), each
+    // off what the wrap bends round (#263), or where it isn't, cut (decision 468), the cut's points in its place, the
+    // walk going on from the last. A turn is wrapped or cut toward the one the walk would pull to from it
     // over the same turns, so it's tested against the walk's own next leg: not the goal, and not the answer's last turn,
     // whose leg on the answer doesn't say. How many, 0 when it stands: `Pull`'s null. A pure function of the map, the
     // two points, the turns and the unit's kind, radius and speed, so the debug view traces what the walk takes.
@@ -1190,6 +1191,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 pace,
                 cut
             );
+            // Kept only where every point it holds stands off what it bends round (#263): a corner on the walk's own leg
+            // whose cell lies beyond that leg, outside the triangle, is bent round from the wrong side, a milli-tile
+            // into the cell, which the line test lets through where it's only dearer. The way on asked from there is
+            // that cell's piece's, whose portal under the Mosaic can lead back to where the walk wrapped from, for
+            // ever. Cut instead.
+            if (count > 0 && !_map.OffObstacles(mobile.Kind, Point(from), Point(next), Point(after), cut[..count]))
+                count = 0;
         }
         if (count == 0)
             count = _cuts.Cut(ref line, Point(from), Point(next), Point(after), sharp, pace, cut);

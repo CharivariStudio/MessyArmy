@@ -7593,6 +7593,19 @@ back into C# everywhere.
   Messy's own maps, seeds 1 to 6, every walker sent near a corner of the map: under the Mosaic 19,987 ticks to arrive,
   summed, became 19,367 (−3.1 %) and its searches 547 became 484 (−11.5 %); under JPSW 20,651 became 19,724 (−4.5 %) and
   519 became 470 (−9.4 %).
+  Fixed in #263: a wrap is kept only where every point the walk holds of it stands on a cell the wrap doesn't take as an
+  obstacle (`MessyMap.OffObstacles`, the cell's cost against the dearest of the three), else the turn is cut. A corner
+  on the walker's own leg whose dearer cell lies beyond that leg, outside the triangle, was bent round from the wrong
+  side, a milli-tile into that cell, which the line test lets through where it's only dearer; the way on was then asked
+  from the cell's piece, and under the Mosaic its portal, two tiles behind, led back to where the walk had wrapped from:
+  on the lab's s2048_dense one walk of 300 went round for 3.5 million ticks. The kernel's answers were the same with and
+  without its memo, so the library was not at fault. Now all 300 arrive, 151 of them walked otherwise, their ticks and
+  effort summed 0.09 % less; on the lab's five other maps every walk still arrives, 39 to 133 of 300 walked otherwise,
+  their ticks summed from 0.24 % less to 0.01 % more. Wraps bent a milli-tile into dirt on Messy's own maps too: seed
+  1's route under the Mosaic arrives 14 ticks sooner (348), and the mixed map's wrapped walks change under both
+  searches; CI's checksums are unchanged. The routes benchmark's walk keeps a wrap by the same rule. Tested on the
+  smallest map that showed it, 80 tiles a side, a road costing 1 down the diagonal through ground costing 6, shifted a
+  column at the storage tiles' edge (`MovementWrapTests`).
 - **The repo's .NET is .NET 11** (decided 2026-11-18, decision 472; #189). Moved from .NET 10 before the code grows
   further: every project in `Messy.slnx`, the Godot project, `Samples/` and `Legacy/` (a Legacy project that needs more
   than its target framework changed stays on .NET 10, Legacy retiring), the SDK pinned in `global.json` to the current

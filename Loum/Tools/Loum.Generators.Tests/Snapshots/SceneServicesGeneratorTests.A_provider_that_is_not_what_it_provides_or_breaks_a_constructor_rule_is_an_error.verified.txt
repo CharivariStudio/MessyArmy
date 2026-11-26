@@ -1,0 +1,95 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (30,1)-(30,32),
+      Message: AStatic provides Helpers, a static class, which no node can be: provide an interface or a class it is,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1410,
+        Title: A node provides to its scene what it is,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (7,1)-(7,29),
+      Message: AStruct provides Tick, which isn't an interface or a class: provide what its nodes ask for, an interface or a class,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1410,
+        Title: A node provides to its scene what it is,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (4,1)-(4,30),
+      Message: NotATime provides ITime but isn't one: it's offered as itself, so implement ITime, or provide what it is,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1410,
+        Title: A node provides to its scene what it is,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (11,20)-(11,30),
+      Message: NotPartial has [Inject] members or [ProvideToScene], so its constructor is generated: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1401,
+        Title: An injected node is partial,
+        MessageFormat: {0} has [Inject] members or [ProvideToScene], so its constructor is generated: declare it partial, and each class it's nested in,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (16,11)-(16,25),
+      Message: OwnConstructor declares its parameterless constructor, so none is generated: call InjectDependencies() in it (its [Inject] members and what it provides to its scene), or declare it 'public partial OwnConstructor();' and the generator writes it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1404,
+        Title: A node's own constructor calls InjectDependencies,
+        MessageFormat: {0} declares its parameterless constructor, so none is generated: call InjectDependencies() in it (its [Inject] members and what it provides to its scene), or declare it 'public partial {0}();' and the generator writes it,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (26,20)-(26,25),
+      Message: Plain provides to its scene but isn't a node: only a node is in a scene; make it one, or let a node provide it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1410,
+        Title: A node provides to its scene what it is,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (22,28)-(22,32),
+      Message: Tool is a [Tool] with [Inject] members or [ProvideToScene]: the editor would construct it, and injection and providing only run in the game; take its services another way,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1403,
+        Title: An injected node isn't a tool,
+        MessageFormat: {0} is a [Tool] with [Inject] members or [ProvideToScene]: the editor would construct it, and injection and providing only run in the game; take its services another way,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

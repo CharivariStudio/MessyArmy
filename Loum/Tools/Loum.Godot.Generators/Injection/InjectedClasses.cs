@@ -28,6 +28,12 @@ internal interface IEngine
 
     /// <summary>The condition under which the generated code injects: the game running, not the editor.</summary>
     string InjectWhen { get; }
+
+    /// <summary>Its opposite: the editor, where nothing is injected nor provided.</summary>
+    string InEditor { get; }
+
+    /// <summary>The kit's class holding a scene's services (decision 486), by full name.</summary>
+    string SceneServices { get; }
 }
 
 /// <summary>Godot's rules: a node is constructed by Godot, its editor constructs [Tool] nodes, exports come after.</summary>
@@ -42,7 +48,11 @@ internal sealed class GodotEngine : IEngine
 
     public (string Attribute, DiagnosticDescriptor Error) ExcludedClass => ("Godot.ToolAttribute", Diagnostics.Tool);
 
-    public string InjectWhen => "!global::Godot.Engine.IsEditorHint()";
+    public string InjectWhen => "!" + InEditor;
+
+    public string InEditor => "global::Godot.Engine.IsEditorHint()";
+
+    public string SceneServices => "Loum.GodotKit.SceneServices";
 }
 
 /// <summary>How the class's parameterless constructor comes about.</summary>
@@ -74,8 +84,9 @@ internal sealed record Problem(DiagnosticDescriptor Descriptor, Place Place, str
 }
 
 /// <summary>
-/// What the generator writes for an injected class: its file's name, its name and nesting, and how its constructor
-/// comes about. No place in a file: a code edit that only moves the class doesn't rewrite it.
+/// What the generator writes for an injected class: its file's name, its name and nesting, how its constructor comes
+/// about, whether it builds up its [Inject] members, and what it provides to its scene (decision 486), each service's
+/// global name. No place in a file: a code edit that only moves the class doesn't rewrite it.
 /// </summary>
 internal sealed record InjectedSource(
     string HintName,
@@ -84,7 +95,9 @@ internal sealed record InjectedSource(
     string Declaration,
     string Name,
     ConstructorKind Constructor,
-    string PartialModifiers
+    string PartialModifiers,
+    bool BuildsUp,
+    EquatableArray<string> Provides
 );
 
 /// <summary>
@@ -105,10 +118,13 @@ internal static class InjectedClasses
     /// <summary>The attribute that marks a member to inject.</summary>
     public const string Inject = "Loum.Presentation.InjectAttribute";
 
+    /// <summary>The attribute that marks a node providing itself to its scene (decision 486).</summary>
+    public const string ProvideToScene = "Loum.Presentation.ProvideToSceneAttribute";
+
     /// <summary>
-    /// The class a marked member belongs to, described; null when the engine doesn't construct it (a class the
-    /// composition builds gets its members filled by Pure.DI alone), or when the mark is on a constructor's parameter,
-    /// which Pure.DI's builders don't fill.
+    /// The class a marked member belongs to, or the class marked [ProvideToScene], described; null when the engine
+    /// doesn't construct it (a class the composition builds gets its members filled by Pure.DI alone), or when the
+    /// mark is on a constructor's parameter, which Pure.DI's builders don't fill.
     /// </summary>
     public static InjectedClass? Describe(ISymbol marked, IEngine engine, CancellationToken token)
     {
@@ -127,11 +143,34 @@ internal static class InjectedClasses
 
         var type = marked switch
         {
+            INamedTypeSymbol provider => provider,
             IParameterSymbol parameter => parameter.ContainingSymbol.ContainingType,
             _ => marked.ContainingType,
         };
-        if (type is null || type.TypeKind != TypeKind.Class || !DerivesFrom(type, engine.HostType))
+        if (type is null || type.TypeKind != TypeKind.Class)
             return null;
+        if (!DerivesFrom(type, engine.HostType))
+        {
+            // A class the composition builds gets its [Inject] members filled by Pure.DI alone; one marked
+            // [ProvideToScene] has no scene to be in.
+            return marked is INamedTypeSymbol
+                ? new InjectedClass(
+                    type.ToDisplayString(),
+                    type.Name,
+                    PlaceOf(type),
+                    new EquatableArray<Problem>(
+                        ImmutableArray.Create(
+                            new Problem(
+                                Diagnostics.NotProvided,
+                                PlaceOf(type),
+                                $"{type.Name} provides to its scene but isn't a node: only a node is in a scene; make it one, or let a node provide it"
+                            )
+                        )
+                    ),
+                    null
+                )
+                : null;
+        }
         token.ThrowIfCancellationRequested();
 
         var problems = new List<Problem>();
@@ -152,13 +191,17 @@ internal static class InjectedClasses
         if (HasAttribute(type, engine.ExcludedClass.Attribute))
             problems.Add(new Problem(engine.ExcludedClass.Error, place, type.Name));
 
+        var provides = Provided(type, problems);
+
         // A base class with [Inject] members injects for the whole object: its constructor builds up the runtime
-        // type, so this class writes nothing of its own.
+        // type, so this class builds up nothing of its own; it writes a constructor only to provide to its scene.
         var injectedBase = Bases(type).Any(baseType => baseType.GetMembers().Any(IsMarked));
+        var buildsUp = !injectedBase && type.GetMembers().Any(IsMarked);
+        var writes = buildsUp || provides.Items.Length > 0;
 
         var containers = Containers(type);
         var primary = PrimaryConstructor(type);
-        if (!injectedBase)
+        if (writes)
         {
             if (!IsPartial(type) || !containers.All(IsPartial))
                 problems.Add(new Problem(Diagnostics.NotPartial, place, type.Name));
@@ -170,12 +213,12 @@ internal static class InjectedClasses
 
         var (constructor, modifiers, ownWithoutCall) = Constructor(type);
         // A primary constructor has no body to call it from: its own error says so.
-        if (!injectedBase && !primary && ownWithoutCall is { } own)
+        if (writes && !primary && ownWithoutCall is { } own)
             problems.Add(new Problem(Diagnostics.ConstructorWithoutInjection, own, type.Name));
 
         // A broken rule is an error, and nothing is written for the class.
         var source =
-            injectedBase || problems.Count > 0
+            !writes || problems.Count > 0
                 ? null
                 : new InjectedSource(
                     HintName(type),
@@ -184,7 +227,9 @@ internal static class InjectedClasses
                     Declaration(type),
                     type.Name,
                     constructor,
-                    modifiers
+                    modifiers,
+                    buildsUp,
+                    provides
                 );
         return new InjectedClass(
             type.ToDisplayString(),
@@ -194,6 +239,72 @@ internal static class InjectedClasses
             source
         );
     }
+
+    // What the class provides to its scene, its own [ProvideToScene]s (a base's run in the base's constructor), each
+    // service's global name; a service it isn't, or that can't be one, is a problem.
+    private static EquatableArray<string> Provided(INamedTypeSymbol type, List<Problem> problems)
+    {
+        var provides = ImmutableArray.CreateBuilder<string>();
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (
+                attribute.AttributeClass?.ToDisplayString() != ProvideToScene
+                || attribute.ConstructorArguments.Length != 1
+                || attribute.ConstructorArguments[0].Value is not ITypeSymbol service
+                || service.TypeKind == TypeKind.Error
+            )
+            {
+                continue; // no type yet: the compiler says so
+            }
+
+            var at = attribute.ApplicationSyntaxReference is { } reference
+                ? Place.Of(reference.GetSyntax().GetLocation())
+                : PlaceOf(type);
+            var name = service.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (service.IsStatic)
+            {
+                problems.Add(
+                    new Problem(
+                        Diagnostics.NotProvided,
+                        at,
+                        $"{type.Name} provides {service.Name}, a static class, which no node can be: provide an interface or a class it is"
+                    )
+                );
+            }
+            else if (service.TypeKind is not (TypeKind.Interface or TypeKind.Class))
+            {
+                problems.Add(
+                    new Problem(
+                        Diagnostics.NotProvided,
+                        at,
+                        $"{type.Name} provides {service.Name}, which isn't an interface or a class: provide what its nodes ask for, an interface or a class"
+                    )
+                );
+            }
+            else if (!Is(type, service))
+            {
+                problems.Add(
+                    new Problem(
+                        Diagnostics.NotProvided,
+                        at,
+                        $"{type.Name} provides {service.Name} but isn't one: it's offered as itself, so implement {service.Name}, or provide what it is"
+                    )
+                );
+            }
+            else if (!provides.Contains(name))
+            {
+                provides.Add(name);
+            }
+        }
+
+        return new EquatableArray<string>(provides.ToImmutable());
+    }
+
+    // Whether the class is a service: derives from it, or implements it.
+    private static bool Is(INamedTypeSymbol type, ITypeSymbol service) =>
+        SymbolEqualityComparer.Default.Equals(type, service)
+        || Bases(type).Any(b => SymbolEqualityComparer.Default.Equals(b, service))
+        || type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, service));
 
     /// <summary>Whether a member, or one of a method's parameters, is marked [Inject].</summary>
     public static bool IsMarked(ISymbol member) =>

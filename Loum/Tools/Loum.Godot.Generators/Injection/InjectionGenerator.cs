@@ -13,9 +13,12 @@ namespace Loum.Godot.Generators.Injection;
 /// and it hands the node to the presenter's composition, which fills those members (Pure.DI's
 /// <c>Builders&lt;Node, InjectAttribute&gt;</c>, set up by the kit). The composition is the one
 /// <c>[assembly: LoumComposition]</c> names; its one instance, <c>Shared</c>, is written here too. Nothing is
-/// injected in the editor. A node whose base class has [Inject] members gets nothing: the base's constructor builds
-/// up the whole object, by its runtime type. The code and the errors go through two pipelines: what's written holds
-/// no place in a file, so an edit that only moves a class re-reports its errors without rewriting anything.
+/// injected in the editor. A node whose base class has [Inject] members builds up nothing of its own: the base's
+/// constructor builds up the whole object, by its runtime type. A node marked [ProvideToScene] (decision 486) gets, in
+/// the same constructor, hooks on its own TreeEntered and TreeExiting offering it to its scene's root and withdrawing
+/// it (the kit's SceneServices); providing alone needs no composition. The code and the errors go through two
+/// pipelines: what's written holds no place in a file, so an edit that only moves a class re-reports its errors
+/// without rewriting anything.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class InjectionGenerator : IIncrementalGenerator
@@ -27,7 +30,7 @@ public sealed class InjectionGenerator : IIncrementalGenerator
     {
         // Roslyn finds the marked members by name without binding the rest of the code; a class with several is
         // described once per member, the same each time, so they're put together by name.
-        var classes = context
+        var injected = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 InjectedClasses.Inject,
                 static (node, _) =>
@@ -41,11 +44,25 @@ public sealed class InjectionGenerator : IIncrementalGenerator
             )
             .Where(static described => described is not null)
             .Select(static (described, _) => described!) // !: the Where above leaves no null
-            .Collect()
+            .Collect();
+        // A node providing to its scene, whether it injects or not: described the same way, by its class.
+        var providing = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                InjectedClasses.ProvideToScene,
+                static (node, _) => node is ClassDeclarationSyntax,
+                static (attributed, token) =>
+                    InjectedClasses.Describe(attributed.TargetSymbol, GodotEngine.Instance, token)
+            )
+            .Where(static described => described is not null)
+            .Select(static (described, _) => described!) // !: the Where above leaves no null
+            .Collect();
+        var classes = injected
+            .Combine(providing)
             .Select(
-                static (all, _) =>
+                static (pair, _) =>
                     new EquatableArray<InjectedClass>(
-                        all.GroupBy(c => c.FullName)
+                        pair.Left.Concat(pair.Right)
+                            .GroupBy(c => c.FullName)
                             .Select(g => g.First())
                             .OrderBy(c => c.FullName, System.StringComparer.Ordinal)
                             .ToImmutableArray()
@@ -84,7 +101,7 @@ public sealed class InjectionGenerator : IIncrementalGenerator
         {
             foreach (var classProblem in injected.Problems)
                 output.ReportDiagnostic(classProblem.ToDiagnostic());
-            if (injected.Source is not null && composition is null)
+            if (injected.Source is { BuildsUp: true } && composition is null)
             {
                 output.ReportDiagnostic(
                     new Problem(Diagnostics.NoComposition, injected.Place, injected.Name).ToDiagnostic()
@@ -99,23 +116,37 @@ public sealed class InjectionGenerator : IIncrementalGenerator
         CompositionTarget? target
     )
     {
-        if (target is null)
-            return;
-        output.AddSource("LoumComposition.g.cs", SourceText.From(target.Source(), Encoding.UTF8));
+        if (target is not null)
+            output.AddSource("LoumComposition.g.cs", SourceText.From(target.Source(), Encoding.UTF8));
         foreach (var source in sources)
-            output.AddSource(source.HintName, SourceText.From(Source(source, target), Encoding.UTF8));
+        {
+            // One that builds up needs the composition: without it, its error says so (Report).
+            if (target is not null || !source.BuildsUp)
+                output.AddSource(source.HintName, SourceText.From(Source(source, target), Encoding.UTF8));
+        }
     }
 
-    private static string Source(InjectedSource injected, CompositionTarget composition)
+    private static string Source(InjectedSource injected, CompositionTarget? composition)
     {
-        var text = Open(injected.Namespace, injected.Containers, injected.Declaration, out var indent);
+        var provides = injected.Provides.Items.Length > 0;
+        var summary = (injected.BuildsUp, provides) switch
+        {
+            (true, false) => "the node's [Inject] members filled by the composition",
+            (false, true) => "what the node provides offered to its scene while it's in the tree",
+            _ => "the node's [Inject] members filled by the composition, what it provides offered to its scene",
+        };
+        var text = Open(
+            injected.Namespace,
+            injected.Containers,
+            injected.Declaration,
+            provides ? "decisions 477 and 486" : "decision 477",
+            out var indent
+        );
         var body = indent + "    ";
         switch (injected.Constructor)
         {
             case ConstructorKind.Generated:
-                text.AppendLine(
-                    $"{body}/// <summary>Godot's constructor: the node's [Inject] members filled by the composition.</summary>"
-                );
+                text.AppendLine($"{body}/// <summary>Godot's constructor: {summary}.</summary>");
                 text.AppendLine($"{body}public {injected.Name}() => InjectDependencies();");
                 text.AppendLine();
                 break;
@@ -126,29 +157,76 @@ public sealed class InjectionGenerator : IIncrementalGenerator
                 break;
         }
 
+        if (!provides)
+        {
+            text.AppendLine(
+                $"{body}/// <summary>Has the composition fill this node's [Inject] members, by its runtime type; not in the editor.</summary>"
+            );
+            text.AppendLine($"{body}private void InjectDependencies()");
+            text.AppendLine($"{body}{{");
+            text.AppendLine($"{body}    if ({GodotEngine.Instance.InjectWhen})");
+            text.AppendLine($"{body}        {BuildUp(composition)}");
+            text.AppendLine($"{body}}}");
+            return Close(text, indent);
+        }
+
+        var services = GodotEngine.Instance.SceneServices;
+        var inner = body + "    ";
         text.AppendLine(
-            $"{body}/// <summary>Has the composition fill this node's [Inject] members, by its runtime type; not in the editor.</summary>"
+            injected.BuildsUp
+                ? $"{body}/// <summary>Has the composition fill this node's [Inject] members, by its runtime type, and offers it to its"
+                    + $" scene while it's in the tree (decision 486); not in the editor.</summary>"
+                : $"{body}/// <summary>Offers this node to its scene while it's in the tree (decision 486); not in the editor.</summary>"
         );
         text.AppendLine($"{body}private void InjectDependencies()");
         text.AppendLine($"{body}{{");
-        text.AppendLine($"{body}    if ({GodotEngine.Instance.InjectWhen})");
+        text.AppendLine($"{inner}if ({GodotEngine.Instance.InEditor})");
+        text.AppendLine($"{inner}    return;");
+        if (injected.BuildsUp)
+            text.AppendLine($"{inner}{BuildUp(composition)}");
+        text.AppendLine();
         text.AppendLine(
-            $"{body}        {composition.Global}.Shared.BuildUp((global::{GodotEngine.Instance.HostType})this);"
+            $"{inner}// Offered to its scene's root (the scene's file's, its Owner; else its parent), withdrawn from the same;"
         );
+        text.AppendLine($"{inner}// through the node, whatever members of those names the class has.");
+        text.AppendLine($"{inner}var node = (global::Godot.Node)this;");
+        text.AppendLine($"{inner}global::Godot.Node? scene = null;");
+        text.AppendLine($"{inner}node.TreeEntered += () =>");
+        text.AppendLine($"{inner}{{");
+        text.AppendLine($"{inner}    scene = node.Owner ?? node.GetParent();");
+        text.AppendLine($"{inner}    if (scene is null)");
+        text.AppendLine($"{inner}        return;");
+        foreach (var service in injected.Provides)
+            text.AppendLine($"{inner}    global::{services}.Offer<{service}>(scene, this);");
+        text.AppendLine($"{inner}}};");
+        text.AppendLine($"{inner}node.TreeExiting += () =>");
+        text.AppendLine($"{inner}{{");
+        text.AppendLine($"{inner}    if (scene is null)");
+        text.AppendLine($"{inner}        return;");
+        foreach (var service in injected.Provides)
+            text.AppendLine($"{inner}    global::{services}.Withdraw<{service}>(scene, this);");
+        text.AppendLine($"{inner}    scene = null;");
+        text.AppendLine($"{inner}}};");
         text.AppendLine($"{body}}}");
         return Close(text, indent);
     }
+
+    // The composition building this node up, by its runtime type. !: only a node that builds up is written with no
+    // composition, and Write skips it.
+    private static string BuildUp(CompositionTarget? composition) =>
+        $"{composition!.Global}.Shared.BuildUp((global::{GodotEngine.Instance.HostType})this);";
 
     // The file's header, namespace and nesting down to the type's declaration, opened; the indent inside the type.
     private static StringBuilder Open(
         string? ns,
         EquatableArray<string> containers,
         string declaration,
+        string decisions,
         out string indent
     )
     {
         var text = new StringBuilder();
-        text.AppendLine("// <auto-generated/> by Loum.Godot.Generators (decision 477)");
+        text.AppendLine($"// <auto-generated/> by Loum.Godot.Generators ({decisions})");
         text.AppendLine("#nullable enable");
         if (ns is not null)
             text.AppendLine($"namespace {ns};");
@@ -189,7 +267,7 @@ public sealed class InjectionGenerator : IIncrementalGenerator
     {
         public string Source()
         {
-            var text = Open(Namespace, Containers, Declaration, out var indent);
+            var text = Open(Namespace, Containers, Declaration, "decision 477", out var indent);
             text.AppendLine(
                 $"{indent}    /// <summary>The composition the injected nodes' constructors reach: one for the process.</summary>"
             );

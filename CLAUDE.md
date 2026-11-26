@@ -141,7 +141,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `run.csv` beside it (the `.tracy` file opens in the viewer); `-- --capture run.tracy --port 8197` with the run given
   `TRACY_PORT=8197` records that run alone, where another Profile process (tests, CI's runner) holds 8086.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. The Mosaic library (decision 478,
-  `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0.1`),
+  `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0.2`),
   which `setup.sh` fetches: third-party to Loum as Flecs is, built by its own CMake into a static library (C++23, the
   pinned clang 21.1.6, its own warnings), outside our clang-tidy, format and coverage floor, its own gate holding it
   (`ci/run-all.sh` in its repo; never change it here: a fix is a commit there, then a new pin). It is the Mosaic,

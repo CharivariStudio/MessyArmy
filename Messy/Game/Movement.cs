@@ -227,6 +227,9 @@ public enum TerrainRefusal
 
     /// <summary>The terrain is none of the data's.</summary>
     NoSuchTerrain = 2,
+
+    /// <summary>The map was read from a file (<c>run --map</c>, decision 490): it takes no edit.</summary>
+    ReadOnlyMap = 3,
 }
 
 /// <summary>Every mobile unit: where it is and where it walks.</summary>
@@ -261,6 +264,30 @@ public static class MessySystems
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">As <see cref="Add(Sim, GameData)"/>, or units with a body under JPSW, which keeps no radius (decision 474).</exception>
     public static MessyMap Add(Sim sim, GameData data, Search search) => Add(sim, data, Walking.SearchDelay, search);
+
+    /// <summary>
+    /// As <see cref="Add(Sim, GameData, Search)"/>, on <paramref name="map"/>, a map read from a file in place of the
+    /// seed's generator (<see cref="MessyMapFile"/>, decisions 487 to 490), the start's units placed on it as on the
+    /// generator's and its turns cut as the data says; no save holds it, a run on it taking none (decision 490).
+    /// </summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="map"/> isn't one <see cref="MessyMapFile"/> read.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
+    /// <exception cref="InvalidOperationException">The map has fewer tiles every unit can stand on than mobile units, or units with a body under JPSW (decision 474).</exception>
+    public static MessyMap Add(Sim sim, GameData data, Search search, MessyMap map)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(map);
+        if (!map.ReadOnly)
+        {
+            throw new ArgumentException(
+                "Only a map MessyMapFile read is added this way (decision 490): a new game's comes from its seed.",
+                nameof(map)
+            );
+        }
+        return Add(sim, _ => map, Walking.SearchDelay, search, data.Settings<MapSettings>().Cuts);
+    }
 
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, a waypoint coming <paramref name="delay"/> ticks after it's asked in
@@ -612,6 +639,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     public void Handle(in Tick tick, in Command<SetTerrain> command)
     {
         var edit = command.Value;
+        if (_map.ReadOnly)
+        {
+            _rejections.Reject(command.Stamp, (int)TerrainRefusal.ReadOnlyMap); // decision 490
+            return;
+        }
         if (!_map.Holds(edit.X, edit.Y, edit.Width, edit.Height))
         {
             _rejections.Reject(command.Stamp, (int)TerrainRefusal.OffMap);

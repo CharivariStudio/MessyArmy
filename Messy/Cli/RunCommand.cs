@@ -41,6 +41,8 @@ internal readonly partial struct WalkersQuery;
 /// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
 /// With <c>--watch</c> (decision 422), dev builds only, the sim reloaded from the data folder whenever a file in it changes.
 /// With <c>--search</c> (decision 433), which search answers the walk's routes: the Mosaic unless said, or JPSW.
+/// With <c>--map</c> (decisions 487 to 490), dev builds only, a map read from a file in the Mosaic library's test format
+/// in place of the seed's generator, read-only.
 /// With <c>--edit</c> (decision 432), a rectangle of the map's tiles turned to a terrain by a <see cref="SetTerrain"/>
 /// sent before tick <c>--at</c>, with each walker whose way it cuts said as it asks on, and each that stops for want
 /// of a route; in a dev build <c>--dev</c> or <c>--watch</c> also has each edit checked against a fresh build of the
@@ -56,7 +58,7 @@ internal static class RunCommand
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
     private const string DevOptions =
 #if LOUM_NAMES
-        " [--dev] [--watch]";
+        " [--dev] [--watch] [--map <file>]";
 #else
         "";
 #endif
@@ -113,6 +115,11 @@ internal static class RunCommand
         if (options.Load is not null && (options.Seed is not null || options.Factions is not null))
         {
             output.WriteLine("With --load, the seed and the factions are the save's: leave out --seed and --factions.");
+            return 1;
+        }
+        if (MapRefusal(options) is { } refusal)
+        {
+            output.WriteLine(refusal);
             return 1;
         }
         if (DataCommands.Load(options.Folder, LoumGame.Definition, assets, output) is not { } data)
@@ -179,6 +186,8 @@ internal static class RunCommand
         }
         else
         {
+            if (options.Map is { } mapFile)
+                output.WriteLine(MapLine(mapFile, madeMap));
             // The data's order, the spawn order too, whatever order the command line gave.
             var picked = data.Ids<FactionEntry>()
                 .AsValueEnumerable()
@@ -665,6 +674,24 @@ internal static class RunCommand
         }
         if (Picks(data, options.Factions, output) is not { } picks)
             return null;
+        MessyMap? fromFile = null;
+        if (options.Map is { } file)
+        {
+            try
+            {
+                fromFile = MessyMapFile.Read(data, file);
+            }
+            catch (MapFileException error) // decision 489: said at its line
+            {
+                output.WriteLine($"{file}: refused at {error.Message}");
+                return null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine($"Couldn't read {file}: {error.Message}");
+                return null;
+            }
+        }
         var units = picks
             .AsValueEnumerable()
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
@@ -680,7 +707,10 @@ internal static class RunCommand
         );
         try
         {
-            var map = MessySystems.Add(sim, data, options.Search ?? Search.Mosaic);
+            var search = options.Search ?? Search.Mosaic;
+            var map = fromFile is null
+                ? MessySystems.Add(sim, data, search)
+                : MessySystems.Add(sim, data, search, fromFile);
             return (sim, map, picks, units, given, null);
         }
         catch (InvalidOperationException error) // a map too small for the start, said
@@ -689,6 +719,30 @@ internal static class RunCommand
             output.WriteLine(error.Message);
             return null;
         }
+    }
+
+    // Decision 490: a map read from a file is read-only, so a run on it takes no edit and no save, and reloads nothing; the
+    // reason said, or null when the run doesn't read one or asks none of those.
+    private static string? MapRefusal(Options options)
+    {
+        if (options.Map is null)
+            return null;
+        if (options.Edit is not null)
+            return "With --map, the map is read from its file and takes no edit (decision 490): leave out --edit.";
+        if (options.SaveAt is not null)
+            return "With --map, no save is taken: it would name terrains and shapes a load can't find (decision 490). Leave out --save-at.";
+        if (options.Load is not null)
+            return "With --map, the map is the file's, where a save holds its own (decision 490): leave out --load.";
+        if (options.Watch)
+            return "With --map, the map is read once from its file, never reloaded from the data (decision 490): leave out --watch.";
+        return null;
+    }
+
+    // What a run says of the map it read from a file (decision 487): its size, its terrains by key, its objects.
+    private static string MapLine(string file, MessyMap map)
+    {
+        var placed = map.MapObjects().Length;
+        return $"Map read from {file}: {map.Size} by {map.Size} tiles, terrains {map.Terrains.Keys.AsValueEnumerable().JoinToString(", ")}; {placed} map object(s); read-only";
     }
 
     // How closely --load holds the save to the data: a player's load across an edit (decision 396's Tolerant, Strict on
@@ -811,7 +865,8 @@ internal static class RunCommand
         Order? Move = null,
         bool Dev = false,
         bool Watch = false,
-        TerrainEdit? Edit = null
+        TerrainEdit? Edit = null,
+        string? Map = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -865,6 +920,14 @@ internal static class RunCommand
                 {
                     options = options with { Watch = true };
                     i--;
+                    continue;
+                }
+                // Decisions 487 to 490: a map read from a file, in place of the seed's generator.
+                if (args[i] == "--map")
+                {
+                    if (i + 1 >= args.Count || IsOption(args[i + 1]) || args[i + 1].Length == 0)
+                        return null;
+                    options = options with { Map = args[i + 1] };
                     continue;
                 }
 #endif

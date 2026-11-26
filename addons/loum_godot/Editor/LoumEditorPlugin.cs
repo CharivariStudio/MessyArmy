@@ -1,4 +1,5 @@
 #if TOOLS
+using System.Runtime.Loader;
 using Godot;
 using Loum.Presentation;
 
@@ -25,21 +26,29 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     // The editor setting (each user's own) that has Write sounds run when a bank is reimported.
     private const string SoundsOnReimport = "loum/sounds/write_on_bank_reimport";
 
+    // The editor settings the dock shows as boxes: each one's key and label.
+    private static readonly (string Key, string Label)[] Settings =
+    [
+        (SoundsOnReimport, "Write sounds when a bank is reimported"),
+    ];
+
     // How long a save's write runs before its progress window shows, in milliseconds: a quick one never flashes it.
     private const ulong ProgressAfter = 300;
 
     // The saves' footprints, written in turn off the editor's thread, the bake's lock held meanwhile (decision 448).
     private readonly DataWrites _writes = new(ProjectSettings.GlobalizePath($"res://{WriteLock.LockFile}"));
 
-    // The kit's tools, the menu's items by their index.
-    private KitTool[] _tools = [];
+    // The kit's tools, the menu's items by their index. Made with the plugin, not in _EnterTree: an assembly reload
+    // makes a new plugin, its fields fresh, and connects the menu's handler to it without entering the tree again.
+    private readonly KitTool[] _tools;
 
     // Write sounds among them, run when a bank is reimported.
-    private KitTool? _sounds;
+    private readonly KitTool _sounds;
 
+    // Godot objects, kept across an assembly reload (Godot saves and restores such fields): the new plugin finds them.
     private PopupMenu? _menu;
 
-    private ToolsDock? _dock;
+    private EditorDock? _dock;
 
     // The progress window, while it shows.
     private Window? _progress;
@@ -47,8 +56,12 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     // When the writes last began, from none running, by Time.GetTicksMsec.
     private ulong _busySince;
 
-    /// <inheritdoc/>
-    public override void _EnterTree()
+    // The plugin's assembly's load context, and what it does as it unloads: kept to undo it in _ExitTree.
+    private readonly AssemblyLoadContext _context;
+    private readonly Action<AssemblyLoadContext> _drainOnUnload;
+
+    /// <summary>Its tools, ready before it enters the tree, and after an assembly reload makes it anew.</summary>
+    public LoumEditorPlugin()
     {
         _sounds = new(
             SoundsTool.Name,
@@ -69,6 +82,16 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
             _sounds,
         ];
 
+        // A reload doesn't call _ExitTree: the outgoing assembly waits for its writes as it unloads, so none is left
+        // running, its lock held, in code that's gone. !: an assembly always has its load context.
+        _context = AssemblyLoadContext.GetLoadContext(typeof(LoumEditorPlugin).Assembly)!;
+        _drainOnUnload = _ => Said(_writes.Drain());
+        _context.Unloading += _drainOnUnload;
+    }
+
+    /// <inheritdoc/>
+    public override void _EnterTree()
+    {
         var settings = EditorInterface.Singleton.GetEditorSettings();
         if (!settings.HasSetting(SoundsOnReimport))
             settings.SetSetting(SoundsOnReimport, true);
@@ -80,15 +103,18 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
             _menu.AddItem(_tools[i].Name, i);
             _menu.SetItemTooltip(i, _tools[i].Description);
         }
-        _menu.IdPressed += id => Run(_tools[(int)id], show: true);
+        // Every handler a method of the plugin by name: a reload rebinds it to the new plugin (a closure it can't).
+        _ = _menu.Connect(PopupMenu.SignalName.IdPressed, new Callable(this, MethodName.RunMenuItem));
         AddToolSubmenuItem(Menu, _menu);
 
-        _dock = new ToolsDock(
+        _dock = ToolsDock.Make(
             _tools,
-            tool => Run(tool, show: true),
-            [(SoundsOnReimport, "Write sounds when a bank is reimported")]
+            Settings,
+            new Callable(this, MethodName.ToolPressed),
+            new Callable(this, MethodName.BoxToggled)
         );
-        AddDock(_dock.Dock);
+        AddDock(_dock);
+        _ = settings.Connect(EditorSettings.SignalName.SettingsChanged, new Callable(this, MethodName.FollowSettings));
 
         SceneSaved += WriteSavedFootprint;
         EditorInterface.Singleton.GetResourceFilesystem().ResourcesReimported += WriteSoundsOnBanks;
@@ -99,17 +125,22 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     {
         SceneSaved -= WriteSavedFootprint;
         EditorInterface.Singleton.GetResourceFilesystem().ResourcesReimported -= WriteSoundsOnBanks;
-        // An assembly reload or the editor's quitting: no write is left running in an assembly that goes.
+        // The plugin disabled or the editor quitting (a reload doesn't come here: the constructor's Unloading does it).
         Said(_writes.Drain());
+        _context.Unloading -= _drainOnUnload; // drained: a disabled plugin left for the next unload would leak
+        var settings = EditorInterface.Singleton.GetEditorSettings();
+        var follow = new Callable(this, MethodName.FollowSettings);
+        if (settings.IsConnected(EditorSettings.SignalName.SettingsChanged, follow))
+            settings.Disconnect(EditorSettings.SignalName.SettingsChanged, follow);
         CloseProgress();
         RemoveToolMenuItem(Menu);
         if (_menu is not null && IsInstanceValid(_menu)) // the editor may have freed it with its item
             _menu.QueueFree();
         _menu = null;
-        if (_dock is null)
+        if (_dock is null || !IsInstanceValid(_dock))
             return;
-        RemoveDock(_dock.Dock);
-        _dock.Free(); // now, not at the frame's end: nothing of the assembly outlives its unloading
+        RemoveDock(_dock);
+        _dock.Free(); // now, not at the frame's end
         _dock = null;
     }
 
@@ -153,9 +184,55 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
                 GD.PushWarning($"{tool.Name}: {line}");
         }
 
-        _dock?.Said(tool, done, lines);
+        if (_dock is null || !IsInstanceValid(_dock))
+            return;
+        ToolsDock.Said(_dock, tool.Name, done, lines);
         if (show)
-            _dock?.Dock.MakeVisible();
+            _dock.MakeVisible();
+    }
+
+    // A dock's button pressed: the tool at its index.
+    private void ToolPressed(BaseButton button)
+    {
+        button.SetPressedNoSignal(false); // a toggle button, for its group's signal: never left pressed
+        RunNamed(ToolsDock.ToolOf(button), "the dock's button");
+    }
+
+    // A dock's box ticked or unticked: the settings follow the boxes, every one stored, so which it was doesn't matter.
+    private void BoxToggled(bool on)
+    {
+        _ = on;
+        if (_dock is not null && IsInstanceValid(_dock))
+            ToolsDock.Store(_dock);
+    }
+
+    // A setting changed in Editor Settings too: the dock's boxes follow it, as the plugin does.
+    private void FollowSettings()
+    {
+        if (_dock is not null && IsInstanceValid(_dock))
+            ToolsDock.Follow(_dock);
+    }
+
+    // A menu item pressed: its tool, by the item's text.
+    private void RunMenuItem(long id) =>
+        RunNamed(
+            _menu is not null && IsInstanceValid(_menu) ? _menu.GetItemText(_menu.GetItemIndex((int)id)) : null,
+            "the menu's item"
+        );
+
+    // The tool of that name, as the menu or the dock asks: by name, not place, so a reload that changed the tools
+    // (the menu and the dock built by the code before it) runs the one asked or none.
+    private void RunNamed(string? name, string from)
+    {
+        var index = Array.FindIndex(_tools, tool => tool.Name == name);
+        if (index >= 0)
+        {
+            Run(_tools[index], show: true);
+            return;
+        }
+        GD.PushError(
+            $"[Loum] {from} '{name}' is no tool now: the tools changed since it was made, re-enable the plugin"
+        );
     }
 
     // A bank rebuilt and reimported: the keys follow it, with no one to remember the tool.
@@ -167,8 +244,7 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         {
             if (path.EndsWith(".bank", StringComparison.OrdinalIgnoreCase))
             {
-                if (_sounds is not null)
-                    Run(_sounds, show: false);
+                Run(_sounds, show: false);
                 return;
             }
         }

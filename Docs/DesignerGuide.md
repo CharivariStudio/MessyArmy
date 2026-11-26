@@ -75,6 +75,9 @@ few short straight pieces, each about a tick or two of walking: one for a turn u
 corner, along each of them, and never more than `turn_cut_most` tiles back. A cut is kept only where
 every piece is clear of what the unit can't cross and walking it costs no more than the sharp turn,
 so a unit never cuts across a pond or a dearer tile it was routed round: there the turn stays sharp.
+Each cut is no dearer than its sharp turn, but a whole walk can still come out a little later: after
+a cut the unit looks for its way afresh and may take another turn than the sharp walk would. Measured,
+it is never more than about 3 % of a walk, and over a whole map cuts win or break even (decision 494).
 Both are optional, 25 and 0.4 unless written; `turn_cut` is 0 to 50, so two turns' cuts along one leg
 never cross, and either at 0 turns every corner sharp. They change how every walk goes: a save made
 under other settings loads as one across a data edit, its walkers letting their cuts go and taking

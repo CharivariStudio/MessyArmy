@@ -8084,6 +8084,15 @@ back into C# everywhere.
   Windows flags but its GUI libraries', not yet run there. `--port 8197` listens on a port of its own, the run given
   `TRACY_PORT=8197`: a capture on Tracy's 8086 recorded a Profile test run of the machine's CI runner instead of the
   run asked for, with nothing to tell it but its zones.
+- **A turn cut is "no dearer" per cut, not per walk** (decided 2026-11-26, decision 494; #176's Q1, amends decisions 468
+  and 469). A cut is priced against the sharp turn of the answer it was cut from, and at its last point the walker asks
+  afresh and pulls again, a pull that can take another turn than the sharp walk would: so a walk with cuts can arrive
+  later than without, while no single cut costs more. Measured on #135's `--orders` (cuts on against `turn_cut: 0`, the
+  same pairs, under the Mosaic): on Messy's seeds 1 to 6, 8 to 13 of 60 walks arrive later, the cuts winning slightly
+  overall; on the lab's six maps, 7 to 33 % later, about even overall; never later by more than 3.3 % of a walk.
+  Accepted, and said so where the cuts are documented. Set aside: after a cut, the old answer's next turn kept as the
+  waypoint (a cut never later, but asking afresh from the cut's end is where part of its gain comes from); a cut priced
+  against the sharp walk's next two turns (a second pull a cut).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -354,8 +354,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:
   `./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
   screen, the console and the menu loaded and the screen hidden, a second `Load` refused, a scene that can't load
-  changing nothing (its own errors in the output), a switch naming a scene twice thrown, then presses Play: the screen
-  shown, the game in place of the menu, the screen hidden; exits 0, or 1 saying what failed. After new art,
+  changing nothing (its own errors in the output), a switch naming a scene twice thrown, then types the console's
+  `play` (the menu's, gone with it): the screen shown, a second `play` refused, the game in place of the menu, the
+  screen hidden; exits 0, or 1 saying what failed. After new art,
   `./godot --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the

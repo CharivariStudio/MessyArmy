@@ -41,6 +41,44 @@ A service that needs nodes (players, scene containers) is never a node itself: i
 its own added to the tree's root on the next frame (`CallDeferred`: the service is made while Godot may be making a
 scene), as the kit's `SceneService` and Messy's `GodotPlayerService` do.
 
+### A scene's services
+
+Some services belong to a scene, and only some scenes have one: a time manager for the game's scene, none for the
+menu's (decision 486). The composition can't hold those: `[Inject]` fills a node in its constructor, before it's in a
+tree. A node in the scene provides it instead, and the nodes below find it:
+
+```csharp
+public interface ITimeManager { float Scale { get; } }
+
+[ProvideToScene(typeof(ITimeManager))]                       // offered to its scene while it's in the tree
+public sealed partial class TimeManagerNode : Node, ITimeManager
+{
+    public float Scale { get; set; } = 1;
+}
+
+public sealed partial class UnitView : Node2D
+{
+    [InjectFromScene] internal partial ITimeManager? Time { get; } // its scene's, read from _Ready on
+
+    public override void _Process(double delta) => Rotation += (float)(delta * (Time?.Scale ?? 1));
+}
+```
+
+Put the provider in the scenes that have the service, anywhere in their tree. Loum.Godot.Generators writes, in its
+constructor, hooks on its own `TreeEntered` and `TreeExiting`: it's offered to its scene's root (the `.tscn`'s root it
+was saved in, its `Owner`; else its parent) and withdrawn when it leaves, so its `_EnterTree` stays free; it implements
+each service it names (LOUM1410 otherwise), several attributes for several, and may `[Inject]` too. An
+`[InjectFromScene]` property is `partial` and get-only (LOUM1411 otherwise): its getter walks up from the node to the
+nearest provider, once the node is in the tree, and keeps it. Read it from `_Ready` on: every node of a scene has
+entered the tree, its providers offered, before any `_Ready`; before the tree, or in a scene without one, a nullable
+property is `null`, and a non-nullable one throws saying which provider its scene lacks; a provider that leaves is
+looked for again. A found one is kept, a miss isn't: in a scene that may have none, read it once in `_Ready` into a
+field rather than at every frame, each read walking up the tree. Its type is an interface or a plain class, never a
+Godot class (LOUM1411): Godot would show that as the script's variable and read it itself. A node spawned in play
+under a scene finds that scene's. Without the attribute, `this.TryGetInScene(out ITimeManager? time)` (`SceneServices`)
+does the same walk. One provider of a type per scene: a second replaces the first, with a warning. The build checks
+the provider, not whether a scene has one: that's the price of a scene opting in.
+
 ## Loading scenes in the background
 
 The scenes are a set, each loaded and unloaded by its key (decision 483), through `ISceneService`, bound by the kit:

@@ -62,7 +62,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
   it to `.verified` (that's the approval). Never accept one unread.
 - The presenter's DI (decision 477): a node receives a client service by `[Inject]` (`addons/loum_godot/README.md`,
-  "Giving a node a service"), bound in `Messy/Presenter/Composition.cs`; Loum.Godot.Generators
+  "Giving a node a service"), bound in `Messy/Presenter/Composition.cs`; a service only some scenes have, from a node of
+  its scene, `[ProvideToScene(typeof(T))]` on the provider and `[InjectFromScene]` on a partial property (decision 486,
+  "A scene's services"); Loum.Godot.Generators
   (`Loum/Tools/Loum.Godot.Generators`, its snapshot tests beside the other generators') writes the node's
   constructor. Pure.DI is our fork until upstream ships `Builders<T, TAttribute>`: `Packages/Pure.DI.2.5.8-messy.1.nupkg`,
   mapped by `nuget.config` (only `Pure.DI` comes from `Packages/`). To rebuild it, in a clone of

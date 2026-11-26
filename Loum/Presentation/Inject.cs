@@ -31,3 +31,27 @@ public sealed class LoumCompositionAttribute(Type composition) : Attribute
     /// <summary>The composition.</summary>
     public Type Composition { get; } = composition;
 }
+
+/// <summary>
+/// What a node provides to its scene (decision 486): itself, as <paramref name="service"/>, to the nodes below its
+/// scene's root that mark a property <see cref="InjectFromSceneAttribute"/>, while it's in the tree. The node
+/// implements the service, checked at build; Loum.Godot.Generators writes the hooks in its constructor. Several for
+/// several services; a subclass keeps its base's.
+/// </summary>
+/// <param name="service">The interface or class it's provided as.</param>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
+public sealed class ProvideToSceneAttribute(Type service) : Attribute
+{
+    /// <summary>The interface or class it's provided as.</summary>
+    public Type Service { get; } = service;
+}
+
+/// <summary>
+/// A node's partial get-only property filled from its scene (decision 486): the nearest node above it providing the
+/// property's type (<see cref="ProvideToSceneAttribute"/>), looked up once the node is in the tree, from <c>_Ready</c>
+/// on, and kept once found. A nullable one gives null in a scene without one; a non-nullable one throws there. Not
+/// <see cref="InjectAttribute"/>: nothing is filled in the constructor, and the build can't see whether a scene has
+/// one.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class InjectFromSceneAttribute : Attribute;

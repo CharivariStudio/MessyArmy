@@ -13,3 +13,5 @@ LOUM1406 | Loum.Injection | Error | The composition is a partial class of the as
 LOUM1407 | Loum.Injection | Error | An injected node isn't file-local
 LOUM1408 | Loum.Injection | Error | An injected node has no primary constructor
 LOUM1409 | Loum.Injection | Error | An injected member is one Pure.DI fills
+LOUM1410 | Loum.Injection | Error | A node provides to its scene what it is
+LOUM1411 | Loum.Injection | Error | A member injected from its scene is a partial get-only property of a partial node

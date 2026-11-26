@@ -52,6 +52,9 @@ public sealed partial class ScenesSmoke : Node
 
     private async Task<bool> Check()
     {
+        if (!Provided())
+            return false;
+
         var bootstrap = GD.Load<PackedScene>("res://Messy/Presenter/Bootstrap.tscn").Instantiate();
         AddChild(bootstrap);
 
@@ -182,4 +185,70 @@ public sealed partial class ScenesSmoke : Node
         }
         return true;
     }
+
+    // A scene's services (decision 486): a provider and a user made by code, the user found nothing before the tree,
+    // its scene's provider in it, a node of another scene none, and once the provider left, neither the user nor one
+    // added after it.
+    private bool Provided()
+    {
+        var scene = new Node { Name = "ProvidingScene" };
+        var provider = new SmokeProvider();
+        var deep = new Node();
+        var user = new SmokeUser();
+        scene.AddChild(provider);
+        scene.AddChild(deep);
+        deep.AddChild(user);
+        var before = user.Service;
+        AddChild(scene);
+        var found = user.Service;
+        var outside = new SmokeUser();
+        AddChild(outside);
+        var elsewhere = outside.Service;
+        scene.RemoveChild(provider);
+        provider.QueueFree();
+        var late = new SmokeUser();
+        deep.AddChild(late);
+        var held =
+            before is null
+            && ReferenceEquals(found, provider)
+            && elsewhere is null
+            && late.Service is null
+            && user.Service is null;
+        scene.QueueFree();
+        outside.QueueFree();
+        if (!held)
+        {
+            GD.PrintErr(
+                $"smoke: a scene's service: before the tree {before is not null}, found {found is not null}, "
+                    + $"elsewhere {elsewhere is not null}, after its provider left {late.Service is not null} "
+                    + $"(the one that had found it {user.Service is not null})"
+            );
+            return false;
+        }
+        GD.Print("smoke: a scene's service found from below, not from another scene, gone with its provider");
+        return true;
+    }
+}
+
+/// <summary>What the scenes' smoke run's provider provides (decision 486).</summary>
+internal interface ISmokeService
+{
+    /// <summary>Something to read.</summary>
+    int Answer { get; }
+}
+
+/// <summary>The scenes' smoke run's provider: made by code, so it offers itself to its parent.</summary>
+[ProvideToScene(typeof(ISmokeService))]
+internal sealed partial class SmokeProvider : Node, ISmokeService
+{
+    /// <inheritdoc/>
+    public int Answer => 42;
+}
+
+/// <summary>The scenes' smoke run's user of a scene's service.</summary>
+internal sealed partial class SmokeUser : Node
+{
+    /// <summary>Its scene's service, if any.</summary>
+    [InjectFromScene]
+    internal partial ISmokeService? Service { get; }
 }

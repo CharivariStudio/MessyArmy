@@ -1,0 +1,121 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (22,46)-(22,50),
+      Message: FileLocal.Time is in a file-local class, whose getter can't be written in another file: declare it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (27,38)-(27,42),
+      Message: Indexed.this[] is an indexer, which nothing would index: make it a property,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (17,46)-(17,50),
+      Message: NotANode.Time isn't a node's: only a node has a scene to find it in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (12,38)-(12,42),
+      Message: NotPartialClass.Time is in a class that isn't partial: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (33,51)-(33,57),
+      Message: Parented.Parent is of a Godot class, which Godot would show as the script's variable and read itself, before the scene has one: make it an interface the provider implements,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (4,38)-(4,48),
+      Message: Unit.NotPartial isn't a partial property with no body: declare it 'partial T Name { get; }', and the generator writes its getter,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (7,43)-(7,49),
+      Message: Unit.Number isn't an interface or a class: a scene provides a node as one of its interfaces or classes,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (6,53)-(6,59),
+      Message: Unit.Static isn't an instance property: its scene is the node's, so make it one,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (5,46)-(5,56),
+      Message: Unit.WithSetter has a setter, or no getter: its scene fills it, so declare it '{ get; }' alone,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1411,
+        Title: A member injected from its scene is a partial get-only property of a partial node,
+        MessageFormat: {0},
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

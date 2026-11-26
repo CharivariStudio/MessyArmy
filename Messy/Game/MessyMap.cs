@@ -175,11 +175,8 @@ public sealed partial class MessyMap
     /// </summary>
     internal ReadOnlySpan<MapPoint> Corners(int kind, int radius, MapPoint walker, MapPoint turn, MapPoint after)
     {
-        var dearest = 0;
-        foreach (var point in (ReadOnlySpan<MapPoint>)[walker, turn, after])
-            dearest = Math.Max(dearest, Cost(kind, new Position(point.X, point.Y)));
         var bySubTile = BySubTile;
-        var cells = new WalkCells(this, kind, dearest, bySubTile);
+        var cells = new WalkCells(this, kind, Dearest(kind, walker, turn, after), bySubTile);
         var count = GridCorners.Add(ref cells, walker, turn, after, _corners, 0, _cornerRows);
         if (count >= 0)
             count = GridCorners.AddBeside(ref cells, walker, turn, after, radius, _corners, count);
@@ -222,6 +219,36 @@ public sealed partial class MessyMap
             }
         }
         return _corners.AsSpan(0, count);
+    }
+
+    /// <summary>
+    /// True when each of <paramref name="points"/>, points of the map, stands where a walker of the kind at
+    /// <paramref name="kind"/> crosses at no more than the dearest cell of <paramref name="walker"/>,
+    /// <paramref name="turn"/> and <paramref name="after"/>: on no cell <see cref="Corners"/> takes as an obstacle of that
+    /// turn (decision 471), nor one the kind's radius closes (decision 474), so a wrap's bends and arcs stand off what
+    /// they bend round (#263). A point is judged by its cell as <c>Cost</c> judges it, a sub-tile's under the Mosaic
+    /// where a footprint cuts its tile.
+    /// </summary>
+    internal bool OffObstacles(int kind, MapPoint walker, MapPoint turn, MapPoint after, ReadOnlySpan<MapPoint> points)
+    {
+        var dearest = Dearest(kind, walker, turn, after);
+        foreach (var point in points)
+        {
+            var cost = Cost(kind, new Position(point.X, point.Y));
+            if (cost == 0 || cost > dearest)
+                return false;
+        }
+        return true;
+    }
+
+    // Decision 471: the dearest of the cells under a walker, its turn and the turn after, which a wrap of that turn
+    // bends round cells dearer than.
+    private int Dearest(int kind, MapPoint walker, MapPoint turn, MapPoint after)
+    {
+        var dearest = 0;
+        foreach (var point in (ReadOnlySpan<MapPoint>)[walker, turn, after])
+            dearest = Math.Max(dearest, Cost(kind, new Position(point.X, point.Y)));
+        return dearest;
     }
 
     // True when `point` lies within `radius` of one of the sides of the triangle of `a`, `b` and `c`: never at 0.

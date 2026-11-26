@@ -810,8 +810,8 @@ public sealed class FootprintTests
     [InlineData(Search.Jpsw, false, false, 16_039_886_670_712_569_711UL)]
     [InlineData(Search.Mosaic, true, false, 8_561_046_267_361_833_085UL)]
     [InlineData(Search.Jpsw, true, false, 8_078_654_490_942_198_221UL)]
-    [InlineData(Search.Mosaic, true, true, 14_772_764_865_787_010_083UL)]
-    [InlineData(Search.Jpsw, true, true, 9_419_843_075_399_479_609UL)]
+    [InlineData(Search.Mosaic, true, true, 1_366_052_123_424_374_909UL)]
+    [InlineData(Search.Jpsw, true, true, 11_778_038_599_727_557_054UL)]
     public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, bool wrap, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
@@ -819,8 +819,8 @@ public sealed class FootprintTests
         // sim's own checksum holds the data's sections too, which m4 adds one to.) Under the Mosaic, written again
         // when short routes came to be searched in the box round their goal (decision 447), which changed them. With
         // its turns sharp, the walk before decision 468's cuts, still exactly; and with them, as they were written
-        // when they came. Each unwrapped, the walk before decision 470's wraps; and wrapped, as they were written when
-        // they came.
+        // when they came. Each unwrapped, the walk before decision 470's wraps; and wrapped, as written again when a
+        // wrap whose bends would stand a milli-tile into a dirt stripe came to be cut instead (#263).
         using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None, wraps: wrap);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();

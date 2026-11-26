@@ -1936,8 +1936,9 @@ public sealed class MovementTests
     // route is the box's, pulled as it goes. Since m5b the trees and boulders close only the sub-tiles they block
     // (decision 460), so it threads between them where JPSW goes round their tiles: 25 ticks sooner, and 9 sooner
     // than the 376 it took before its turns were cut (decision 468), 367; its turns wrapped round the corners they bend
-    // at, a few corners a search (decisions 470 and 471), 5 sooner again.
-    private const int MosaicTicks = 362;
+    // at, a few corners a search (decisions 470 and 471), 5 sooner again, 362; and its wraps whose bends stood a
+    // milli-tile into dirt cut instead (#263), 14 sooner again.
+    private const int MosaicTicks = 348;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
@@ -1947,17 +1948,17 @@ public sealed class MovementTests
         (26, 28),
         (24, 26),
         (24, 25),
-        (24, 24),
+        (23, 24),
         (21, 24),
-        (20, 24),
-        (20, 22),
-        (17, 20),
-        (15, 17),
+        (20, 23),
+        (15, 18),
+        (15, 16),
+        (14, 14),
         (12, 13),
         (12, 10),
-        (9, 10),
-        (7, 10),
-        (5, 9),
+        (10, 10),
+        (9, 9),
+        (7, 7),
         (4, 5),
     ];
 

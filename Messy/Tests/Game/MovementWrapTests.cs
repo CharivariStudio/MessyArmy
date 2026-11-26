@@ -263,6 +263,38 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
         }
     }
 
+    // #263's smallest map (s2048_dense's road, cut down): 80 tiles a side, every tile heath, costing 6, but a road
+    // costing 1 two tiles wide down the diagonal, x = 77 - y and one more, shifted a column east north of rows 63 and
+    // 64, which hold both, so the storage tiles' edge, row 64, runs through the shift.
+    private static MessyMap Road()
+    {
+        var terrains = new MessyTerrains([("road", [("walk", 1)]), ("heath", [("walk", 6)])], ["walk"]);
+        static bool On(int x, int y) =>
+            (y >= 63 && (x == 77 - y || x == 78 - y)) || (y <= 64 && (x == 78 - y || x == 79 - y));
+        return MovementTests.Map(80, static (x, y) => On(x, y) ? "road" : "heath", terrains);
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_corner_of_dearer_ground_beyond_the_walkers_leg_is_not_wrapped_into_and_the_walk_arrives(Search search)
+    {
+        // From the road's tile (10, 67) to its end at (78, 0), more than the box's 64 tiles away: the first leg pulled
+        // runs corner to corner along the road's diagonal to the shift, the heath's corners on its far side, and the
+        // walk turns on there. Wrapped, those corners were bent round from the wrong side, the last bend a milli-tile
+        // into the heath's tile (12, 64): under the Mosaic the way on from there led back through that piece's portal at
+        // (10, 66), two tiles behind, and from there into the same wrap, for ever (#263). The walk is cut there instead,
+        // every point it holds on the road, and it arrives.
+        var map = Road();
+        var walk = map.Terrains.Kind(MessyTerrains.Walk);
+        using var sim = Standing(map, MessyMap.Centre(10, 67), search);
+
+        var walked = MovementCutTests.Walk(sim, map, MessyMap.Centre(78, 0));
+
+        Assert.Equal(MessyMap.Centre(78, 0), walked.At);
+        Assert.All(walked.Points, point => Assert.Equal(1, map.Cost(walk, point)));
+    }
+
     [Fact]
     public void Shapes_beside_a_turns_triangle_but_not_in_it_take_no_room_from_its_corners()
     {

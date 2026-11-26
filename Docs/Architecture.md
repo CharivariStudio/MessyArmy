@@ -8002,7 +8002,9 @@ back into C# everywhere.
   show it, a data terrain's key the first in the data's order with exactly those costs. `run --map <file>`, dev builds
   only, says `Map read from <file>: 64 by 64 tiles, terrains grass, dirt, rock; 233 map object(s); read-only` and walks
   on it; a file it refuses is said `<file>: refused at line 12: ...`. A map `mosaic-maps` writes, read back and written
-  again, is the same file but for its title. Godot's `-- --map` comes with `--orders`, part A's second PR.
+  again, is the same file but for its title. Godot's `-- --map <file>`, dev builds only, reads it through
+  `MessyGame.New(data, seed, search, map, factions)`, before the sim is made; a file refused stops the game saying its
+  line (`The sim couldn't start: ... line 1: ...`), as any failed start does; checked headless on the lab's s512_dense.
 - **A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
   m is the data's kind of movement at place m; a file with fewer movements than the data is refused at its `movements`
   line. The file's `bodies` and tables hash are read and not used: the data's units keep their own bodies, so the route
@@ -8039,6 +8041,18 @@ back into C# everywhere.
   whether the box answered); `--orders-out <csv>` the same for the optimum tool; a pair JPSW refuses is reported and
   left out of the comparison. Set aside: a `Loum.Benchmarks` report over `Map`, which leaves out the path workers, the
   tick and the walk's fitting.
+  Built in m5e (#135, part A), `Messy/Cli/Orders.cs`, a watcher. "The unit reaches" is said without a search, so the
+  pairs hang on no search: a goal's tile is in the same four-connected stretch of tiles every kind of movement crosses
+  whole and no footprint masks as the order's start, at least 16 tiles away either way, drawn by a SplitMix64 stream of
+  the seed, each order's start the goal of its unit's order before; a unit whose stretch has no goal far enough takes no
+  more. An order rejected, or a walk that lets its goal go, ends its unit's orders, so every pair walked is the one
+  drawn under either search, and a run on `points`' copy draws the same 300 pairs under both (s512_dense: 300 of 300).
+  "Effort walked" is the walk's line effort (`Walking.Straight`) between the unit's points tick by tick, through each
+  point of last tick's walk it passed (its waypoint, then its cut's or wrap's points), halved to the search's units once
+  summed; a stretch the line test refuses is left out and the effort marked `~`, and where a new answer is taken and its
+  first points passed within one tick the stretch goes straight past them, the effort a little short unmarked. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the order is sent, between
+  two ticks. Once every order is done the run ends as if that tick were the last asked for; `--orders` refuses `--move`,
+  `--watch` and `--edit`, which would change the pairs' map, and a unit off the map takes none.
 - **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
   with the cheapest over the same leaves by a tool in the Mosaic library (a mosaic issue: `mosaic_bench cheapest <map>
   <pairs>`, its tests' Dijkstra over leaves with the kernel's one pricing rule), fed by `--orders-out`; it arrives by a
@@ -8048,6 +8062,15 @@ back into C# everywhere.
   `Loum/Tools/Tracy/Tracy.cs` gains `--capture`: it builds Tracy's own `capture` and `csvexport` from the pinned
   submodule as it builds the viewer, and records a run to a file without the viewer, then exports its zones to CSV; on
   Linux and Windows. Set aside: building them by hand for one run.
+  Built in m5e (#135, part A): `dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --capture artifacts/tracy/run.tracy`
+  builds both into `artifacts/tracy/capture/` and `csvexport/` (configured again when their options change, as the
+  viewer is; no GUI library), waits on 127.0.0.1 for a Profile run, records it until it ends, and writes each zone's
+  count, total, mean, least and most, by name and source line, to `run.csv`. Checked on Linux: a `run --map --orders`
+  of the lab's s512_dense, Messy's zones (`Tick`, `Walking`, the systems) and the library's (`mosaic::Routes::way_on`,
+  `mosaic::Search::portals`, `box`, `leg`, the build's `Hierarchy::*`) in one file. Windows: built with the viewer's
+  Windows flags but its GUI libraries', not yet run there. `--port 8197` listens on a port of its own, the run given
+  `TRACY_PORT=8197`: a capture on Tracy's 8086 recorded a Profile test run of the machine's CI runner instead of the
+  run asked for, with nothing to tell it but its zones.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

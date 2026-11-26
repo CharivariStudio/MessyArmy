@@ -58,7 +58,7 @@ internal static class RunCommand
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
     private const string DevOptions =
 #if LOUM_NAMES
-        " [--dev] [--watch] [--map <file>]";
+        " [--dev] [--watch] [--map <file>] [--orders <count> [--orders-out <file>]]";
 #else
         "";
 #endif
@@ -131,7 +131,30 @@ internal static class RunCommand
         var shown = picks is null ? null : Shown(data, picks, options.Template);
         var first = made.Tick; // 0, or the save's
         var last = first + options.Ticks;
-        using var run = new Running(made, madeMap, data, units, shown, options, last, output);
+        StreamWriter? ordersOut = null;
+        if (options.OrdersOut is { } ordersFile)
+        {
+            try
+            {
+                // Unbuffered, as the checksums' file: a write that fails says so then, never at Dispose.
+                var stream = new FileStream(
+                    ordersFile,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.Read,
+                    bufferSize: 0
+                );
+                ordersOut = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                made.Dispose();
+                output.WriteLine($"Couldn't write {ordersFile}: {error.Message}");
+                return 1;
+            }
+        }
+        using var ordersWriter = ordersOut;
+        using var run = new Running(made, madeMap, data, units, shown, options, last, output, seed, ordersOut);
         var sim = run.Sim;
         var census = run.Census;
         var walkers = run.Walkers;
@@ -230,6 +253,7 @@ internal static class RunCommand
         Task? saving = null;
         var savedTick = 0L;
         var checksumsFailed = false; // said; the run stops, and a save begun is still written
+        var lastStep = options.Ticks; // the ticks asked for, or fewer once `--orders` are all done (decision 491)
         for (var step = 0L; step <= options.Ticks; step++)
         {
             if (step == options.SaveAt)
@@ -241,11 +265,11 @@ internal static class RunCommand
             }
             // Decisions 178 and 243: the unit's and template's traits after the ticks asked for, as the last row,
             // written by the last tick's watching, shows the sim; written after the table.
-            if (step == options.Ticks && census.Unit is { } entity)
+            if (step == lastStep && census.Unit is { } entity)
                 traits = sim.TraitsOf(entity);
-            if (step == options.Ticks && template is not null)
+            if (step == lastStep && template is not null)
                 templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
-            if (step == options.Ticks || stop.IsCancellationRequested)
+            if (step == lastStep || stop.IsCancellationRequested)
                 break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
             // Paced at the data's speed with the Explorer, and with --watch, so there's time to edit (decision 422).
             var waited = (options.Explorer is null && !options.Watch) || Wait(run, clock, step, watch, assets, stop);
@@ -261,8 +285,27 @@ internal static class RunCommand
             // Decision 432: the edit, sent the same way; a terrain a reload took from the data is said by its refusal.
             if (options.Edit is { } edit && sim.Tick == editAt - 1)
                 walkers!.Editing(sim.Send(Player, edit.Command(run.Data)), edit); // !: with --edit
+            // Decision 491: each unit free of an order takes its next, sent as `--move`'s is.
+            if (run.Orders is { } orders)
+            {
+                foreach (var due in orders.Due())
+                    orders.Sent(due, sim.Send(Player, new MoveUnit(due.Unit, due.Goal)), sim.Tick + 1);
+            }
             sim.Step();
             WriteMismatches(run, wait: false);
+            // Decision 491: every order done, the run ends as if this tick were its last asked for, its row written as
+            // the census writes the last one; but not before a save still to take.
+            if (
+                run.Orders is { Done: true }
+                && lastStep == options.Ticks
+                && (options.SaveAt is null || saving is not null)
+            )
+            {
+                if (sim.Tick % options.Every != 0)
+                    census.WriteRow(sim.Tick);
+                output.WriteLine($"Every order done at tick {sim.Tick}: the run stops.");
+                lastStep = step + 1;
+            }
             if (checksums is not null && sim.Tick % ChecksumEvery == 0)
             {
                 checksumsFailed = !WriteChecksum(sim, checksums, options.Checksums!, output); // !: with its file
@@ -271,6 +314,16 @@ internal static class RunCommand
             }
         }
         WriteMismatches(run, wait: true); // decision 430: a check takes a whole build, and the run waited for none
+        var ordersFailed = false; // said; the run's exit is 1 once its save and checksums are done with
+        if (run.Orders is { } walked)
+        {
+            walked.Summary(sim.Tick);
+            if (walked.CsvFailure is { } failure)
+            {
+                output.WriteLine($"Couldn't write the orders to {options.OrdersOut}: {failure}");
+                ordersFailed = true;
+            }
+        }
         // The last lines written now, so a disk that fails says so: Dispose would throw instead.
         if (checksums is not null && !checksumsFailed)
             checksumsFailed = !Written(checksums.Flush, options.Checksums!, output); // !: with its file
@@ -295,7 +348,7 @@ internal static class RunCommand
             }
             output.WriteLine($"Saved tick {savedTick} to {options.SaveTo}.");
         }
-        if (checksumsFailed)
+        if (checksumsFailed || ordersFailed)
             return 1;
         // Decision 384: several threads asked, rows a worker given so a small world splits, ticks run, and no pass split.
         if (options is { Threads: > 1, RowsPerWorker: { } rows } && sim.Tick > first && run.SplitPasses == 0)
@@ -343,6 +396,8 @@ internal static class RunCommand
         private readonly long _last;
         private readonly TextWriter _output;
         private long _splitBefore; // the passes the sims a reload replaced split
+        private readonly ulong _seed; // the run's, which `--orders` draws from
+        private readonly TextWriter? _ordersOut;
 
         public Running(
             Sim sim,
@@ -352,9 +407,13 @@ internal static class RunCommand
             IReadOnlySet<string>? shown,
             Options options,
             long last,
-            TextWriter output
+            TextWriter output,
+            ulong seed,
+            TextWriter? ordersOut
         )
         {
+            _seed = seed;
+            _ordersOut = ordersOut;
             _units = units;
             _shown = shown;
             _options = options;
@@ -379,6 +438,9 @@ internal static class RunCommand
         public Census Census { get; private set; }
 
         public Walkers? Walkers { get; private set; }
+
+        /// <summary>The orders `--orders` sends (decision 491); none without it.</summary>
+        public Orders? Orders { get; private set; }
 
         public Options Options => _options;
 
@@ -410,6 +472,11 @@ internal static class RunCommand
             Walkers? walkers = null;
             if (_options.Move is not null || _options.Edit is not null)
                 sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output, map));
+            if (_options.Orders is { } count)
+            {
+                sim.Watch(setup => Orders = new Orders(setup, map, count, _seed, _last, _output, _ordersOut));
+                _output.WriteLine($"Orders: {Orders!.Planned} drawn of {count}, from seed {_seed}."); // !: Watch ran the factory
+            }
             return (census!, walkers); // !: Watch ran the factory
         }
 
@@ -725,6 +792,13 @@ internal static class RunCommand
     // reason said, or null when the run doesn't read one or asks none of those.
     private static string? MapRefusal(Options options)
     {
+        // Decision 491: the orders are the run's, drawn once, so nothing else sends one and nothing reloads.
+        if (options.Orders is not null && options.Move is not null)
+            return "With --orders, the orders are drawn for every unit: leave out --move.";
+        if (options.Orders is not null && options.Watch)
+            return "With --orders, the orders are drawn once for the sim the run starts: leave out --watch.";
+        if (options.Orders is not null && options.Edit is not null)
+            return "With --orders, every pair is walked on the map as it starts, which an edit would change: leave out --edit.";
         if (options.Map is null)
             return null;
         if (options.Edit is not null)
@@ -866,7 +940,9 @@ internal static class RunCommand
         bool Dev = false,
         bool Watch = false,
         TerrainEdit? Edit = null,
-        string? Map = null
+        string? Map = null,
+        int? Orders = null,
+        string? OrdersOut = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -928,6 +1004,21 @@ internal static class RunCommand
                     if (i + 1 >= args.Count || IsOption(args[i + 1]) || args[i + 1].Length == 0)
                         return null;
                     options = options with { Map = args[i + 1] };
+                    continue;
+                }
+                // Decision 491: many orders in one run, drawn up front, and where each one's row goes.
+                if (args[i] == "--orders")
+                {
+                    if (i + 1 >= args.Count || Count(args[i + 1], 1) is not { } orders || orders > MaxOrders)
+                        return null;
+                    options = options with { Orders = (int)orders };
+                    continue;
+                }
+                if (args[i] == "--orders-out")
+                {
+                    if (i + 1 >= args.Count || IsOption(args[i + 1]) || args[i + 1].Length == 0)
+                        return null;
+                    options = options with { OrdersOut = args[i + 1] };
                     continue;
                 }
 #endif
@@ -1069,6 +1160,8 @@ internal static class RunCommand
                 return null; // a tick the run doesn't reach
             if (options.Dev && options.Load is null && options.Edit is null)
                 return null; // --dev says how a save is loaded and has an edit checked: nothing without either
+            if (options.OrdersOut is not null && options.Orders is null)
+                return null; // a file for no orders
             // A tick for no order and no edit: one left over, or one kept for a word that never came.
             var stray =
                 at is not null
@@ -1105,6 +1198,9 @@ internal static class RunCommand
             var milli = tiles * MessyMap.TileSize;
             return milli == decimal.Truncate(milli) ? (int)milli : null;
         }
+
+        /// <summary>The most orders <c>--orders</c> draws.</summary>
+        internal const int MaxOrders = 1_000_000;
 
         /// <summary>The most threads <c>--threads</c> takes.</summary>
         internal const int MaxThreads = 64;

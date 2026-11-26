@@ -64,6 +64,12 @@ public sealed partial class MessyMap
     private Map? _routes; // the routes the walk made of it, set once at setup: whose line test it asks (decision 459)
 
     /// <summary>
+    /// The routes the walk made of the map, under the search it was given; null before the walk is added. A tool's door
+    /// (<c>run --orders</c>, decision 491), asked between two ticks: a search's state is its own whatever thread asks.
+    /// </summary>
+    internal Map? Routes => _routes;
+
+    /// <summary>
     /// A map of <paramref name="size"/> tiles a side, <paramref name="tiles"/> row by row, each a place in
     /// <paramref name="terrains"/>: a test's exact grid, no word of the data (decision 412).
     /// </summary>

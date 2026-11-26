@@ -157,7 +157,7 @@ internal sealed class Mosaic : Map
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
     /// <exception cref="LoumNativeException">The map is freed.</exception>
-    public (int Left, int Top, int Right, int Bottom)? Box(int kind, MapPoint from, MapPoint goal)
+    public override (int Left, int Top, int Right, int Bottom)? Box(int kind, MapPoint from, MapPoint goal)
     {
         Check(kind, from, goal);
         Status.Check(

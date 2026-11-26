@@ -133,7 +133,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   --project Messy/Cli -- run Messy/Data --explorer` (paced, so there's time to look). Every tick,
   system and worker's share is a zone, Flecs' own steps inside them, every native allocation in
   Tracy's memory view; game code times its parts with `using (Profile.Zone()) { ... }`
-  (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only.
+  (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only. Headless (decision 493):
+  `dotnet run --file Loum/Tools/Tracy/Tracy.cs -- --capture artifacts/tracy/run.tracy` builds Tracy's `capture` and
+  `csvexport` instead, waits for the Profile run, records it to that file and writes its zones' statistics to
+  `run.csv` beside it (the `.tracy` file opens in the viewer); `-- --capture run.tracy --port 8197` with the run given
+  `TRACY_PORT=8197` records that run alone, where another Profile process (tests, CI's runner) holds 8086.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. The Mosaic library (decision 478,
   `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0.1`),
   which `setup.sh` fetches: third-party to Loum as Flecs is, built by its own CMake into a static library (C++23, the
@@ -154,7 +158,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433 and 487 to 490:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -226,6 +230,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   be what those shapes give (`Footprints.Of`); a file it can't play refused saying its line; read-only, so `--edit`,
   `--save-at`, `--load` and `--watch` are refused with it and every `SetTerrain` rejected `ReadOnlyMap`; map files are
   never committed;
+  `--orders`, dev builds only (decision 491), that many move orders drawn before the first tick from the seed, the same
+  pairs under either search on the same data (`points`' copy for JPSW): each goal a tile every kind crosses whole and
+  no footprint masks, in its start's four-connected stretch of such tiles, 16 tiles away at least; the start's units
+  take them in turn, each its next on arrival; a line an order (ticks, effort walked, `Map.Route`'s cost, the box's);
+  `--orders-out`, a CSV row each, for the library's optimum tool (mosaic#10); the run stops once all are done;
   `--watch`, dev builds only (decision 422), paces the run at the data's speed and reloads the sim from the data folder
   whenever a file in it changes, once the writes settle, printing the report; a data error or a refusal keeps the old sim
   and says why; with `--explorer`, the new sim serves on the same port. Every
@@ -317,7 +326,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `SimSession.Structure` and `SimSession.Chain`): each piece tinted by its region's cost and
   outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare (m5b), the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
-  own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
+  own arguments picks the seed, in a dev build `-- --map <file>` a map file in place of the seed's (decisions 487 to
+  490, as `run --map`), and in a dev build `-- --search jpsw` the search (decision 433):
   the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
   the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in

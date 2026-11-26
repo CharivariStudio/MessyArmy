@@ -66,11 +66,25 @@ public sealed partial class MessySimHost : SimHost
         return null;
     }
 
+    // `-- --map <file>` on Godot's command line, in a dev build (decisions 487 to 490): the map a file in the Mosaic
+    // library's test format holds, read-only, in place of the seed's; null when not asked. A `--map` left last names no
+    // file, which the game refuses saying what to write.
+    private static string? MapArgument()
+    {
+#if LOUM_NAMES
+        var args = Godot.OS.GetCmdlineUserArgs();
+        var at = args.AsSpan().IndexOf("--map");
+        if (at >= 0)
+            return at + 1 < args.Length ? args[at + 1] : "";
+#endif
+        return null;
+    }
+
     /// <inheritdoc/>
     protected override SimSession Start(ulong seed)
     {
         Search = SearchArgument() ?? Search;
-        var game = MessyGame.New(BakedContent.Data, seed, Search, Factions.Goblin, Factions.Orc);
+        var game = MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), Factions.Goblin, Factions.Orc);
         var session = new SimSession(game.Sim); // owns the sim from here, failing or not
         try
         {

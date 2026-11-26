@@ -2181,6 +2181,128 @@ public sealed class RunCommandTests
     }
 #endif
 
+#if LOUM_NAMES
+    [Fact]
+    public void A_run_with_orders_walks_each_drawn_order_in_turn_and_stops_once_all_arrived()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--orders", "8", "--ticks", "100000", "--every", "100000");
+
+        Assert.Equal(0, code);
+        Assert.Contains("Orders: 8 drawn of 8, from seed 1.", lines);
+        var walked = lines
+            .AsValueEnumerable()
+            .Where(static l => l.StartsWith("  order ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(8, walked.Length);
+        Assert.All(walked, static line => Assert.Contains(" arrived after ", line, StringComparison.Ordinal));
+        Assert.Contains(lines, static l => l.StartsWith("Every order done at tick ", StringComparison.Ordinal));
+        Assert.Equal("Orders: 8 drawn, 8 sent, 8 arrived, 0 rejected, let go or still walking, 0 not sent.", lines[^1]);
+    }
+
+    [Fact]
+    public void A_run_whose_orders_are_done_ends_with_its_row_and_the_units_traits_at_that_tick()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--orders",
+            "4",
+            "--ticks",
+            "100000",
+            "--every",
+            "100000",
+            "--unit",
+            "1"
+        );
+
+        Assert.Equal(0, code);
+        var done = Assert.Single(
+            lines,
+            static l => l.StartsWith("Every order done at tick ", StringComparison.Ordinal)
+        );
+        var tick = done["Every order done at tick ".Length..done.IndexOf(':', StringComparison.Ordinal)];
+        Assert.Contains(lines, l => l.TrimStart().StartsWith($"{tick} ", StringComparison.Ordinal));
+        Assert.Contains($"unit 1, after tick {tick}:", lines);
+    }
+
+    [Fact]
+    public void Orders_draw_the_same_pairs_under_either_search_and_write_a_row_each()
+    {
+        InFolder(static folder =>
+        {
+            var points = Points(folder);
+            string[] paths = [Path.Combine(folder, "mosaic.csv"), Path.Combine(folder, "jpsw.csv")];
+            string[] searches = ["mosaic", "jpsw"];
+            for (var i = 0; i < 2; i++)
+            {
+                var (code, _) = Run(
+                    points,
+                    "--orders",
+                    "8",
+                    "--ticks",
+                    "100000",
+                    "--search",
+                    searches[i],
+                    "--orders-out",
+                    paths[i]
+                );
+                Assert.Equal(0, code);
+            }
+
+            var pairs = new string[2][];
+            for (var i = 0; i < 2; i++)
+            {
+                var rows = File.ReadAllLines(paths[i]);
+                Assert.Equal(Orders.Header, rows[0]);
+                Assert.Equal(9, rows.Length);
+                // order, unit, kind, from and goal: the first seven columns, by order (a row is written as it ends).
+                pairs[i] =
+                [
+                    .. rows[1..]
+                        .AsValueEnumerable()
+                        .Select(static r => string.Join(',', r.Split(',')[..7]))
+                        .OrderBy(static r =>
+                            int.Parse(r.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture)
+                        ),
+                ];
+            }
+            // Each goal at least 16 tiles from its start either way, the library bench's rule.
+            foreach (var pair in pairs[0])
+            {
+                var n = pair.Split(',')
+                    .AsValueEnumerable()
+                    .Select(static w => int.Parse(w, System.Globalization.CultureInfo.InvariantCulture))
+                    .ToArray();
+                Assert.True(Math.Max(Math.Abs(n[3] - n[5]), Math.Abs(n[4] - n[6])) >= Orders.LeastApart * 1_000, pair);
+            }
+            Assert.Equal(pairs[0], pairs[1]);
+        });
+    }
+
+    [Theory]
+    [InlineData("--move", "1", "40,30.5")]
+    [InlineData("--watch")]
+    [InlineData("--edit", "1,1,2,2", "rock")]
+    public void A_run_with_orders_refuses_another_order_a_reload_or_an_edit_saying_why(params string[] words)
+    {
+        var (code, lines) = Run([GameDataFileTests.Folder, "--orders", "4", .. words]);
+
+        Assert.Equal(1, code);
+        Assert.Equal($"leave out {words[0]}.", Assert.Single(lines).Split(": ")[^1]);
+    }
+
+    [Fact]
+    public void A_file_for_orders_without_orders_is_refused_with_the_usage()
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", "--orders-out", "a.csv"]));
+    }
+
+    [Fact]
+    public void An_order_count_below_one_is_refused_with_the_usage()
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", "--orders", "0"]));
+    }
+#endif
+
     private static int FreePort()
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

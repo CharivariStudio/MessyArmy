@@ -8103,7 +8103,10 @@ back into C# everywhere.
   bench share. Part A's CSVs are written again with the new columns. Set aside: the row's `kind` read as the file's
   body (right on `mosaic-maps`' seeds, but a converted lab map's one point body would price a Messy/Data unit as a point
   without a word), a `--bodies` flag for the tool (to keep in step with the data by hand), and a `--map-out` of the map
-  each run played (more work, a copy of each map).
+  each run played (more work, a copy of each map). Built in #135's `orders-body`: the header is
+  `order,unit,kind,movement,radius,from_x,...`; `movement` is the route kind's place in `MessyTerrains.Moves` (the data's
+  kinds of movement in order, as `--map` reads a file's), `radius` its unit's in mt, 0 for a point; a test reads a run's
+  rows back and checks both against the data.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -221,4 +221,20 @@ public sealed class BodyDataTests
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public void A_route_kinds_movement_is_its_kind_of_movements_place_in_the_data()
+    {
+        // Decision 495: by its place among every kind the terrains list (`swim` before `walk`, ordinal), not among
+        // those some route kind moves by, as a map file's movements are read (decision 488).
+        var terrains = new MessyTerrains(
+            [("grass", [("walk", 1L)]), ("water", [("swim", 1L)])],
+            [("walk", null, 0), ("walk", "large", 400)]
+        );
+
+        Assert.Equal(1, terrains.Movement(terrains.Kind("walk", null)));
+        Assert.Equal(1, terrains.Movement(terrains.Kind("walk", "large")));
+        Assert.Equal(-1, terrains.Movement(terrains.Kinds));
+        Assert.Equal(-1, terrains.Movement(-1));
+    }
 }

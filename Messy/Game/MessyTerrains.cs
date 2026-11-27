@@ -346,6 +346,12 @@ public sealed class MessyTerrains
     /// </summary>
     public int Radius(int kind) => (uint)kind < (uint)_kinds.Length ? _kinds[kind].Radius : 0;
 
+    /// <summary>
+    /// The kind of movement of the route kind at place <paramref name="kind"/>, by its place in <see cref="Moves"/>, the
+    /// data's (decision 495), as a map file's movements are read (decision 488); -1 for a place that's no kind's.
+    /// </summary>
+    internal int Movement(int kind) => (uint)kind < (uint)_kinds.Length ? _kinds[kind].Moves : -1;
+
     /// <summary>The radius of every route kind, by its place, in milli-tiles: what the map's routes grow obstacles by.</summary>
     internal int[] Radii() => [.. _kinds.AsValueEnumerable().Select(static kind => kind.Radius)];
 

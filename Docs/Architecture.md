@@ -8093,6 +8093,17 @@ back into C# everywhere.
   Accepted, and said so where the cuts are documented. Set aside: after a cut, the old answer's next turn kept as the
   waypoint (a cut never later, but asking afresh from the cut's end is where part of its gain comes from); a cut priced
   against the sharp walk's next two turns (a second pull a cut).
+- **Each order row carries its body: `movement,radius`** (decided 2026-11-26, decision 495; #135, mosaic#10; amends
+  decision 491). `--orders-out` gains two columns, the order's kind of movement by its place in the data and the radius
+  in mt the run's unit walked with, so the library's `mosaic_bench cheapest` (decision 492) builds one set of tables per
+  (movement, radius) the rows name, reads its columns by the header's names and ignores the map file's own bodies, as
+  `--map` does (decision 488). The tool prints `order,kind,movement,radius,from_x,from_y,goal_x,goal_y,cheapest`, a row
+  each, `cheapest` 0 where no route leads there (as `Routes::route` gives in one leaf), for every row, an order never
+  sent priced from its drawn start; the leaves' Dijkstra moves from the library's tests into a helper the tests and the
+  bench share. Part A's CSVs are written again with the new columns. Set aside: the row's `kind` read as the file's
+  body (right on `mosaic-maps`' seeds, but a converted lab map's one point body would price a Messy/Data unit as a point
+  without a word), a `--bodies` flag for the tool (to keep in step with the data by hand), and a `--map-out` of the map
+  each run played (more work, a copy of each map).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

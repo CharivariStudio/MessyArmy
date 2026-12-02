@@ -276,7 +276,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
   `dotnet build Messy.csproj` once, then `./godot --path .` and F5, or straight into the game,
   `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts `godot-mono` (or
-  `$GODOT`) on the repo's .NET, `.dotnet/`, through `DOTNET_ROOT`: Godot finds .NET that way or by the `dotnet` on
+  `$GODOT`) on the repo's .NET, `.dotnet/`, or, where setup installed none there, the system's if it has the pinned
+  major version's runtime (#272; `LOUM_DOTNET_DIR` above both), through `DOTNET_ROOT`: Godot finds .NET that way or by the `dotnet` on
   `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
   System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is
   the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a

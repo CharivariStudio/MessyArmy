@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
-# Runs Godot on this repo's .NET, the one global.json pins and ./setup.sh installs into .dotnet/:
-# Godot finds .NET through DOTNET_ROOT or the dotnet on PATH, never through global.json, so a
-# system .NET of another major version would fail to load the game. Arguments go to Godot as they
-# are, e.g. ./godot --path .   or   ./godot --headless --path . -- --smoke
+# Runs Godot on this repo's .NET, the one global.json pins: Godot finds .NET through DOTNET_ROOT or
+# the dotnet on PATH, never through global.json, so a system .NET of another major version would
+# fail to load the game. Which .NET: LOUM_DOTNET_DIR when set; else .dotnet/, where ./setup.sh
+# installs it; else, as ./setup.sh installs nothing when the system's dotnet already has the pinned
+# SDK (#272), the system's, resolved to its real folder (Nix and distribution packages link it from
+# elsewhere), if it has the pinned major version's runtime. Arguments go to Godot as they are, e.g.
+# ./godot --path .   or   ./godot --headless --path . -- --smoke
 # GODOT, when set, is the Godot executable to run (godot-mono unless said). Windows: godot.ps1.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-dotnet_dir="${LOUM_DOTNET_DIR:-$root/.dotnet}"
 
-if [[ ! -x "$dotnet_dir/dotnet" ]]; then
-    echo "godot: no .NET in $dotnet_dir: run ./setup.sh first." >&2
-    exit 1
+if [[ -n "${LOUM_DOTNET_DIR:-}" ]]; then
+    dotnet_dir="$LOUM_DOTNET_DIR"
+    if [[ ! -x "$dotnet_dir/dotnet" ]]; then
+        echo "godot: no .NET in $dotnet_dir (LOUM_DOTNET_DIR)." >&2
+        exit 1
+    fi
+elif [[ -x "$root/.dotnet/dotnet" ]]; then
+    dotnet_dir="$root/.dotnet"
+else
+    version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/global.json" | head -n 1)"
+    major="${version%%.*}"
+    [[ -n "$major" ]] || { echo "godot: no sdk version in global.json." >&2; exit 1; }
+    found=""
+    if system_dotnet="$(command -v dotnet)"; then
+        dotnet_dir="$(dirname "$(readlink -f "$system_dotnet")")"
+        runtimes="$("$dotnet_dir/dotnet" --list-runtimes 2> /dev/null || true)"
+        if [[ "$runtimes" == *"Microsoft.NETCore.App $major."* ]]; then
+            found="yes"
+        else
+            found="$(sed -n 's/^Microsoft\.NETCore\.App \([^ ]*\) .*/\1/p' <<< "$runtimes" | paste -sd ' ' -)"
+        fi
+    fi
+    if [[ "$found" != "yes" ]]; then
+        echo "godot: no .NET in $root/.dotnet, and no system .NET with the .NET $major runtime" \
+             "(found: ${found:-none}): run ./setup.sh first." >&2
+        exit 1
+    fi
 fi
 
 export DOTNET_ROOT="$dotnet_dir"

@@ -8107,6 +8107,31 @@ back into C# everywhere.
   `order,unit,kind,movement,radius,from_x,...`; `movement` is the route kind's place in `MessyTerrains.Moves` (the data's
   kinds of movement in order, as `--map` reads a file's), `radius` its unit's in mt, 0 for a point; a test reads a run's
   rows back and checks both against the data.
+- **A building's footprint is drawn like a map object's** (decided 2026-12-07, decision 496; #274, the Building
+  placement milestone). A building's footprint is the collision shapes of its scene, a `FootprintNode` root as a map
+  object's (decisions 437 and 443), written into the generated data by Write footprints and the on-save write, and
+  masked by `Footprints.Of` at the data's sub-tiles. `check` refuses a `constructible` building with none. Set aside: a
+  size in tiles written in the data (a second way to block a tile, the art and the block drifting apart), and both, a
+  size to place and shapes to block (two shapes to keep in step).
+- **Buildable terrain, and where a building may be placed** (decided 2026-12-07, decision 497; #275). A terrain says
+  `buildable: true` (grass and dirt; water and rock not). A building stands at a tile's centre, so its footprint masks
+  what its baked rows say wherever it's placed (decision 444). A placement is refused `OffMap` when its footprint isn't
+  whole on the map, `NotBuildable` when a tile it masks isn't buildable, and `Blocked` when a sub-tile it masks is
+  already blocked, by a map object or another building. Units standing there are moved off as for a `SetTerrain`
+  (decision 442), never a refusal. Set aside for now: a per-building list of terrains (`constructible: { on: [...] }`,
+  to come when a building needs other ground, a dock on water), and buildable derived from `walk`'s costs (a road is
+  walked on and not built on).
+- **A building site blocks movement from its placement** (decided 2026-12-07, decision 498; #276). Its footprint is
+  edited into the map's routes the tick `PlaceBuilding` runs (`loum_mosaic_edit` with the new object, decision 432),
+  walkers rerouted or stopped as for a `SetTerrain`; builders work from a tile next to it, as a blocking map object is
+  harvested from a neighbouring tile. Set aside: blocking once built (routes closing at a tick nobody chose, builders
+  inside moved out) and blocking from its first progress (a plan state not needed yet).
+- **A building's resources are taken from camp storage when building starts** (decided 2026-12-07, decision 499;
+  #277). `constructible.requires.resources` are taken from camp storage before the site's first progress, as a
+  `producer` takes its own, with no carrying; the site waits, placed, until there's enough, and they're refunded if it's
+  cancelled after they were taken. The Building placement milestone builds without costs, `requires.resources` read
+  but not paid; paying them is a step of the resources milestone. Set aside: paid on placement (refused without the
+  stock), delivered by carriers (logistics, a design choice of its own) and paid as it's built.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

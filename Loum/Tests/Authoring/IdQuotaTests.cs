@@ -81,12 +81,36 @@ public sealed class IdQuotaTests
         ) + $"\ntraits:\n  types:\n{traits}";
 
     // One unit per family key, `-` for a unit whose chain reaches no family: `brute brute -`.
-    private static Ref<FamilyEntry>[] Units(GameData data, string families) =>
-        families
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+    private static Ref<FamilyEntry>[] Units(GameData data, string families) => Units<FamilyEntry>(data, families);
+
+    // One unit per key of `TEntry`'s section, the first entry its chain reaches there; `-` for one reaching none.
+    private static Ref<TEntry>[] Units<TEntry>(GameData data, string keys)
+        where TEntry : struct, ISectionData<TEntry> =>
+        keys.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .AsValueEnumerable()
-            .Select(f => f == "-" ? default : data.Find<FamilyEntry>(f).AsRef)
+            .Select(k => k == "-" ? default : data.Find<TEntry>(k).AsRef)
             .ToArray();
+
+    // Critters inheriting from each other within their section (decision 502's amendment): recruit ← grunt ← veteran ←
+    // elite, recruit ← scout, and a beast apart; `rules.herd` a quota of them, written as `HERD`.
+    private const string Chains = """
+        sim: { ticks_per_second: 20 }
+        critters:
+          types:
+            recruit: {}
+            grunt: { is: recruit }
+            veteran: { is: grunt }
+            elite: { is: veteran }
+            scout: { is: recruit }
+            beast: {}
+        rules: { herd: HERD }
+        """;
+
+    private static GameData Herd(string quota) =>
+        TestSims.Load(Chains.Replace("HERD", quota, StringComparison.Ordinal));
+
+    private static bool HerdFilled(GameData data, string units) =>
+        data.Settings<RuleSettings>().Herd!.FilledBy(Units<CritterEntry>(data, units)); // !: every test writes it
 
     private static GameDataBuilder Started()
     {
@@ -299,6 +323,86 @@ public sealed class IdQuotaTests
         Assert.Contains("families.brute.traits.sites.crew: {}\n", data.Dump(), StringComparison.Ordinal);
     }
 
+    // Decision 502 as amended on PR #289: a veteran that `is: grunt` fills a grunt's place as well as a veteran's.
+    [Theory]
+    [InlineData("{ grunt: 2, veteran: 1 }", "veteran veteran grunt", true)] // a veteran in each, the other a grunt
+    [InlineData("{ grunt: 2, veteran: 1 }", "veteran grunt grunt", true)]
+    [InlineData("{ grunt: 2, veteran: 1 }", "veteran grunt", false)]
+    [InlineData("{ grunt: 2, veteran: 1 }", "veteran veteran veteran", true)]
+    [InlineData("{ grunt: 2, veteran: 1, any: 1 }", "veteran veteran veteran", false)]
+    [InlineData("{ grunt: 2, veteran: 1, any: 1 }", "veteran veteran veteran veteran", true)]
+    public void A_veteran_fills_a_grunts_place(string quota, string units, bool filled)
+    {
+        Assert.Equal(filled, HerdFilled(Herd(quota), units));
+    }
+
+    // recruit ← grunt ← veteran ← elite: each fills its own place or any above it, the deeper places first.
+    [Theory]
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "veteran veteran veteran", true)]
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "recruit grunt veteran", true)]
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "grunt grunt veteran", true)] // a grunt in the recruit's place
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "elite grunt recruit", true)] // an elite in the veteran's
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "recruit recruit veteran", false)] // no one left for grunt
+    [InlineData("{ recruit: 1, grunt: 1, veteran: 1 }", "veteran grunt", false)]
+    [InlineData("{ recruit: 2, veteran: 1 }", "veteran veteran recruit", true)] // a key two levels up
+    [InlineData("{ recruit: 2, veteran: 1 }", "grunt grunt veteran", true)]
+    [InlineData("{ recruit: 2, veteran: 1 }", "grunt veteran", false)]
+    public void Keys_at_several_levels_of_a_chain_are_shared_out_exactly(string quota, string units, bool filled)
+    {
+        Assert.Equal(filled, HerdFilled(Herd(quota), units));
+    }
+
+    // grunt and scout both inherit from recruit: each takes its own, and the recruit's place takes from either.
+    [Theory]
+    [InlineData("scout grunt", false)] // no one left for recruit
+    [InlineData("scout grunt scout", true)]
+    [InlineData("scout grunt veteran", true)] // the veteran a grunt, so a recruit
+    [InlineData("scout scout recruit", false)] // no grunt
+    [InlineData("recruit recruit recruit", false)]
+    public void Sibling_keys_under_one_parent_each_take_their_own(string units, bool filled)
+    {
+        Assert.Equal(filled, HerdFilled(Herd("{ recruit: 1, scout: 1, grunt: 1 }"), units));
+    }
+
+    // A unit's chain goes up only: a recruit isn't a grunt, a beast nothing of the herd's, a unit with no critter none.
+    [Theory]
+    [InlineData("{ grunt: 1, any: 1 }", "recruit grunt", true)]
+    [InlineData("{ grunt: 1, any: 1 }", "beast grunt", true)]
+    [InlineData("{ grunt: 1, any: 1 }", "- grunt", true)]
+    [InlineData("{ grunt: 1, any: 1 }", "recruit beast", false)]
+    [InlineData("{ grunt: 2 }", "recruit grunt", false)]
+    public void A_unit_reaching_no_key_counts_toward_any_alone(string quota, string units, bool filled)
+    {
+        Assert.Equal(filled, HerdFilled(Herd(quota), units));
+    }
+
+    [Theory]
+    [InlineData("grunt grunt", true)] // the grunt past the grunts' count
+    [InlineData("veteran elite", true)] // a veteran or an elite past it: each fills a grunt's place
+    [InlineData("grunt", false)]
+    public void Any_takes_the_units_past_a_keys_count(string units, bool filled)
+    {
+        Assert.Equal(filled, HerdFilled(Herd("{ grunt: 1, any: 1 }"), units));
+    }
+
+    [Fact]
+    public void A_baked_quota_walks_the_chains_as_the_loaded_one()
+    {
+        var loaded = Herd("{ grunt: 2, veteran: 1, any: 1 }");
+        var baked = BakeTests.Baked(loaded);
+
+        string[] shares = ["veteran veteran veteran veteran", "veteran veteran veteran", "elite grunt grunt scout"];
+
+        Assert.Equal(
+            shares.AsValueEnumerable().Select(units => HerdFilled(loaded, units)).ToArray(),
+            shares.AsValueEnumerable().Select(units => HerdFilled(baked, units)).ToArray()
+        );
+        Assert.Equal(
+            [true, false, true],
+            shares.AsValueEnumerable().Select(units => HerdFilled(baked, units)).ToArray()
+        );
+    }
+
     [Fact]
     public void A_count_below_zero_asks_for_none()
     {
@@ -377,10 +481,28 @@ public sealed class IdQuotaAllocationTests
     [Fact]
     public void Asking_a_quota_allocates_nothing()
     {
-        var builder = new GameDataBuilder(LoumGame.Definition);
-        var families = builder.Section<FamilyEntry>(["brute", "mage"]);
-        var quota = builder.IdQuota<FamilyEntry>([(families[0], 2), (families[1], 1)], 1);
-        Ref<FamilyEntry>[] units = [families[0].AsRef, families[1].AsRef, default, families[0].AsRef];
+        // Critters inheriting from each other, so each unit's chain is walked up its section.
+        var data = TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            critters:
+              types:
+                recruit: {}
+                grunt: { is: recruit }
+                veteran: { is: grunt }
+                elite: { is: veteran }
+            rules: { herd: { grunt: 2, veteran: 1, any: 1 } }
+            """
+        );
+        var quota = data.Settings<RuleSettings>().Herd!; // !: written just above
+        Ref<CritterEntry>[] units =
+        [
+            data.Find<CritterEntry>("elite").AsRef,
+            data.Find<CritterEntry>("veteran").AsRef,
+            data.Find<CritterEntry>("veteran").AsRef,
+            data.Find<CritterEntry>("recruit").AsRef,
+            default,
+        ];
         var filled = false;
 
         AllocationGuard.AssertNone(() => filled = quota.FilledBy(units));

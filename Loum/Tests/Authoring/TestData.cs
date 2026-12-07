@@ -373,7 +373,8 @@ public partial struct RuleSettings
     [Count(Min = 2, Max = 8)]
     public long? SubTiles;
 
-    // The one quota of critters, in a section's own fields: `any` is reserved there too (decision 502).
+    // The one quota of critters, in a section's own fields: `any` is reserved there too, and critters inherit from each
+    // other within their section, so a unit fills any place its chain reaches there (decision 502).
     [Count(Min = 1)]
     public IdQuota<CritterEntry>? Herd;
 

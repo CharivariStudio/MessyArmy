@@ -1217,7 +1217,11 @@ internal sealed class IdQuotaField<T, TTarget>(
         }
         set(
             ref target,
-            new IdQuota<TTarget>(IdPairs.Merged(near.Items, above.Items), near.AnyWritten ?? above.AnyWritten)
+            new IdQuota<TTarget>(
+                IdPairs.Merged(near.Items, above.Items),
+                near.AnyWritten ?? above.AnyWritten,
+                near.Section ?? above.Section
+            )
         );
     }
 
@@ -1274,7 +1278,7 @@ internal sealed class IdQuotaField<T, TTarget>(
         {
             // The short form (decision 502): `families: 3` is `{ any: 3 }`.
             if (reader.Number(Name, value, UnitKind.Integer, bounds) is { } count)
-                set(ref target, new IdQuota<TTarget>([], count));
+                set(ref target, new IdQuota<TTarget>([], count, reader.Table(typeof(TTarget))));
             return;
         }
         var items = new List<(Id<TTarget> Id, long Value)>();
@@ -1288,7 +1292,7 @@ internal sealed class IdQuotaField<T, TTarget>(
                 IdPairs.Read(this, id, count, bounds, items, reader);
         }
         items.Sort(static (a, b) => a.Id.Index.CompareTo(b.Id.Index)); // ids are unique: a map's keys are
-        set(ref target, new IdQuota<TTarget>([.. items], any));
+        set(ref target, new IdQuota<TTarget>([.. items], any, reader.Table(typeof(TTarget))));
     }
 }
 

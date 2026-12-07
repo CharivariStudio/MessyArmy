@@ -8216,11 +8216,18 @@ back into C# everywhere.
     `IdMap`'s, LOUM1206 and LOUM1208 naming it. Two points are as an `IdMap` already had them, not as the plan wrote
     them: its entries are kept in the order of their ids, not the data's, so its order never hangs on how a level
     writes it; and two includes writing it collide on the field whatever keys each writes, as two writing an id map
-    do, not key by key. The match is `FilledBy(ReadOnlySpan<Ref<T>> units)`: each unit's entry of `T` as a component
-    holds it (decision 394), `default` for a unit whose chain reaches none, which counts toward `any` alone; each named
-    entry takes its count, and the units beyond those counts, an entry's past its own among them, must number `Any`.
-    It allocates nothing (an allocation guard's test), and a count below 0, which a field with no unit attribute could
-    hold, asks for none. `Any` is 0 when no level writes it; the value keeps whether one did, so a level writing only
+    do, not key by key. The match is `FilledBy(ReadOnlySpan<Ref<T>> units)`: each unit's first entry of `T` as a
+    component holds it (decision 394), `default` for a unit whose chain reaches none, which counts toward `any` alone.
+    The quota walks each unit on up `T`'s own links, as amended: every section table keeps `Parents`, each entry's
+    parent within its section (-1 for none), set from the links when the `GameData` is made, loaded or built by the
+    bake alike, and each quota holds its section's table from where it's made (the reader, a merge, the builder). For
+    each named entry, the units reaching it must number the counts of the named entries reaching it, its own included;
+    then `n` less every count must number `Any`. That's exact by Hall's theorem: one `is` each puts the named entries a
+    unit reaches on one line, so the units each can take are nested or apart, and a set of entries can take what its
+    topmost entries' units are. It walks no `GameData` and allocates nothing (an allocation guard's test, on a chain),
+    `K` named entries costing `K` times `K` plus the units, each walk up the section; in a section whose entries have
+    no `is` of their own section (families), a unit reaches its own entry alone, as before. A count below 0, which a
+    field with no unit attribute could hold, asks for none. `Any` is 0 when no level writes it; the value keeps whether one did, so a level writing only
     its entries takes `any` from further up, and the dump and the bake write it only where written
     (`builder.IdQuota<T>([...], 3L)`, `null` for none). A list, or a word that isn't a number (`families: mage`, one
     mage meant), is refused with the quota's own message, which names both forms; a number is the short form, read as

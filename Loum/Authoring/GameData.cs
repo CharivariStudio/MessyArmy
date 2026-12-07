@@ -58,6 +58,9 @@ public sealed class GameData
         _sharedBlocks = sharedBlocks;
         Looks = looks;
         TicksPerSecond = ticksPerSecond;
+        // Decision 502: a quota walks a unit's chain up its section, loaded or baked alike, once every link is known.
+        foreach (var table in tables)
+            table.LinkParents(links);
     }
 
     /// <summary><c>sim.ticks_per_second</c> (decision 80): every duration and rate was converted with it.</summary>

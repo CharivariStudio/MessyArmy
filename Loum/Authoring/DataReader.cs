@@ -54,6 +54,24 @@ internal abstract class SectionTable
 
     /// <summary>The type's own block the entry at <paramref name="index"/> writes under <c>shared:</c> (decision 327); null when it writes none, or its section has no shared side.</summary>
     public abstract TraitsData? SharedOf(int index);
+
+    /// <summary>
+    /// Each entry's parent within the section, by index: the entry its <c>is</c> names when that's one of this
+    /// section's own (a critter's), -1 for none. What a quota walks a unit's chain up by (decision 502); empty until
+    /// the data is whole, its links all read or given.
+    /// </summary>
+    public int[] Parents { get; private set; } = [];
+
+    /// <summary>Sets <see cref="Parents"/> from every entry's <c>is</c>, once the data is whole.</summary>
+    public void LinkParents(
+        IReadOnlyDictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> links
+    )
+    {
+        var parents = new int[Keys.Count];
+        for (var i = 0; i < parents.Length; i++)
+            parents[i] = links.TryGetValue((Shape.Type, i), out var to) && to.Section == Shape.Type ? to.Index : -1;
+        Parents = parents;
+    }
 }
 
 /// <summary>The entries of one section, in their struct.</summary>

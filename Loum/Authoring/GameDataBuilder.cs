@@ -305,7 +305,7 @@ public sealed class GameDataBuilder
     /// </summary>
     /// <exception cref="ArgumentException">An id isn't this builder's, or is there twice.</exception>
     public IdQuota<T> IdQuota<T>((Id<T> Id, long Value)[] items, long? any)
-        where T : struct, ISectionData<T> => new(Sorted(items, "A quota"), any);
+        where T : struct, ISectionData<T> => new(Sorted(items, "A quota"), any, _tables.GetValueOrDefault(typeof(T)));
 
     // The pairs of an id map or a quota, each id this builder's and named once, in the order of the ids.
     private (Id<T> Id, long Value)[] Sorted<T>((Id<T> Id, long Value)[] items, string what)

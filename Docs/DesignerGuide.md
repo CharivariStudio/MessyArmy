@@ -410,6 +410,9 @@ offers inside it, and hovering a key there says what it is.
 - **Each unit counts toward the entry its `is` chain reaches**, a goblin mage toward `mage`. The
   named entries take their units first; `any` takes the rest: a third mage when two are asked for,
   and a unit whose chain reaches no entry of that section.
+- **A unit fills one place, its own entry's or one it inherits from in that section**: where a
+  `veteran` is a `grunt`, a veteran fills a grunt's place, so two veterans and a grunt fill
+  `{ grunt: 2, veteran: 1 }`. If any sharing of the units fills every place, the game finds it.
 - **It merges key by key** down the chain, as an id map does, `any` one more key. A family writing
   `{ mage: 2, any: 3 }` and a unit writing `{ brute: 1 }` give that unit
   `{ mage: 2, brute: 1, any: 3 }`; a unit writing `{ any: 5 }` gets `{ mage: 2, any: 5 }`. Two

@@ -1,6 +1,7 @@
 using Loum.Authoring;
 using Loum.Core;
 using Loum.Values;
+using Messy.Game.TraitData;
 
 namespace Messy.Game;
 
@@ -141,8 +142,9 @@ public partial struct BodyEntry
 
 /// <summary>
 /// A terrain (<c>terrains:</c>, decision 425): what a tile of the map is, by its key, and what crossing it costs each
-/// kind of movement. A unit moving by a kind the terrain doesn't list can't cross it, so <c>cost: {}</c> is a terrain
-/// nothing crosses. What it looks like is the presenter's, by its key: no look color here.
+/// kind of movement, and whether a building may stand on it (decision 497). A unit moving by a kind the terrain doesn't
+/// list can't cross it, so <c>cost: {}</c> is a terrain nothing crosses. What it looks like is the presenter's, by its
+/// key: no look color here.
 /// </summary>
 [SectionData("terrains")]
 public partial struct TerrainEntry
@@ -154,6 +156,11 @@ public partial struct TerrainEntry
     /// </summary>
     [Count(Min = 1, Max = Map.MaxCost)]
     public NameMap Cost;
+
+    /// <summary>
+    /// The tile is buildable
+    /// </summary>
+    public bool? Buildable;
 
     private static void Check(in TerrainEntry terrain, Id<TerrainEntry> self, DataCheck check)
     {
@@ -190,6 +197,53 @@ public partial struct TerrainEntry
                 );
             }
         }
+        CheckBuildable(check);
+    }
+
+    // Decision 497: a building is placed only where every tile its footprint covers is buildable, so with no
+    // buildable terrain no constructible building is ever placed.
+    private static void CheckBuildable(DataCheck check)
+    {
+        if (AnyBuildable(check.Data))
+            return;
+        var (first, count) = ConstructibleBuildings(check.Data);
+        if (first is null)
+            return;
+        var which = count switch
+        {
+            1 => $"`{check.Data.Key(first)}`, a constructible building,",
+            2 => $"`{check.Data.Key(first)}` and 1 other constructible building",
+            _ => $"`{check.Data.Key(first)}` and {count - 1} other constructible buildings",
+        };
+        check.Warning(
+            nameof(Buildable),
+            $"No terrain is `buildable: true`, so {which} can't be placed anywhere (decision 497): write `buildable: true` on the terrains a building may stand on."
+        );
+    }
+
+    private static bool AnyBuildable(GameData data)
+    {
+        foreach (ref readonly var terrain in data.Entries<TerrainEntry>())
+        {
+            if (terrain.Buildable == true)
+                return true;
+        }
+        return false;
+    }
+
+    // The first constructible building, by key, and how many there are.
+    private static (Id<BuildingEntry>? First, int Count) ConstructibleBuildings(GameData data)
+    {
+        Id<BuildingEntry>? first = null;
+        var count = 0;
+        foreach (var building in data.Ids<BuildingEntry>())
+        {
+            if (!data.Entry(building).Traits.Has<ConstructibleData>())
+                continue;
+            first ??= building;
+            count++;
+        }
+        return (first, count);
     }
 }
 

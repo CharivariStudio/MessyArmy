@@ -118,6 +118,10 @@ terrains:
   whose kind no terrain lists: it could go nowhere.
 - A terrain has no colour or image here: its look in the game comes from the engine, by its key.
   Up to 256 terrains.
+- **`buildable: true`** lets a building stand on the terrain (decision 497): `grass` and `dirt` are,
+  `water` and `rock` aren't. Left out, a terrain isn't buildable. A building is placed only where
+  every tile its footprint covers is buildable (buildings, below). With no buildable terrain while a
+  building is `constructible`, `check` warns once, at the first terrain by key: nothing could be built.
 
 **Map objects** are what stands on the map: trees, boulders, bushes. A map object that blocks
 units has a **footprint**: its **shapes**, drawn by the artist round the point it stands on, and
@@ -217,6 +221,34 @@ a tile's centre.
   centre is the corner of four sub-tiles, their centres half a sub-tile off it along both axes, so
   a small shape round its origin can miss them all and is refused, though placed off the centre it
   would block one: draw it to cover a sub-tile's centre.
+
+**Buildings** take whole tiles, which you write yourself in the data: their `footprint` trait, a grid
+of tiles, beside the building's other traits (decisions 500 and 503). It isn't a map object's
+footprint: no shapes, no sub-tiles, nothing generated.
+
+```yaml
+buildings:
+  types:
+    tavern:
+      look: { name: "Tavern", description: "" }
+      traits:
+        footprint: { tiles: [ "###", "##." ] }
+        constructible: { points: 600 }
+```
+
+- Each row is a line of tiles, `#` a tile the building covers and `.` one it leaves free: a free
+  tile is no part of it, neither blocked nor checked for `buildable`, and a unit or a map object
+  may stand there. Every row is as long as the first; the first row is the lowest y, as in a map
+  object's rows.
+- **Quote every row** (`"##."`): YAML reads a `#` after a space as a comment, so `[ ##, #. ]` doesn't
+  read at all and `- ##` reads as an empty row (`check` says to quote it).
+- The building stands on its **centre tile**, the one it's placed on, snapped to the map's grid.
+  For an even size it's the lower of the two middles: in a grid 4 wide, the second column.
+- At least one tile is covered, and a grid is at most 14 tiles each way, its free tiles counted.
+- **A `constructible` building needs a `footprint`**: `check` refuses one without, at its `traits:`.
+  A building placed already built (by the level) may have a footprint and no `constructible`.
+- As a trait, it merges down the chain and through `include`: a section's `traits:` block can give
+  every building the same grid, and a building writing its own replaces it.
 
 ---
 

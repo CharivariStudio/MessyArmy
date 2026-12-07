@@ -53,7 +53,7 @@ public sealed class BakeTests
                 b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 }, watched: calm.value }
             rules: { leader: grunt, garrison: {} }
             gaits: { types: { stroll: { moves: walk }, dash: { moves: run_fast, else: walk } } }
-            plots: { types: { bed: { from: [-1, 2], rows: [ "....xx..", ".x..x...", "........", "...x...x" ], spare: [ x..., ...., ...., ...x ], outline: [ [ [ [0, 0], [10, -20], [5, 7] ], [] ], [] ] } } }
+            plots: { types: { bed: { from: [-1, 2], rows: [ "....xx..", ".x..x...", "........", "...x...x" ], spare: [ x..., ...., ...., ...x ], outline: [ [ [ [0, 0], [10, -20], [5, 7] ], [] ], [] ], grid: [ "#.", "##" ] } } }
             traits:
               look_schema: { name: text }
               types:

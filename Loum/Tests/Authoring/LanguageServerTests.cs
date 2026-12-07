@@ -737,6 +737,18 @@ public sealed class LanguageServerTests : IDisposable
         5,
         "**marks**: a trait, a list of marks that add up (decision 318)"
     )]
+    [InlineData(
+        "plots:\n  types:\n    a:\n      rows: []\n",
+        3,
+        7,
+        "**rows**: rows of sub-tiles, each `x` blocked or `.` free"
+    )]
+    [InlineData(
+        "plots:\n  types:\n    a:\n      grid: []\n",
+        3,
+        7,
+        "**grid**: rows of tiles, each `#` covered or `.` free (optional)"
+    )]
     [InlineData("factions:\n  shared:\n    average: []\n", 1, 3, "**shared**: the traits the section's types share")]
     [InlineData("factions:\n  shared:\n    average: []\n", 2, 5, "Only in a type's `shared` block (decision 328).")]
     [InlineData(

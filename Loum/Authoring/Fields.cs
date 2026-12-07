@@ -3,7 +3,6 @@ using System.Globalization;
 using Loum.Ecs;
 using Loum.Values;
 using Masks = Loum.Values.TileMasks;
-using Rows = Loum.Values.TileRows;
 
 namespace Loum.Authoring;
 
@@ -383,7 +382,21 @@ public static class Field
         Setter<T, TileRows> set,
         Getter<T, TileRows?> get
     )
-        where T : struct => new TileRowsField<T>(name, member, required, set, get);
+        where T : struct => new TextRowsField<T, TileRows>(name, member, required, set, get);
+
+    /// <summary>
+    /// A footprint drawn as whole tiles, each <c>#</c> covered or <c>.</c> free: a building's <c>footprint</c> trait's
+    /// <c>tiles</c> (decisions 500 and 503), at least one tile covered and at most <see cref="TileGrid.MaxSide"/> a
+    /// side.
+    /// </summary>
+    public static FieldShape<T> TileGrid<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, TileGrid> set,
+        Getter<T, TileGrid?> get
+    )
+        where T : struct => new TextRowsField<T, TileGrid>(name, member, required, set, get);
 
     /// <summary>
     /// An element's shapes, each a list of rings, each a list of <c>[x, y]</c> whole milli-tiles from its origin: a
@@ -1847,18 +1860,20 @@ internal sealed class TileOffsetField<T>(
 }
 
 /// <summary>
-/// Rows of sub-tiles (decisions 437 and 444), written as a list of text rows, each <c>x</c> blocked or <c>.</c> free,
-/// every one as long: <c>[ ".....", "..x..", "....." ]</c>. How many make a tile is the map's (decision 445), so the
-/// game's check reads them against it.
+/// A grid written as a list of text rows, every one as long (<see cref="RowsLegend"/>): rows of sub-tiles,
+/// <c>[ ".....", "..x..", "....." ]</c> (decisions 437 and 444), whose tiles the game's check reads against the map's
+/// (decision 445), or a footprint of whole tiles, <c>[ "##", "#." ]</c> (decision 500). The grid's own type gives its
+/// characters, its words and any reading beyond the rows'.
 /// </summary>
-internal sealed class TileRowsField<T>(
+internal sealed class TextRowsField<T, TRows>(
     string name,
     string member,
     bool required,
-    Setter<T, TileRows> set,
-    Getter<T, TileRows?> get
+    Setter<T, TRows> set,
+    Getter<T, TRows?> get
 ) : FieldShape<T>(name, member, required)
     where T : struct
+    where TRows : class, ITextRows<TRows>
 {
     internal override bool IsSet(in T source) => get(in source) is not null;
 
@@ -1868,32 +1883,46 @@ internal sealed class TileRowsField<T>(
             set(ref target, value);
     }
 
-    internal override string Kind => $"rows of sub-tiles, each `{Masks.Blocked}` blocked or `{Masks.Free}` free";
+    internal override string Kind
+    {
+        get
+        {
+            var legend = TRows.Legend;
+            return $"rows of {legend.Cell}s, each `{legend.On}` {legend.OnWord} or `{legend.Off}` {legend.OffWord}";
+        }
+    }
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
+        var legend = TRows.Legend;
         if (value is not DataList list)
         {
             reader.Diagnostics.Error(
                 value.Range,
-                $"`{Name}` is a list of rows of sub-tiles: `[ \"...\", \".x.\", \"...\" ]`."
+                $"`{Name}` is a list of rows of {legend.Cell}s: `[ \"...\", \".{legend.On}.\", \"...\" ]`."
             );
             return;
         }
         var rows = new string[list.Items.Count];
         for (var i = 0; i < rows.Length; i++)
         {
+            // A row read as nothing, where the grid's character starts a YAML comment, says so: `- ##` is a comment.
+            if (list.Items[i] is DataValue { IsNull: true } && legend.EmptyRow is { } why)
+            {
+                reader.Diagnostics.Error(list.Items[i].Range, $"`{Name}`'s row {i + 1} is empty: {why}.");
+                return;
+            }
             if (list.Items[i] is not DataValue { IsNull: false } row)
             {
                 reader.Diagnostics.Error(
                     list.Items[i].Range,
-                    $"`{Name}`'s rows are text, each sub-tile `{Masks.Blocked}` or `{Masks.Free}`: `\".x.\"`."
+                    $"`{Name}`'s rows are text, each {legend.Cell} `{legend.On}` or `{legend.Off}`: `\".{legend.On}.\"`."
                 );
                 return;
             }
             rows[i] = row.Text;
         }
-        if (Rows.FromRows(rows, out var problem) is { } read)
+        if (TRows.FromRows(rows, out var problem) is { } read)
             set(ref target, read);
         else
             reader.Diagnostics.Error(value.Range, $"`{Name}` {problem}");
@@ -1902,13 +1931,13 @@ internal sealed class TileRowsField<T>(
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is { } rows)
-            dump.Line($"{path}.{Name}", rows.ToString());
+            dump.Line($"{path}.{Name}", string.Join(' ', rows.Rows));
     }
 
     // Its rows, as written: an array of numbers would be a blob of the baked assembly's own.
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } rows
-            ? $"global::Loum.Values.TileRows.Of({string.Join(", ", rows.Rows.AsValueEnumerable().Select(ContentCode.Text).ToArray())})"
+            ? $"{ContentCode.TypeName(typeof(TRows))}.Of({string.Join(", ", rows.Rows.AsValueEnumerable().Select(ContentCode.Text).ToArray())})"
             : null;
 }
 

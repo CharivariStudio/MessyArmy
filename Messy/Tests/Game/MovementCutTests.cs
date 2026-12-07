@@ -542,8 +542,8 @@ public sealed class MovementCutTests
                 "map.yaml",
                 static text =>
                     text.Replace(
-                        "grass: { look: { name: Grass }, cost: { walk: 1 } }",
-                        "grass: { look: { name: Grass }, cost: { walk: 3 } }",
+                        "grass: { look: { name: Grass }, cost: { walk: 1 }, buildable: true }",
+                        "grass: { look: { name: Grass }, cost: { walk: 3 }, buildable: true }",
                         StringComparison.Ordinal
                     )
             )

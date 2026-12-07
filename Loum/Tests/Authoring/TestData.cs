@@ -440,8 +440,8 @@ public partial struct GaitEntry
     }
 }
 
-// Footprints' fields (decisions 437 and 444): a tile from another, rows of sub-tiles and shapes, one of each required
-// and one not.
+// Footprints' fields (decisions 437, 444 and 500): a tile from another, rows of sub-tiles and shapes, one of each
+// required and one not, and a footprint drawn as whole tiles.
 [SectionData("plots")]
 public partial struct PlotEntry
 {
@@ -454,6 +454,8 @@ public partial struct PlotEntry
     public TileRows? Spare;
 
     public Shapes? Outline;
+
+    public TileGrid? Grid;
 }
 
 // Footprints as a game declares them (decisions 441 and 444): a section keyed by its critters' ids, what

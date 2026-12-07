@@ -115,7 +115,8 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
-    // Decisions 437 and 444: a footprint's fields, a tile from another, rows of sub-tiles and shapes, each required or not.
+    // Decisions 437, 444 and 500: a footprint's fields, a tile from another, rows of sub-tiles, shapes and a grid of
+    // whole tiles, each required or not.
     private const string TileShapes = """
         using Loum.Authoring;
         using Loum.Values;
@@ -130,6 +131,8 @@ public sealed class DataGeneratorTests
             public TileRows? Spare;
             public Shapes Shapes;
             public Shapes? Others;
+            public TileGrid Grid;
+            public TileGrid? Plan;
         }
         """;
 
@@ -301,6 +304,7 @@ public sealed class DataGeneratorTests
                     [Count] public TileOffset From;
                     [Count] public TileRows Rows;
                     [Count] public Shapes Shapes;
+                    [Count] public TileGrid Grid;
                 }
                 """
             )

@@ -5,9 +5,9 @@ using Loum.Values;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// A footprint's three fields (decisions 437 and 444): a tile from another, <c>[x, y]</c>, rows of sub-tiles, and
-/// shapes, rings of <c>[x, y]</c> milli-tiles, each read as written, refused at its value when it isn't one, a line of
-/// the dump, and baked as written.
+/// A footprint's fields (decisions 437, 444 and 500): a tile from another, <c>[x, y]</c>, rows of sub-tiles, shapes,
+/// rings of <c>[x, y]</c> milli-tiles, and a grid of whole tiles, each read as written, refused at its value when it
+/// isn't one, a line of the dump, and baked as written.
 /// </summary>
 public sealed class TileFieldTests
 {
@@ -34,7 +34,7 @@ public sealed class TileFieldTests
                 plots:
                   types:
                     bed: { from: [-1, 2], rows: [ "....", ".x..", "....", "...x" ] }
-                    yard: { from: [0, 0], rows: [ x..., ...., ...., .... ], shift: [16, -16], spare: [ "........", "........", "........", ".......x" ], outline: [ [ [ [-1, -2], [3, -4], [0, 5] ], [] ], [] ] }
+                    yard: { from: [0, 0], rows: [ x..., ...., ...., .... ], shift: [16, -16], spare: [ "........", "........", "........", ".......x" ], outline: [ [ [ [-1, -2], [3, -4], [0, 5] ], [] ], [] ], grid: [ "##.", "#.." ] }
                 """
         );
 
@@ -42,7 +42,8 @@ public sealed class TileFieldTests
         var yard = data.Entry(data.Find<PlotEntry>("yard"));
         Assert.Equal(new TileOffset(-1, 2), bed.From);
         Assert.Equal(TileRows.Of("....", ".x..", "....", "...x"), bed.Rows);
-        Assert.Equal((null, null, null), (bed.Shift, bed.Spare, bed.Outline));
+        Assert.Equal((null, null, null, null), (bed.Shift, bed.Spare, bed.Outline, bed.Grid));
+        Assert.Equal(TileGrid.Of("##.", "#.."), yard.Grid);
         Assert.Equal(TileRows.Of("x...", "....", "....", "...."), yard.Rows);
         Assert.Equal(new TileOffset(16, -16), yard.Shift);
         Assert.Equal(TileRows.Of("........", "........", "........", ".......x"), yard.Spare);
@@ -97,6 +98,63 @@ public sealed class TileFieldTests
         Assert.StartsWith(message, error.Message, StringComparison.Ordinal);
     }
 
+    // Decision 500: a footprint of whole tiles, refused at its value with the grid's own words, never sub-tiles'.
+    [Theory]
+    [InlineData("\"##\"", "`grid` is a list of rows of tiles: `[ \"...\", \".#.\", \"...\" ]`.")]
+    [InlineData("[ \"##\", [ \"#\" ] ]", "`grid`'s rows are text, each tile `#` or `.`: `\".#.\"`.")]
+    [InlineData("[]", "`grid` has no tile: write a row of tiles at least.")]
+    [InlineData("[ \"##\", \"#\" ]", "`grid` has row 2 1 tile long where the first is 2: write every row as long.")]
+    [InlineData("[ \"#x\" ]", "`grid` has `x` in row 1: write each tile `#`, covered, or `.`, free.")]
+    [InlineData("[ \"..\", \"..\" ]", "`grid` covers no tile: write `#` on the tiles it covers.")]
+    [InlineData(
+        "[ \"###############\" ]",
+        "`grid` is 15 tiles wide and 1 high: write at most 14 each way, its `.` tiles among them."
+    )]
+    public void A_grid_that_isnt_a_footprint_of_tiles_is_an_error_saying_why(string written, string message)
+    {
+        var error = Error($"from: [0, 0], rows: [ x ], grid: {written}");
+
+        Assert.Equal(message, error.Message);
+    }
+
+    // YAML reads a `#` after a space as a comment, so an unquoted row starting with `#` reads as nothing: the error
+    // says to quote it, where rows of sub-tiles, whose `x` is never a comment, keep their message.
+    [Fact]
+    public void A_grid_row_yaml_reads_as_a_comment_is_an_error_saying_to_quote_it()
+    {
+        var load = Load(
+            "plots:\n  types:\n    bed:\n      from: [0, 0]\n      rows: [ x ]\n      grid:\n        - \"#.\"\n        - ##\n"
+        );
+
+        Assert.Null(load.Data);
+        var error = Assert.Single(load.Diagnostics, static d => d.Severity == Severity.Error);
+        Assert.Equal(
+            "`grid`'s row 2 is empty: quote each row, `\"#.\"`: YAML reads a `#` after a space as a comment.",
+            error.Message
+        );
+        Assert.Equal(9, error.Range.Line);
+    }
+
+    [Fact]
+    public void A_grid_of_the_most_tiles_a_side_is_read_and_one_row_more_is_refused()
+    {
+        var side = $"\"{new string('#', TileGrid.MaxSide)}\"";
+        var each = new string[TileGrid.MaxSide];
+        Array.Fill(each, side);
+        var rows = string.Join(", ", each);
+
+        var data = TestSims.Load(
+            Sim + $"plots: {{ types: {{ bed: {{ from: [0, 0], rows: [ x ], grid: [ {rows} ] }} }} }}\n"
+        );
+        var error = Error($"from: [0, 0], rows: [ x ], grid: [ {rows}, {side} ]");
+
+        Assert.Equal(TileGrid.MaxSide, data.Entry(data.Find<PlotEntry>("bed")).Grid!.Rows.Count); // !: written
+        Assert.Equal(
+            "`grid` is 14 tiles wide and 15 high: write at most 14 each way, its `.` tiles among them.",
+            error.Message
+        );
+    }
+
     [Theory]
     [InlineData("3")]
     [InlineData("[ 3 ]")]
@@ -140,12 +198,13 @@ public sealed class TileFieldTests
     {
         var data = TestSims.Load(
             Sim
-                + "plots: { types: { bed: { from: [-1, 2], rows: [ x..., ...., ...., ...x ], outline: [ [ [ [0, 0], [10, -20], [5, 7] ] ], [] ] } } }\n"
+                + "plots: { types: { bed: { from: [-1, 2], rows: [ x..., ...., ...., ...x ], outline: [ [ [ [0, 0], [10, -20], [5, 7] ] ], [] ], grid: [ \"#.\", \"##\" ] } } }\n"
         );
 
         var dump = data.Dump();
         Assert.Contains("plots.bed.from: [-1, 2]\n", dump, StringComparison.Ordinal);
         Assert.Contains("plots.bed.rows: x... .... .... ...x\n", dump, StringComparison.Ordinal);
+        Assert.Contains("plots.bed.grid: #. ##\n", dump, StringComparison.Ordinal);
         Assert.Contains("plots.bed.outline: [[[[0, 0], [10, -20], [5, 7]]], []]\n", dump, StringComparison.Ordinal);
     }
 

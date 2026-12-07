@@ -329,4 +329,83 @@ public sealed class TerrainDataTests
             MessyMap.Generate(lacking, MessyObjects.None, MessyMap.MaxSize + 1, random)
         );
     }
+
+    // `data` with a `buildings:` section of `names`, each constructible with a footprint of one tile (decision 503).
+    private static string WithBuildings(string data, params string[] names) =>
+        data
+        + "\nbuildings:\n  types:\n"
+        + names
+            .AsValueEnumerable()
+            .Select(static name =>
+                $"    {name}: {{ traits: {{ constructible: {{ points: 10 }}, footprint: {{ tiles: [ \"#\" ] }} }} }}\n"
+            )
+            .JoinToString("");
+
+    [Fact]
+    public void The_real_datas_grass_and_dirt_are_buildable_and_water_and_rock_are_not()
+    {
+        bool? Buildable(EntryKey<TerrainEntry> terrain) => Data.Entry(Data.Id(terrain)).Buildable;
+
+        Assert.Equal(
+            (true, true, null, null),
+            (Buildable(Terrains.Grass), Buildable(Terrains.Dirt), Buildable(Terrains.Water), Buildable(Terrains.Rock))
+        );
+    }
+
+    // Decision 497: with no buildable terrain, no constructible building is ever placed; said once, at the first
+    // terrain by key, with how many buildings it leaves out; the building named is the first by key, `hut`, though
+    // `keep` is written first.
+    [Theory]
+    [InlineData(new[] { "hut" }, "`hut`, a constructible building,")]
+    [InlineData(new[] { "hut", "inn" }, "`hut` and 1 other constructible building")]
+    [InlineData(new[] { "keep", "hut", "inn" }, "`hut` and 2 other constructible buildings")]
+    public void No_buildable_terrain_while_a_building_is_constructible_is_a_warning_at_the_first_terrain(
+        string[] buildings,
+        string which
+    )
+    {
+        var load = MovementTests.LoadText(WithBuildings(Small, buildings));
+
+        Assert.NotNull(load.Data); // usable: a Release build's to refuse (decision 307)
+        Assert.Empty(Of(load, Severity.Error));
+        Assert.Equal(
+            [
+                (
+                    7,
+                    $"No terrain is `buildable: true`, so {which} can't be placed anywhere (decision 497): write `buildable: true` on the terrains a building may stand on."
+                ),
+            ],
+            Of(load, Severity.Warning).AsValueEnumerable().Select(static w => (w.Range.Line, w.Message)).ToArray()
+        );
+    }
+
+    [Fact]
+    public void A_buildable_terrain_leaves_constructible_buildings_unwarned()
+    {
+        Assert.Contains("grass: { cost: { walk: 1 } }", Small, StringComparison.Ordinal);
+        var load = MovementTests.LoadText(
+            WithBuildings(
+                Small.Replace(
+                    "grass: { cost: { walk: 1 } }",
+                    "grass: { cost: { walk: 1 }, buildable: true }",
+                    StringComparison.Ordinal
+                ),
+                "hut"
+            )
+        );
+
+        Assert.NotNull(load.Data);
+        Assert.Empty(Of(load, Severity.Warning));
+    }
+
+    [Fact]
+    public void No_buildable_terrain_is_no_warning_while_no_building_is_constructible()
+    {
+        var load = MovementTests.LoadText(
+            Small + "\nbuildings:\n  types:\n    shed: { traits: { footprint: { tiles: [ \"#\" ] } } }\n"
+        );
+
+        Assert.NotNull(load.Data);
+        Assert.Empty(Of(load, Severity.Warning));
+    }
 }

@@ -1,4 +1,5 @@
 ﻿section bodies
+section buildings
 section factions scope faction
 section families scope family
 section footprints

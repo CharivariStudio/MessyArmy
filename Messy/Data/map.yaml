@@ -17,8 +17,8 @@ terrains:                         # what a tile can be (decision 425); the gener
     # ticks a step. A kind a terrain doesn't list can't cross it. A unit says its kind in `mobile: { moves: ... }`,
     # `walk` when it doesn't.
     # TODO: values.
-    grass: { look: { name: Grass }, cost: { walk: 1 } }
-    dirt:  { look: { name: Dirt },  cost: { walk: 2 } }
+    grass: { look: { name: Grass }, cost: { walk: 1 }, buildable: true }
+    dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }
     water: { look: { name: Water }, cost: {} }           # a swimmer would add `swim: 2` here, and nowhere else
     rock:  { look: { name: Rock },  cost: {} }
 

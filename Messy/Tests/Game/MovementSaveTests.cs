@@ -657,8 +657,8 @@ public sealed class MovementSaveTests
                 var edited = dearer
                     ? Edited(
                         folder,
-                        "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                        "dirt:  { look: { name: Dirt },  cost: { walk: 5 } }"
+                        "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                        "dirt:  { look: { name: Dirt },  cost: { walk: 5 }, buildable: true }"
                     )
                     : Edited(folder, "{ look: { name: Dirt },", "{ look: { name: Mud },");
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
@@ -1158,8 +1158,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: {}, buildable: true }"
                 );
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
                 var walk = map.Terrains.Kind(MessyTerrains.Walk);
@@ -1261,7 +1261,7 @@ public sealed class MovementSaveTests
                     Assert.DoesNotContain(load.Report, static note => note.Item == LoadItem.MapTables);
                 }
 
-                var dearer = Edited(folder, "cost: { walk: 2 } }", "cost: { walk: 3 } }");
+                var dearer = Edited(folder, "cost: { walk: 2 },", "cost: { walk: 3 },");
                 var other = Sim.Load(path, dearer, check, loaded => MessySystems.Add(loaded, dearer), threads: 1);
                 using var after = other.Sim ?? throw new InvalidOperationException($"Refused: {other.Refusal}");
                 var note = Assert.Single(other.Report, static n => n.Item == LoadItem.MapTables);
@@ -1362,8 +1362,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: {}, buildable: true }"
                 );
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
                 var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
@@ -1405,8 +1405,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 }, buildable: true }"
                 );
                 var bare = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
                 var map = FootprintTests.With(
@@ -1484,8 +1484,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 }, buildable: true }"
                 );
                 var load = Sim.Load(
                     path,
@@ -1532,8 +1532,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 }, buildable: true }"
                 );
                 Loum.Values.Shapes walls = new([
                     [
@@ -1584,8 +1584,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 }, buildable: true }"
                 );
                 var bare = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
                 var map = new MessyMap(
@@ -1640,8 +1640,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: {}, buildable: true }"
                 );
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
                 var walk = map.Terrains.Kind(MessyTerrains.Walk);
@@ -1698,8 +1698,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: {}, buildable: true }"
                 );
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
                 var walk = map.Terrains.Kind(MessyTerrains.Walk);
@@ -2031,8 +2031,8 @@ public sealed class MovementSaveTests
             {
                 var edited = Edited(
                     folder,
-                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
-                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 }, buildable: true }",
+                    "dirt:  { look: { name: Dirt },  cost: {}, buildable: true }"
                 );
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
                 var walk = map.Terrains.Kind(MessyTerrains.Walk);

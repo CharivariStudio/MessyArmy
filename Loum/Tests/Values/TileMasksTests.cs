@@ -206,4 +206,33 @@ public sealed class TileMasksTests
         Assert.Throws<ArgumentNullException>(() => TileRows.FromRows(null!, out _)); // !: what's tested
         Assert.Throws<ArgumentNullException>(() => TileRows.Of((TileMasks)null!)); // !: what's tested
     }
+
+    // Decision 500: a footprint of whole tiles, read as rows are, with a tile covered and at most TileGrid.MaxSide a
+    // side.
+    [Fact]
+    public void A_grid_of_tiles_is_read_as_written_and_refused_when_it_isnt_a_footprint()
+    {
+        var grid = TileGrid.Of("##.", "#..");
+
+        Assert.Equal(["##.", "#.."], grid.Rows);
+        Assert.Equal("##. #..", grid.ToString());
+        Assert.Equal(grid, TileGrid.Of("##.", "#.."));
+        Assert.Equal(grid.GetHashCode(), TileGrid.Of("##.", "#..").GetHashCode());
+        Assert.True(grid.Equals((object)TileGrid.Of("##.", "#..")));
+        Assert.NotEqual(grid, TileGrid.Of("##.", "##."));
+        Assert.False(grid.Equals(null));
+        Assert.Null(TileGrid.FromRows([], out var problem));
+        Assert.Equal("has no tile: write a row of tiles at least.", problem);
+        Assert.Null(TileGrid.FromRows(["#.", "#"], out problem));
+        Assert.Equal("has row 2 1 tile long where the first is 2: write every row as long.", problem);
+        Assert.Null(TileGrid.FromRows(["#x"], out problem));
+        Assert.Equal("has `x` in row 1: write each tile `#`, covered, or `.`, free.", problem);
+        Assert.Null(TileGrid.FromRows(["..", ".."], out problem));
+        Assert.Equal("covers no tile: write `#` on the tiles it covers.", problem);
+        Assert.Null(TileGrid.FromRows([new string('#', TileGrid.MaxSide + 1)], out problem));
+        Assert.Equal("is 15 tiles wide and 1 high: write at most 14 each way, its `.` tiles among them.", problem);
+        var error = Assert.Throws<ArgumentException>(() => TileGrid.Of(".."));
+        Assert.StartsWith("The grid covers no tile", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentNullException>(() => TileGrid.FromRows(null!, out _)); // !: what's tested
+    }
 }

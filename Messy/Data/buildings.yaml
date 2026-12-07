@@ -1,10 +1,21 @@
 buildings:
+  look_schema:
+    name: text
+    description: text
+    icon: texture
   types:
     dungeon:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Dungeon"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "#####",
+          "#####",
+          "#####",
+          "#####",
+          "#####"
+        ]}
         constructible:
           points: 1000                              # 50 s for one builder at 20 points/s
           requires:
@@ -16,10 +27,14 @@ buildings:
           - game_over: {}
 
     warehouse:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Wharehouse"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 1000 }
         destructible: { health: 1000, defense: 100 }
         slots: { relic: 1 }
@@ -27,10 +42,14 @@ buildings:
         workplace: { workers: 2, hauls: true, radius: 15 }   # haulers; TODO: values
 
     lumberyard:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Lumberyard"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 1000 }
         destructible: { health: 1000, defense: 100 }
         workplace: { workers: 1 }
@@ -42,31 +61,43 @@ buildings:
         slots: { relic: 1 }
 
     woodcutter:                                     # cuts trees; trolls assigned here also dig stumps
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Wood cutter"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 500 }              # TODO: value, requires
         destructible: { health: 500, defense: 50 }  # TODO: values
         workplace: { workers: 2, gathers: [tree, stump], radius: 10 }   # TODO: values
         slots: { relic: 1 }
 
     forager:                                        # picks berries
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Forager"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 300 }              # TODO: value, requires
         destructible: { health: 300, defense: 30 }  # TODO: values
         workplace: { workers: 2, gathers: [berry_bush], radius: 10 }    # TODO: values
         slots: { relic: 1 }
 
     kitchen:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Kitchen"
+        description: ""
       traits:
-        constructible: { points: 500, builders: 1 } # TODO: value, requires
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
+        constructible: { points: 500 } # TODO: value, requires
         destructible: { health: 500, defense: 50 }  # TODO: values
         workplace: { workers: 1 }
         producer:
@@ -81,10 +112,14 @@ buildings:
         slots: { relic: 1 }
 
     farm:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Farm"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible:
           points: 500                               # TODO: value
           requires:
@@ -94,10 +129,14 @@ buildings:
         slots: { relic: 1 }
 
     iron_mine:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Iron mine"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 0 }                # TODO: value
         workplace: { workers: { worker: 1, brute: 1 } }   # the crew that runs it
         storage: { start: { iron: 500 } }           # stock left to harvest; TODO: value
@@ -106,10 +145,14 @@ buildings:
     # Needs: units come on their own when a need runs low. TODO: all values.
 
     bed:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Bed"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 200, requires: { resources: { wood: 5 } } }
         destructible: { health: 200, defense: 10 }
         decay_per_usage: { stat: construtible.point, amount: 10 }
@@ -117,40 +160,56 @@ buildings:
         slots: { relic: 1 }
 
     campfire:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Campfire"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 100, requires: { resources: { wood: 5 } } }
         destructible: { health: 100, defense: 0 }
         restores: { needs: { heat: 5 }, users: 6 }
         slots: { relic: 1 }
 
     bath:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Bath"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 300, requires: { resources: { wood: 10 } } }
         destructible: { health: 300, defense: 20 }
         restores: { needs: { hygiene: 5 }, users: 2 }
         slots: { relic: 1 }
 
     tavern:
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Tavern"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 600, requires: { resources: { wood: 20 } } }
         destructible: { health: 500, defense: 30 }
         restores: { needs: { joy: 3 }, users: 4 }
         slots: { relic: 1 }
 
     latrine:                                        # cleaners: pick up poop around the camp
-      name: ""
-      description: ""
-      icon: ""
+      look:
+        name: "Latrine"
+        description: ""
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 200, requires: { resources: { wood: 5 } } }   # TODO: values
         destructible: { health: 200, defense: 10 }  # TODO: values
         workplace: { workers: 1, gathers: [poop], radius: 15 }                 # TODO: values
@@ -160,12 +219,16 @@ buildings:
     # Faction special buildings. TODO: skeleton and orc.
 
     goblin_market:
-      name: Market
-      description: "loc:buildings/goblin_market"
-      icon: "sprite/buildings/goblin_market.sprite"
+      look:
+        name: "Goblin Market"
+        description: ""
       faction: goblin
       unlock_when: { has: happy, scope: faction }
       traits:
+        footprint: { tiles: [
+          "###",
+          "###",
+        ] }
         constructible: { points: 1000 }                # TODO: value, requires
         destructible: { health: 1000, defense: 50 }  # TODO: values
         while:

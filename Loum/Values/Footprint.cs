@@ -215,13 +215,102 @@ public sealed class TileMasks : IEquatable<TileMasks>
 }
 
 /// <summary>
+/// The legend of a grid written as rows of text (<see cref="TileRows"/>, <see cref="TileGrid"/>): each row a line of
+/// one character a <paramref name="Cell"/>, <paramref name="On"/> or <paramref name="Off"/>, every one as long, at
+/// least one. One reading and one set of messages for both, each grid giving its own words.
+/// </summary>
+/// <param name="Cell">What one character is, for the messages: <c>sub-tile</c>, <c>tile</c>.</param>
+/// <param name="On">The character of a cell the grid holds: <c>x</c>, <c>#</c>.</param>
+/// <param name="OnWord">What <paramref name="On"/> means: <c>blocked</c>, <c>covered</c>.</param>
+/// <param name="Off">The character of a cell it doesn't: <c>.</c>.</param>
+/// <param name="OffWord">What <paramref name="Off"/> means: <c>free</c>.</param>
+/// <param name="EmptyRow">
+/// Why a row can read as nothing, said to the designer, or null: YAML reads a <c>#</c> after a space as a comment, so
+/// <c>- ##</c> is an empty row unless quoted.
+/// </param>
+internal readonly record struct RowsLegend(
+    string Cell,
+    char On,
+    string OnWord,
+    char Off,
+    string OffWord,
+    string? EmptyRow = null
+)
+{
+    /// <summary>
+    /// Null when <paramref name="rows"/> are such rows; otherwise why not, for a designer, after the field's name:
+    /// "has row 2 3 sub-tiles long ...".
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
+    internal string? Problem(IReadOnlyList<string> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var row in rows)
+            ArgumentNullException.ThrowIfNull(row, nameof(rows));
+        if (rows.Count == 0 || rows[0].Length == 0)
+            return $"has no {Cell}: write a row of {Cell}s at least.";
+        for (var y = 0; y < rows.Count; y++)
+        {
+            var row = rows[y];
+            if (row.Length != rows[0].Length)
+            {
+                return $"has row {y + 1} {Cells(row.Length)} long where the first is {rows[0].Length}: write every row as long.";
+            }
+            foreach (var at in row)
+            {
+                if (at != On && at != Off)
+                    return $"has `{at}` in row {y + 1}: write each {Cell} `{On}`, {OnWord}, or `{Off}`, {OffWord}.";
+            }
+        }
+        return null;
+    }
+
+    /// <summary><paramref name="count"/> cells, for a message: "1 tile", "3 tiles".</summary>
+    internal string Cells(int count) => count == 1 ? $"1 {Cell}" : $"{count} {Cell}s";
+
+    /// <summary>True when two grids hold the same rows, compared ordinally.</summary>
+    internal static bool Same(string[] rows, string[] other) => rows.AsSpan().SequenceEqual(other);
+
+    /// <summary>A hash of <paramref name="rows"/>, equal for equal rows.</summary>
+    internal static int Hash(string[] rows)
+    {
+        var hash = new HashCode();
+        foreach (var row in rows)
+            hash.Add(row, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>
+/// A grid the data writes as rows of text, as its field reads it (<c>TextRowsField</c> in Loum.Authoring): its words
+/// and its own reading, beyond <see cref="RowsLegend.Problem"/>.
+/// </summary>
+/// <typeparam name="TSelf">The grid itself.</typeparam>
+internal interface ITextRows<TSelf>
+    where TSelf : class, ITextRows<TSelf>
+{
+    /// <summary>Its characters and the words its messages use.</summary>
+    static abstract RowsLegend Legend { get; }
+
+    /// <summary>The rows, the first of lowest y.</summary>
+    IReadOnlyList<string> Rows { get; }
+
+    /// <summary>
+    /// The grid <paramref name="rows"/> are; null when they aren't one, <paramref name="problem"/> saying why.
+    /// </summary>
+    static abstract TSelf? FromRows(IReadOnlyList<string> rows, out string? problem);
+}
+
+/// <summary>
 /// Rows of sub-tiles as the data writes them (decision 444): each a line of <see cref="TileMasks.Blocked"/> and
 /// <see cref="TileMasks.Free"/>, every one as long, at least one. What a footprint's shapes give standing at a tile's
 /// centre, kept beside them for a readable diff; how many sub-tiles a tile has is the map's, so what tiles they cut
 /// into is read against it (<see cref="TileMasks.FromRows"/>), never here. Never changed once made.
 /// </summary>
-public sealed class TileRows : IEquatable<TileRows>
+public sealed class TileRows : IEquatable<TileRows>, ITextRows<TileRows>
 {
+    private static readonly RowsLegend Legend = new("sub-tile", TileMasks.Blocked, "blocked", TileMasks.Free, "free");
+
     private readonly string[] _rows;
 
     private TileRows(string[] rows)
@@ -229,6 +318,8 @@ public sealed class TileRows : IEquatable<TileRows>
         _rows = rows;
         Rows = Array.AsReadOnly(rows);
     }
+
+    static RowsLegend ITextRows<TileRows>.Legend => Legend;
 
     /// <summary>The rows, the first of lowest y.</summary>
     public IReadOnlyList<string> Rows { get; }
@@ -240,35 +331,8 @@ public sealed class TileRows : IEquatable<TileRows>
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     public static TileRows? FromRows(IReadOnlyList<string> rows, out string? problem)
     {
-        ArgumentNullException.ThrowIfNull(rows);
-        foreach (var row in rows)
-            ArgumentNullException.ThrowIfNull(row, nameof(rows));
-        problem = null;
-        if (rows.Count == 0 || rows[0].Length == 0)
-        {
-            problem = "has no sub-tile: write a row of sub-tiles at least.";
-            return null;
-        }
-        for (var y = 0; y < rows.Count; y++)
-        {
-            var row = rows[y];
-            if (row.Length != rows[0].Length)
-            {
-                problem =
-                    $"has row {y + 1} {row.Length} sub-tiles long where the first is {rows[0].Length}: write every row as long.";
-                return null;
-            }
-            foreach (var at in row)
-            {
-                if (at is not (TileMasks.Blocked or TileMasks.Free))
-                {
-                    problem =
-                        $"has `{at}` in row {y + 1}: write each sub-tile `{TileMasks.Blocked}`, blocked, or `{TileMasks.Free}`, free.";
-                    return null;
-                }
-            }
-        }
-        return new TileRows([.. rows]);
+        problem = Legend.Problem(rows);
+        return problem is null ? new TileRows([.. rows]) : null;
     }
 
     /// <summary>The rows <paramref name="rows"/> are, as <see cref="FromRows"/> reads them: what the bake writes.</summary>
@@ -284,22 +348,104 @@ public sealed class TileRows : IEquatable<TileRows>
     }
 
     /// <inheritdoc/>
-    public bool Equals(TileRows? other) => other is not null && _rows.AsSpan().SequenceEqual(other._rows);
+    public bool Equals(TileRows? other) => other is not null && RowsLegend.Same(_rows, other._rows);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as TileRows);
 
     /// <inheritdoc/>
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        foreach (var row in _rows)
-            hash.Add(row, StringComparer.Ordinal);
-        return hash.ToHashCode();
-    }
+    public override int GetHashCode() => RowsLegend.Hash(_rows);
 
     /// <inheritdoc/>
     public override string ToString() => string.Join(' ', _rows);
+}
+
+/// <summary>
+/// A footprint drawn as whole tiles (decision 500), as a building's data writes it: rows of tiles, each
+/// <see cref="Covered"/> or <see cref="Free"/>, every one as long, at least one tile covered and at most
+/// <see cref="MaxSide"/> a side. A tile left free is no part of it: not blocked, not checked when placed. The rows are
+/// read from the lowest y, as <see cref="TileRows"/>' are; where it stands, its centre tile, is the game's. Never
+/// changed once made.
+/// </summary>
+public sealed class TileGrid : IEquatable<TileGrid>, ITextRows<TileGrid>
+{
+    /// <summary>A tile the footprint covers, in a row of text.</summary>
+    public const char Covered = '#';
+
+    /// <summary>A tile that is no part of it, in a row of text.</summary>
+    public const char Free = '.';
+
+    /// <summary>
+    /// The most tiles a side, its free ones among them: a grid spans its tiles whole, under
+    /// <see cref="Footprints.MaxSpan"/> as a map object's shapes do (decisions 446 and 500), so 14.
+    /// </summary>
+    public const int MaxSide = (Footprints.MaxSpan - 1) / Footprints.PerTile;
+
+    private static readonly RowsLegend Legend = new(
+        "tile",
+        Covered,
+        "covered",
+        Free,
+        "free",
+        $"quote each row, `\"{Covered}{Free}\"`: YAML reads a `{Covered}` after a space as a comment"
+    );
+
+    private readonly string[] _rows;
+
+    private TileGrid(string[] rows)
+    {
+        _rows = rows;
+        Rows = Array.AsReadOnly(rows);
+    }
+
+    static RowsLegend ITextRows<TileGrid>.Legend => Legend;
+
+    /// <summary>The rows, the first of lowest y.</summary>
+    public IReadOnlyList<string> Rows { get; }
+
+    /// <summary>
+    /// The grid <paramref name="rows"/> are; null when they aren't one, <paramref name="problem"/> then saying why, for
+    /// a designer, after the field's name: "has row 2 3 tiles long ...", "covers no tile ...".
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
+    public static TileGrid? FromRows(IReadOnlyList<string> rows, out string? problem)
+    {
+        problem = Legend.Problem(rows) ?? FootprintProblem(rows);
+        return problem is null ? new TileGrid([.. rows]) : null;
+    }
+
+    /// <summary>The grid <paramref name="rows"/> are, as <see cref="FromRows"/> reads them: what the bake writes.</summary>
+    /// <exception cref="ArgumentException">They aren't one.</exception>
+    public static TileGrid Of(params string[] rows) =>
+        FromRows(rows, out var problem) ?? throw new ArgumentException($"The grid {problem}", nameof(rows));
+
+    /// <inheritdoc/>
+    public bool Equals(TileGrid? other) => other is not null && RowsLegend.Same(_rows, other._rows);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => Equals(obj as TileGrid);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => RowsLegend.Hash(_rows);
+
+    /// <inheritdoc/>
+    public override string ToString() => string.Join(' ', _rows);
+
+    // What rows already read as rows still need to be a footprint (decision 500): no more than MaxSide a side, and a
+    // tile covered.
+    private static string? FootprintProblem(IReadOnlyList<string> rows)
+    {
+        if (rows.Count > MaxSide || rows[0].Length > MaxSide)
+        {
+            return $"is {Legend.Cells(rows[0].Length)} wide and {rows.Count} high: write at most {MaxSide} each way, its `{Free}` tiles among them.";
+        }
+        foreach (var row in rows)
+        {
+            if (row.Contains(Covered, StringComparison.Ordinal))
+                return null;
+        }
+        return $"covers no tile: write `{Covered}` on the tiles it covers.";
+    }
 }
 
 /// <summary>

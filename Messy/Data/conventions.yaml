@@ -93,8 +93,8 @@
 #     hauls     true: the workers pick up resources dropped on the map within `radius` (skeleton
 #               bones, ...) and carry them to camp storage. Edible food is never hauled.
 #   A building under construction is a workplace for builders; progress is their builder.rate
-#   summed. Any number of builders by default; `constructible.builders` caps it, and
-#   `constructible.requires.families` are builders it can't start without.
+#   summed. Any number of builders (decision 502); it starts once `constructible.requires.families`
+#   is filled, each family's count then `any: n` builders of any family, and goes on if they leave.
 # - `producer: { output: { points, requires: { resources } } }` makes `output` from `resources`
 #   taken from camp storage, at its workers' builder.rate summed. Needs a `workplace`.
 #   A resource output goes to camp storage (edible output is dropped instead, see `edible`).

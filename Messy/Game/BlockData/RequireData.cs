@@ -1,4 +1,5 @@
 using Loum.Authoring;
+
 namespace Messy.Game.BlockData;
 
 /// <summary>

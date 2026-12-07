@@ -525,6 +525,32 @@ public sealed class LookCommandTests : IDisposable
     }
 
     [Fact]
+    public void Looks_gone_that_cant_all_be_read_are_none_removed_said()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // a file no one may read: Unix's modes
+        Assert.Equal(0, Run().Exit);
+        Write("Looks/gone/a.tres", ArtistsRat);
+        Write("Looks/gone/b.tres", ArtistsRat);
+        var unreadable = Path.Combine(_project, "Looks", "gone", "b.tres");
+        File.SetUnixFileMode(unreadable, UnixFileMode.None);
+        try
+        {
+            var (exit, output) = Run();
+
+            Assert.Equal(1, exit);
+            Assert.Contains("`Looks` couldn't be read for the looks gone (", output);
+            Assert.Contains("): none was removed.\n", output);
+            Assert.True(Exists("Looks/gone/a.tres"));
+            Assert.DoesNotContain(": removed", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(unreadable, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
     public void An_artists_own_resources_beside_the_looks_are_never_removed()
     {
         Assert.Equal(0, Run().Exit);

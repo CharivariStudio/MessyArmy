@@ -351,36 +351,45 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     // later, once the inspector has built its editors and set their read-only state.
     private void InspectLook()
     {
-        Resource? look = null;
         try
         {
-            look = InspectorCheck.Look(EditorGame.Load());
+            if (InspectorCheck.Look(EditorGame.Load()) is not { } look)
+            {
+                GD.PrintErr("inspect-looks: no look whose data owns a slot and leaves one to the artist");
+                GetTree().Quit(1);
+                return;
+            }
+            _checked = look;
+            EditorInterface.Singleton.InspectObject(look);
+            _ = GetTree()
+                .CreateTimer(1)
+                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
         }
-        catch (InvalidOperationException error) // no game named
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
         {
             GD.PrintErr($"inspect-looks: {error.Message}");
-        }
-        if (look is null)
-        {
-            GD.PrintErr("inspect-looks: no look whose data owns a slot and leaves one to the artist");
             GetTree().Quit(1);
-            return;
         }
-        _checked = look;
-        EditorInterface.Singleton.InspectObject(look);
-        _ = GetTree()
-            .CreateTimer(1)
-            .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
     }
 
     // The inspector check's last step: what the inspector shows of the look, said, and the editor quit with it.
     private void CheckLook()
     {
-        var (held, lines) = _checked is null
-            ? (false, ["no look inspected"])
-            : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
-        foreach (var line in lines)
-            GD.Print($"inspect-looks: {_checked?.ResourcePath}: {line}");
+        var held = false;
+        try
+        {
+            List<string> lines;
+            (held, lines) = _checked is null
+                ? (false, ["no look inspected"])
+                : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
+            foreach (var line in lines)
+                GD.Print($"inspect-looks: {_checked?.ResourcePath}: {line}");
+        }
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
+        {
+            GD.PrintErr($"inspect-looks: {error.Message}");
+            held = false;
+        }
         GD.Print($"inspect-looks: {(held ? "ok" : "FAILED")}");
         GetTree().Quit(held ? 0 : 1);
     }

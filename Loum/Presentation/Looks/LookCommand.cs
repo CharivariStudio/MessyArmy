@@ -382,6 +382,7 @@ public static class LookCommand
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            stale.Clear(); // none removed, as it says: never some of the looks gone and not others
             unread.Add(
                 $"`{target.Folder}` couldn't be read for the looks gone ({ToolFiles.Said(e)}): none was removed."
             );

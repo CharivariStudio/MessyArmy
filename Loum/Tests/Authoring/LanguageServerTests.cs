@@ -383,6 +383,32 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
+    public void A_blocks_fields_are_completed_at_any_depth()
+    {
+        const string Works = "units:\n  types:\n    grunt:\n      traits:\n        works:\n";
+
+        Assert.Equal(["pace", "needs"], Complete(Works + "          |\n"));
+        Assert.Equal(["points", "crew", "goods", "watched", "tier"], Complete(Works + "          needs: { | }\n")); // decision 501
+        Assert.Equal(["level", "bonus"], Complete(Works + "          needs: { tier: { | } }\n"));
+        Assert.Contains("grunt", Complete(Works + "          needs: { crew: { | } }\n")); // an id map inside a block
+    }
+
+    [Theory]
+    [InlineData(5, 11, "a block: `needs: { points: ..., crew: ..., goods: ..., watched: ..., tier: ... }`")]
+    [InlineData(6, 21, "a whole number, at least 1")]
+    public void Hover_shows_a_blocks_kind_and_a_field_inside_it(int line, int character, string expected)
+    {
+        Open(
+            "units:\n  types:\n    grunt:\n      traits:\n        works:\n          needs:\n            tier: { level: 1 }\n"
+        );
+
+        _server.Handle(Request(4, "textDocument/hover", Position(line, character)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.Contains(expected, contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_keyed_traits_keys_come_from_the_data()
     {
         var labels = Complete(

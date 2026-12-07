@@ -45,6 +45,9 @@ public abstract class FieldShape
     /// <summary>The keys written inside the field's value, for completion: <c>amount</c> and <c>every</c> for a rate; none for other fields.</summary>
     internal virtual IReadOnlyList<string> SubKeys => [];
 
+    /// <summary>A block's own struct and fields (decision 501), for completion and hover inside it; null for other fields.</summary>
+    internal virtual (Type Type, IReadOnlyList<FieldShape> Fields)? Inner => null;
+
     /// <summary>True for a stat (<c>hunger</c>), whose values completion offers from the data.</summary>
     internal virtual bool IsStat => false;
 
@@ -80,6 +83,63 @@ public abstract class FieldShape<T> : FieldShape
 
     /// <summary>Leaves the field unset when it names a stat that didn't resolve (decision 306): true when it did; nothing for another kind.</summary>
     internal virtual bool Unbind(ref T target) => false;
+
+    /// <summary>
+    /// True when unbinding <paramref name="source"/> would leave a required field unset: this one, or one inside a
+    /// block at any depth (decision 501). What leaves a line or an effect out whole (decision 306).
+    /// </summary>
+    internal virtual bool UnbindsRequired(in T source)
+    {
+        var copy = source;
+        return Required && Unbind(ref copy);
+    }
+
+    /// <summary>
+    /// For a value the bake's builder is given whole: marks every field set inside the field's value as written, a
+    /// block's (decision 501); nothing for another kind, whose value carries no such mark.
+    /// </summary>
+    internal virtual void WriteWhole(ref T target) { }
+
+    /// <summary>
+    /// The paths of the fields written inside the field's value, from it (<c>families</c>, <c>tier.level</c>): a block's
+    /// (decision 501), so two includes collide on a field inside it, never on the block (decision 298); null for another
+    /// kind, or when it isn't set.
+    /// </summary>
+    internal virtual List<string>? WrittenInside(in T source) => null;
+
+    /// <summary>The field as people read it in a line or an effect (decision 325): <c>flat: 5</c>, a line each of its dump.</summary>
+    internal virtual List<string> Texts(in T source, GameData data)
+    {
+        var dump = new DataDump(data, design: true);
+        Dump(in source, "", dump);
+        List<string> texts = [];
+        foreach (var text in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            texts.Add(text[1..]); // `.flat: 5` → `flat: 5`
+        return texts;
+    }
+
+    /// <summary>The fields <paramref name="written"/> says of <paramref name="value"/>, as people read them (decision 325).</summary>
+    internal static List<string> TextsOf(in T value, ulong written, IReadOnlyList<FieldShape<T>> fields, GameData data)
+    {
+        List<string> texts = [];
+        for (var f = 0; f < fields.Count; f++)
+        {
+            if ((written & (1UL << f)) != 0)
+                texts.AddRange(fields[f].Texts(in value, data));
+        }
+        return texts;
+    }
+
+    /// <summary>
+    /// Once an entry's traits are merged, reports through <paramref name="missing"/> each required field missing inside
+    /// the field's value, under <paramref name="path"/>: a block's (decision 501); nothing for another kind.
+    /// </summary>
+    internal virtual void CheckWhole(
+        in T source,
+        string path,
+        SourceRange at,
+        Action<SourceRange, string, string> missing
+    ) { }
 
     /// <summary>Writes the field's value as lines of the canonical dump (decision 119), under <paramref name="path"/>; nothing when it isn't set.</summary>
     internal abstract void Dump(in T source, string path, DataDump dump);
@@ -331,6 +391,17 @@ public static class Field
     /// <summary>The entry's <c>shared:</c>, its type's own block, one for the type (decisions 271 and 327).</summary>
     public static FieldShape<T> Shared<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
         where T : struct => new TraitsField<T>(required, shared: true, set, get);
+
+    /// <summary>A block of its own fields (decision 501): <c>requires: { families: ..., resources: ... }</c>.</summary>
+    public static FieldShape<T> Block<T, TBlock>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, TBlock?> set,
+        Getter<T, TBlock?> get
+    )
+        where T : struct
+        where TBlock : struct, IBlockData<TBlock> => new BlockField<T, TBlock>(name, member, required, set, get);
 
     /// <summary>One of <typeparamref name="TEnum"/>'s members, written by its name in snake_case: <c>by: units</c>.</summary>
     public static FieldShape<T> Enum<T, TEnum>(
@@ -1083,6 +1154,215 @@ internal sealed class TraitsField<T>(bool required, bool shared, Setter<T, Trait
         else
             reader.ReadTraits(value, traits);
         set(ref target, new TraitBlock(traits));
+    }
+}
+
+/// <summary>
+/// A block of its own fields (decision 501), <c>requires: { families: ..., resources: ... }</c>: read with its block's
+/// field list, the fields it writes kept in it, a bit each, so two levels writing parts of it merge field by field
+/// (decision 292), a map inside it key by key (decision 293).
+/// </summary>
+internal sealed class BlockField<T, TBlock>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, TBlock?> set,
+    Getter<T, TBlock?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+    where TBlock : struct, IBlockData<TBlock>
+{
+    private static BlockShape<TBlock> Shape => TBlock.Shape;
+
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override string Kind =>
+        $"a block: `{Name}: {{ {Shape.Fields.AsValueEnumerable().SelectMany(static f => f.Names).Select(static n => $"{n}: ...").JoinToString(", ")} }}`";
+
+    internal override (Type Type, IReadOnlyList<FieldShape> Fields)? Inner => (typeof(TBlock), Shape.Fields);
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        var block = reader.ReadBlockData(key, value, Shape.Fields, out var written);
+        // Decision 306: an optional block whose keys all have no code yet writes nothing, so its chain's value applies.
+        // A required one is always set (its getter never gives null): it's a block writing no field, which takes every
+        // field from further up in a trait, its required ones refused once merged (CheckWhole) or, whole as written, here.
+        if (written == 0)
+            return;
+        Shape.SetWritten(ref block, written);
+        set(ref target, block);
+    }
+
+    // As a trait's own merge (decision 292): the nearer keeps each field it writes and takes the others further up.
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (get(in source) is not { } above)
+            return;
+        if (!targetWrote || get(in target) is not { } near)
+        {
+            set(ref target, above);
+            return;
+        }
+        var nearWritten = Shape.Written(in near);
+        var aboveWritten = Shape.Written(in above);
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            var bit = 1UL << f;
+            if ((aboveWritten & bit) == 0)
+                continue;
+            Shape.Fields[f].Merge(ref near, in above, (nearWritten & bit) != 0);
+            nearWritten |= bit;
+        }
+        Shape.SetWritten(ref near, nearWritten);
+        set(ref target, near);
+    }
+
+    internal override void CheckWhole(
+        in T source,
+        string path,
+        SourceRange at,
+        Action<SourceRange, string, string> missing
+    )
+    {
+        if (get(in source) is not { } block)
+            return;
+        var inside = $"{path}.{Name}";
+        var written = Shape.Written(in block);
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            if (Shape.Fields[f].Required && (written & (1UL << f)) == 0)
+                missing(at, inside, Shape.Fields[f].Wanted);
+            else if ((written & (1UL << f)) != 0)
+                Shape.Fields[f].CheckWhole(in block, inside, at, missing);
+        }
+    }
+
+    // A stat a field inside names that didn't resolve leaves that field unset and unwritten (decision 306), its chain's
+    // value applying, a required one missing said once merged (CheckWhole). An optional block this leaves writing nothing
+    // is unset, as if never written; a required one stays, written and empty, as Read leaves it.
+    internal override bool Unbind(ref T target)
+    {
+        if (get(in target) is not { } block)
+            return false;
+        var before = Shape.Written(in block);
+        var written = before;
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            if (Shape.Fields[f].Unbind(ref block))
+                written &= ~(1UL << f);
+        }
+        if (!Required && before != 0 && written == 0)
+        {
+            set(ref target, null);
+            return true;
+        }
+        Shape.SetWritten(ref block, written);
+        set(ref target, block);
+        return false;
+    }
+
+    // A line or an effect is whole as written (decision 318): a required field inside its block left unset leaves it out.
+    internal override bool UnbindsRequired(in T source)
+    {
+        if (get(in source) is not { } block)
+            return false;
+        foreach (var field in Shape.Fields)
+        {
+            if (field.UnbindsRequired(in block))
+                return true;
+        }
+        return false;
+    }
+
+    // A block the bake gives comes with its bits (BlockShape.With), kept; one built by hand comes with none.
+    internal override void WriteWhole(ref T target)
+    {
+        if (get(in target) is not { } block || Shape.Written(in block) != 0)
+            return;
+        ulong written = 0;
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            Shape.Fields[f].WriteWhole(ref block);
+            if (Shape.Fields[f].IsSet(in block))
+                written |= 1UL << f;
+        }
+        Shape.SetWritten(ref block, written);
+        set(ref target, block);
+    }
+
+    internal override List<string>? WrittenInside(in T source)
+    {
+        if (get(in source) is not { } block)
+            return null;
+        var written = Shape.Written(in block);
+        List<string> paths = [];
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            if ((written & (1UL << f)) == 0)
+                continue;
+            var field = Shape.Fields[f];
+            if (field.WrittenInside(in block) is { } inner)
+                paths.AddRange(inner.AsValueEnumerable().Select(p => $"{field.Name}.{p}").ToArray());
+            else
+                paths.Add(field.Name);
+        }
+        return paths;
+    }
+
+    // Decision 325: on one line, `requires: { families: { mage: 2 }, resources: { wood: 10 } }`.
+    internal override List<string> Texts(in T source, GameData data)
+    {
+        if (get(in source) is not { } block)
+            return [];
+        var inside = FieldShape<TBlock>.TextsOf(in block, Shape.Written(in block), Shape.Fields, data);
+        return [inside.Count == 0 ? $"{Name}: {{}}" : $"{Name}: {{ {inside.AsValueEnumerable().JoinToString(", ")} }}"];
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } block)
+            return;
+        var inside = $"{path}.{Name}";
+        dump.Entry(inside); // written with no field set is still written
+        var written = Shape.Written(in block);
+        for (var f = 0; f < Shape.Fields.Count; f++)
+        {
+            if ((written & (1UL << f)) != 0)
+                Shape.Fields[f].Dump(in block, inside, dump);
+        }
+    }
+
+    // Decision 114: the block with the fields it writes, so the bake's builder merges it as the load does.
+    internal override string? Code(in T source, ContentCode code)
+    {
+        if (get(in source) is not { } block)
+            return null;
+        var mask = string.Create(CultureInfo.InvariantCulture, $"0x{Shape.Written(in block):X}UL");
+        return $"global::Loum.Authoring.BlockShape.With({code.Struct(in block, Shape.Fields)}, {mask})";
+    }
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns)
+    {
+        if (get(in source) is not { } block)
+            return true;
+        foreach (var field in Shape.Fields)
+        {
+            if (!field.IdsOwned(in block, owns))
+                return false;
+        }
+        return true;
+    }
+
+    internal override string? Refusal(in T source)
+    {
+        if (get(in source) is not { } block)
+            return null;
+        foreach (var field in Shape.Fields)
+        {
+            if (field.Refusal(in block) is { } why)
+                return $"its `{field.Name}`: {why}";
+        }
+        return null;
     }
 }
 

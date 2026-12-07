@@ -386,6 +386,22 @@ A host has at most one of each trait. Keys starting with `on_` (`on_enter_starvi
 are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).
 Never write a bare `on:` key: YAML reads it as `true`.
 
+**A block inside a trait** groups some of its fields under a key of their own, as `requires` does
+in `constructible: { points: 1000, requires: { families: { mage: 2 }, resources: { wood: 10 } } }`.
+A block is written like a trait's value, and can hold another block. What it takes, completion
+offers inside it, and hovering a key there says what it is.
+
+- **It merges field by field**, as a trait's own fields do. If a section's `traits:` block writes
+  `requires: { resources: { wood: 5 } }` and a building writes `requires: { families: { mage: 2 } }`,
+  that building needs both the mages and the wood. A field written again lower wins for that field
+  alone, and a map inside a block (`resources`) merges name by name: `{ wood: 5 }` above and
+  `{ stone: 2 }` lower give `{ wood: 5, stone: 2 }`.
+- **A field a block must have** is needed only where the block is written, and may come from any
+  level of the chain; `check` names the field and the block (`works.needs needs points`) when no
+  level writes it. In a list of lines (`modifiers`), each line's block is whole as written.
+- **A key the game has no code for yet** is listed under "Not implemented yet" by its path,
+  `constructible.requires.familes`, with "did you mean" when it's close to one.
+
 ### Named traits and `include`
 
 A bundle of traits you use in several places is a **named trait**, written once in the `traits:`

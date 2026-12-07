@@ -327,12 +327,12 @@
     },
     {
       Location: File0.cs: (2,37)-(2,46),
-      Message: UnitEntry is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
+      Message: UnitEntry is a [SectionData], a [TraitData] or a [BlockData]: make it a partial struct (not a record), so the generator can add its field list,
       Severity: Error,
       Descriptor: {
         Id: LOUM1201,
         Title: A data declaration is a partial struct,
-        MessageFormat: {0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
+        MessageFormat: {0} is a [SectionData], a [TraitData] or a [BlockData]: make it a partial struct (not a record), so the generator can add its field list,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -340,12 +340,12 @@
     },
     {
       Location: File0.cs: (3,52)-(3,67),
-      Message: UnitRecordEntry is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
+      Message: UnitRecordEntry is a [SectionData], a [TraitData] or a [BlockData]: make it a partial struct (not a record), so the generator can add its field list,
       Severity: Error,
       Descriptor: {
         Id: LOUM1201,
         Title: A data declaration is a partial struct,
-        MessageFormat: {0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
+        MessageFormat: {0} is a [SectionData], a [TraitData] or a [BlockData]: make it a partial struct (not a record), so the generator can add its field list,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

@@ -110,6 +110,15 @@ public sealed class TraitDataAttribute(string key) : Attribute
 }
 
 /// <summary>
+/// Declares a block nested in another struct's data (decision 501), the struct its value is read into: a field of a
+/// trait, an effect, a section's entry or another block whose type is it, <c>requires: { families: ..., resources: ... }</c>.
+/// It has no key of its own: it's written under its field's. Its fields merge one by one down a chain, as a trait's
+/// do (decision 292).
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class BlockDataAttribute : Attribute;
+
+/// <summary>
 /// Whether a trait declared in C# can be written in a type's <c>shared</c> block, one for the type
 /// (decisions 271, 289 and 316).
 /// </summary>

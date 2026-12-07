@@ -251,8 +251,6 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             }
             return;
         }
-        if (rest.Length != 1 || valueOf is not null)
-            return;
         if (
             fields.AsValueEnumerable().FirstOrDefault(f => f.Names.AsValueEnumerable().Contains(rest[0]))
             is not { } inside
@@ -260,6 +258,14 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         {
             return;
         }
+        // A block (decision 501): its own fields, at any depth.
+        if (inside.Inner is { } block)
+        {
+            Fields(block.Type, block.Fields, rest[1..], valueOf, items);
+            return;
+        }
+        if (rest.Length != 1 || valueOf is not null)
+            return;
         // `recruits: { gob` is a map keyed by ids; `decay: { am` a rate's own keys.
         if (inside.Target is { } target)
             items.AddRange(Ids(target));

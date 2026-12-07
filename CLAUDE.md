@@ -16,7 +16,8 @@ builds the native library, fetching the pinned toolchain of `Loum/Native/Toolcha
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
 on Linux with 95 % floors for each, decision 126). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[SectionData]` and `[TraitData]` structs,
-decisions 88 to 103; a word is now a trait declared in C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
+decisions 88 to 103, and of the `[BlockData]` blocks nested in them, decision 501; a word is now a trait declared in
+C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them; the sections it doesn't read yet are listed as new, unchecked (the legacy
 checker retired with d1-1, decision 290). The game
 data is already in its new place, **`Messy/Data/`**, split by aspect (decision 70: `conventions.yaml`,

@@ -2,12 +2,12 @@
   Diagnostics: [
     {
       Location: File0.cs: (3,94)-(3,102),
-      Message: Game.Rules.GlowData has several marks, [TraitData], [EffectData]: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name,
+      Message: Game.Rules.GlowData has several marks, [TraitData], [EffectData]: a struct is exactly one of [SectionData], [TraitData], [EffectData] or [BlockData], each writing its shape under its name,
       Severity: Error,
       Descriptor: {
         Id: LOUM1232,
         Title: A data struct has one mark,
-        MessageFormat: {0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name,
+        MessageFormat: {0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData], [EffectData] or [BlockData], each writing its shape under its name,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -15,12 +15,12 @@
     },
     {
       Location: File0.cs: (4,67)-(4,77),
-      Message: Game.Rules.ShineEntry has several marks, [SectionData], [EffectData]: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name,
+      Message: Game.Rules.ShineEntry has several marks, [SectionData], [EffectData]: a struct is exactly one of [SectionData], [TraitData], [EffectData] or [BlockData], each writing its shape under its name,
       Severity: Error,
       Descriptor: {
         Id: LOUM1232,
         Title: A data struct has one mark,
-        MessageFormat: {0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name,
+        MessageFormat: {0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData], [EffectData] or [BlockData], each writing its shape under its name,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

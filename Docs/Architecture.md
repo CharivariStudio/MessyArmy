@@ -8161,6 +8161,27 @@ back into C# everywhere.
   replaced whole by a level writing it (a designer tuning one field losing the others silently, against decision 292),
   and the block's fields flattened onto the trait (the `requires` shape `conventions.yaml` and `producer` share broken,
   every entry moving back once blocks exist).
+  Built in #285. Two points of the answer were misread from the code, and are as the code already had them: a map
+  inside a block merges key by key as everywhere else (decision 293), never replaced whole, since a block's merge calls
+  each of its fields' own; and a key in an id map naming no entry is a warning, the key left out (decision 281), not an
+  error. The generator writes, in each block's partial struct, `internal ulong __LoumWritten` (the fields a value writes,
+  a bit each) and the shape's accessors of it, compiled in the block's own assembly where that field is visible, with
+  `[StructLayout(LayoutKind.Auto)]` on that half: C# orders the fields of a partial struct only when laid out in
+  sequence (CS0282). A block holding itself is C#'s own error (CS0523), so the generator adds none. Read: the reader's
+  loop again on the block's fields, its required ones checked as read where the struct holding it has its own so (an
+  entry, a line, an effect), in a trait once merged (`CheckWhole` recursing). A block whose keys all have no code yet
+  writes nothing (decision 306); a required block is always set, so one writing no field takes them all from further
+  up. Bake: `BlockShape.With(new T { ... }, mask)`, so the builder merges as the load does; a value the builder is
+  given whole (`Trait(value)`, `Effect`, `Entry`) or as lines (`Lines`) has every field set inside a block given with
+  no bits written, one built by hand (the bake's come with theirs, kept), and a line's block is checked whole;
+  `Trait(value, written)` and `Keyed` take a block's bits as the bake gives them. A stat naming none inside a block
+  leaves that field unset and unwritten, its chain's value applying; an optional block that leaves writing nothing is
+  unset (its generated setter takes a null), a required one stays written and empty; in a line or an effect, a
+  required field left unset inside any block leaves it out whole, as the warning says. Two
+  includes collide on a field inside a block, never on the block (decision 298): a trait's writes name each field
+  inside a block by its path (`works.needs.tier.level`), numbered after the trait's own fields. A line or an effect
+  holding a block reads `requires: { families: { mage: 2 } }` (decision 325). LOUM1201, 1206 and 1232 name
+  `[BlockData]` beside the other marks. Messy's first block waits for `constructible`, which #278 adds.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -148,6 +148,93 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 501: a block, a block in a block, used by a trait, an effect and a section's entry, and one block in two.
+    private const string BlockShapes = """
+        using Loum.Authoring;
+        namespace Game.Rules;
+        [SectionData("families", Scope = "family")] public partial struct FamilyEntry { public TraitBlock Traits; }
+        [SectionData("buildings")] public partial struct BuildingEntry { public TraitBlock Traits; public Requires? Upkeep; }
+        [BlockData]
+        public partial struct Requires
+        {
+            [Count(Min = 1)] public IdMap<FamilyEntry, long>? Families;
+            [Count(Min = 1)] public NameMap? Resources;
+        }
+        [BlockData]
+        public partial struct Output
+        {
+            [Count(Min = 0)] public long Points;
+            public Requires? Requires;
+        }
+        [TraitData("constructible", On = [typeof(BuildingEntry)])]
+        public partial struct ConstructibleData
+        {
+            [Count(Min = 0)] public long Points;
+            public Requires? Requires;
+        }
+        [TraitData("producer", On = [typeof(BuildingEntry)])]
+        public partial struct ProducerData { public Output Output; }
+        [EffectData("build")] public partial struct BuildEffect { public Requires? Requires; }
+        """;
+
+    [Fact]
+    public Task A_block_and_a_block_in_a_block_are_generated() =>
+        Verify(Generate.Run(new DataGenerator(), BlockShapes));
+
+    [Fact]
+    public void A_block_and_a_block_in_a_block_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            BlockShapes
+        );
+
+        Assert.Equal(10, files); // seven declarations, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    // Decision 501: a block follows a data struct's rules, holds no chain nor traits, takes no unit, has one mark.
+    [Fact]
+    public Task A_broken_block_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                namespace Game.Rules;
+                [SectionData("units")] public partial struct UnitEntry { public TraitBlock Traits; }
+                [BlockData] public struct Whole { [Count] public long Points; }
+                [BlockData] internal partial struct Hidden { [Count] public long Points; }
+                [BlockData] public partial struct Chained { public Id<UnitEntry> Is; public TraitBlock Traits; }
+                [BlockData] public partial struct Counted { [Count] public long Points; }
+                [TraitData("works", On = [typeof(UnitEntry)])]
+                public partial struct WorkData { [Count] public Counted Counted; }
+                [BlockData, TraitData("twice", On = [typeof(UnitEntry)])] public partial struct TwiceData { [Count] public long Points; }
+                """
+            )
+        );
+
+    // C# refuses a struct holding itself, `?` or not (CS0523): a block can't nest in itself, and the generator, adding
+    // nothing of its own, neither throws (CS8785) nor loops on it.
+    [Fact]
+    public void A_block_holding_itself_is_left_to_the_compiler()
+    {
+        var (_, problems) = Generate.CompileWithOutput(
+            [new DataGenerator()],
+            """
+            using Loum.Authoring;
+            namespace Game.Rules;
+            [BlockData] public partial struct Looped { public Looped? Again; }
+            """
+        );
+
+        Assert.Contains(problems, static p => p.Id == "CS0523");
+        Assert.DoesNotContain(
+            problems,
+            static p => p.Id == "CS8785" || p.Id.StartsWith("LOUM", StringComparison.Ordinal)
+        );
+    }
+
     [Fact]
     public Task A_tile_or_rows_of_sub_tiles_with_a_unit_is_an_error_on_it() =>
         Verify(

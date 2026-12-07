@@ -100,6 +100,7 @@ public sealed class GameDataBuilder
         where T : struct, ISectionData<T>
     {
         Open();
+        entry = Whole(entry, T.Shape.TypedFields);
         var table = Own(id);
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
         // Its traits and its shared block (decision 327), each this builder's and given to it alone.
@@ -399,6 +400,16 @@ public sealed class GameDataBuilder
     public Effect Effect<T>(T value)
         where T : struct, IEffectData<T> => Effect(value, Held(in value, T.Shape.TypedFields), WhileScope.Self, 100);
 
+    // A value given whole: every field set inside a block given with no bits (one built by hand) counts as written too;
+    // the bake's come with theirs (decision 501).
+    private static T Whole<T>(T value, IReadOnlyList<FieldShape<T>> fields)
+        where T : struct
+    {
+        foreach (var field in fields)
+            field.WriteWhole(ref value);
+        return value;
+    }
+
     // The fields a value given whole holds, a bit each.
     private static ulong Held<T>(in T value, IReadOnlyList<FieldShape<T>> fields)
         where T : struct
@@ -422,6 +433,7 @@ public sealed class GameDataBuilder
         where T : struct, IEffectData<T>
     {
         Open();
+        value = Whole(value, T.Shape.TypedFields); // an effect is whole as written (decision 341), a block in it too
         var shape = T.Shape;
         if (!_shapes.Effects.AsValueEnumerable().Contains(shape))
             throw new ArgumentException($"{typeof(T).Name} isn't among the game's effects.", nameof(value));
@@ -766,11 +778,16 @@ public sealed class GameDataBuilder
     /// <summary>A trait holding one value, written whole: every field it holds counts as written.</summary>
     /// <exception cref="ArgumentException">A field names an id that isn't this builder's.</exception>
     public BakedTrait Trait<T>(T value)
-        where T : struct, ITraitData<T> => Trait(value, T.Shape.SetFields(in value));
+        where T : struct, ITraitData<T>
+    {
+        value = Whole(value, T.Shape.TypedFields);
+        return Trait(value, T.Shape.SetFields(in value));
+    }
 
     /// <summary>
     /// A trait holding one value, with the fields it writes, a bit each in the trait's order (decision
-    /// 292): those it doesn't come from further up its chain.
+    /// 292): those it doesn't come from further up its chain. A block in it comes with its own, as the bake gives it
+    /// (decision 501): one built by hand comes with none, so give such a trait whole.
     /// </summary>
     /// <exception cref="ArgumentException">A field names an id that isn't this builder's, or a bit names no field.</exception>
     public BakedTrait Trait<T>(T value, ulong written)
@@ -789,7 +806,10 @@ public sealed class GameDataBuilder
         );
     }
 
-    /// <summary>A keyed trait's values, one per key of this builder, each with the fields it writes (decision 292).</summary>
+    /// <summary>
+    /// A keyed trait's values, one per key of this builder, each with the fields it writes (decision 292), a block in one
+    /// with its own as the bake gives it (decision 501).
+    /// </summary>
     /// <exception cref="ArgumentException">A key isn't this builder's or is there twice, a field names an id that isn't this builder's, or a bit names no field.</exception>
     public BakedTrait Keyed<T>((TraitKey<T> Key, T Data, ulong Written)[] values)
         where T : struct, ITraitData<T>
@@ -839,6 +859,8 @@ public sealed class GameDataBuilder
         where T : struct, ITraitData<T>
     {
         ArgumentNullException.ThrowIfNull(lines);
+        // A line is whole as written (decision 318), a block in it too: one built by hand, with no bits, counts what it holds.
+        lines = [.. lines.AsValueEnumerable().Select(static l => (Whole(l.Data, T.Shape.TypedFields), l.Written))];
         Open();
         Declared<T>();
         if (!T.Shape.Lines)
@@ -865,6 +887,17 @@ public sealed class GameDataBuilder
                 if (field.Required && ((written & (1UL << f)) == 0 || !field.IsSet(in data)))
                 {
                     throw new ArgumentException($"A {T.Shape.LineNoun} needs {field.Wanted}.", nameof(lines));
+                }
+                // A block in it is whole too (decision 501).
+                if ((written & (1UL << f)) != 0)
+                {
+                    field.CheckWhole(
+                        in data,
+                        T.Shape.Key,
+                        default,
+                        static (_, path, wanted) =>
+                            throw new ArgumentException($"`{path}` needs {wanted}.", nameof(lines))
+                    );
                 }
             }
         }

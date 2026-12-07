@@ -67,12 +67,12 @@
     },
     {
       Location: File0.cs: (6,75)-(6,81),
-      Message: Strewn.Things names Strewn, which isn't a [SectionData] of entries: an id, an IdList, an IdMap or a trait's On names a section's Entry type,
+      Message: Strewn.Things names Strewn, which isn't a [SectionData] of entries: an id, an IdList, an IdMap, an IdQuota or a trait's On names a section's Entry type,
       Severity: Error,
       Descriptor: {
         Id: LOUM1208,
         Title: An id points to a section of entries,
-        MessageFormat: {0} names {1}, which isn't a [SectionData] of entries: an id, an IdList, an IdMap or a trait's On names a section's Entry type,
+        MessageFormat: {0} names {1}, which isn't a [SectionData] of entries: an id, an IdList, an IdMap, an IdQuota or a trait's On names a section's Entry type,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

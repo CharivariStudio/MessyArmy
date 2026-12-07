@@ -393,6 +393,40 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Contains("grunt", Complete(Works + "          needs: { crew: { | } }\n")); // an id map inside a block
     }
 
+    [Fact]
+    public void A_quota_offers_its_sections_ids_and_any()
+    {
+        const string Sites =
+            "families:\n  types:\n    brute: {}\n    mage: {}\nunits:\n  types:\n    grunt:\n      traits:\n        sites:\n";
+
+        Assert.Equal(["brute", "mage", "any"], Complete(Sites + "          crew: { | }\n")); // decision 502
+        Assert.Equal(["brute", "mage", "any"], Complete(Sites + "          start: { families: { | } }\n")); // in a block
+    }
+
+    [Theory]
+    [InlineData(
+        5,
+        11,
+        "ids in `families`, each with a count of units, and `any`, units of any of them on top; a number alone is `any`'s, at least 1"
+    )]
+    [InlineData(
+        5,
+        29,
+        "**any**: units of any entry of `families`, on top of the named ones' counts (decision 502), at least 1"
+    )]
+    [InlineData(6, 32, "**any**: units of any entry of `families`")]
+    public void Hover_shows_a_quotas_kind_and_its_any(int line, int character, string expected)
+    {
+        Open(
+            "units:\n  types:\n    grunt:\n      traits:\n        sites:\n          crew: { brute: 2, any: 3 }\n          start: { families: { any: 1 } }\n"
+        );
+
+        _server.Handle(Request(4, "textDocument/hover", Position(line, character)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.Contains(expected, contents, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(5, 11, "a block: `needs: { points: ..., crew: ..., goods: ..., watched: ..., tier: ... }`")]
     [InlineData(6, 21, "a whole number, at least 1")]

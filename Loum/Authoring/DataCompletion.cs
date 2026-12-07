@@ -266,11 +266,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         }
         if (rest.Length != 1 || valueOf is not null)
             return;
-        // `recruits: { gob` is a map keyed by ids; `decay: { am` a rate's own keys.
+        // `recruits: { gob` is a map keyed by ids; `decay: { am` a rate's own keys; `families: { an` a quota's ids and
+        // its `any` (decision 502).
         if (inside.Target is { } target)
             items.AddRange(Ids(target));
         foreach (var key in inside.SubKeys)
-            items.Add(Keyword(key, $"part of `{inside.Name}`: {inside.Kind}"));
+            items.Add(Keyword(key, inside.SubKeyDetail(key)));
     }
 
     private void Value(FieldShape field, List<CompletionItem> items)

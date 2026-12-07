@@ -229,6 +229,63 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
+/// A count of units per entry of a section, and <see cref="Any"/>, units of any entry on top of them (decision 502):
+/// <c>families: { mage: 2, any: 3 }</c> is five units, two of them mages; <c>families: 3</c> is <c>{ any: 3 }</c>. Its
+/// entries in the order of their ids, as an <see cref="IdMap{TKey, TValue}"/>'s are, so its order never depends on how
+/// the data writes it. A class, as <see cref="Id{T}"/> is (decision 103).
+/// </summary>
+/// <typeparam name="T">The section whose entries it counts, <c>FamilyEntry</c>.</typeparam>
+public sealed class IdQuota<T>
+    where T : struct, ISectionData<T>
+{
+    private readonly (Id<T> Id, long Value)[] _items;
+    private readonly long? _any; // null when not written, so a merge takes it from further up (decision 293)
+
+    internal IdQuota((Id<T> Id, long Value)[] items, long? any)
+    {
+        _items = items;
+        _any = any;
+    }
+
+    /// <summary>How many entries it names, <c>any</c> aside.</summary>
+    public int Count => _items.Length;
+
+    /// <summary>The entries it names, each with its count of units, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<T> Id, long Value)> Items => _items;
+
+    /// <summary>The units of any entry it asks for on top of the named entries' counts: its <c>any</c>, 0 when not written.</summary>
+    public long Any => _any ?? 0;
+
+    /// <summary>Its <c>any</c> as written, null when not: what a merge, the dump and the bake keep apart from 0.</summary>
+    internal long? AnyWritten => _any;
+
+    /// <summary>Iterates the named entries with their counts, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<T> Id, long Value)>.Enumerator GetEnumerator() => Items.GetEnumerator();
+
+    /// <summary>
+    /// True when <paramref name="units"/> fill the quota (decision 502): each named entry has at least its count among
+    /// the units reaching it, and the units beyond those counts, each entry's past its count and those reaching no named
+    /// entry, number at least <see cref="Any"/>. Its entries are one section's, so a unit counts toward one at most and
+    /// the match is exact. A count below 0 asks for none. Allocates nothing, so a system may ask it every tick.
+    /// </summary>
+    /// <param name="units">
+    /// For each unit, the entry of <typeparamref name="T"/> its <c>is</c> chain reaches, as a component holds it
+    /// (decision 394): <c>default</c> for a unit whose chain reaches none, which counts toward <see cref="Any"/> only.
+    /// </param>
+    public bool FilledBy(ReadOnlySpan<Ref<T>> units)
+    {
+        long named = 0; // the units the named entries take: each one's count, met
+        foreach (var (id, count) in _items)
+        {
+            if (units.Count(id.AsRef) < count)
+                return false;
+            named += Math.Max(count, 0);
+        }
+        return units.Length - named >= Any;
+    }
+}
+
+/// <summary>
 /// A list of entries of a section, <c>traits: [riot, proud]</c> (decision 249), each once, in the
 /// order of the entries' ids, so its order never depends on how the data writes it. A class, as
 /// <see cref="Id{T}"/> is (decision 103).

@@ -8212,6 +8212,22 @@ back into C# everywhere.
     - `any` on every id map;
     - keys from several sections (`{ mage: 1, goblin: 1 }`): a goblin mage would match two keys, an assignment
       problem, left out until a field needs it.
+  - **Built in #288.** `IdQuota<T>` in `DataValues.cs`, its `Field.IdQuota` and the generator's case beside
+    `IdMap`'s, LOUM1206 and LOUM1208 naming it. Two points are as an `IdMap` already had them, not as the plan wrote
+    them: its entries are kept in the order of their ids, not the data's, so its order never hangs on how a level
+    writes it; and two includes writing it collide on the field whatever keys each writes, as two writing an id map
+    do, not key by key. The match is `FilledBy(ReadOnlySpan<Ref<T>> units)`: each unit's entry of `T` as a component
+    holds it (decision 394), `default` for a unit whose chain reaches none, which counts toward `any` alone; each named
+    entry takes its count, and the units beyond those counts, an entry's past its own among them, must number `Any`.
+    It allocates nothing (an allocation guard's test), and a count below 0, which a field with no unit attribute could
+    hold, asks for none. `Any` is 0 when no level writes it; the value keeps whether one did, so a level writing only
+    its entries takes `any` from further up, and the dump and the bake write it only where written
+    (`builder.IdQuota<T>([...], 3L)`, `null` for none). A list is refused with the quota's own message; any other value
+    not a map is the short form, read as a number. `check` finds the sections a quota names through every section's,
+    trait's and effect's fields, a block's at any depth, and refuses an entry keyed `any` there at its key; the bake's
+    builder doesn't, since what it's given passed `check`. Completion offers the section's ids, then `any`; hovering
+    `any` says what it counts, with its bounds. Messy's `constructible.requires.families` stays an `IdMap` until #282
+    swaps it.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

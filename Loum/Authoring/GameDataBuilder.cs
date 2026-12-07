@@ -297,6 +297,18 @@ public sealed class GameDataBuilder
     /// <summary>An id map's value, in the order of the ids.</summary>
     /// <exception cref="ArgumentException">An id isn't this builder's, or is there twice.</exception>
     public IdMap<T, long> IdMap<T>((Id<T> Id, long Value)[] items)
+        where T : struct, ISectionData<T> => new(Sorted(items, "An id map"));
+
+    /// <summary>
+    /// A quota's value (decision 502): its counts, in the order of the ids, and its <c>any</c>, null when not written,
+    /// so it merges down a chain as the load's does (decision 293).
+    /// </summary>
+    /// <exception cref="ArgumentException">An id isn't this builder's, or is there twice.</exception>
+    public IdQuota<T> IdQuota<T>((Id<T> Id, long Value)[] items, long? any)
+        where T : struct, ISectionData<T> => new(Sorted(items, "A quota"), any);
+
+    // The pairs of an id map or a quota, each id this builder's and named once, in the order of the ids.
+    private (Id<T> Id, long Value)[] Sorted<T>((Id<T> Id, long Value)[] items, string what)
         where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -308,10 +320,10 @@ public sealed class GameDataBuilder
         for (var i = 1; i < sorted.Length; i++)
         {
             if (sorted[i].Id == sorted[i - 1].Id)
-                throw new ArgumentException($"An id map of `{T.Shape.Key}` names an entry twice.", nameof(items));
+                throw new ArgumentException($"{what} of `{T.Shape.Key}` names an entry twice.", nameof(items));
         }
 
-        return new IdMap<T, long>(sorted);
+        return sorted;
     }
 
     /// <summary>A stat (decisions 276 and 297), by one of this builder's keys of <see cref="StatData"/>: a named trait's own.</summary>

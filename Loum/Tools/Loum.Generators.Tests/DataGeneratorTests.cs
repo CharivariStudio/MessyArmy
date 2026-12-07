@@ -193,6 +193,57 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 502: a quota in a section's entry, a block, a trait and an effect, required or not, bounded or not.
+    private const string QuotaShapes = """
+        using Loum.Authoring;
+        namespace Game.Rules;
+        [SectionData("families", Scope = "family")] public partial struct FamilyEntry { public TraitBlock Traits; }
+        [SectionData("buildings")]
+        public partial struct BuildingEntry { public TraitBlock Traits; [Count(Min = 1)] public IdQuota<FamilyEntry>? Guards; }
+        [BlockData] public partial struct Requires { [Count(Min = 1)] public IdQuota<FamilyEntry>? Families; }
+        [TraitData("constructible", On = [typeof(BuildingEntry)])]
+        public partial struct ConstructibleData { public Requires? Requires; }
+        [TraitData("workplace", On = [typeof(BuildingEntry)])]
+        public partial struct WorkplaceData { public IdQuota<FamilyEntry> Workers; }
+        [EffectData("hire")] public partial struct HireEffect { [Count(Min = 0, Max = 9)] public IdQuota<FamilyEntry> Crew; }
+        """;
+
+    [Fact]
+    public Task A_quota_is_generated() => Verify(Generate.Run(new DataGenerator(), QuotaShapes));
+
+    [Fact]
+    public void A_quota_compiles()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            QuotaShapes
+        );
+
+        Assert.Equal(9, files); // six declarations, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    // Decision 502: a quota's counts are counts, of the entries of a section.
+    [Fact]
+    public Task A_broken_quota_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                namespace Game.Rules;
+                [SectionData("units")] public partial struct UnitEntry { public TraitBlock Traits; }
+                [TraitData("crews", On = [typeof(UnitEntry)])]
+                public partial struct CrewData
+                {
+                    [Percent] public IdQuota<UnitEntry>? Share;   // a count, not a percent
+                    public IdQuota<NotASection>? Elsewhere;
+                }
+                public struct NotASection { }
+                """
+            )
+        );
+
     // Decision 501: a block follows a data struct's rules, holds no chain nor traits, takes no unit, has one mark.
     [Fact]
     public Task A_broken_block_is_an_error_on_it() =>

@@ -830,6 +830,9 @@ internal sealed class DataReader
     /// <summary>The key that lists a block of traits' conditional traits (decision 196): never a trait's.</summary>
     public const string While = "while";
 
+    /// <summary>A quota's count of units of any entry (decision 502): never the key of an entry of a section a quota names.</summary>
+    public const string Any = "any";
+
     /// <summary>
     /// A stat as the data names it (decisions 276 and 304), <c>hunger.value</c> or
     /// <c>hunger.value.decay</c>: always its trait and its name, then its part if any, so the reader

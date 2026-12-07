@@ -233,6 +233,27 @@ public partial struct TierBlock
     public long? Bonus;
 }
 
+// Quotas (decision 502): a count of units per family and `any`, merged key by key down a chain, `any` one more key,
+// in a trait and in a block, as a building site's crew will be. No Bake: read, checked and merged, not in the sim.
+[TraitData("sites", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct SiteData
+{
+    [Count(Min = 1)]
+    public IdQuota<FamilyEntry>? Crew;
+
+    public CrewBlock? Start;
+}
+
+[BlockData]
+public partial struct CrewBlock
+{
+    [Count(Min = 1)]
+    public IdQuota<FamilyEntry>? Families;
+
+    [Count(Min = 0)]
+    public long? Points;
+}
+
 // A block in a line (decisions 318 and 501): a line is whole as written, so is a block in it, its required fields
 // checked as read. No Bake: read and checked, not in the sim.
 [TraitData("drills", Lines = true, On = [typeof(UnitEntry)])]

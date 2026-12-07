@@ -232,6 +232,18 @@ public sealed class GameData
                 }
             }
         }
+        // Decision 502: `any` is a quota's own key, so no entry of a section a quota names is keyed so.
+        var quotas = shapes.QuotaSections();
+        foreach (var table in tables)
+        {
+            if (quotas.Contains(table.Shape.Type) && table.TryIndex(DataReader.Any, out var any))
+            {
+                diagnostics.Error(
+                    set.Entries(table.Shape.Key)[any].Key.Range,
+                    $"`{DataReader.Any}` is a key of its own in a quota of `{table.Shape.Key}`, units of any entry on top of the named ones (decision 502): name the entry otherwise."
+                );
+            }
+        }
         // Decision 304: a stat's handle nests by its trait, `Stats.Hunger.Value`; one that can't be named is an error at the stat.
         data.CheckStatHandles(diagnostics);
         // Decision 94: a game's checks see data whose every field and id was read; on data with

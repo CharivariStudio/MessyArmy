@@ -273,7 +273,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
-  (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
+  (VS Code extension, Rider's LSP4IJ template in `Loum/Tools/Editors/rider`) and the team demo: `Loum/Tools/Editors/`.
 - The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
   `dotnet build Messy.csproj` once, then `./godot --path .` and F5, or straight into the game,
   `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts `godot-mono` (or

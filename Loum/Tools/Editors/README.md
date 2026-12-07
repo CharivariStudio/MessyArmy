@@ -37,16 +37,23 @@ ours from the declarations.
 
 ## Rider (LSP4IJ)
 
+The template in `rider/` sets the server up, the same on every machine (#290):
+
 1. Settings → Plugins → Marketplace: install **LSP4IJ** (Red Hat), restart.
 2. Build the repo once (`./setup.sh`, or `dotnet build`): it publishes the server.
-3. Settings → Languages & Frameworks → Language Servers → `+`:
-   - **Server** tab: Name `Loum game data`; Command
-     `$PROJECT_DIR$/artifacts/server/linux-x64/Messy.Cli serve $PROJECT_DIR$/Messy/Data` (your
-     platform's folder: `win-x64` and `Messy.Cli.exe` on Windows, `osx-arm64` on an Apple Mac).
-     LSP4IJ starts it in the project's folder, the repo root, so the assets root resolves.
-   - **Mappings** tab → File name patterns: add `*.yaml`, language id `yaml`.
+3. Settings → Languages & Frameworks → Language Servers → `+` → **Import template...** → choose the folder
+   `Loum/Tools/Editors/rider` → OK. Its command starts the server of the platform `artifacts/server/platform.txt`
+   names, from the repo root, for the `*.yaml` files; the dialog's help icon shows its `README.md`.
 4. Open a file of `Messy/Data`, `units.yaml`. The Language Servers tool window (View → Tool Windows) shows the
    server's state, its log and its traces; right-click it there to restart after a build.
+
+By hand instead of step 3, Settings → Languages & Frameworks → Language Servers → `+`:
+
+- **Server** tab: Name `Loum game data`; Command
+  `$PROJECT_DIR$/artifacts/server/linux-x64/Messy.Cli serve $PROJECT_DIR$/Messy/Data` (your
+  platform's folder: `win-x64` and `Messy.Cli.exe` on Windows, `osx-arm64` on an Apple Mac).
+  LSP4IJ starts it in the project's folder, the repo root, so the assets root resolves.
+- **Mappings** tab → File name patterns: add `*.yaml`, language id `yaml`.
 
 Rider shows LSP information diagnostics as weak warnings, so "not implemented yet" is
 underlined less strongly than a warning rather than in blue.

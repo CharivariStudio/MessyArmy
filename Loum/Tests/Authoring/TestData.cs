@@ -252,6 +252,10 @@ public partial struct CrewBlock
 
     [Count(Min = 0)]
     public long? Points;
+
+    // The one quota of factions: `any` is reserved in a section a quota inside a block names too.
+    [Count(Min = 1)]
+    public IdQuota<FactionEntry>? Squads;
 }
 
 // A block in a line (decisions 318 and 501): a line is whole as written, so is a block in it, its required fields
@@ -369,6 +373,10 @@ public partial struct RuleSettings
     [Count(Min = 2, Max = 8)]
     public long? SubTiles;
 
+    // The one quota of critters, in a section's own fields: `any` is reserved there too (decision 502).
+    [Count(Min = 1)]
+    public IdQuota<CritterEntry>? Herd;
+
     private static void Check(in RuleSettings rules, DataCheck check)
     {
         if (rules.Leader is not { } leader || rules.Garrison is not { } garrison)
@@ -465,4 +473,8 @@ public partial struct Shout
 {
     [Count(Min = 1)]
     public long Times;
+
+    // The one quota of templates, in an effect's fields: `any` is reserved there too (decision 502).
+    [Count(Min = 1)]
+    public IdQuota<TemplateEntry>? Crowd;
 }

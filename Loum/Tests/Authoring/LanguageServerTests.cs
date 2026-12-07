@@ -403,6 +403,17 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Equal(["brute", "mage", "any"], Complete(Sites + "          start: { families: { | } }\n")); // in a block
     }
 
+    [Fact]
+    public void A_quotas_value_alone_is_offered_no_id()
+    {
+        // `crew: mage` isn't a quota: its value alone is a number, `{ any: n }` (decision 502).
+        Assert.Empty(
+            Complete(
+                "families:\n  types:\n    mage: {}\nunits:\n  types:\n    grunt:\n      traits:\n        sites:\n          crew: |\n"
+            )
+        );
+    }
+
     [Theory]
     [InlineData(
         5,
@@ -423,7 +434,7 @@ public sealed class LanguageServerTests : IDisposable
 
         _server.Handle(Request(4, "textDocument/hover", Position(line, character)));
 
-        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"]; // !: a hover's reply holds its contents
         Assert.Contains(expected, contents, StringComparison.Ordinal);
     }
 

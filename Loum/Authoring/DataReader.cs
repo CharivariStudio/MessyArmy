@@ -1518,20 +1518,19 @@ internal sealed class DataReader
         return ticks;
     }
 
+    /// <summary>True when <paramref name="text"/> reads as a number, <c>-1.5</c>, as every number field reads it.</summary>
+    public static bool TryNumber(string text, out decimal number) =>
+        decimal.TryParse(
+            text,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out number
+        );
+
     private decimal? Decimal(string name, DataNode node)
     {
-        if (
-            node is DataValue { IsNull: false, Quoted: false } value
-            && decimal.TryParse(
-                value.Text,
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture,
-                out var number
-            )
-        )
-        {
+        if (node is DataValue { IsNull: false, Quoted: false } value && TryNumber(value.Text, out var number))
             return number;
-        }
 
         Diagnostics.Error(
             node.Range,

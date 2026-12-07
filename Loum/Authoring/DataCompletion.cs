@@ -276,7 +276,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
 
     private void Value(FieldShape field, List<CompletionItem> items)
     {
-        if (field.Target is { } target)
+        // A quota's value alone is a number, `{ any: n }` (decision 502): its ids go inside it.
+        if (field.Target is { } target && !field.IsQuota)
             items.AddRange(Ids(target));
         else if (field.IsStat)
             items.AddRange(Stats(parts: field.TakesParts));

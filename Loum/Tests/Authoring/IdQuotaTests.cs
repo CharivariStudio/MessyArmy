@@ -60,7 +60,9 @@ public sealed class IdQuotaTests
     private static string Counts(GameData data, IdQuota<FamilyEntry>? quota)
     {
         Assert.NotNull(quota);
-        var counts = quota.Items.ToArray().AsValueEnumerable().Select(i => $"{data.Key(i.Id)}: {i.Value}").ToList();
+        var counts = new List<string>();
+        foreach (var (id, count) in quota)
+            counts.Add($"{data.Key(id)}: {count}");
         if (quota.AnyWritten is { } any)
             counts.Add($"any: {any}");
         return counts.AsValueEnumerable().JoinToString(", ");
@@ -130,6 +132,11 @@ public sealed class IdQuotaTests
         "[ mage ]",
         "`crew` is a map of ids in `families` to counts, `any` among them, or a number alone for `{ any: n }`."
     )]
+    [InlineData(
+        "mage", // one mage meant
+        "`crew` is a map of ids in `families` to counts, `any` among them, or a number alone for `{ any: n }`."
+    )]
+    [InlineData("\"3\"", "`crew` is a number, not text: remove the quotes.")]
     public void A_count_out_of_its_bounds_or_a_quota_of_another_shape_is_an_error_at_its_line(
         string crew,
         string expected
@@ -210,22 +217,37 @@ public sealed class IdQuotaTests
         );
     }
 
-    [Fact]
-    public void An_entry_keyed_any_in_a_section_a_quota_names_is_an_error_at_its_key()
+    // Each section a quota names, wherever the quota is declared: a trait's field (families), a field of a block in a
+    // trait (factions), a one-block section's field (critters) or an effect's (templates).
+    [Theory]
+    [InlineData("families", 6)]
+    [InlineData("factions", 9)]
+    [InlineData("critters", 17)]
+    [InlineData("templates", 17)]
+    public void An_entry_keyed_any_in_a_section_a_quota_names_is_an_error_at_its_key(string section, int line)
     {
-        var text = Base.Replace(
-            "    mage: { traits: {} }",
-            "    mage: { traits: {} }\n    any: { traits: {} }",
-            StringComparison.Ordinal
-        );
+        var text = section switch
+        {
+            "families" => Base.Replace(
+                "    mage: { traits: {} }",
+                "    mage: { traits: {} }\n    any: { traits: {} }",
+                StringComparison.Ordinal
+            ),
+            "factions" => Base.Replace(
+                "    orc: { is: brute, traits: {} }",
+                "    orc: { is: brute, traits: {} }\n    any: { is: brute, traits: {} }",
+                StringComparison.Ordinal
+            ),
+            _ => $"{Base}\n{section}:\n  types:\n    any: {{}}\n",
+        };
 
         var error = Assert.Single(Of(text, Severity.Error));
 
         Assert.Equal(
-            "`any` is a key of its own in a quota of `families`, units of any entry on top of the named ones (decision 502): name the entry otherwise.",
+            $"`any` is a key of its own in a quota of `{section}`, units of any entry on top of the named ones (decision 502): name the entry otherwise.",
             error.Message
         );
-        Assert.Equal(6, error.Range.Line);
+        Assert.Equal(line, error.Range.Line);
     }
 
     [Fact]
@@ -263,6 +285,13 @@ public sealed class IdQuotaTests
         var data = TestSims.Load(Base.Replace("crew: { brute: 2, any: 3 }", "crew: {}", StringComparison.Ordinal));
 
         Assert.True(FamilySites(data, "brute").Crew!.FilledBy([])); // !: written
+    }
+
+    [Fact]
+    public void An_empty_quota_dumps_as_an_empty_map()
+    {
+        var data = TestSims.Load(Base.Replace("crew: { brute: 2, any: 3 }", "crew: {}", StringComparison.Ordinal));
+
         Assert.Contains("families.brute.traits.sites.crew: {}\n", data.Dump(), StringComparison.Ordinal);
     }
 
@@ -324,9 +353,15 @@ public sealed class IdQuotaTests
         var other = Started();
         var foreign = other.IdQuota<FamilyEntry>([(other.Section<FamilyEntry>(["brute"])[0], 1)], null);
 
-        Assert.Throws<ArgumentException>(() => builder.Trait(new SiteData { Crew = foreign }));
-        Assert.Throws<ArgumentException>(() =>
+        var crew = Assert.Throws<ArgumentException>(() => builder.Trait(new SiteData { Crew = foreign }));
+        var start = Assert.Throws<ArgumentException>(() =>
             builder.Trait(new SiteData { Start = new CrewBlock { Families = foreign } })
+        );
+
+        Assert.Equal("`sites.crew` names an id or a stat that isn't this builder's. (Parameter 'value')", crew.Message);
+        Assert.Equal(
+            "`sites.start` names an id or a stat that isn't this builder's. (Parameter 'value')",
+            start.Message
         );
     }
 }

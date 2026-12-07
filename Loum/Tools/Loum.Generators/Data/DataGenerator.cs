@@ -478,7 +478,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         else if (type.IsReferenceType && field.NullableAnnotation == NullableAnnotation.Annotated)
         {
-            type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated); // Id<T>? and IdMap<…>? (decision 103)
+            type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated); // Id<T>?, IdList<T>?, IdMap<…>? and IdQuota<T>? (decision 103)
             required = false;
         }
         var units = field

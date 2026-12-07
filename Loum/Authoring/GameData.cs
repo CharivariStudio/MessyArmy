@@ -236,10 +236,10 @@ public sealed class GameData
         var quotas = shapes.QuotaSections();
         foreach (var table in tables)
         {
-            if (quotas.Contains(table.Shape.Type) && table.TryIndex(DataReader.Any, out var any))
+            if (quotas.Contains(table.Shape.Type) && table.TryIndex(DataReader.Any, out var entry))
             {
                 diagnostics.Error(
-                    set.Entries(table.Shape.Key)[any].Key.Range,
+                    set.Entries(table.Shape.Key)[entry].Key.Range,
                     $"`{DataReader.Any}` is a key of its own in a quota of `{table.Shape.Key}`, units of any entry on top of the named ones (decision 502): name the entry otherwise."
                 );
             }

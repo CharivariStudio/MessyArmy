@@ -36,7 +36,7 @@ public abstract class FieldShape
     /// <summary>True unless its type is nullable (decision 90).</summary>
     public bool Required { get; }
 
-    /// <summary>The entry type an id or id map field points to; null for other fields.</summary>
+    /// <summary>The entry type an id, id list, id map or quota field points to; null for other fields.</summary>
     internal virtual Type? Target => null;
 
     /// <summary>What the field holds, in the designer's words, for the language server's hover (decision 81).</summary>
@@ -1261,7 +1261,8 @@ internal sealed class IdQuotaField<T, TTarget>(
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
-        if (value is DataList)
+        // A list, or a word meant as one entry (`families: mage`): not the short form, which is a number.
+        if (value is DataList || value is DataValue { Quoted: false } word && !DataReader.TryNumber(word.Text, out _))
         {
             reader.Diagnostics.Error(
                 value.Range,

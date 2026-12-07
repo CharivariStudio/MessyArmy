@@ -8165,17 +8165,20 @@ back into C# everywhere.
     - the grid inside `constructible`: a building placed already built would cover no tile.
 - **The look resources: a `Resource` class per section and a `.tres` per entry, written by a command, given by a
   service** (decided 2026-12-07, decision 504; #295, found starting #279). Decisions 97 and 107 promised the kit's
-  side of the looks; it's built now, so a building's scene comes from its look and units, map objects and terrains
+  side of the looks; it's built now, so a building's prefab comes from its look and units, map objects and terrains
   follow on the same resources.
   - **One writer, the game's program**: `Messy/Cli looks <data folder>` (Loum's, as `FootprintCommand`). For each
     section with a `look_schema` it writes:
     - a `[GlobalClass]` `<Section>Look : Resource` (`.g.cs`), a typed property per slot (`text` a `string`, `color`
       a `Color`, `number` a `float`, `texture` a `Texture2D`, `animation` a `SpriteFrames`, `sound` the audio key,
-      `scene` a `PackedScene`), and a subclass for an entry's own additions;
+      `prefab` a `PackedScene`), and a subclass for an entry's own additions;
     - a `.tres` per entry, under `Messy/Presenter/Looks/<section>/<id>.tres`: a value written in the data set and
       marked as the data's (decision 100), an asset slot the data leaves out kept as the artist set it in the
       inspector across rewrites, an entry gone from the data its `.tres` removed;
     - the `MessyLooks` service.
+  - **The word `prefab`**: Loum's look type `scene` is renamed `prefab`, the user's word: a `.tscn` instanced in the
+    world, never one of the game's scenes (`ISceneService`, decision 480). It isn't the sim's prefab of a template (a
+    Flecs prefab), which looks never name.
   - **Running it**: **Project > Tools > Loum > Write looks**, the Loum dock and a headless `EditorTools.tscn --
     looks`, as Write sounds and Write footprints run theirs; the editor reruns it after a bake when the looks
     changed. Its files are committed and never edited by hand but for the artist's slots.
@@ -8185,7 +8188,7 @@ back into C# everywhere.
     memory (decision 107) or a test's change.
   - **The artist's to-do**: an asset slot set neither in the data nor in the `.tres` is said by the tool and by
     `check`, blue (decision 101).
-  - **Buildings first**: `buildings:`' `look_schema` gains `scene: scene`, and #279 takes a building's scene from
+  - **Buildings first**: `buildings:`' `look_schema` gains `prefab: prefab`, and #279 takes a building's prefab from
     its look, not from a table. Units, map objects (`ObjectScenes.cs`) and terrains (`TerrainTiles`) follow, each
     its own step.
   - **Not here**: the inspector showing a data value's source with an Edit in YAML button (decision 100).
@@ -8196,7 +8199,7 @@ back into C# everywhere.
     - resources written by hand and checked: two sources kept in step by hand;
     - one `.tres` per section: one file for every artist, an untyped dictionary;
     - every asset in the YAML: against decisions 100 and 107;
-    - the scene alone as the asset, found by its name: an icon or a name loads a whole scene.
+    - the prefab alone as the asset, found by its name: an icon or a name loads a whole prefab.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

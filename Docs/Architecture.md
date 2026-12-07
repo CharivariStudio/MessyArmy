@@ -8112,7 +8112,8 @@ back into C# everywhere.
   object's (decisions 437 and 443), written into the generated data by Write footprints and the on-save write, and
   masked by `Footprints.Of` at the data's sub-tiles. `check` refuses a `constructible` building with none. Set aside: a
   size in tiles written in the data (a second way to block a tile, the art and the block drifting apart), and both, a
-  size to place and shapes to block (two shapes to keep in step).
+  size to place and shapes to block (two shapes to keep in step). Amended by decision 500: a building's footprint is a
+  grid of tiles in its data.
 - **Buildable terrain, and where a building may be placed** (decided 2026-12-07, decision 497; #275). A terrain says
   `buildable: true` (grass and dirt; water and rock not). A building stands at a tile's centre, so its footprint masks
   what its baked rows say wherever it's placed (decision 444). A placement is refused `OffMap` when its footprint isn't
@@ -8132,6 +8133,19 @@ back into C# everywhere.
   cancelled after they were taken. The Building placement milestone builds without costs, `requires.resources` read
   but not paid; paying them is a step of the resources milestone. Set aside: paid on placement (refused without the
   stock), delivered by carriers (logistics, a design choice of its own) and paid as it's built.
+- **A building's footprint is a grid of tiles in its data** (decided 2026-12-07, decision 500; #283, amends decision
+  496 for buildings, map objects keeping their shapes). Starting #278 showed shapes and their sub-tile rows unreadable
+  for a designer, and buildings snap to a tile (decision 497). A building's entry has a `footprint:` field beside its
+  `look`, not inside `constructible` (a building has it built or not): rows of whole tiles, `#` the building, `.` no
+  part of it (not blocked, not checked for `buildable` or overlap, free for a unit or a map object). Its origin is the
+  centre tile, the tile it's placed on, snapped to the map's grid; for an even size, column `(width − 1) / 2` and row
+  `(height − 1) / 2` rounded down, rows read from the lowest y as the generated rows are. `check` refuses rows of
+  unequal length, another character, a grid with no `#`, one past `Footprints.MaxSpan`, and a `constructible` building
+  with none. The sim closes each `#` tile whole, the same `Footprint` the map already takes, so the Mosaic's edit and
+  the save are unchanged. Godot draws the grid over the building's art in the editor, from the data; buildings have no
+  colliders and no Write footprints. `#` rather than the generated rows' `x`, since the two grids differ (tiles here,
+  sub-tiles there) and only this one is typed. Set aside: shapes for buildings (decision 496 as first answered:
+  unreadable, Godot for every change), and shapes with a generated tile grid (readable, but not writable).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

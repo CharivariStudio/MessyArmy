@@ -101,7 +101,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the kit's `ILooks` by `[Inject]` (bound in `Composition.cs`) and reads `looks.Of(Buildings.Warehouse)`, a
   `BuildingLook` (its `Prefab` a `PackedScene`), `Preload` for a loading screen. How: `addons/loum_godot/README.md`,
   "Reading the looks" and "Write looks' own"; the designers': `Docs/DesignerGuide.md`, section 4. Units' colours
-  still come from `ContentLooks`.
+  still come from `ContentLooks`. The inspector checked in the real editor, headless, local only:
+  `./godot --headless -e --path . -- --inspect-looks` (exits 0, or 1 saying which slot isn't shown as it should be).
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`). A
   partial class's `[ConsoleCommand("camera.goto")]` methods are its commands, written into it by
   Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`, its snapshot tests beside the other

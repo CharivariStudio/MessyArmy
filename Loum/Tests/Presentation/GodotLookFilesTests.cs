@@ -130,7 +130,7 @@ public sealed class GodotLookFilesTests
     {
         Assert.Equal(
             new Dictionary<string, string> { ["Name"] = "units.yaml:12", ["Tint"] = "units.yaml:13" },
-            GodotResourceText.Sources(GodotResourceText.Parse(Saved).Property("metadata/_loum_data")!)
+            GodotResourceText.Sources(GodotResourceText.Parse(Saved).Property("metadata/_loum_data")!) // !: it has one
         );
         Assert.Equal(new Dictionary<string, string>(), GodotResourceText.Sources("{}"));
         Assert.Equal(

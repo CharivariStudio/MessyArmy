@@ -1827,13 +1827,15 @@ public sealed partial class Smoke : Node
         [
             [.. LookInspection.Arguments("{project} --goto {file}:{line}:{col}", "/p", "/p/a b.yaml", 24, 1)],
             [.. LookInspection.Arguments("", "/p", "/p/a.yaml", 3, 1)],
-            [.. LookInspection.Arguments("\"--file={FILE}\" -l {Line}", "/p", "/p/a b.yaml", 3, 1)],
+            [.. LookInspection.Arguments("\"--file={file}\" -l {Line}", "/p", "/p/a b.yaml", 3, 1)],
+            [.. LookInspection.Arguments("--file={FILE}", "/p", "/p/a.yaml", 3, 1)],
         ];
         string[][] godot =
         [
             ["/p", "--goto", "/p/a b.yaml:24:1"],
             ["/p/a.yaml"],
             ["--file=/p/a b.yaml", "-l", "3"],
+            ["--file=/p/a.yaml", "/p/a.yaml"], // Godot looks for `{file}` in its case alone, and adds the file
         ];
         for (var i = 0; i < godot.Length; i++)
         {
@@ -1869,6 +1871,10 @@ public sealed partial class Smoke : Node
             var committed = ProjectSettings.GlobalizePath(game.LooksFolder);
             var wrote = Path.Combine(project, "Messy", "Presenter", "Looks");
             Copy(committed, wrote);
+            // The data's asset paths are files under its assets root (decision 102), from the program's folder.
+            var art = ProjectSettings.GlobalizePath("res://Messy/Art");
+            if (Directory.Exists(art))
+                _ = Directory.CreateSymbolicLink(Path.Combine(project, "Messy", "Art"), art);
             var (exit, lines) = ToolProgram.Run(run with { Folder = project });
             // It wrote nothing: what it writes is what's committed.
             var unchanged = lines

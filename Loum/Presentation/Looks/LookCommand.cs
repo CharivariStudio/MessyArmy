@@ -216,7 +216,14 @@ public static class LookCommand
             }
         }
         var removed = 0;
-        foreach (var (path, shown, why) in Stale(looks, target, files))
+        var unread = new List<string>();
+        var gone = Stale(looks, target, files, unread);
+        foreach (var line in unread)
+        {
+            output.WriteLine(line);
+            failed = true;
+        }
+        foreach (var (path, shown, why) in gone)
         {
             try
             {
@@ -294,7 +301,7 @@ public static class LookCommand
     }
 
     /// <summary>Every section whose entries show something, each with its schema and its entries, in the data's order.</summary>
-    internal static List<LookSection> Sections(GameData data)
+    private static List<LookSection> Sections(GameData data)
     {
         var sections = new List<LookSection>();
         foreach (var table in data.Tables)
@@ -329,12 +336,15 @@ public static class LookCommand
             text
         );
 
-    // What the looks' folder holds that this run didn't write: a `.tres` of a section's folder, its entry gone; a class
-    // or a service of the classes' folder no section or entry has any more. Nothing else of the folder is touched.
+    // What the looks' folder holds that this run wrote before and not now: a look of a section's folder (a `.tres`
+    // holding the data's sources, which every look this writes holds), its entry gone; a class or a service of the
+    // classes' folder no section or entry has any more. Nothing else of the folder is touched: an artist's own resource
+    // beside the looks (a SpriteFrames a look names) is the artist's. What can't be read is said in `unread`.
     private static List<(string Path, string Shown, string Why)> Stale(
         string looks,
         LookTarget target,
-        List<(string Path, string Shown, string Text)> files
+        List<(string Path, string Shown, string Text)> files,
+        List<string> unread
     )
     {
         var stale = new List<(string, string, string)>();
@@ -343,47 +353,59 @@ public static class LookCommand
         var kept = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var (path, _, _) in files)
             _ = kept.Add(Path.GetFullPath(path));
-        var folders = Directory.GetDirectories(looks);
-        Array.Sort(folders, StringComparer.Ordinal);
-        foreach (var folder in folders)
+        try
         {
-            var name = Path.GetFileName(folder);
-            var classes = name == GodotLookFiles.Classes;
-            var found = Directory.GetFiles(folder, classes ? "*.cs" : "*.tres");
-            Array.Sort(found, StringComparer.Ordinal);
-            foreach (var file in found)
+            var folders = Directory.GetDirectories(looks);
+            Array.Sort(folders, StringComparer.Ordinal);
+            foreach (var folder in folders)
             {
-                if (kept.Contains(Path.GetFullPath(file)))
-                    continue;
-                var shown = $"{target.Folder}/{name}/{Path.GetFileName(file)}";
-                stale.Add(
-                    (
-                        file,
-                        shown,
-                        classes
-                            ? "no section or entry has that class any more"
-                            : $"`{name}.{Path.GetFileNameWithoutExtension(file)}` is in the data's looks no more"
-                    )
-                );
+                var name = Path.GetFileName(folder);
+                var classes = name == GodotLookFiles.Classes;
+                var found = Directory.GetFiles(folder, classes ? "*.cs" : "*.tres");
+                Array.Sort(found, StringComparer.Ordinal);
+                foreach (var file in found)
+                {
+                    if (kept.Contains(Path.GetFullPath(file)) || (!classes && !Written(file)))
+                        continue;
+                    var shown = $"{target.Folder}/{name}/{Path.GetFileName(file)}";
+                    stale.Add(
+                        (
+                            file,
+                            shown,
+                            classes
+                                ? "no section or entry has that class any more"
+                                : $"`{name}.{Path.GetFileNameWithoutExtension(file)}` is in the data's looks no more"
+                        )
+                    );
+                }
             }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            unread.Add(
+                $"`{target.Folder}` couldn't be read for the looks gone ({ToolFiles.Said(e)}): none was removed."
+            );
         }
         return stale;
+
+        // A look this command wrote: what it writes always holds the data's sources, even none.
+        static bool Written(string file) =>
+            File.ReadAllText(file).Contains($"\nmetadata/{LookSources.Metadata} = ", StringComparison.Ordinal);
     }
 
-    // A section's folder left empty by its removals, gone with them.
+    // A section's folder left empty by its removals, gone with them; one that can't be read or deleted, left.
     private static void RemoveEmpty(string looks)
     {
-        if (!Directory.Exists(looks))
-            return;
-        foreach (var folder in Directory.GetDirectories(looks))
+        try
         {
-            if (Directory.GetFileSystemEntries(folder).Length > 0)
-                continue;
-            try
+            if (!Directory.Exists(looks))
+                return;
+            foreach (var folder in Directory.GetDirectories(looks))
             {
-                Directory.Delete(folder);
+                if (Directory.GetFileSystemEntries(folder).Length == 0)
+                    Directory.Delete(folder);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an empty folder left is harmless
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an empty folder left is harmless
     }
 }

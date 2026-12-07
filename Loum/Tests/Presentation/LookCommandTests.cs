@@ -500,18 +500,81 @@ public sealed class LookCommandTests : IDisposable
     }
 
     [Fact]
-    public void Its_usage_a_missing_folder_and_a_stale_program_are_said()
+    public void A_run_without_its_folder_says_its_usage()
     {
         using var usage = new StringWriter();
+
         Assert.Equal(1, LookCommand.Run([], LoumGame.Definition, "art", Target, usage));
         Assert.Equal("usage: looks <data folder>", usage.ToString().TrimEnd());
+    }
 
+    [Fact]
+    public void A_data_folder_that_isnt_one_is_said()
+    {
         using var missing = new StringWriter();
         var nowhere = Path.Combine(_project, "nowhere");
+
         Assert.Equal(1, LookCommand.Run([nowhere], LoumGame.Definition, "art", Target, _project, missing, false, null));
         Assert.Equal($"`{nowhere}` isn't a folder: looks <data folder>", missing.ToString().TrimEnd());
+    }
 
+    [Fact]
+    public void A_program_built_from_other_sources_says_so_first()
+    {
         Assert.StartsWith("warning: this program was built from other sources", Run(stale: true).Output);
+    }
+
+    [Fact]
+    public void An_artists_own_resources_beside_the_looks_are_never_removed()
+    {
+        Assert.Equal(0, Run().Exit);
+        const string Atlas = "[gd_resource type=\"AtlasTexture\" format=3]\n\n[resource]\n";
+        Write("Looks/critters/rat_icon.tres", Atlas);
+        Write("Looks/gone/frames.tres", Atlas);
+
+        var (exit, output) = RunWith(Data.Replace("types:\n    plain: { look: { name: Plain } }", "types: {}"));
+
+        Assert.Equal(0, exit);
+        Assert.Equal(Atlas, Read("Looks/critters/rat_icon.tres"));
+        Assert.Equal(Atlas, Read("Looks/gone/frames.tres"));
+        Assert.Contains("Looks/templates/plain.tres: removed", output);
+        Assert.DoesNotContain("rat_icon", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("frames", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_slots_naming_one_file_share_its_external_resource_as_Godot_has_them()
+    {
+        var data = Data.Replace("    body: animation\n", "    body: animation\n    portrait: texture\n")
+            .Replace("icon: critters/rat.png\n", "icon: critters/rat.png\n        portrait: critters/rat.png\n");
+        Assert.Equal(0, RunWith(data).Exit);
+
+        var rat = Read("Looks/critters/rat.tres");
+        var (exit, output) = Run();
+
+        Assert.Equal(1, rat.Split("path=\"res://art/critters/rat.png\"").Length - 1);
+        Assert.Contains("Icon = ExtResource(\"1_icon\")\n", rat);
+        Assert.Contains("Portrait = ExtResource(\"1_icon\")\n", rat);
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain(": written", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(
+        "Templates",
+        "`templates`'s list of looks would be `Templates.Templates`, a member every service has or the service itself: rename the section."
+    )]
+    [InlineData(
+        "CritterLook",
+        "`critters`'s looks would be `CritterLook`, which another class is: rename the section."
+    )]
+    public void A_section_whose_names_the_service_takes_writes_nothing(string service, string said)
+    {
+        var (exit, output) = Run(Target with { Service = service });
+
+        Assert.Equal(1, exit);
+        Assert.Contains(said + "\n", output);
+        Assert.EndsWith("Nothing was written.\n", output);
     }
 
     [Fact]

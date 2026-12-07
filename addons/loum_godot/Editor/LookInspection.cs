@@ -45,7 +45,7 @@ internal static class LookInspection
     /// The arguments Godot gives its external editor for <paramref name="file"/> at <paramref name="line"/> and
     /// <paramref name="column"/> (both from 1), from its flags (<c>text_editor/external/exec_flags</c>): <c>{project}</c>,
     /// <c>{file}</c>, <c>{line}</c> and <c>{col}</c> replaced in any case, split at spaces outside double quotes, the file
-    /// added last when no argument names it, as Godot's script editor does.
+    /// added last when no argument names <c>{file}</c> in that case, as Godot's script editor does.
     /// </summary>
     public static List<string> Arguments(string flags, string project, string file, int line, int column)
     {
@@ -74,7 +74,7 @@ internal static class LookInspection
                 else if (c == '\0' || (!quoted && c == ' '))
                 {
                     var argument = text.Substring(from, count);
-                    named |= argument.Contains("{file}", StringComparison.OrdinalIgnoreCase);
+                    named |= argument.Contains("{file}", StringComparison.Ordinal); // as Godot looks: in this case only
                     arguments.Add(Replace(Replace(argument, "{project}", project), "{file}", file));
                     from = i + 1;
                     count = 0;

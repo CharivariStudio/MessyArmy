@@ -64,6 +64,9 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
 
     private LooksInspector? _inspector;
 
+    // The look the inspector check inspects, between its two steps.
+    private Resource? _checked;
+
     // The progress window, while it shows.
     private Window? _progress;
 
@@ -135,6 +138,13 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
 
         _inspector = new LooksInspector();
         AddInspectorPlugin(_inspector);
+        // The inspector checked headless, once the editor is up (InspectorCheck).
+        if (OS.GetCmdlineUserArgs().AsSpan().Contains(InspectorCheck.Argument))
+        {
+            _ = GetTree()
+                .CreateTimer(1)
+                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.InspectLook));
+        }
 
         _menu = new PopupMenu();
         for (var i = 0; i < _tools.Length; i++)
@@ -310,26 +320,69 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
 
     // After a build (an assembly reload at the editor's start and after each, and Play's), the looks written again when
     // the data or the program changed since they were last written, the bake having read that data (decision 504), unless
-    // its box is unticked. A game with no looks or no program yet has nothing to write.
+    // its box is unticked. A game with no looks or no program yet has nothing to write. Never throws: Play's _Build calls
+    // it, and what failed is said, the game run all the same.
     private void WriteLooksAfterBuild()
     {
         var settings = EditorInterface.Singleton.GetEditorSettings();
         if (!settings.HasSetting(LooksAfterBuild) || !settings.GetSetting(LooksAfterBuild).AsBool())
             return;
-        EditorGame game;
         try
         {
-            game = EditorGame.Load();
+            var game = EditorGame.Load();
+            if (game.LooksFolder.Length == 0 || game.Program.Length == 0 || !File.Exists(game.Program))
+                return;
+            if (settings.GetProjectMetadata(LooksSection, LooksStamp, "").AsString() == LooksTool.Stamp(game))
+                return;
         }
         catch (InvalidOperationException) // no game named: the tools say so when asked for
         {
             return;
         }
-        if (game.LooksFolder.Length == 0 || game.Program.Length == 0 || !File.Exists(game.Program))
+        catch (Exception error) // the data unreadable now (a file locked as it's saved): said, and tried after the next build
+        {
+            GD.PushWarning($"{LooksTool.Name}: whether the data changed couldn't be read: {error.Message}");
             return;
-        if (settings.GetProjectMetadata(LooksSection, LooksStamp, "").AsString() == LooksTool.Stamp(game))
+        }
+        Run(_looks, show: false); // says what failed itself
+    }
+
+    // The inspector check's first step (InspectorCheck): a look the data owns a slot of, inspected; the check a moment
+    // later, once the inspector has built its editors and set their read-only state.
+    private void InspectLook()
+    {
+        Resource? look = null;
+        try
+        {
+            look = InspectorCheck.Look(EditorGame.Load());
+        }
+        catch (InvalidOperationException error) // no game named
+        {
+            GD.PrintErr($"inspect-looks: {error.Message}");
+        }
+        if (look is null)
+        {
+            GD.PrintErr("inspect-looks: no look whose data owns a slot and leaves one to the artist");
+            GetTree().Quit(1);
             return;
-        Run(_looks, show: false);
+        }
+        _checked = look;
+        EditorInterface.Singleton.InspectObject(look);
+        _ = GetTree()
+            .CreateTimer(1)
+            .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+    }
+
+    // The inspector check's last step: what the inspector shows of the look, said, and the editor quit with it.
+    private void CheckLook()
+    {
+        var (held, lines) = _checked is null
+            ? (false, ["no look inspected"])
+            : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
+        foreach (var line in lines)
+            GD.Print($"inspect-looks: {_checked?.ResourcePath}: {line}");
+        GD.Print($"inspect-looks: {(held ? "ok" : "FAILED")}");
+        GetTree().Quit(held ? 0 : 1);
     }
 
     // Decision 443: the scene is saved already; what it gives is read now, on the editor's thread, and written in the

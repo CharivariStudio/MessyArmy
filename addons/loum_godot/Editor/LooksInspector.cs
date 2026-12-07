@@ -20,6 +20,10 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
     // The Edit in YAML buttons' group, whose signal names the button pressed (a C# callable binds no argument).
     private ButtonGroup? _buttons;
 
+    // True while Godot makes a slot's own editor for it: Godot asks the inspector's plugins for it again, this one among
+    // them, which then leaves it to Godot (else each ask asks again, until the editor's stack overflows).
+    private bool _making;
+
     /// <inheritdoc/>
     public override bool _CanHandle(GodotObject @object) => @object is not null && LookInspection.IsLook(@object);
 
@@ -35,20 +39,30 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
         bool wide
     )
     {
-        if (@object is null || name is null || LookInspection.Source(@object, name) is not var (file, line))
+        if (_making || @object is null || name is null || LookInspection.Source(@object, name) is not var (file, line))
             return false;
-        var editor = EditorInspector.InstantiatePropertyEditor(
-            @object,
-            type,
-            name,
-            hintType,
-            hintString ?? "",
-            (uint)usageFlags,
-            wide
-        );
+        EditorProperty? editor;
+        _making = true;
+        try
+        {
+            editor = EditorInspector.InstantiatePropertyEditor(
+                @object,
+                type,
+                name,
+                hintType,
+                hintString ?? "",
+                (uint)usageFlags,
+                wide
+            );
+        }
+        finally
+        {
+            _making = false;
+        }
         if (editor is null)
             return false;
-        editor.ReadOnly = true;
+        // After the inspector's own pass, which sets each editor's read-only state from the property's, over this one's.
+        editor.SetDeferred(EditorProperty.PropertyName.ReadOnly, true);
         editor.TooltipText = "The data's (decision 100): edit it in the YAML, where it's set.";
         AddPropertyEditor(name, editor);
         AddCustomControl(Row(file, line));

@@ -8225,7 +8225,8 @@ back into C# everywhere.
     Godot's inspector). An asset slot the data leaves out keeps the file's value, with the external and sub-resources
     it names and their ids and uids; one the data takes over is the data's; one the data stops writing goes, the
     artist's to set again. A property no slot has any more is dropped, said; the resource's own (`resource_name`)
-    and other metadata are kept.
+    and other metadata are kept. Two slots naming one file share its external resource, as Godot has it. Only a
+    `.tres` holding the data's sources is the tool's to remove: an artist's own resource beside the looks is kept.
   - **A `sound` slot** is an exported key's name (`CryKey`) and, beside it, the typed key the game's sounds give
     (`LookTarget.Sounds`, Messy's `Sounds.All`). A sound written in the data is refused for now: it's a file under the
     assets root (decision 100) and no key of FMOD's stands for one; no section has a sound slot yet.
@@ -8239,7 +8240,10 @@ back into C# everywhere.
     editor metadata. A class written or removed is said to need a build.
   - **Edit in YAML** opens Godot's external editor (Text Editor > External) at the line, its arguments made as Godot
     makes them for a script. Godot 4.7 gives a plugin no way to open a text file in its own editor (no `TextFile`
-    class, no `open_file` bound), so without one the file is selected in the FileSystem dock and its line said.
+    class, no `open_file` bound), so without one the file is selected in the FileSystem dock and its line said. Godot's
+    inspector asks its plugins again to make a property's editor (`InstantiatePropertyEditor`), so the plugin leaves
+    that ask to Godot (it recursed until the editor crashed, found in the editor), and sets each editor's read-only
+    state after its plugins, so the plugin sets its own deferred; `-- --inspect-looks` checks both in the real editor.
   - **Messy's buildings** leave their prefab to the artist: each look holds a placeholder,
     `Messy/Presenter/Art/Buildings/Placeholder.tscn`, set as the artist sets one, for #279 to replace.
   - **Not built**: `check` saying the artist's to-do, which needs Loum to read the engine's `.tres` (decision 97 set
@@ -8247,7 +8251,8 @@ back into C# everywhere.
   - Tested: `LookCommandTests` (snapshots of the generated files), `GodotLookFilesTests`, `LookStoreTests`,
     `LooksTests`; `LookWriteTests` checks Messy's committed looks are what its data writes; the smoke run loads every
     building's look and its prefab, checks the inspector's sources and the external editor's arguments, and runs the
-    published program as the tool does on a copy of the looks.
+    published program as the tool does on a copy of the looks; the editor headless, `./godot --headless -e --path .
+    -- --inspect-looks`, checks the inspector shows a look's slots as the data owns them.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

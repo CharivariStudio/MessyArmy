@@ -334,8 +334,10 @@ is the kit's is shared, what is the tool's is its own.
   text, so an artist's save there and a rewrite give the same bytes: each value the data writes set, listed as the
   data's with its source in the resource's metadata (`_loum_data`, hidden from Godot's inspector), each asset slot the
   data leaves out as the artist set it, with what it names (an inline `SpriteFrames` among them), its ids and uids
-  kept. A slot the data takes over is the data's; one it stops writing is unset, the artist's again; an entry gone has
-  its `.tres` removed, a class gone its file and `.uid`, said. It lists the artist's to-do: each asset slot set
+  kept, one external resource a file however many slots name it. A slot the data takes over is the data's; one it stops
+  writing is unset, the artist's again; an entry gone has its `.tres` removed, a class gone its file and `.uid`, said.
+  Only what it wrote is removed (a `.tres` holding the data's sources): an artist's own resource saved beside the looks
+  is never touched. It lists the artist's to-do: each asset slot set
   neither in the data nor in Godot. All or nothing: data with an error, a slot C# or Godot would refuse (one named as
   a member every resource has, `free`, `script`), a `.tres` it can't read, an asset of another kind than its slot, or
   a sound written in the data (no key of the game's stands for a file yet) writes nothing, said.
@@ -345,10 +347,17 @@ is the kit's is shared, what is the tool's is its own.
   opening that file at that line in Godot's external editor (Editor Settings > Text Editor > External, its arguments
   as Godot gives them for a script). Without one, the file is selected in the FileSystem dock, its line said in the
   Output panel: Godot 4.7 opens a text file in its own editor from there, but gives a plugin no way to open one at a
-  line. A slot the data leaves out keeps Godot's editor: the artist's. `Editor/LookInspection.cs` holds what the smoke
-  run checks of it headless: the source of a slot, and the external editor's arguments.
+  line. A slot the data leaves out keeps Godot's editor: the artist's. Two things of Godot's inspector it works with:
+  the editor a plugin makes for a property (`EditorInspector.InstantiatePropertyEditor`) is made by asking the plugins
+  again, so it leaves that ask to Godot (else it recurses until the editor crashes); and the inspector sets each
+  editor's read-only state after its plugins, so it sets its own deferred. `Editor/LookInspection.cs` holds what the
+  smoke run checks of it as a game: the source of a slot, and the external editor's arguments; `Editor/InspectorCheck.cs`
+  checks it in the real editor, headless: `./godot --headless -e --path . -- --inspect-looks` inspects a look whose data
+  owns a slot and quits 0 when each slot the data owns is read-only with its source and its button, each other
+  editable, 1 otherwise.
 - Tested: the command on a small data folder (`Loum/Tests/Presentation/LookCommandTests.cs`, its generated files as
   snapshots), Godot's text format (`GodotLookFilesTests.cs`), the service's logic (`LookStoreTests.cs`); Messy's
   committed looks are what its data writes (`Messy/Tests/Data/LookWriteTests.cs`, CI having no Godot); the smoke run
   loads every building's look and instantiates its prefab, checks the inspector's sources and the external editor's
-  arguments, and runs the published program as the tool does on a copy of the looks, which must write nothing.
+  arguments, and runs the published program as the tool does on a copy of the looks, which must write nothing; and the
+  editor's `-- --inspect-looks` checks the inspector itself.

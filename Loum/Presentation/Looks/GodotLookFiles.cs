@@ -228,10 +228,13 @@ internal static class GodotLookFiles
                 refused.Add($"`{section.Key}`'s looks would be `{name}`, which another class is: rename the section.");
                 continue;
             }
-            if (Array.IndexOf(ServiceMembers, DataKeys.Pascal(section.Key)) >= 0)
+            if (
+                Array.IndexOf(ServiceMembers, DataKeys.Pascal(section.Key)) >= 0
+                || DataKeys.Pascal(section.Key) == target.Service
+            )
             {
                 refused.Add(
-                    $"`{section.Key}`'s list of looks would be `{target.Service}.{DataKeys.Pascal(section.Key)}`, a member every service has: rename the section."
+                    $"`{section.Key}`'s list of looks would be `{target.Service}.{DataKeys.Pascal(section.Key)}`, a member every service has or the service itself: rename the section."
                 );
                 continue;
             }
@@ -773,7 +776,8 @@ internal static class GodotLookFiles
             externals.Add(had);
             return () => had.Id;
         }
-        if (!newExternals.Contains((type, path, name)))
+        // One external resource a file, as Godot has it, however many slots name it.
+        if (!newExternals.AsValueEnumerable().Any(e => e.Type == type && e.Path == path))
             newExternals.Add((type, path, name));
         return () => externals.AsValueEnumerable().First(e => e.Path == path && e.Type == type).Id;
     }

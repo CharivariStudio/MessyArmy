@@ -187,6 +187,8 @@ internal sealed class DataReader
     private (Type Section, int Index) _entry = (typeof(void), -1);
     private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
     private bool _atEntry; // reading an entry's own fields, not a trait's or a one-block section's
+    private bool _whole; // reading fields whose required ones are checked as read: an entry's, a line's, an effect's
+    private string _fieldShown = ""; // the field being read, as its path is said: `constructible.requires`
     private bool _inGrant; // reading a `while`'s grant: a line naming nothing leaves the whole `while` out
     private readonly IReadOnlyList<EffectShape> _effects; // every effect's forms, by verb (decision 341)
     private readonly IReadOnlyList<HookEventShape> _events; // the declared events (decision 342)
@@ -388,7 +390,10 @@ internal sealed class DataReader
                 Record(field.Member, -1, name.Range);
             Subject = $"{subject}.{name.Text}";
             var (errors, news) = (Diagnostics.ErrorCount, Diagnostics.NewCount);
+            var (outerWhole, outerShown) = (_whole, _fieldShown);
+            (_whole, _fieldShown) = (required, lineNoun is null ? $"{shown}.{name.Text}" : $"{subject}.{name.Text}");
             field.Read(name, value, ref target, this);
+            (_whole, _fieldShown) = (outerWhole, outerShown);
             // Decision 306: a value left out (or new) isn't written, so its chain's value applies;
             // a refused one is, said once with no "needs" after it. A required field naming
             // something with no code yet has nothing to fall back on: an error saying so.
@@ -426,6 +431,26 @@ internal sealed class DataReader
             kept = false;
 
         return target;
+    }
+
+    /// <summary>
+    /// A block's fields (decision 501), read where its field is: the fields it writes, a bit each in
+    /// <paramref name="fields"/>' order. Its required fields are checked here where the struct holding it has its own
+    /// checked as read (an entry's, a line's, an effect's); in a trait, once the entry's traits are merged, as the
+    /// trait's own are (decision 292).
+    /// </summary>
+    internal TBlock ReadBlockData<TBlock>(
+        DataValue key,
+        DataNode node,
+        IReadOnlyList<FieldShape<TBlock>> fields,
+        out ulong written
+    )
+        where TBlock : struct
+    {
+        var (subject, shown) = (Subject, _fieldShown);
+        var block = Read(key, node, fields, subject, shown, entry: false, _whole, null, out written, out _);
+        Subject = subject;
+        return block;
     }
 
     // The place in `fields` of the field read from the key `name` (a choice from any of its keys), or -1.

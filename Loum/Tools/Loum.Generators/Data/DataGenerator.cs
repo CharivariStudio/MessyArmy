@@ -22,7 +22,8 @@ namespace Loum.Generators.Data;
 /// reader knows, optional when nullable (decision 90), <c>Is</c> and <c>Traits</c> (decision 96),
 /// a trait's sections (decision 95), an entry's or a one-block section's <c>Check</c> (decision 94), a trait's <c>Bake</c>
 /// (decision 104), a section that spawns (decision 109). A declaration that breaks a rule is an
-/// error on it, and is left out.
+/// error on it, and is left out. A [BlockData] struct (decision 501) gets its field list too, and a
+/// hidden field keeping the fields a value writes; it's no section or trait, so it isn't listed.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class DataGenerator : IIncrementalGenerator
@@ -32,14 +33,20 @@ public sealed class DataGenerator : IIncrementalGenerator
     private const string TraitDataAttribute = "Loum.Authoring.TraitDataAttribute";
     private const string EffectDataAttribute = "Loum.Authoring.EffectDataAttribute";
     private const string HookEventAttribute = "Loum.Authoring.HookEventAttribute";
+    private const string BlockDataAttribute = "Loum.Authoring.BlockDataAttribute";
 
-    // What a declaration declares: a section, a trait, an effect's form (decision 341) or an event (decision 342).
+    // The hidden field a block keeps the fields a value writes in (decision 501).
+    private const string WrittenField = "__LoumWritten";
+
+    // What a declaration declares: a section, a trait, an effect's form (decision 341), an event (decision 342) or a
+    // block (decision 501).
     private enum Mark
     {
         Section,
         Trait,
         Effect,
         Event,
+        Block,
     }
 
     private static readonly Regex KeyPattern = new(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z"); // \z: `$` lets a final line break through
@@ -75,12 +82,21 @@ public sealed class DataGenerator : IIncrementalGenerator
                 static (attributed, token) => Describe(attributed, Mark.Event, token)
             )
             .Collect();
+        var blocks = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                BlockDataAttribute,
+                static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
+                static (attributed, token) => Describe(attributed, Mark.Block, token)
+            )
+            .Collect();
         var found = sections
             .Combine(traits)
             .Select(static (pair, _) => pair.Left.AddRange(pair.Right))
             .Combine(effects)
             .Select(static (pair, _) => pair.Left.AddRange(pair.Right))
             .Combine(events)
+            .Select(static (pair, _) => pair.Left.AddRange(pair.Right))
+            .Combine(blocks)
             .Select(static (pair, _) => pair.Left.AddRange(pair.Right));
 
         var assembly = context.CompilationProvider.Select(
@@ -203,7 +219,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.Placement, place, display);
         }
 
-        if (!KeyPattern.IsMatch(key))
+        if (mark != Mark.Block && !KeyPattern.IsMatch(key)) // a block has no key: its field's is its (decision 501)
         {
             Report(Diagnostics.BadKey, place, key);
         }
@@ -342,7 +358,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                 Report(Diagnostics.LineFirstField, at, display, field.Name);
             // An effect reads as a line does (decision 341): a required stat naming nothing leaves it out.
             var asLine = lines || mark == Mark.Effect;
-            var traitLike = isTrait || mark == Mark.Effect;
+            var traitLike = isTrait || mark is Mark.Effect or Mark.Block; // a block holds no chain nor traits (decision 501)
             var code = FieldCode(
                 field,
                 full,
@@ -614,6 +630,17 @@ public sealed class DataGenerator : IIncrementalGenerator
             var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")}, {Get()})";
         }
+        // Decision 501: a block of its own fields, read with its struct's field list.
+        if (type is INamedTypeSymbol nested && IsBlock(nested))
+        {
+            if (unit is not null)
+                return null;
+            var blockName = nested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            // Its setter takes a null, which unsets an optional block emptied by unbinding; a required one is never unset.
+            var value = required ? "v.GetValueOrDefault()" : "v";
+            var set = $"static (ref {owner} d, {blockName}? v) => d.{member} = {value}";
+            return $"{Ns}Field.Block<{owner}, {blockName}>(\"{name}\", \"{member}\", {req}, {set}, {Get()})";
+        }
         if (IsAuthoring(type, "TraitBlock"))
         {
             var block = field.Name == "Shared" ? "Shared" : "Traits"; // decision 327: a type's own block beside its traits
@@ -720,6 +747,10 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         return null;
     }
+
+    // A struct marked [BlockData] (decision 501), in this assembly or another.
+    private static bool IsBlock(INamedTypeSymbol type) =>
+        type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == BlockDataAttribute);
 
     private static bool IsAuthoring(ITypeSymbol type, string name) =>
         type.Name == name && type.ContainingNamespace?.ToDisplayString() == "Loum.Authoring";
@@ -932,7 +963,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         var shared = new HashSet<Declaration>();
         // A key is declared once among sections, and once among traits.
         var sameKeys = ordered
-            .Where(d => d.Problems.Items.IsEmpty && d.Kind != Mark.Effect) // a verb has several forms (decision 341)
+            .Where(d => d.Problems.Items.IsEmpty && d.Kind is not (Mark.Effect or Mark.Block)) // a verb has several forms (decision 341); a block has no key
             .GroupBy(d => (d.Kind, d.Key))
             .Where(g => g.Count() > 1)
             .Select(g => g.ToList());
@@ -1017,7 +1048,11 @@ public sealed class DataGenerator : IIncrementalGenerator
     {
         var code = new StringBuilder();
         code.AppendLine("// <auto-generated/>");
-        code.AppendLine($"// Loum.Generators: the field list of `{d.Key}` (decision 88).");
+        code.AppendLine(
+            d.Kind == Mark.Block
+                ? $"// Loum.Generators: the field list of the block `{d.Name}` (decision 501)."
+                : $"// Loum.Generators: the field list of `{d.Key}` (decision 88)."
+        );
         code.AppendLine("#nullable enable");
         code.AppendLine();
         var indent = d.Namespace.Length > 0 ? "    " : "";
@@ -1030,13 +1065,27 @@ public sealed class DataGenerator : IIncrementalGenerator
         {
             Mark.Trait => "Trait",
             Mark.Effect => "Effect",
+            Mark.Block => "Block",
             _ => "Section",
         };
         var shape = $"{Ns}{kind}Shape<{d.FullName}>";
+        // A block's hidden field is an instance field in a second declaration: C# orders the fields of a partial
+        // struct only when it's laid out in sequence (CS0282), which a data struct never needs.
+        if (d.Kind == Mark.Block)
+        {
+            code.AppendLine(
+                $"{indent}[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]"
+            );
+        }
         code.AppendLine(
             $"{indent}partial struct {d.Name} : {Ns}I{kind}Data<{d.FullName}>{(d.Spawns ? $", {Ns}ISpawnData<{d.FullName}>" : "")}"
         );
         code.AppendLine($"{indent}{{");
+        if (d.Kind == Mark.Block)
+        {
+            WriteBlock(code, d, indent, shape);
+            return code.ToString();
+        }
         var head = d.Kind switch
         {
             Mark.Trait =>
@@ -1062,6 +1111,26 @@ public sealed class DataGenerator : IIncrementalGenerator
         if (d.Namespace.Length > 0)
             code.AppendLine("}");
         return code.ToString();
+    }
+
+    // A block's half (decision 501): the hidden field keeping the fields a value writes, a bit each, and its shape,
+    // which reads and sets it through accessors written here, where the field is visible.
+    private static void WriteBlock(StringBuilder code, Declaration d, string indent, string shape)
+    {
+        code.AppendLine($"{indent}    internal ulong {WrittenField};");
+        code.AppendLine();
+        code.AppendLine($"{indent}    private static readonly {shape} __LoumShape = new(");
+        code.AppendLine($"{indent}    [");
+        foreach (var field in d.Fields)
+            code.AppendLine($"{indent}        {field},");
+        code.AppendLine(
+            $"{indent}    ], static (in {d.FullName} d) => d.{WrittenField}, static (ref {d.FullName} d, ulong v) => d.{WrittenField} = v);"
+        );
+        code.AppendLine();
+        code.AppendLine($"{indent}    static {shape} {Ns}IBlockData<{d.FullName}>.Shape => __LoumShape;");
+        code.AppendLine($"{indent}}}");
+        if (d.Namespace.Length > 0)
+            code.AppendLine("}");
     }
 
     private static string WriteGame(string ns)

@@ -193,6 +193,95 @@ public partial struct StockData
     public Stat? Watched;
 }
 
+// Blocks nested in a trait (decision 501), a block in a block among them, each merged field by field down a chain,
+// its maps key by key. No Bake: read, checked and merged, not in the sim.
+[TraitData("works", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct WorkData
+{
+    [Count(Min = 0)]
+    public long? Pace;
+
+    public NeedsBlock? Needs;
+}
+
+[BlockData]
+public partial struct NeedsBlock
+{
+    // Required once the block is written: from any level of the chain (decision 292).
+    [Count(Min = 0)]
+    public long Points;
+
+    [Count(Min = 1)]
+    public IdMap<UnitEntry, long>? Crew;
+
+    [Count]
+    public NameMap? Goods;
+
+    // Left unset when it names no stat (decision 306).
+    public Stat? Watched;
+
+    public TierBlock? Tier;
+}
+
+[BlockData]
+public partial struct TierBlock
+{
+    [Count(Min = 1)]
+    public long Level;
+
+    [Count]
+    public long? Bonus;
+}
+
+// A block in a line (decisions 318 and 501): a line is whole as written, so is a block in it, its required fields
+// checked as read. No Bake: read and checked, not in the sim.
+[TraitData("drills", Lines = true, On = [typeof(UnitEntry)])]
+public partial struct DrillData
+{
+    [Count(Min = 1)]
+    public long Reps;
+
+    public TierBlock? Tier;
+
+    public AimBlock? Aim;
+}
+
+// A required block of optional fields, in a trait and in a line (decision 501): written with no field, it stays written,
+// a trait's taking every field from further up. No Bake: read and checked, not in the sim.
+[TraitData("tasks", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct TaskData
+{
+    [Count]
+    public long? Pace;
+
+    public OptsBlock Opts;
+}
+
+[TraitData("routines", Lines = true, On = [typeof(UnitEntry)])]
+public partial struct RoutineData
+{
+    [Count(Min = 1)]
+    public long Reps;
+
+    public OptsBlock Opts;
+}
+
+[BlockData]
+public partial struct OptsBlock
+{
+    [Count]
+    public long? Extra;
+
+    public Stat? Watch;
+}
+
+// A required stat inside an optional block: naming no stat, it leaves its line out whole (decisions 306 and 501).
+[BlockData]
+public partial struct AimBlock
+{
+    public StatPath Path;
+}
+
 // A game's own line trait (decision 318): its lines add up, its first field a stat with its part
 // (decision 322), the short form. No Bake: read and checked, not in the sim.
 [TraitData("marks", Lines = true, On = [typeof(UnitEntry), typeof(FamilyEntry)])]

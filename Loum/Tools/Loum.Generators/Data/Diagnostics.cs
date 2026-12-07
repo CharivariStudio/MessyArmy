@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NotPartial = new(
         "LOUM1201",
         "A data declaration is a partial struct",
-        "{0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list",
+        "{0} is a [SectionData], a [TraitData] or a [BlockData]: make it a partial struct (not a record), so the generator can add its field list",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a TileOffset, a TileRows or a Shapes (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a TileOffset, a TileRows or a Shapes (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], a TraitBlock or a [BlockData] struct (decision 501), each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -282,7 +282,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoMarks = new(
         "LOUM1232",
         "A data struct has one mark",
-        "{0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name",
+        "{0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData], [EffectData] or [BlockData], each writing its shape under its name",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

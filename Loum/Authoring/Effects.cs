@@ -289,16 +289,7 @@ internal sealed class Effect<T>(
 
     internal override string Text(GameData data)
     {
-        var fields = new List<string>();
-        for (var f = 0; f < Typed.TypedFields.Count; f++)
-        {
-            if ((Written & (1UL << f)) == 0)
-                continue;
-            var dump = new DataDump(data, design: true);
-            Typed.TypedFields[f].Dump(in _data, "", dump);
-            foreach (var text in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                fields.Add(text[1..]); // `.amount: -10` → `amount: -10`
-        }
+        var fields = FieldShape<T>.TextsOf(in _data, Written, Typed.TypedFields, data);
         if (Scope.Kind != WhileScope.ScopeKind.Self)
             fields.Add($"{EffectShape.Scope}: {Scope.Text(data)}");
         if (Chance != 100)
@@ -328,8 +319,7 @@ internal sealed class Effect<T>(
     {
         for (var f = 0; f < Typed.TypedFields.Count; f++)
         {
-            var copy = _data;
-            if (Typed.TypedFields[f].Required && Typed.TypedFields[f].Unbind(ref copy))
+            if (Typed.TypedFields[f].UnbindsRequired(in _data)) // a required field, or one inside a block (decision 501)
                 return true;
         }
         for (var f = 0; f < Typed.TypedFields.Count; f++)

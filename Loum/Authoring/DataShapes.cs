@@ -28,6 +28,14 @@ public interface ITraitData<T>
     static abstract TraitShape<T> Shape { get; }
 }
 
+/// <summary>A struct declared with <see cref="BlockDataAttribute"/>: the generator implements it with its field list (decision 501).</summary>
+public interface IBlockData<T>
+    where T : struct, IBlockData<T>
+{
+    /// <summary>The block's fields and the fields a value writes, written by the generator.</summary>
+    static abstract BlockShape<T> Shape { get; }
+}
+
 /// <summary>Fills one field of a data struct; generated (decision 88).</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public delegate void Setter<T, in TValue>(ref T target, TValue value);
@@ -241,6 +249,14 @@ public abstract class TraitShape
         Type = type;
         Fields = fields;
         Lines = lines;
+        // Decision 501: each field inside a block by its path, numbered after the trait's own fields.
+        List<string> paths = [.. fields.AsValueEnumerable().Select(static f => f.Name)];
+        foreach (var field in fields)
+        {
+            if (field.Inner is { } inner)
+                Leaves($"{field.Name}.", inner.Fields, paths);
+        }
+        _paths = [.. paths];
         Sharing = sharing;
         if (Reserved(key))
         {
@@ -385,8 +401,10 @@ public abstract class TraitShape
 
     /// <summary>
     /// What the trait writes in this block: each value, by its key's place (-1 for a trait holding
-    /// one value) with field -1, then each field it writes, by its place (decision 292); nothing
-    /// when it isn't there, and nothing for a line trait, whose lines add up and never collide.
+    /// one value) with field -1, then each field it writes, by its place (decision 292), a block by the
+    /// fields written inside it, each by its path's place after the trait's own fields (decision 501,
+    /// <see cref="FieldName"/>); nothing when it isn't there, and nothing for a line trait, whose
+    /// lines add up and never collide.
     /// </summary>
     internal abstract IEnumerable<(int Key, int Field)> Writes(TraitsData traits);
 
@@ -403,8 +421,26 @@ public abstract class TraitShape
         Action<SourceRange, string, string> missing
     );
 
-    /// <summary>A field's name, by its place: <c>start</c>.</summary>
-    internal string FieldName(int field) => Fields[field].Name;
+    /// <summary>A field's name by its place, <c>start</c>, or a field's inside a block by its path's place after the trait's own fields, <c>needs.tier.level</c> (decision 501).</summary>
+    internal string FieldName(int field) => _paths[field];
+
+    // Each field's name, then each field inside a block by its path (decision 501): what a collision names.
+    private readonly string[] _paths;
+
+    // The place of a field inside a block, by its path (decision 501), as FieldName names it.
+    private protected int PathOf(string path) => Array.IndexOf(_paths, path, Fields.Count);
+
+    // Every field inside a block at any depth, by its path from the trait (`needs.tier.level`), blocks themselves left out.
+    private static void Leaves(string prefix, IReadOnlyList<FieldShape> fields, List<string> into)
+    {
+        foreach (var field in fields)
+        {
+            if (field.Inner is { } inner)
+                Leaves($"{prefix}{field.Name}.", inner.Fields, into);
+            else
+                into.Add($"{prefix}{field.Name}");
+        }
+    }
 
     /// <summary>
     /// Merges what <paramref name="from"/>, written further up, writes of the trait into
@@ -541,21 +577,31 @@ public sealed class TraitShape<T> : TraitShape
         var writes = new List<(int, int)>();
         if (!trait.Keyed)
         {
-            Each(-1, trait.Written);
+            Each(-1, trait.Value, trait.Written);
             return writes;
         }
         var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
-            Each(items[i].Key.Index, trait.ItemsWritten[i].Written);
+            Each(items[i].Key.Index, items[i].Data, trait.ItemsWritten[i].Written);
         return writes;
 
-        void Each(int key, ulong written)
+        void Each(int key, in T value, ulong written)
         {
             writes.Add((key, -1));
             for (var f = 0; f < TypedFields.Count; f++)
             {
-                if ((written & (1UL << f)) != 0)
+                if ((written & (1UL << f)) == 0)
+                    continue;
+                // A block writes the fields inside it, each by its path (decision 501): two includes collide on one.
+                if (TypedFields[f].WrittenInside(in value) is { } inside)
+                {
+                    foreach (var path in inside)
+                        writes.Add((key, PathOf($"{TypedFields[f].Name}.{path}")));
+                }
+                else
+                {
                     writes.Add((key, f));
+                }
             }
         }
     }
@@ -632,19 +678,28 @@ public sealed class TraitShape<T> : TraitShape
             return; // a line is checked whole as read (decision 318)
         if (!trait.Keyed)
         {
-            Check(Key, trait.Written, trait.At);
+            Check(Key, trait.Value, trait.Written, trait.At);
             return;
         }
         var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
-            Check(KeyPath(keyNames[items[i].Key.Index]), trait.ItemsWritten[i].Written, trait.ItemsWritten[i].At);
+        {
+            Check(
+                KeyPath(keyNames[items[i].Key.Index]),
+                items[i].Data,
+                trait.ItemsWritten[i].Written,
+                trait.ItemsWritten[i].At
+            );
+        }
 
-        void Check(string path, ulong written, SourceRange at)
+        void Check(string path, in T value, ulong written, SourceRange at)
         {
             for (var f = 0; f < TypedFields.Count; f++)
             {
                 if (TypedFields[f].Required && (written & (1UL << f)) == 0)
                     missing(at, path, TypedFields[f].Wanted); // a choice's keys, `flat` or `percent`
+                else if ((written & (1UL << f)) != 0)
+                    TypedFields[f].CheckWhole(in value, path, at, missing); // a block's own (decision 501)
             }
         }
     }
@@ -769,8 +824,7 @@ public sealed class TraitShape<T> : TraitShape
     {
         for (var f = 0; f < TypedFields.Count; f++)
         {
-            var copy = line.Data;
-            if (TypedFields[f].Required && TypedFields[f].Unbind(ref copy))
+            if (TypedFields[f].UnbindsRequired(in line.Data)) // a required field, or one inside a block (decision 501)
                 return true;
         }
         return false;
@@ -796,16 +850,7 @@ public sealed class TraitShape<T> : TraitShape
     /// <summary>One line as people read it (decision 325): its fields as written, in design units, or its first field alone.</summary>
     internal string LineText(in T line, ulong written, GameData data)
     {
-        var fields = new List<string>();
-        for (var f = 0; f < TypedFields.Count; f++)
-        {
-            if ((written & (1UL << f)) == 0)
-                continue;
-            var dump = new DataDump(data, design: true);
-            TypedFields[f].Dump(in line, "", dump);
-            foreach (var text in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                fields.Add(text[1..]); // `.flat: 5` → `flat: 5`
-        }
+        var fields = FieldShape<T>.TextsOf(in line, written, TypedFields, data);
         return written == 1 && fields.Count == 1
             ? fields[0][(fields[0].IndexOf(':', StringComparison.Ordinal) + 2)..] // the short form: its first field alone
             : $"{{ {string.Join(", ", fields)} }}";
@@ -1088,5 +1133,62 @@ public sealed class DataShapes
             }
         }
         return true;
+    }
+}
+
+/// <summary>
+/// The shape of one block's struct (decision 501): its fields, and the fields a value of it writes, a bit each in its
+/// fields' order, kept in the value itself (a hidden field the generator adds) so a block written in part at two levels
+/// merges field by field (decision 292). Built by generated code only.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class BlockShape<T>
+    where T : struct, IBlockData<T>
+{
+    /// <summary>The block's <paramref name="fields"/>, with the generated accessors of the bits a value writes.</summary>
+    /// <param name="fields">Its fields, at most 64 (decision 292).</param>
+    /// <param name="written">Reads the fields a value writes, a bit each.</param>
+    /// <param name="setWritten">Sets them.</param>
+    /// <exception cref="ArgumentException">More than 64 fields.</exception>
+    public BlockShape(IReadOnlyList<FieldShape<T>> fields, Getter<T, ulong> written, Setter<T, ulong> setWritten)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(setWritten);
+        if (fields.Count > SectionShape.MaxFields)
+        {
+            throw new ArgumentException(
+                $"`{typeof(T).Name}` has {fields.Count} fields: a block holds at most {SectionShape.MaxFields}, a bit each (decision 292).",
+                nameof(fields)
+            );
+        }
+        Fields = fields;
+        Written = written;
+        SetWritten = setWritten;
+    }
+
+    /// <summary>The block's fields, in the order a value's bits are.</summary>
+    internal IReadOnlyList<FieldShape<T>> Fields { get; }
+
+    /// <summary>Reads the fields a value writes, a bit each in <see cref="Fields"/>' order.</summary>
+    internal Getter<T, ulong> Written { get; }
+
+    /// <summary>Sets the fields a value writes, a bit each in <see cref="Fields"/>' order.</summary>
+    internal Setter<T, ulong> SetWritten { get; }
+}
+
+/// <summary>What the bake's generated code gives a block with (decision 501).</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class BlockShape
+{
+    /// <summary>
+    /// <paramref name="block"/>, writing the fields <paramref name="written"/> says, a bit each: how the bake gives a
+    /// block (decision 114), so the builder merges it as the load does (decision 292).
+    /// </summary>
+    public static T With<T>(T block, ulong written)
+        where T : struct, IBlockData<T>
+    {
+        T.Shape.SetWritten(ref block, written);
+        return block;
     }
 }

@@ -8182,6 +8182,32 @@ back into C# everywhere.
   inside a block by its path (`works.needs.tier.level`), numbered after the trait's own fields. A line or an effect
   holding a block reads `requires: { families: { mage: 2 } }` (decision 325). LOUM1201, 1206 and 1232 name
   `[BlockData]` beside the other marks. Messy's first block waits for `constructible`, which #278 adds.
+- **A building site needs a crew to start and never caps its builders: `IdQuota<T>`** (decided 2026-12-07, decision
+  502; #287, found declaring `constructible` in #278). A site takes any number of builders, before it starts and after.
+  `constructible.builders`, the cap `conventions.yaml` gave, is dropped, and `kitchen`'s `builders: 1` with it. Only
+  `requires.families` remains: the builders construction can't start without, going on if they leave once it has
+  started. It's an `IdQuota<FamilyEntry>`, a field type of Loum's: a count per entry of one section, plus `any`, a
+  count of builders of any family on top of them. `{ mage: 2, any: 3 }` is five builders, two of them mages.
+  - **Opt-in**: a plain `IdMap` never takes `any`, which would mean something else in most of them (a unit at random
+    in `recruits`) or nothing (`requires.resources`).
+  - **`any` is reserved**: `check` refuses an entry keyed `any` in a section an `IdQuota` names, as decision 205
+    refuses `self`, `type` and `camp` as a scope's word.
+  - **The short form**: a bare number is `{ any: n }`, so `workplace: { workers: 2 }` reads as one when `workplace`
+    takes it.
+  - **Read and merged as a map**: key by key down a chain (decision 293), `any` one more key. Its bounds are its
+    counts', `any`'s included (`[Count(Min = 1)]`). A key naming no entry is a warning, left out (decision 281).
+    Completion and hover offer `any`, and the bake writes its count.
+  - **Matched by Loum, once**: given the units, each counts toward the key its `is` chain reaches in `T`. The quota is
+    filled when every key has its count and `any` has as many units again beyond those counts. Its keys come from one
+    section only, so a unit counts toward one key at most and the match is exact.
+  - **Set aside**:
+    - a count of any family as a field of `requires` beside `families` (`any: 3`): a one-off `workplace` would need
+      again;
+    - a total crew the named families count in (`builders: 5`): two fields that can contradict each other;
+    - named families only: "3 of anyone" can't be written;
+    - `any` on every id map;
+    - keys from several sections (`{ mage: 1, goblin: 1 }`): a goblin mage would match two keys, an assignment
+      problem, left out until a field needs it.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

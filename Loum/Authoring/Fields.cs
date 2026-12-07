@@ -1261,8 +1261,8 @@ internal sealed class IdQuotaField<T, TTarget>(
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
-        // A list, or a word meant as one entry (`families: mage`): not the short form, which is a number.
-        if (value is DataList || value is DataValue { Quoted: false } word && !DataReader.TryNumber(word.Text, out _))
+        // A list, or a word meant as one entry (`families: mage`, quoted or not): the short form is a number.
+        if (value is DataList || value is DataValue word && !DataReader.TryNumber(word.Text, out _))
         {
             reader.Diagnostics.Error(
                 value.Range,

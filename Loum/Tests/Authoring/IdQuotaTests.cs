@@ -136,6 +136,10 @@ public sealed class IdQuotaTests
         "mage", // one mage meant
         "`crew` is a map of ids in `families` to counts, `any` among them, or a number alone for `{ any: n }`."
     )]
+    [InlineData(
+        "\"mage\"", // quoted: still a word, never a number
+        "`crew` is a map of ids in `families` to counts, `any` among them, or a number alone for `{ any: n }`."
+    )]
     [InlineData("\"3\"", "`crew` is a number, not text: remove the quotes.")]
     public void A_count_out_of_its_bounds_or_a_quota_of_another_shape_is_an_error_at_its_line(
         string crew,

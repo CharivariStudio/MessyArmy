@@ -8146,6 +8146,21 @@ back into C# everywhere.
   colliders and no Write footprints. `#` rather than the generated rows' `x`, since the two grids differ (tiles here,
   sub-tiles there) and only this one is typed. Set aside: shapes for buildings (decision 496 as first answered:
   unreadable, Godot for every change), and shapes with a generated tile grid (readable, but not writable).
+- **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
+  found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
+  `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
+  `[BlockData]` goes on a public partial struct at a namespace's top (decision 114), usable as a field type, nullable
+  when optional, in a trait, an effect, a section's entry or another block, at any depth; its fields take the types a
+  trait's do, with their own limit of 64 (decision 292's mask), and one block may serve several traits (`Requires` in
+  `constructible` and in `producer`'s `output`). Decision 292's merge holds at every depth: a section's block writing
+  `requires.resources` and an entry writing `requires.families` give both; a field holding a map (`NameMap`, `IdMap`)
+  is one field, replaced whole by a level writing it, as before. `check`, completion and hover work inside a block as
+  for a trait's fields: an undeclared key is listed as not implemented by its path (`constructible.requires.familes`)
+  with its "did you mean", a bad id is an error at its line, and a required field of an optional block is required
+  only when the block is written. The sim reads it as a plain struct field in the trait's `Bake`. Set aside: a block
+  replaced whole by a level writing it (a designer tuning one field losing the others silently, against decision 292),
+  and the block's fields flattened onto the trait (the `requires` shape `conventions.yaml` and `producer` share broken,
+  every entry moving back once blocks exist).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

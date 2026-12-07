@@ -402,6 +402,26 @@ offers inside it, and hovering a key there says what it is.
 - **A key the game has no code for yet** is listed under "Not implemented yet" by its path,
   `constructible.requires.familes`, with "did you mean" when it's close to one.
 
+**A quota** counts units by entry of one section, with `any` for units of any entry on top of them:
+`{ mage: 2, any: 3 }` is five units, two of them mages. Hovering a field says when it's a quota
+("ids in `families`, each with a count of units, and `any`..."); a building site's crew will be one.
+
+- **A number alone is `any`**: `workers: 2` is `{ any: 2 }`, two units of any kind.
+- **Each unit counts toward the entry its `is` chain reaches**, a goblin mage toward `mage`. The
+  named entries take their units first; `any` takes the rest: a third mage when two are asked for,
+  and a unit whose chain reaches no entry of that section.
+- **A unit fills one place, its own entry's or one it inherits from in that section**: where a
+  `veteran` is a `grunt`, a veteran fills a grunt's place, so two veterans and a grunt fill
+  `{ grunt: 2, veteran: 1 }`. If any sharing of the units fills every place, the game finds it.
+- **It merges key by key** down the chain, as an id map does, `any` one more key. A family writing
+  `{ mage: 2, any: 3 }` and a unit writing `{ brute: 1 }` give that unit
+  `{ mage: 2, brute: 1, any: 3 }`; a unit writing `{ any: 5 }` gets `{ mage: 2, any: 5 }`. Two
+  included traits both writing a quota are an error, as for an id map: write it in the level itself.
+- Each count is checked against the field's bounds, `any`'s too. A key naming no entry is a
+  warning, that key left out.
+- **`any` is the quota's own word**: no entry of a section a quota counts may be keyed `any`, and
+  `check` says so at its key. Completion offers `any` beside the section's ids.
+
 ### Named traits and `include`
 
 A bundle of traits you use in several places is a **named trait**, written once in the `traits:`
@@ -1144,7 +1164,7 @@ still starts, without it:
 - a modifier on a stat its trait doesn't declare (`hunger.vlaue`): that modifier;
 - a `while` whose condition or grant names nothing (`has: stravng`, `include: [ furry ]`): the
   whole `while`, never part of its condition;
-- a key of an id map naming no entry (`recruits: { gruntt: 3 }`): that key;
+- a key of an id map or a quota naming no entry (`recruits: { gruntt: 3 }`): that key;
 - an optional field naming nothing (`watched: calm.vaule`): left unset;
 - a tune of a trait the level doesn't have (section 2);
 - a threshold or a modifier on a stat no unit the block reaches can ever hold, or a `scope` none

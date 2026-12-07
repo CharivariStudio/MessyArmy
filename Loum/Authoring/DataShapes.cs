@@ -983,6 +983,34 @@ public sealed class DataShapes
     /// <summary>The traits declared in C#, in order of their keys once combined.</summary>
     public IReadOnlyList<TraitShape> TraitShapes { get; }
 
+    /// <summary>
+    /// The entry types of the sections a quota names (decision 502), in a section's, a trait's or an effect's fields or
+    /// in a block's at any depth (decision 501): <c>any</c> is reserved in them. Looked up only (D2).
+    /// </summary>
+    internal HashSet<Type> QuotaSections()
+    {
+        var named = new HashSet<Type>();
+        foreach (var section in Sections)
+            Add(section.Fields);
+        foreach (var trait in TraitShapes)
+            Add(trait.Fields);
+        foreach (var effect in Effects)
+            Add(effect.Fields);
+        return named;
+
+        // A block can't hold itself (C#'s CS0523), so this ends.
+        void Add(IReadOnlyList<FieldShape> fields)
+        {
+            foreach (var field in fields)
+            {
+                if (field is { IsQuota: true, Target: { } section })
+                    named.Add(section);
+                else if (field.Inner is { } block)
+                    Add(block.Fields);
+            }
+        }
+    }
+
     /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static SectionShape Section<T>()

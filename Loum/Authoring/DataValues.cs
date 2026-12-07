@@ -229,6 +229,113 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
+/// A count of units per entry of a section, and <see cref="Any"/>, units of any entry on top of them (decision 502):
+/// <c>families: { mage: 2, any: 3 }</c> is five units, two of them mages; <c>families: 3</c> is <c>{ any: 3 }</c>. Its
+/// entries in the order of their ids, as an <see cref="IdMap{TKey, TValue}"/>'s are, so its order never depends on how
+/// the data writes it. A class, as <see cref="Id{T}"/> is (decision 103).
+/// </summary>
+/// <typeparam name="T">The section whose entries it counts, <c>FamilyEntry</c>.</typeparam>
+public sealed class IdQuota<T>
+    where T : struct, ISectionData<T>
+{
+    private readonly (Id<T> Id, long Value)[] _items;
+    private readonly long? _any; // null when not written, so a merge takes it from further up (decision 293)
+
+    // The section's table, whose links within the section are set once the data is whole: what a unit's chain is walked
+    // up by. Null where no table is known, the builder's quota of a section not given, which names no entry.
+    private readonly SectionTable? _section;
+
+    internal IdQuota((Id<T> Id, long Value)[] items, long? any, SectionTable? section)
+    {
+        _items = items;
+        _any = any;
+        _section = section;
+    }
+
+    /// <summary>How many entries it names, <c>any</c> aside.</summary>
+    public int Count => _items.Length;
+
+    /// <summary>The entries it names, each with its count of units, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<T> Id, long Value)> Items => _items;
+
+    /// <summary>The units of any entry it asks for on top of the named entries' counts: its <c>any</c>, 0 when not written.</summary>
+    public long Any => _any ?? 0;
+
+    /// <summary>Its <c>any</c> as written, null when not: what a merge, the dump and the bake keep apart from 0.</summary>
+    internal long? AnyWritten => _any;
+
+    /// <summary>The section's table, whose links within the section a unit's chain is walked up by; null where none is known.</summary>
+    internal SectionTable? Section => _section;
+
+    /// <summary>Iterates the named entries with their counts, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<T> Id, long Value)>.Enumerator GetEnumerator() => Items.GetEnumerator();
+
+    /// <summary>
+    /// True when <paramref name="units"/> fill the quota (decision 502): each unit may fill any one named entry its
+    /// <c>is</c> chain reaches within the section, its own or one it inherits from there (a veteran that <c>is: grunt</c>
+    /// fills a grunt's place), each counted once; the quota is filled when they can be shared out so that every named
+    /// entry has its count and the units left number at least <see cref="Any"/>. A count below 0 asks for none. Within
+    /// a section whose entries name no entry of their own section (families), a unit fills its own entry's place
+    /// alone. Allocates nothing, so a system may ask it every tick.
+    /// </summary>
+    /// <param name="units">
+    /// For each unit, the first entry of <typeparamref name="T"/> its <c>is</c> chain reaches, as a component holds it
+    /// (decision 394), the quota walking on up the section's own links: <c>default</c> for a unit whose chain reaches
+    /// none, which counts toward <see cref="Any"/> only.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// Its data isn't whole yet, the bake's builder not built: before that, its entries' links aren't known.
+    /// </exception>
+    public bool FilledBy(ReadOnlySpan<Ref<T>> units)
+    {
+        if (_section is { Linked: false })
+        {
+            throw new InvalidOperationException(
+                $"A quota of `{T.Shape.Key}` is asked once its data is whole: build the data first (GameDataBuilder.Build)."
+            );
+        }
+        // Each entry has one `is`, so the named entries a unit reaches lie on one line up the section and the units each
+        // can take are nested or apart. So by Hall's theorem every entry gets its count when each one's units number at
+        // least the counts of the entries reaching it, its own included (the units a set of entries can take being its
+        // topmost entries', apart); and every such share takes the counts' sum, leaving the rest to `any`.
+        var parents = _section is null ? default : _section.Parents;
+        long named = 0;
+        foreach (var (key, count) in _items)
+        {
+            long within = 0; // the counts of the named entries reaching this one: no more than the units, plus one
+            foreach (var (other, otherCount) in _items)
+            {
+                if (Reaches(parents, other.Index, key.Index))
+                    within += Math.Clamp(otherCount, 0, units.Length + 1L);
+            }
+            var reaching = 0;
+            foreach (var unit in units)
+            {
+                if (Reaches(parents, unit.Index, key.Index))
+                    reaching++;
+            }
+            if (reaching < within)
+                return false;
+            named += Math.Max(count, 0); // met: each top entry's counts within its units, apart, so no more than the units
+        }
+        return units.Length - named >= Any;
+    }
+
+    // True when the entry at `from` is the one at `to` or inherits from it within the section; none (-1) reaches none.
+    // At most one step an entry: a chain looping, which `check` refuses, ends the walk all the same.
+    private static bool Reaches(ReadOnlySpan<int> parents, int from, int to)
+    {
+        for (int at = from, steps = 0; at >= 0 && steps <= parents.Length; steps++)
+        {
+            if (at == to)
+                return true;
+            at = at < parents.Length ? parents[at] : -1;
+        }
+        return false;
+    }
+}
+
+/// <summary>
 /// A list of entries of a section, <c>traits: [riot, proud]</c> (decision 249), each once, in the
 /// order of the entries' ids, so its order never depends on how the data writes it. A class, as
 /// <see cref="Id{T}"/> is (decision 103).

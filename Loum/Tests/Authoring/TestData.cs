@@ -233,6 +233,40 @@ public partial struct TierBlock
     public long? Bonus;
 }
 
+// Quotas (decision 502): a count of units per family and `any`, merged key by key down a chain, `any` one more key,
+// in a trait and in a block, as a building site's crew will be. No Bake: read, checked and merged, not in the sim.
+[TraitData("sites", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct SiteData
+{
+    [Count(Min = 1)]
+    public IdQuota<FamilyEntry>? Crew;
+
+    public CrewBlock? Start;
+}
+
+[BlockData]
+public partial struct CrewBlock
+{
+    [Count(Min = 1)]
+    public IdQuota<FamilyEntry>? Families;
+
+    [Count(Min = 0)]
+    public long? Points;
+
+    // The one quota of factions: `any` is reserved in a section a quota inside a block names too.
+    [Count(Min = 1)]
+    public IdQuota<FactionEntry>? Squads;
+}
+
+// The one quota of templates, which inherit from each other within their section: merged down a chain, the quota still
+// walks a unit's chain up the section, loaded or baked (decision 502). No Bake: read and merged, not in the sim.
+[TraitData("packs", On = [typeof(TemplateEntry)])]
+public partial struct PackData
+{
+    [Count(Min = 1)]
+    public IdQuota<TemplateEntry>? Herd;
+}
+
 // A block in a line (decisions 318 and 501): a line is whole as written, so is a block in it, its required fields
 // checked as read. No Bake: read and checked, not in the sim.
 [TraitData("drills", Lines = true, On = [typeof(UnitEntry)])]
@@ -348,6 +382,11 @@ public partial struct RuleSettings
     [Count(Min = 2, Max = 8)]
     public long? SubTiles;
 
+    // The one quota of critters, in a section's own fields: `any` is reserved there too, and critters inherit from each
+    // other within their section, so a unit fills any place its chain reaches there (decision 502).
+    [Count(Min = 1)]
+    public IdQuota<CritterEntry>? Herd;
+
     private static void Check(in RuleSettings rules, DataCheck check)
     {
         if (rules.Leader is not { } leader || rules.Garrison is not { } garrison)
@@ -444,4 +483,8 @@ public partial struct Shout
 {
     [Count(Min = 1)]
     public long Times;
+
+    // The one quota of gaits, in an effect's fields: `any` is reserved there too (decision 502).
+    [Count(Min = 1)]
+    public IdQuota<GaitEntry>? Crowd;
 }

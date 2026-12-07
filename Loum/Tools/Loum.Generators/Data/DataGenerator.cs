@@ -478,7 +478,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         else if (type.IsReferenceType && field.NullableAnnotation == NullableAnnotation.Annotated)
         {
-            type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated); // Id<T>? and IdMap<…>? (decision 103)
+            type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated); // Id<T>?, IdList<T>?, IdMap<…>? and IdQuota<T>? (decision 103)
             required = false;
         }
         var units = field
@@ -629,6 +629,23 @@ public sealed class DataGenerator : IIncrementalGenerator
             }
             var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")}, {Get()})";
+        }
+        // Decision 502: a count of units per entry of a section, and `any`, its counts' bounds an id map's.
+        if (
+            type is INamedTypeSymbol { Name: "IdQuota", TypeArguments.Length: 1 } quota
+            && IsAuthoring(quota, "IdQuota")
+        )
+        {
+            if (unit is not null && unit.AttributeClass!.Name != "CountAttribute") // !: matched by name above
+                return null;
+            if (quota.TypeArguments[0] is not INamedTypeSymbol section || !IsEntrySection(section))
+            {
+                problem = Diagnostics.NotASection;
+                target = quota.TypeArguments[0].Name;
+                return null;
+            }
+            var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            return $"{Ns}Field.IdQuota<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdQuota<{targetName}>")}, {Get()})";
         }
         // Decision 501: a block of its own fields, read with its struct's field list.
         if (type is INamedTypeSymbol nested && IsBlock(nested))

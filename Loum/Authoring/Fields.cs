@@ -36,7 +36,7 @@ public abstract class FieldShape
     /// <summary>True unless its type is nullable (decision 90).</summary>
     public bool Required { get; }
 
-    /// <summary>The entry type an id or id map field points to; null for other fields.</summary>
+    /// <summary>The entry type an id, id list, id map or quota field points to; null for other fields.</summary>
     internal virtual Type? Target => null;
 
     /// <summary>What the field holds, in the designer's words, for the language server's hover (decision 81).</summary>
@@ -44,6 +44,12 @@ public abstract class FieldShape
 
     /// <summary>The keys written inside the field's value, for completion: <c>amount</c> and <c>every</c> for a rate; none for other fields.</summary>
     internal virtual IReadOnlyList<string> SubKeys => [];
+
+    /// <summary>What completion and hover say of <paramref name="key"/>, one of <see cref="SubKeys"/>: by default, the field's kind.</summary>
+    internal virtual string SubKeyDetail(string key) => $"part of `{Name}`: {Kind}";
+
+    /// <summary>True for a quota (decision 502): <see cref="Target"/>'s section then reserves <c>any</c>, the quota's own key.</summary>
+    internal virtual bool IsQuota => false;
 
     /// <summary>A block's own struct and fields (decision 501), for completion and hover inside it; null for other fields.</summary>
     internal virtual (Type Type, IReadOnlyList<FieldShape> Fields)? Inner => null;
@@ -263,6 +269,24 @@ public static class Field
         where T : struct
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
+
+    /// <summary>
+    /// A count of units per id of <typeparamref name="TTarget"/>'s section, and <c>any</c>, units of any entry on top
+    /// (decision 502): <c>{ mage: 2, any: 3 }</c>, or a number for <c>{ any: 3 }</c>, each count bounded (decision 99).
+    /// </summary>
+    public static FieldShape<T> IdQuota<T, TTarget>(
+        string name,
+        string member,
+        bool required,
+        long min,
+        long max,
+        bool exclusive,
+        Setter<T, IdQuota<TTarget>> set,
+        Getter<T, IdQuota<TTarget>?> get
+    )
+        where T : struct
+        where TTarget : struct, ISectionData<TTarget> =>
+        new IdQuotaField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
     /// <summary>A list of ids of <typeparamref name="TTarget"/>'s section, at least one, each once (decision 249): <c>traits: [riot]</c>.</summary>
     public static FieldShape<T> IdList<T, TTarget>(
@@ -1015,6 +1039,92 @@ internal sealed class IdListField<T, TTarget>(
     }
 }
 
+/// <summary>
+/// The pairs an id map and a quota hold (decision 502), an id of a section and a whole number each, in the order of the
+/// ids: read, merged, dumped, baked and owned alike.
+/// </summary>
+internal static class IdPairs
+{
+    /// <summary>
+    /// Decision 293: <paramref name="near"/>'s pairs, the nearer's value winning, and those of <paramref name="above"/>
+    /// naming an id it doesn't, in the ids' order.
+    /// </summary>
+    public static (Id<TTarget> Id, long Value)[] Merged<TTarget>(
+        ReadOnlySpan<(Id<TTarget> Id, long Value)> near,
+        ReadOnlySpan<(Id<TTarget> Id, long Value)> above
+    )
+        where TTarget : struct, ISectionData<TTarget>
+    {
+        var nearItems = near.ToArray();
+        (Id<TTarget> Id, long Value)[] merged =
+        [
+            .. nearItems,
+            .. above
+                .ToArray()
+                .AsValueEnumerable()
+                .Where(item => !nearItems.AsValueEnumerable().Any(n => n.Id.Index == item.Id.Index)),
+        ];
+        Array.Sort(merged, static (a, b) => a.Id.Index.CompareTo(b.Id.Index));
+        return merged;
+    }
+
+    /// <summary>
+    /// The pair <paramref name="key"/>: <paramref name="count"/> of <paramref name="field"/>, added to
+    /// <paramref name="into"/>; a key naming no entry left out alone with a warning (decisions 281 and 306), a count
+    /// out of <paramref name="bounds"/> an error.
+    /// </summary>
+    public static void Read<TTarget>(
+        FieldShape field,
+        DataValue key,
+        DataNode count,
+        Bounds bounds,
+        List<(Id<TTarget> Id, long Value)> into,
+        DataReader reader
+    )
+        where TTarget : struct, ISectionData<TTarget>
+    {
+        var resolved = reader.Resolve<TTarget>(field.Name, key, "This key");
+        var number = reader.Number(key.Text, count, UnitKind.Integer, bounds);
+        if (resolved is not { } entry || number is not { } n)
+            return;
+        into.Add((entry, n));
+        reader.Record(field.Member, entry.Index, key.Range);
+    }
+
+    /// <summary>The pairs as lines of the dump, each under <paramref name="path"/> at its entry's key.</summary>
+    public static void Dump<TTarget>(ReadOnlySpan<(Id<TTarget> Id, long Value)> items, string path, DataDump dump)
+        where TTarget : struct, ISectionData<TTarget>
+    {
+        foreach (var (id, value) in items)
+            dump.Line($"{path}.{DataDump.Key(dump.Data.Key(id))}", DataDump.Number(value));
+    }
+
+    /// <summary>The pairs as the bake's array literal, <c>[(families[1], 2L)]</c> (decision 114).</summary>
+    public static string Code<TTarget>(ReadOnlySpan<(Id<TTarget> Id, long Value)> items, ContentCode code)
+        where TTarget : struct, ISectionData<TTarget>
+    {
+        var pairs = new List<string>();
+        foreach (var (id, value) in items)
+            pairs.Add($"({code.Id(id)}, {ContentCode.Long(value)})");
+        return $"[{string.Join(", ", pairs)}]";
+    }
+
+    /// <summary>For the bake's builder: true when <paramref name="owns"/> accepts every id.</summary>
+    public static bool Owned<TTarget>(
+        ReadOnlySpan<(Id<TTarget> Id, long Value)> items,
+        Func<Type, int, object, bool> owns
+    )
+        where TTarget : struct, ISectionData<TTarget>
+    {
+        foreach (var (id, _) in items)
+        {
+            if (!owns(typeof(TTarget), id.Index, id))
+                return false;
+        }
+        return true;
+    }
+}
+
 /// <summary>A map from ids of <typeparamref name="TTarget"/>'s section to whole numbers.</summary>
 internal sealed class IdMapField<T, TTarget>(
     string name,
@@ -1039,17 +1149,7 @@ internal sealed class IdMapField<T, TTarget>(
             set(ref target, above);
             return;
         }
-        var nearItems = near.Items.ToArray();
-        (Id<TTarget> Id, long Value)[] merged =
-        [
-            .. nearItems,
-            .. above
-                .Items.ToArray()
-                .AsValueEnumerable()
-                .Where(item => !nearItems.AsValueEnumerable().Any(n => n.Id.Index == item.Id.Index)),
-        ];
-        Array.Sort(merged, static (a, b) => a.Id.Index.CompareTo(b.Id.Index));
-        set(ref target, new IdMap<TTarget, long>(merged));
+        set(ref target, new IdMap<TTarget, long>(IdPairs.Merged(near.Items, above.Items)));
     }
 
     internal override string Kind => Bounded($"ids in `{TTarget.Shape.Key}`, each with a whole number", bounds);
@@ -1062,32 +1162,16 @@ internal sealed class IdMapField<T, TTarget>(
             return;
         if (map.Count == 0)
             dump.Line($"{path}.{Name}", "{}");
-        foreach (var (id, value) in map)
-            dump.Line($"{path}.{Name}.{DataDump.Key(dump.Data.Key(id))}", DataDump.Number(value));
+        IdPairs.Dump(map.Items, $"{path}.{Name}", dump);
     }
 
-    internal override string? Code(in T source, ContentCode code)
-    {
-        if (get(in source) is not { } map)
-            return null;
-        var items = new List<string>();
-        foreach (var (id, value) in map)
-            items.Add($"({code.Id(id)}, {ContentCode.Long(value)})");
-        return $"{ContentCode.Builder}.IdMap<{ContentCode.TypeName(typeof(TTarget))}>([{string.Join(", ", items)}])";
-    }
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } map
+            ? $"{ContentCode.Builder}.IdMap<{ContentCode.TypeName(typeof(TTarget))}>({IdPairs.Code(map.Items, code)})"
+            : null;
 
-    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns)
-    {
-        if (get(in source) is not { } map)
-            return true;
-        foreach (var (id, _) in map)
-        {
-            if (!owns(typeof(TTarget), id.Index, id))
-                return false;
-        }
-
-        return true;
-    }
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns) =>
+        get(in source) is not { } map || IdPairs.Owned(map.Items, owns);
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
@@ -1098,16 +1182,117 @@ internal sealed class IdMapField<T, TTarget>(
         }
         var items = new List<(Id<TTarget> Id, long Value)>();
         foreach (var (id, count) in map.Pairs)
-        {
-            var resolved = reader.Resolve<TTarget>(Name, id, "This key"); // decision 306: the key alone
-            var number = reader.Number(id.Text, count, UnitKind.Integer, bounds);
-            if (resolved is not { } entry || number is not { } n)
-                continue;
-            items.Add((entry, n));
-            reader.Record(Member, entry.Index, id.Range);
-        }
+            IdPairs.Read(this, id, count, bounds, items, reader);
         items.Sort(static (a, b) => a.Id.Index.CompareTo(b.Id.Index)); // ids are unique: a map's keys are
         set(ref target, new IdMap<TTarget, long>([.. items]));
+    }
+}
+
+/// <summary>
+/// A count of units per id of <typeparamref name="TTarget"/>'s section, and <c>any</c> (decision 502): read, merged and
+/// written as an id map is, <c>any</c> one more key; a number alone is <c>{ any: n }</c>.
+/// </summary>
+internal sealed class IdQuotaField<T, TTarget>(
+    string name,
+    string member,
+    bool required,
+    Bounds bounds,
+    Setter<T, IdQuota<TTarget>> set,
+    Getter<T, IdQuota<TTarget>?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+    where TTarget : struct, ISectionData<TTarget>
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    // Decision 293: merged id by id as an id map, `any` one more key: the nearer's when it writes one.
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (get(in source) is not { } above)
+            return;
+        if (!targetWrote || get(in target) is not { } near)
+        {
+            set(ref target, above);
+            return;
+        }
+        set(
+            ref target,
+            new IdQuota<TTarget>(
+                IdPairs.Merged(near.Items, above.Items),
+                near.AnyWritten ?? above.AnyWritten,
+                near.Section ?? above.Section
+            )
+        );
+    }
+
+    internal override string Kind =>
+        Bounded(
+            $"ids in `{TTarget.Shape.Key}`, each with a count of units, and `{DataReader.Any}`, units of any of them on top; a number alone is `{DataReader.Any}`'s",
+            bounds
+        );
+
+    internal override Type Target => typeof(TTarget);
+
+    internal override bool IsQuota => true;
+
+    internal override IReadOnlyList<string> SubKeys => [DataReader.Any];
+
+    internal override string SubKeyDetail(string key) =>
+        Bounded(
+            $"units of any entry of `{TTarget.Shape.Key}`, on top of the named ones' counts (decision 502)",
+            bounds
+        );
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } quota)
+            return;
+        if (quota.Count == 0 && quota.AnyWritten is null)
+            dump.Line($"{path}.{Name}", "{}");
+        IdPairs.Dump(quota.Items, $"{path}.{Name}", dump);
+        if (quota.AnyWritten is { } any)
+            dump.Line($"{path}.{Name}.{DataReader.Any}", DataDump.Number(any));
+    }
+
+    // `any` beside the pairs, `null` when not written, so the builder's quota merges as the load's (decision 293).
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } quota
+            ? $"{ContentCode.Builder}.IdQuota<{ContentCode.TypeName(typeof(TTarget))}>({IdPairs.Code(quota.Items, code)}, {(quota.AnyWritten is { } any ? ContentCode.Long(any) : "null")})"
+            : null;
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns) =>
+        get(in source) is not { } quota || IdPairs.Owned(quota.Items, owns);
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        // A list, or a word meant as one entry (`families: mage`, quoted or not): the short form is a number.
+        if (value is DataList || value is DataValue word && !DataReader.TryNumber(word.Text, out _))
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` is a map of ids in `{TTarget.Shape.Key}` to counts, `{DataReader.Any}` among them, or a number alone for `{{ {DataReader.Any}: n }}`."
+            );
+            return;
+        }
+        if (value is not DataMap map)
+        {
+            // The short form (decision 502): `families: 3` is `{ any: 3 }`.
+            if (reader.Number(Name, value, UnitKind.Integer, bounds) is { } count)
+                set(ref target, new IdQuota<TTarget>([], count, reader.Table(typeof(TTarget))));
+            return;
+        }
+        var items = new List<(Id<TTarget> Id, long Value)>();
+        long? any = null;
+        foreach (var (id, count) in map.Pairs)
+        {
+            // The quota's own key, never an entry's: `check` refuses an entry keyed so in its section.
+            if (id.Text == DataReader.Any)
+                any = reader.Number(id.Text, count, UnitKind.Integer, bounds);
+            else
+                IdPairs.Read(this, id, count, bounds, items, reader);
+        }
+        items.Sort(static (a, b) => a.Id.Index.CompareTo(b.Id.Index)); // ids are unique: a map's keys are
+        set(ref target, new IdQuota<TTarget>([.. items], any, reader.Table(typeof(TTarget))));
     }
 }
 

@@ -6,6 +6,7 @@ namespace Loum.Authoring;
 internal abstract class SectionTable
 {
     private readonly Dictionary<string, int> _index;
+    private int[]? _parents; // null until the data is whole
 
     protected SectionTable(SectionShape shape, IReadOnlyList<string> keys)
     {
@@ -54,6 +55,41 @@ internal abstract class SectionTable
 
     /// <summary>The type's own block the entry at <paramref name="index"/> writes under <c>shared:</c> (decision 327); null when it writes none, or its section has no shared side.</summary>
     public abstract TraitsData? SharedOf(int index);
+
+    /// <summary>True once <see cref="Parents"/> is set: every link of the data read or given.</summary>
+    public bool Linked => _parents is not null;
+
+    /// <summary>
+    /// Each entry's parent within the section, by index: the first entry of this section up its <c>is</c> chain (a
+    /// critter's), -1 for none. What a quota walks a unit's chain up by (decision 502); empty until
+    /// <see cref="Linked"/>.
+    /// </summary>
+    public ReadOnlySpan<int> Parents => _parents;
+
+    /// <summary>Sets <see cref="Parents"/> from every entry's <c>is</c>, once the data is whole.</summary>
+    public void LinkParents(
+        IReadOnlyDictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> links
+    )
+    {
+        var parents = new int[Keys.Count];
+        for (var i = 0; i < parents.Length; i++)
+        {
+            // Through other sections' entries too, should a chain leave the section and come back: at most a step a
+            // link, so a chain looping (which `check` refuses, the bake's builder not) ends the walk all the same.
+            parents[i] = -1;
+            var at = (Section: Shape.Type, Index: i);
+            for (var steps = 0; steps <= links.Count && links.TryGetValue(at, out var to); steps++)
+            {
+                if (to.Section == Shape.Type)
+                {
+                    parents[i] = to.Index;
+                    break;
+                }
+                at = (to.Section, to.Index);
+            }
+        }
+        _parents = parents;
+    }
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -830,6 +866,9 @@ internal sealed class DataReader
     /// <summary>The key that lists a block of traits' conditional traits (decision 196): never a trait's.</summary>
     public const string While = "while";
 
+    /// <summary>A quota's count of units of any entry (decision 502): never the key of an entry of a section a quota names.</summary>
+    public const string Any = "any";
+
     /// <summary>
     /// A stat as the data names it (decisions 276 and 304), <c>hunger.value</c> or
     /// <c>hunger.value.decay</c>: always its trait and its name, then its part if any, so the reader
@@ -1515,20 +1554,19 @@ internal sealed class DataReader
         return ticks;
     }
 
+    /// <summary>True when <paramref name="text"/> reads as a number, <c>-1.5</c>, as every number field reads it.</summary>
+    public static bool TryNumber(string text, out decimal number) =>
+        decimal.TryParse(
+            text,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out number
+        );
+
     private decimal? Decimal(string name, DataNode node)
     {
-        if (
-            node is DataValue { IsNull: false, Quoted: false } value
-            && decimal.TryParse(
-                value.Text,
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture,
-                out var number
-            )
-        )
-        {
+        if (node is DataValue { IsNull: false, Quoted: false } value && TryNumber(value.Text, out var number))
             return number;
-        }
 
         Diagnostics.Error(
             node.Range,

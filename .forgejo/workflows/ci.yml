@@ -52,6 +52,10 @@ on:
 
 env:
   FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
+  # setup.sh and setup.ps1 install the SDK global.json pins even where the runner has a matching one of its own, and
+  # build with it (#292): every build runs on the pinned SDK, and the Linux jobs that run setup leave .dotnet for their
+  # restore step to cache, which `checksums` and `compare` need.
+  LOUM_SDK_INSTALL: always
   # No build server outlives a step: a job's servers can't hold its work folder open, nor another
   # job's `dotnet` reach them.
   MSBUILDDISABLENODEREUSE: "1"
@@ -321,6 +325,9 @@ jobs:
         with:
           path: .dotnet
           key: dotnet-linux-${{ hashFiles('global.json') }}
+          # Saved by `fast`, `coverage`, `native-debug`, `release` and `sanitize`, whichever ends first after a
+          # miss (their restore step's post step, from what ./setup.sh installed): when it's missing, look at
+          # their Setup step.
           fail-on-cache-miss: true
       - name: Prepare
         run: echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
@@ -470,6 +477,9 @@ jobs:
         with:
           path: .dotnet
           key: dotnet-linux-${{ hashFiles('global.json') }}
+          # Saved by `fast`, `coverage`, `native-debug`, `release` and `sanitize`, whichever ends first after a
+          # miss (their restore step's post step, from what ./setup.sh installed): when it's missing, look at
+          # their Setup step.
           fail-on-cache-miss: true
       - name: Prepare
         run: echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"

@@ -527,8 +527,8 @@ public sealed class LookCommandTests : IDisposable
     [Fact]
     public void Looks_gone_that_cant_all_be_read_are_none_removed_said()
     {
-        if (OperatingSystem.IsWindows())
-            return; // a file no one may read: Unix's modes
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+            return; // Unix modes, and a user they bind
         Assert.Equal(0, Run().Exit);
         Write("Looks/gone/a.tres", ArtistsRat);
         Write("Looks/gone/b.tres", ArtistsRat);

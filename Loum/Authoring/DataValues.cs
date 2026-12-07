@@ -283,13 +283,22 @@ public sealed class IdQuota<T>
     /// (decision 394), the quota walking on up the section's own links: <c>default</c> for a unit whose chain reaches
     /// none, which counts toward <see cref="Any"/> only.
     /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// Its data isn't whole yet, the bake's builder not built: before that, its entries' links aren't known.
+    /// </exception>
     public bool FilledBy(ReadOnlySpan<Ref<T>> units)
     {
+        if (_section is { Linked: false })
+        {
+            throw new InvalidOperationException(
+                $"A quota of `{T.Shape.Key}` is asked once its data is whole: build the data first (GameDataBuilder.Build)."
+            );
+        }
         // Each entry has one `is`, so the named entries a unit reaches lie on one line up the section and the units each
         // can take are nested or apart. So by Hall's theorem every entry gets its count when each one's units number at
         // least the counts of the entries reaching it, its own included (the units a set of entries can take being its
         // topmost entries', apart); and every such share takes the counts' sum, leaving the rest to `any`.
-        var parents = _section?.Parents ?? [];
+        var parents = _section is null ? default : _section.Parents;
         long named = 0;
         foreach (var (key, count) in _items)
         {
@@ -314,7 +323,7 @@ public sealed class IdQuota<T>
 
     // True when the entry at `from` is the one at `to` or inherits from it within the section; none (-1) reaches none.
     // At most one step an entry: a chain looping, which `check` refuses, ends the walk all the same.
-    private static bool Reaches(int[] parents, int from, int to)
+    private static bool Reaches(ReadOnlySpan<int> parents, int from, int to)
     {
         for (int at = from, steps = 0; at >= 0 && steps <= parents.Length; steps++)
         {

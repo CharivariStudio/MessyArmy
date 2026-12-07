@@ -6,6 +6,7 @@ namespace Loum.Authoring;
 internal abstract class SectionTable
 {
     private readonly Dictionary<string, int> _index;
+    private int[]? _parents; // null until the data is whole
 
     protected SectionTable(SectionShape shape, IReadOnlyList<string> keys)
     {
@@ -55,12 +56,15 @@ internal abstract class SectionTable
     /// <summary>The type's own block the entry at <paramref name="index"/> writes under <c>shared:</c> (decision 327); null when it writes none, or its section has no shared side.</summary>
     public abstract TraitsData? SharedOf(int index);
 
+    /// <summary>True once <see cref="Parents"/> is set: every link of the data read or given.</summary>
+    public bool Linked => _parents is not null;
+
     /// <summary>
-    /// Each entry's parent within the section, by index: the entry its <c>is</c> names when that's one of this
-    /// section's own (a critter's), -1 for none. What a quota walks a unit's chain up by (decision 502); empty until
-    /// the data is whole, its links all read or given.
+    /// Each entry's parent within the section, by index: the first entry of this section up its <c>is</c> chain (a
+    /// critter's), -1 for none. What a quota walks a unit's chain up by (decision 502); empty until
+    /// <see cref="Linked"/>.
     /// </summary>
-    public int[] Parents { get; private set; } = [];
+    public ReadOnlySpan<int> Parents => _parents;
 
     /// <summary>Sets <see cref="Parents"/> from every entry's <c>is</c>, once the data is whole.</summary>
     public void LinkParents(
@@ -69,8 +73,22 @@ internal abstract class SectionTable
     {
         var parents = new int[Keys.Count];
         for (var i = 0; i < parents.Length; i++)
-            parents[i] = links.TryGetValue((Shape.Type, i), out var to) && to.Section == Shape.Type ? to.Index : -1;
-        Parents = parents;
+        {
+            // Through other sections' entries too, should a chain leave the section and come back: at most a step a
+            // link, so a chain looping (which `check` refuses, the bake's builder not) ends the walk all the same.
+            parents[i] = -1;
+            var at = (Section: Shape.Type, Index: i);
+            for (var steps = 0; steps <= links.Count && links.TryGetValue(at, out var to); steps++)
+            {
+                if (to.Section == Shape.Type)
+                {
+                    parents[i] = to.Index;
+                    break;
+                }
+                at = (to.Section, to.Index);
+            }
+        }
+        _parents = parents;
     }
 }
 

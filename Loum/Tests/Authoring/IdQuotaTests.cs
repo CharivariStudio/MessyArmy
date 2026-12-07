@@ -245,13 +245,14 @@ public sealed class IdQuotaTests
         );
     }
 
-    // Each section a quota names, wherever the quota is declared: a trait's field (families), a field of a block in a
-    // trait (factions), a one-block section's field (critters) or an effect's (templates).
+    // Each section a quota names, wherever the quota is declared: a trait's field (families, templates), a field of a
+    // block in a trait (factions), a one-block section's field (critters) or an effect's (gaits).
     [Theory]
     [InlineData("families", 6)]
     [InlineData("factions", 9)]
     [InlineData("critters", 17)]
     [InlineData("templates", 17)]
+    [InlineData("gaits", 17)]
     public void An_entry_keyed_any_in_a_section_a_quota_names_is_an_error_at_its_key(string section, int line)
     {
         var text = section switch
@@ -266,6 +267,7 @@ public sealed class IdQuotaTests
                 "    orc: { is: brute, traits: {} }\n    any: { is: brute, traits: {} }",
                 StringComparison.Ordinal
             ),
+            "gaits" => $"{Base}\ngaits:\n  types:\n    any: {{ moves: walk }}\n",
             _ => $"{Base}\n{section}:\n  types:\n    any: {{}}\n",
         };
 
@@ -403,14 +405,125 @@ public sealed class IdQuotaTests
         );
     }
 
+    // Templates inheriting from each other, each level writing part of the pack's herd: the elite's, merged, is
+    // `{ grunt: 2, veteran: 1 }` and still walks a unit's chain up the section.
+    [Fact]
+    public void A_quota_merged_down_a_chain_walks_the_chains_loaded_or_baked()
+    {
+        var loaded = TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            templates:
+              types:
+                recruit: { traits: { packs: { herd: { grunt: 2 } } } }
+                grunt: { is: recruit }
+                veteran: { is: grunt }
+                elite: { is: veteran, traits: { packs: { herd: { veteran: 1 } } } }
+            """
+        );
+
+        foreach (var data in new[] { loaded, BakeTests.Baked(loaded) })
+        {
+            var traits = data.Entry(data.Find<TemplateEntry>("elite")).Traits;
+            Assert.NotNull(traits);
+            Assert.True(traits.Value.TryGet<PackData>(out var pack));
+            Assert.True(pack.Herd!.FilledBy(Units<TemplateEntry>(data, "veteran veteran grunt"))); // !: merged
+            Assert.False(pack.Herd.FilledBy(Units<TemplateEntry>(data, "veteran grunt")));
+        }
+    }
+
+    [Fact]
+    public void A_quota_is_asked_once_its_data_is_whole()
+    {
+        var builder = Started();
+        var families = builder.Section<FamilyEntry>(["brute"]);
+        var quota = builder.IdQuota<FamilyEntry>([(families[0], 1)], null);
+
+        var error = Assert.Throws<InvalidOperationException>(() => quota.FilledBy([families[0].AsRef]));
+
+        Assert.Equal(
+            "A quota of `families` is asked once its data is whole: build the data first (GameDataBuilder.Build).",
+            error.Message
+        );
+        builder.Entry(families[0], new FamilyEntry());
+        builder.Build();
+        Assert.True(quota.FilledBy([families[0].AsRef]));
+    }
+
+    // Two sections whose `is` lead into each other, declared by hand past the generator: a ward's chain can leave its
+    // section and come back to it.
+    private struct WardEntry : ISectionData<WardEntry>
+    {
+        public Id<KeepEntry>? Is;
+
+        public static SectionShape<WardEntry> Shape { get; } =
+            new(
+                "wards",
+                single: false,
+                [Field.Is<WardEntry, KeepEntry>(false, static (ref d, v) => d.Is = v, static (in d) => d.Is)]
+            );
+    }
+
+    private struct KeepEntry : ISectionData<KeepEntry>
+    {
+        public Id<WardEntry>? Is;
+
+        public static SectionShape<KeepEntry> Shape { get; } =
+            new(
+                "keeps",
+                single: false,
+                [Field.Is<KeepEntry, WardEntry>(false, static (ref d, v) => d.Is = v, static (in d) => d.Is)]
+            );
+    }
+
+    [Fact]
+    public void A_chain_leaving_the_section_and_coming_back_reaches_the_entries_it_comes_back_to()
+    {
+        var game = new GameDefinition(
+            DataShapes.Combine(LoumGame.Definition.Shapes, new DataShapes([WardEntry.Shape, KeepEntry.Shape], [])),
+            static _ => { },
+            typeof(LoumGame)
+        );
+        var builder = new GameDataBuilder(game);
+        builder.Settings(new SimSettings { TicksPerSecond = 20 });
+        var wards = builder.Section<WardEntry>(["inner", "outer"]);
+        var keeps = builder.Section<KeepEntry>(["gate"]);
+        builder.Entry(wards[0], new WardEntry { Is = keeps[0] }); // inner → gate → outer
+        builder.Entry(keeps[0], new KeepEntry { Is = wards[1] });
+        builder.Entry(wards[1], new WardEntry());
+        var quota = builder.IdQuota<WardEntry>([(wards[1], 1)], null);
+        builder.Build();
+
+        Assert.True(quota.FilledBy([wards[0].AsRef])); // the inner ward is an outer one, through the gate
+    }
+
+    // The bake's builder takes a chain that loops, which `check` refuses: asked, the quota still answers.
+    [Fact]
+    public void A_quota_over_a_chain_that_loops_still_answers()
+    {
+        var builder = Started();
+        var critters = builder.Section<CritterEntry>(["a", "b"]);
+        builder.Entry(critters[0], new CritterEntry { Is = critters[1] });
+        builder.Entry(critters[1], new CritterEntry { Is = critters[0] });
+        var quota = builder.IdQuota<CritterEntry>([(critters[0], 1), (critters[1], 1)], null);
+        builder.Build();
+
+        Assert.True(quota.FilledBy([critters[0].AsRef, critters[0].AsRef])); // each reaches the other
+        Assert.False(quota.FilledBy([critters[0].AsRef]));
+    }
+
     [Fact]
     public void A_count_below_zero_asks_for_none()
     {
         var builder = Started();
         var families = builder.Section<FamilyEntry>(["brute"]);
+        var none = builder.IdQuota<FamilyEntry>([(families[0], -2)], -1);
+        var one = builder.IdQuota<FamilyEntry>([(families[0], 1)], -1);
+        builder.Entry(families[0], new FamilyEntry());
+        builder.Build();
 
-        Assert.True(builder.IdQuota<FamilyEntry>([(families[0], -2)], -1).FilledBy([]));
-        Assert.False(builder.IdQuota<FamilyEntry>([(families[0], 1)], -1).FilledBy([])); // a count above 0 still asks
+        Assert.True(none.FilledBy([]));
+        Assert.False(one.FilledBy([])); // a count above 0 still asks
     }
 
     [Fact]

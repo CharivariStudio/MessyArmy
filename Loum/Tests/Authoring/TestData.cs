@@ -258,6 +258,15 @@ public partial struct CrewBlock
     public IdQuota<FactionEntry>? Squads;
 }
 
+// The one quota of templates, which inherit from each other within their section: merged down a chain, the quota still
+// walks a unit's chain up the section, loaded or baked (decision 502). No Bake: read and merged, not in the sim.
+[TraitData("packs", On = [typeof(TemplateEntry)])]
+public partial struct PackData
+{
+    [Count(Min = 1)]
+    public IdQuota<TemplateEntry>? Herd;
+}
+
 // A block in a line (decisions 318 and 501): a line is whole as written, so is a block in it, its required fields
 // checked as read. No Bake: read and checked, not in the sim.
 [TraitData("drills", Lines = true, On = [typeof(UnitEntry)])]
@@ -475,7 +484,7 @@ public partial struct Shout
     [Count(Min = 1)]
     public long Times;
 
-    // The one quota of templates, in an effect's fields: `any` is reserved there too (decision 502).
+    // The one quota of gaits, in an effect's fields: `any` is reserved there too (decision 502).
     [Count(Min = 1)]
-    public IdQuota<TemplateEntry>? Crowd;
+    public IdQuota<GaitEntry>? Crowd;
 }

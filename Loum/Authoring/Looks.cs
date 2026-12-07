@@ -12,7 +12,9 @@ internal enum LookType
     Texture,
     Animation,
     Sound,
-    Scene,
+
+    /// <summary>A <c>.tscn</c> instanced in the world (decision 504): never one of the game's scenes, nor a template's prefab.</summary>
+    Prefab,
 }
 
 /// <summary>One field of a look schema, and where it's declared.</summary>
@@ -31,11 +33,16 @@ internal sealed partial class Looks
     /// <summary>Each look type's name in a <c>look_schema</c>, by <see cref="LookType"/>: what completion offers there.</summary>
     internal static IReadOnlyList<string> Types => Array.AsReadOnly(TypeNames);
 
-    private static readonly string[] TypeNames = ["text", "color", "number", "texture", "animation", "sound", "scene"];
+    private static readonly string[] TypeNames = ["text", "color", "number", "texture", "animation", "sound", "prefab"];
+
+    // Look types renamed, each with its new name and the decision that renamed it: what a data file still writing the
+    // old one is told.
+    private static readonly (string Old, string New, int Decision)[] Renamed = [("scene", "prefab", 504)];
 
     private readonly Diagnostics _diagnostics;
     private readonly string _assets;
     private readonly Dictionary<string, IReadOnlyList<LookField>> _schemas = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Section, int Index), IReadOnlyList<LookField>> _added = [];
     private readonly Dictionary<(string Section, int Index), IReadOnlyList<LookValue>> _values = [];
 
     /// <param name="assets">Our content's assets root (decision 102): an unprefixed path is a file under it.</param>
@@ -65,6 +72,20 @@ internal sealed partial class Looks
     public IReadOnlyList<LookValue> Of(string section, int index) =>
         _values.TryGetValue((section, index), out var values) ? values : [];
 
+    /// <summary>
+    /// A section's <c>look_schema</c>, its fields in the order written; null when no file writes one. Read from the
+    /// YAML only: what an engine kit's classes are written from (decision 504), never given by the bake.
+    /// </summary>
+    public IReadOnlyList<LookField>? Schema(string section) =>
+        _schemas.TryGetValue(section, out var fields) ? fields : null;
+
+    /// <summary>
+    /// The fields an entry's own <c>look_schema</c> adds to its section's, in the order written; none when it adds
+    /// none. Read from the YAML only, as <see cref="Schema"/>.
+    /// </summary>
+    public IReadOnlyList<LookField> Added(string section, int index) =>
+        _added.TryGetValue((section, index), out var fields) ? fields : [];
+
     /// <summary>Reads a section's <c>look_schema</c>.</summary>
     public void ReadSchema(string section, DataNode schema) => _schemas[section] = Fields(schema, []);
 
@@ -74,8 +95,11 @@ internal sealed partial class Looks
     {
         var sectionFields = _schemas.TryGetValue(section, out var declared) ? declared : [];
         List<LookField> fields = [.. sectionFields];
-        if (entry.Get(DataReader.LookSchema) is { } added)
-            fields.AddRange(Fields(added, sectionFields));
+        if (entry.Get(DataReader.LookSchema) is { } schema && Fields(schema, sectionFields) is { Count: > 0 } added)
+        {
+            fields.AddRange(added);
+            _added[(section, index)] = added;
+        }
         var look = entry.Get(DataReader.Look);
         if (look is not null && fields.Count == 0)
         {
@@ -149,7 +173,9 @@ internal sealed partial class Looks
             if (at < 0)
             {
                 var message = $"`{typeName.Text}` isn't implemented yet as a look type";
-                if (Suggestions.Closest(typeName.Text, TypeNames) is { } closest)
+                if (Array.FindIndex(Renamed, renamed => renamed.Old == typeName.Text) is var was and >= 0)
+                    message += $": did you mean `{Renamed[was].New}`, its new name (decision {Renamed[was].Decision})?";
+                else if (Suggestions.Closest(typeName.Text, TypeNames) is { } closest)
                     message += $": did you mean `{closest}`?";
                 _diagnostics.NotImplemented(typeName.Range, $"look type {typeName.Text}", message);
                 continue;

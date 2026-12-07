@@ -992,6 +992,8 @@ Say you want a goblin shaman, a new kind of goblin.
 4. Its `traits`: start from the goblin unit's and change what differs. What every unit has
    (the `traits:` beside `types:`) comes on its own.
 5. If recruiting the goblins should bring shamans too, list it in the faction's `recruits`.
+6. Build the project in Godot (or run Write looks): its look, `Messy/Presenter/Looks/units/goblin_shaman.tres`, is
+   written for the artist (section 4). Commit it with the data.
 
 ```yaml
 units:
@@ -1106,9 +1108,15 @@ In a `look_schema` you always write a **type**; in a `look` you always write a *
 | `text`      | `Goblin`, or a localization key `loc:units/goblin`    | you, always          |
 | `color`     | `"#5A8C3C"` (quote it, `#` starts a comment)          | you, always          |
 | `number`    | `3`                                                    | you, always          |
-| `texture`, `animation`, `sound`, `scene` | a file path, or nothing   | you **or** the artist |
+| `texture`, `animation`, `prefab` | a file path, or nothing          | you **or** the artist |
+| `sound`     | nothing, for now                                       | the artist           |
 
-**The lock rule for assets.** For an asset field (texture, animation, sound, scene) there's
+A **`prefab`** is a scene placed in the world: a building's model, say (`prefab: buildings/farm.tscn`). It's never one
+of the game's screens (the menu, the loading screen), and never a template's "prefab" in the sim: the word is only a
+look type. Until #296 it was called `scene`: a file still writing `scene` gets "isn't implemented yet as a look type:
+did you mean `prefab`".
+
+**The lock rule for assets.** For an asset field (texture, animation, sound, prefab) there's
 exactly one owner:
 
 - **you write a path** in `look`: the data owns it. In the engine that slot is locked and shows
@@ -1116,7 +1124,8 @@ exactly one owner:
 - **you don't write it**: the artist sets it in the engine (Godot). Until they do, it shows as
   their to-do.
 
-Never both, so there's never a question of which one wins.
+Never both, so there's never a question of which one wins. A sound written in the data is refused for now: the game's
+sounds are FMOD events, and no file stands for one yet, so leave sounds to the artist.
 
 **Asset paths** are relative to the content's art root (ours is `Messy/Art/`), not to the YAML file, so moving an
 entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing our art writes
@@ -1133,6 +1142,26 @@ entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing o
 
 It can only **add** fields, never change one: `icon: sound` when the section says
 `icon: texture` is an error naming both places.
+
+**In Godot: a look resource per entry** (decision 504). **Project > Tools > Loum > Write looks** (or its button in the
+Loum dock) writes what each entry shows into the Godot project, `Messy/Presenter/Looks/<section>/<key>.tres`, one file
+per entry (`buildings/farm.tres`), and the code the presenter reads them with. The editor runs it again by itself after
+a build when the data changed (untick its box in the dock to stop that), so after an edit of the data, a build is
+enough; commit the files it writes with the data. It lists the **artist's to-do**: every asset slot set neither in the
+data nor in Godot. A field name is a property's name in Godot, so it's snake_case, and a name every Godot resource
+has already (`free`, `script`) is refused, saying which.
+
+**Where an artist sets a slot the data leaves out.** Open the entry's look, `Messy/Presenter/Looks/buildings/farm.tres`,
+in Godot's FileSystem dock: the inspector shows every slot. Set the empty ones there (drag a scene onto **Prefab**, a
+texture onto **Icon**) and save. Write looks keeps them every time it runs; the artist's to-do shrinks. Our buildings
+start with a placeholder prefab each (`Messy/Presenter/Art/Buildings/Placeholder.tscn`), set so in their looks, for the
+artist to replace.
+
+**The data's values are read-only in Godot.** A slot the data writes shows greyed in the inspector, with where it's
+set under it, "set in buildings.yaml:24", and an **Edit in YAML** button: it opens that line in the external editor
+Godot is set to use for text (Editor Settings > Text Editor > External). Without one, it selects the file in the
+FileSystem dock and says the line in the Output panel. Change the value in the YAML: Write looks then sets it in Godot.
+Never edit a look's `.tres` by hand: only its empty asset slots are yours, through the inspector.
 
 **What the Godot presenter shows today** (#104): a unit is drawn as a disc in its faction's
 `color` (the faction its unit type `is`); the unit type's own look has no color. Change a
@@ -1309,7 +1338,7 @@ back what you typed. A unit is its number, the one the game gave it.
 - **Average**: a type's view of one stat over the units below it, with its zone
   (`average: [ happiness.value ]`, in `shared`), read with a scope (`scope: faction`).
 - **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the
-  values.
+  values. In Godot, each entry's look is a resource Write looks writes, its empty asset slots the artist's (section 4).
 
 ---
 

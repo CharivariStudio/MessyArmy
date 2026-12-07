@@ -215,7 +215,7 @@ internal static class FootprintSave
             var lines = new List<string>(Lines);
             try
             {
-                var (exit, said) = FootprintTool.RunProgram(Run);
+                var (exit, said) = ToolProgram.Run(Run);
                 lines.AddRange(said);
                 return (Done && exit == 0, lines);
             }

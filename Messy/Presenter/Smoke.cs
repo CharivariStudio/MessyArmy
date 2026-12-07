@@ -8,6 +8,7 @@ using Loum.Presentation.Scenes;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
+using Messy.Presenter.Looks;
 #if TOOLS
 using Loum.GodotKit.Editor;
 #endif
@@ -100,6 +101,10 @@ public sealed partial class Smoke : Node
     [Inject]
     internal ISceneService SceneService { get; set; } = null!; // !: filled by the composition, in the constructor
 
+    /// <summary>The looks, every building's of which it loads with its prefab (decision 504).</summary>
+    [Inject]
+    internal ILooks Looks { get; set; } = null!; // !: filled by the composition, in the constructor
+
     /// <summary>The camera it zooms and pans before each click.</summary>
     [Export]
     public NodePath Camera { get; set; } = new("../Camera");
@@ -161,7 +166,12 @@ public sealed partial class Smoke : Node
             return false;
         }
         if (
-            !await Structured()
+            !await Looked()
+#if TOOLS
+            || !Inspected()
+            || !WroteLooks()
+#endif
+            || !await Structured()
             || !await Footprinted()
             || !Current(map.Objects)
             || !SavedFootprint()
@@ -1580,7 +1590,7 @@ public sealed partial class Smoke : Node
                 $"#!/bin/sh\nmkdir -p \"$2/Generated\"\ntouch \"$2/Generated/{leftover}\"\nexec sleep 30\n"
             );
             File.SetUnixFileMode(hangs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var (exit, lines) = FootprintTool.RunProgram(
+            var (exit, lines) = ToolProgram.Run(
                 // More than a pipe holds, never read.
                 FootprintTool.Prepare(hangs, data, new byte[1 << 20], TimeSpan.FromSeconds(1))
             );
@@ -1610,7 +1620,7 @@ public sealed partial class Smoke : Node
     }
 
 #if TOOLS
-    // The data folder copied whole.
+    // A folder copied whole: the data, the looks.
     private static void Copy(string from, string to)
     {
         foreach (var folder in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
@@ -1748,6 +1758,155 @@ public sealed partial class Smoke : Node
 
         GD.PrintErr($"smoke: the console's log has no line '{line}' answered:\n{view.LogText}");
         return false;
+    }
+
+    // Every building's look (decision 504), as Write looks wrote it: preloaded in the background, its progress reaching
+    // 1, then each a BuildingLook with its data's name and a prefab, a scene that instantiates; asked again, the same
+    // resource, kept; and through the bake's handle, the typed Of gives that one too.
+    private async Task<bool> Looked()
+    {
+        var reports = new Reports();
+        await Looks.Preload(MessyLooks.Buildings, reports);
+        if (MessyLooks.Buildings.Count == 0 || reports.Last != 1f)
+        {
+            GD.PrintErr($"smoke: {MessyLooks.Buildings.Count} buildings' looks preloaded, to {reports.Last}");
+            return false;
+        }
+        foreach (var id in MessyLooks.Buildings)
+        {
+            var look = Looks.Of<BuildingLook>(id);
+            if (look.Name.Length == 0 || look.Prefab?.Instantiate() is not { } prefab)
+            {
+                GD.PrintErr($"smoke: {id}'s look has no name, or no prefab that instantiates");
+                return false;
+            }
+            prefab.Free();
+            if (!ReferenceEquals(look, Looks.Of<BuildingLook>(id)))
+            {
+                GD.PrintErr($"smoke: {id}'s look was loaded again, not kept");
+                return false;
+            }
+        }
+        if (!ReferenceEquals(Looks.Of(Buildings.Warehouse), Looks.Of<BuildingLook>(new("buildings", "warehouse"))))
+        {
+            GD.PrintErr("smoke: the warehouse's look through its handle isn't the one its id gives");
+            return false;
+        }
+        GD.Print($"smoke: {MessyLooks.Buildings.Count} buildings' looks loaded, each with its prefab");
+        return true;
+    }
+
+#if TOOLS
+    // A look's inspector (decision 504), as far as Godot runs headless: a slot the data owns has its source, the line
+    // under it and the file and line its Edit in YAML button opens, the line the data's; a slot the artist set has none,
+    // keeping Godot's own editor; and Godot's external editor is given its arguments as Godot gives them for a script.
+    private bool Inspected()
+    {
+        var dungeon = Looks.Of(Buildings.Dungeon);
+        if (
+            !LookInspection.IsLook(dungeon)
+            || LookInspection.IsLook(new Resource())
+            || LookInspection.Source(dungeon, nameof(BuildingLook.Name)) is not ("buildings.yaml", var line)
+            || LookInspection.Source(dungeon, nameof(BuildingLook.Prefab)) is not null
+            || LookInspection.Source(dungeon, nameof(BuildingLook.Icon)) is not null
+            || LookInspection.Shown("buildings.yaml", line) != $"set in buildings.yaml:{line}"
+        )
+        {
+            GD.PrintErr(
+                "smoke: the dungeon's look doesn't say its name is the data's, at its line, and its prefab the artist's"
+            );
+            return false;
+        }
+        var written = File.ReadAllLines(ProjectSettings.GlobalizePath("res://Messy/Data/buildings.yaml"));
+        if (line > written.Length || !written[line - 1].Contains("\"Dungeon\"", StringComparison.Ordinal))
+        {
+            GD.PrintErr($"smoke: buildings.yaml:{line} isn't where the dungeon's name is written");
+            return false;
+        }
+        string[][] arguments =
+        [
+            [.. LookInspection.Arguments("{project} --goto {file}:{line}:{col}", "/p", "/p/a b.yaml", 24, 1)],
+            [.. LookInspection.Arguments("", "/p", "/p/a.yaml", 3, 1)],
+            [.. LookInspection.Arguments("\"--file={FILE}\" -l {Line}", "/p", "/p/a b.yaml", 3, 1)],
+        ];
+        string[][] godot =
+        [
+            ["/p", "--goto", "/p/a b.yaml:24:1"],
+            ["/p/a.yaml"],
+            ["--file=/p/a b.yaml", "-l", "3"],
+        ];
+        for (var i = 0; i < godot.Length; i++)
+        {
+            if (!arguments[i].AsSpan().SequenceEqual(godot[i]))
+            {
+                GD.PrintErr(
+                    $"smoke: the external editor was given [{string.Join(", ", arguments[i])}], not [{string.Join(", ", godot[i])}]"
+                );
+                return false;
+            }
+        }
+        GD.Print(
+            $"smoke: the dungeon's name shows as the data's, set in buildings.yaml:{line}, its prefab as the artist's"
+        );
+        return true;
+    }
+
+    // Write looks' program, as the tool runs it (decision 504), run from a folder of its own holding a copy of the
+    // committed looks, the artist's slots among them: it writes nothing, so the published program is current and the
+    // committed looks are what the data writes.
+    private static bool WroteLooks()
+    {
+        var game = EditorGame.Load();
+        var run = LooksTool.Prepare(game);
+        if (run.Limit != TimeSpan.FromMinutes(1) || run.Arguments is not ["looks", var data] || run.Input.Length != 0)
+        {
+            GD.PrintErr("smoke: Write looks' program isn't run on the data folder, within a minute, given nothing");
+            return false;
+        }
+        var project = Directory.CreateTempSubdirectory("messy-looks-").FullName;
+        try
+        {
+            var committed = ProjectSettings.GlobalizePath(game.LooksFolder);
+            var wrote = Path.Combine(project, "Messy", "Presenter", "Looks");
+            Copy(committed, wrote);
+            var (exit, lines) = ToolProgram.Run(run with { Folder = project });
+            // It wrote nothing: what it writes is what's committed.
+            var unchanged = lines
+                .AsValueEnumerable()
+                .Any(static line => line.Contains(": 0 file(s) written", StringComparison.Ordinal));
+            var differs = new List<string>();
+            foreach (var file in Directory.GetFiles(committed, "*", SearchOption.AllDirectories))
+            {
+                var at = Path.GetRelativePath(committed, file);
+                if (!file.EndsWith(".uid", StringComparison.Ordinal) && File.ReadAllText(file) != Read(wrote, at))
+                    differs.Add(at);
+            }
+            if (exit != 0 || !unchanged || differs.Count > 0 || data != ProjectSettings.GlobalizePath(game.DataFolder))
+            {
+                GD.PrintErr(
+                    $"smoke: Write looks' program wrote otherwise than committed: {string.Join(", ", differs)} | {string.Join(" | ", lines)}"
+                );
+                return false;
+            }
+            GD.Print("smoke: Write looks' program writes every look as committed");
+            return true;
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
+
+        static string? Read(string folder, string file) =>
+            File.Exists(Path.Combine(folder, file)) ? File.ReadAllText(Path.Combine(folder, file)) : null;
+    }
+#endif
+
+    // A preload's progress as it comes: every report on the thread it's made, not posted as Progress<T> does.
+    private sealed class Reports : IProgress<float>
+    {
+        public float Last { get; private set; } = -1f;
+
+        public void Report(float value) => Last = value;
     }
 
     // The scripts' warm-up (#240) loaded every script of the game, missing none, and GodotSharp's cache of native bases

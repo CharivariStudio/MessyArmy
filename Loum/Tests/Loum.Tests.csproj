@@ -48,6 +48,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Snapshots of generated C# (the looks' classes, decision 504) are text to compare, never this project's code. -->
+  <ItemGroup>
+    <Compile Remove="**/*.received.cs;**/*.verified.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The routes benchmark's map, drawn as the benchmark draws it, from its own file: #196's allocation test. -->
     <Compile Include="../Tools/Loum.Benchmarks/RouteDraws.cs" Link="Support/RouteDraws.cs" />

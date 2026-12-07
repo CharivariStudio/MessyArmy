@@ -90,6 +90,18 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   over everything, kept for the whole game: `LoadingScreen.Open` and `Close`), preloads the main menu and the sounds
   behind it, loads the console and `MainMenu.tscn` as overlays, closes the loading screen and frees itself; Play opens
   it, switches to the game, `Main.tscn` in the world, the menu unloaded (#227), and closes it.
+- The presenter's looks (decision 504; #296): what each entry shows is a resource per entry,
+  `Messy/Presenter/Looks/<section>/<key>.tres`, a `[GlobalClass]` class per section (and per entry adding slots),
+  `BuildingLook`, and the service `MessyLooks`, all written by **Project > Tools > Loum > Write looks** (the Loum dock's
+  button; headless, `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- looks`; by hand,
+  `dotnet run --project Messy/Cli -- looks Messy/Data` from the repo root), Loum's `LookCommand`, and rerun by the
+  editor after a build when the data changed (unless unticked in the dock): commit them with the data; a test fails
+  when they aren't what the data writes. Never edited by hand, but for the artist's asset slots, set in Godot's
+  inspector, which the command keeps; the data's values show read-only there with an Edit in YAML button. A node takes
+  the kit's `ILooks` by `[Inject]` (bound in `Composition.cs`) and reads `looks.Of(Buildings.Warehouse)`, a
+  `BuildingLook` (its `Prefab` a `PackedScene`), `Preload` for a loading screen. How: `addons/loum_godot/README.md`,
+  "Reading the looks" and "Write looks' own"; the designers': `Docs/DesignerGuide.md`, section 4. Units' colours
+  still come from `ContentLooks`.
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`). A
   partial class's `[ConsoleCommand("camera.goto")]` methods are its commands, written into it by
   Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`, its snapshot tests beside the other
@@ -282,8 +294,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
   System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is
   the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
-  `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the generator
-  snapshots. Godot rewrites `project.godot`'s header on every save: keep its own. The map is 2:1
+  `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the snapshots of the
+  generators and of `Loum/Tests`. Godot rewrites `project.godot`'s header on every save: keep its own. The map is 2:1
   isometric, the sim keeping its square grid: `Loum.Presentation.Isometric` is the one conversion
   between the sim's milli-tiles and the map's pixels, both ways (`screen = ((x − y) × W/2, (x + y) ×
   H/2)`, a click floored once to milli-tiles), and every view goes through it. The map is a

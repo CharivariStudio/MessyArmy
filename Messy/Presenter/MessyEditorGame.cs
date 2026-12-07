@@ -27,6 +27,9 @@ public sealed partial class MessyEditorGame : EditorGame
     /// <inheritdoc/>
     public override string DataFolder => "res://Messy/Data";
 
+    /// <summary>Messy's looks (decision 504), where its program writes them: the folder Messy.Cli.LooksTarget names.</summary>
+    public override string LooksFolder => "res://Messy/Presenter/Looks";
+
     /// <summary>
     /// Messy's program as every build of it publishes it, self-contained, for the language server too (decision 232):
     /// a Godot build of the project builds it first, its content's bake running it. Its folder is the platform the build

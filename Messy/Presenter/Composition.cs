@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Presenter.Audio;
+using Messy.Presenter.Looks;
 using Pure.DI;
 
 [assembly: LoumComposition(typeof(Messy.Presenter.Composition))]
@@ -24,5 +26,9 @@ internal sealed partial class Composition
             // The music, one at a time, on whatever plays the sounds. The scenes come from the kit's global setup.
             .Bind<IMusicPlayer>()
             .As(Lifetime.Singleton)
-            .To<MusicPlayerService>();
+            .To<MusicPlayerService>()
+            // The looks (decision 504): each entry's resource Write looks writes, loaded when first asked for and kept.
+            .Bind<ILooks>()
+            .As(Lifetime.Singleton)
+            .To<MessyLooks>();
 }

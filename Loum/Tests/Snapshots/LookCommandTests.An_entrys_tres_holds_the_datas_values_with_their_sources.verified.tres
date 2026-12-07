@@ -1,0 +1,20 @@
+﻿[gd_resource type="Resource" script_class="CritterLook" format=3]
+
+[ext_resource type="Texture2D" path="res://art/critters/rat.png" id="1_icon"]
+[ext_resource type="PackedScene" path="res://art/critters/rat.tscn" id="2_prefab"]
+[ext_resource type="Script" path="res://Looks/Generated/CritterLook.cs" id="3_script"]
+
+[resource]
+script = ExtResource("3_script")
+Name = "Rat"
+Tint = Color(0.3529412, 0.54901963, 0.23529412, 1)
+Scale = 1.5
+Icon = ExtResource("1_icon")
+Prefab = ExtResource("2_prefab")
+metadata/_loum_data = {
+"Icon": "data.yaml:17",
+"Name": "data.yaml:14",
+"Prefab": "data.yaml:18",
+"Scale": "data.yaml:16",
+"Tint": "data.yaml:15"
+}

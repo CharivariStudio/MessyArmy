@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="UnitLook" format=3]
+
+[ext_resource type="Script" path="res://Messy/Presenter/Looks/Generated/UnitLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Name = "Goblin"
+metadata/_loum_data = {
+"Description": "units.yaml:161",
+"Name": "units.yaml:160"
+}

@@ -1,0 +1,389 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Loum.Authoring;
+
+namespace Loum.Presentation.Looks;
+
+/// <summary>
+/// <c>looks &lt;data folder&gt;</c> (decision 504): the data's looks written as the game's Godot project uses them, the
+/// one writer of them, the game's program running it from the project's folder (Godot's editor tool Write looks runs it
+/// so). For each section whose entries show something (a <c>look_schema</c>, its own or an entry's), into the game's
+/// looks folder (<see cref="LookTarget"/>):
+/// <list type="bullet">
+/// <item>its class, a <c>[GlobalClass]</c> <c>Resource</c> with a typed property per slot, and a class deriving it for each
+/// entry adding slots of its own (decision 97), in <c>Generated/</c>;</item>
+/// <item>a <c>.tres</c> per entry, <c>buildings/warehouse.tres</c>: each value the data writes set, and listed as the
+/// data's with its source (<see cref="LookSources"/>, decision 100); each asset slot the data leaves out as the artist
+/// set it in Godot, kept across a rewrite, or the artist's to-do when unset (decision 101);</item>
+/// <item>the service, a class the game binds as the kit's <c>ILooks</c>, with each section's typed <c>Of</c>.</item>
+/// </list>
+/// A file whose text doesn't change isn't written; an entry gone from the data has its <c>.tres</c> removed, a class no
+/// section or entry has any more its file, each said. It reads the data as <c>check</c> does and writes nothing when the
+/// data has an error, or when one look can't be made (all or nothing, as <c>footprints</c>): one file failing to write
+/// leaves the others written, said. What it writes is the same on every machine, so it's committed.
+/// </summary>
+// D7: a tool's text, never the sim's.
+public static class LookCommand
+{
+    /// <summary>The command's line in a program's usage.</summary>
+    public const string Usage = "looks <data folder>";
+
+    /// <summary>
+    /// Runs it on <paramref name="args"/>, the data folder, writing into the project's looks folder, the project's
+    /// folder the working directory; 0 when every look was written or was already so.
+    /// </summary>
+    /// <param name="game">The game's <c>LoumGame.Definition</c>: what the data is read with.</param>
+    /// <param name="assets">The data's assets root (decision 102), from the project's folder: <c>Messy/Art</c>, <c>res://Messy/Art/</c> in Godot.</param>
+    /// <param name="target">Where the game's looks go, and what its code names them.</param>
+    public static int Run(
+        IReadOnlyList<string> args,
+        GameDefinition game,
+        string assets,
+        LookTarget target,
+        TextWriter output
+    ) =>
+        Run(
+            args,
+            game,
+            assets,
+            target,
+            Directory.GetCurrentDirectory(),
+            output,
+            stale: !SourceStamp.ServerIsCurrent(AppContext.BaseDirectory),
+            replace: null
+        );
+
+    /// <summary>
+    /// <see cref="Run(IReadOnlyList{string}, GameDefinition, string, LookTarget, TextWriter)"/> from the project's folder
+    /// <paramref name="project"/>, told whether the program is stale (decision 233's stamp), with a test's hand on how a
+    /// written file replaces the old one.
+    /// </summary>
+    internal static int Run(
+        IReadOnlyList<string> args,
+        GameDefinition game,
+        string assets,
+        LookTarget target,
+        string project,
+        TextWriter output,
+        bool stale,
+        Action<string, string>? replace
+    )
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(output);
+        if (args is not [var folder])
+        {
+            output.WriteLine($"usage: {Usage}");
+            return 1;
+        }
+        if (stale)
+        {
+            output.WriteLine(
+                "warning: this program was built from other sources than this repository's: build the project again, and write again, or what it writes may not be what the build compiles."
+            );
+        }
+        if (!Directory.Exists(folder))
+        {
+            output.WriteLine($"`{folder}` isn't a folder: {Usage}");
+            return 1;
+        }
+        var load = GameData.LoadFolder(folder, game, Path.Combine(project, assets));
+        if (load.Data is not { } data)
+        {
+            output.WriteLine("The data has errors, so no look was written: fix them first (`check`).");
+            foreach (var error in load.Diagnostics.AsValueEnumerable().Where(static d => d.Severity == Severity.Error))
+                output.WriteLine($"  {error}");
+            return 1;
+        }
+
+        var sections = Sections(data);
+        var notes = new List<string>();
+        var refused = new List<string>();
+        var (classes, entryClasses) = GodotLookFiles.Plan(sections, target, notes, refused);
+        foreach (var section in sections)
+        {
+            if (GodotLookFiles.FolderRefusal(section.Key) is { } refusal)
+                refused.Add(refusal);
+            foreach (var entry in section.Entries)
+            {
+                foreach (var value in entry.Values)
+                {
+                    if (GodotLookFiles.Refusal(value.Type, value.Value) is { } why)
+                        refused.Add($"`{section.Key}.{entry.Key}.look.{value.Field}` (at {value.At.Place}) is {why}.");
+                }
+            }
+        }
+
+        var looks = Path.Combine(project, target.Folder);
+        var res = $"res://{target.Folder.Trim('/')}";
+        var assetsRes = $"res://{assets.Trim('/')}/";
+        var files = new List<(string Path, string Shown, string Text)>();
+        var toDo = new List<string>();
+        var resources = 0;
+        if (refused.Count == 0)
+        {
+            foreach (var section in sections)
+            {
+                var type = classes[section.Key];
+                files.Add(Class(looks, target, type, GodotLookFiles.ClassText(type, section.Key, null, target)));
+                foreach (var entry in section.Entries)
+                {
+                    if (entryClasses.TryGetValue((section.Key, entry.Key), out var own))
+                    {
+                        files.Add(
+                            Class(looks, target, own, GodotLookFiles.ClassText(own, section.Key, entry.Key, target))
+                        );
+                    }
+                }
+            }
+            files.Add(
+                (
+                    Path.Combine(looks, GodotLookFiles.Classes, GodotLookFiles.ServiceFile(target)),
+                    $"{target.Folder}/{GodotLookFiles.Classes}/{GodotLookFiles.ServiceFile(target)}",
+                    GodotLookFiles.ServiceText(sections, classes, target)
+                )
+            );
+            foreach (var section in sections)
+            {
+                var sectionClass = classes[section.Key];
+                foreach (var entry in section.Entries)
+                {
+                    var own = entryClasses.GetValueOrDefault((section.Key, entry.Key));
+                    var type = own ?? sectionClass;
+                    var path = Path.Combine(looks, section.Key, $"{entry.Key}.tres");
+                    var shown = $"{target.Folder}/{section.Key}/{entry.Key}.tres";
+                    var unset = new List<string>();
+                    var dropped = new List<string>();
+                    try
+                    {
+                        var existing = File.Exists(path) ? GodotResourceText.Parse(File.ReadAllText(path)) : null;
+                        var text = GodotLookFiles.ResourceText(
+                            type,
+                            own is null ? sectionClass.Slots : [.. own.Slots, .. sectionClass.Slots],
+                            entry.Values,
+                            $"{res}/{GodotLookFiles.Classes}/{GodotLookFiles.ClassFile(type)}",
+                            assetsRes,
+                            existing,
+                            unset,
+                            dropped
+                        );
+                        files.Add((path, shown, text));
+                        resources++;
+                    }
+                    catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+                    {
+                        refused.Add(
+                            $"`{shown}` can't be read ({ToolFiles.Said(e)}): fix it in Godot, or delete it to write it anew."
+                        );
+                        continue;
+                    }
+                    if (unset.Count > 0)
+                        toDo.Add($"{section.Key}.{entry.Key}: {string.Join(", ", unset)}");
+                    foreach (var note in dropped)
+                        notes.Add($"{shown}: {note}");
+                }
+            }
+        }
+        if (refused.Count > 0)
+        {
+            foreach (var line in refused)
+                output.WriteLine(line);
+            output.WriteLine("Nothing was written.");
+            return 1;
+        }
+
+        foreach (var note in notes)
+            output.WriteLine($"warning: {note}");
+        var failed = false;
+        var written = 0;
+        foreach (var (path, shown, text) in files)
+        {
+            var (why, wrote) = ToolFiles.Write(path, text, shown, replace ?? ToolFiles.Replace);
+            if (why is not null)
+            {
+                output.WriteLine(why);
+                failed = true;
+            }
+            else if (wrote)
+            {
+                output.WriteLine($"{shown}: written");
+                written++;
+            }
+        }
+        var removed = 0;
+        foreach (var (path, shown, why) in Stale(looks, target, files))
+        {
+            try
+            {
+                File.Delete(path);
+                if (path.EndsWith(".cs", StringComparison.Ordinal))
+                    File.Delete(path + ".uid"); // Godot's id of the script, beside it
+                output.WriteLine($"{shown}: removed, {why}");
+                removed++;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine($"`{shown}` couldn't be removed ({ToolFiles.Said(e)}): delete it.");
+                failed = true;
+            }
+        }
+        RemoveEmpty(looks);
+
+        if (toDo.Count > 0)
+        {
+            output.WriteLine($"The artist's to-do ({toDo.Count}), asset slots set neither in the data nor in Godot:");
+            foreach (var line in toDo)
+                output.WriteLine($"  {line}");
+        }
+        output.WriteLine(
+            $"{sections.Count} section(s), {resources} look(s): {written} file(s) written, {files.Count - written} unchanged"
+                + (removed > 0 ? $", {removed} removed" : "")
+                + (failed ? "; some couldn't be, said above." : ".")
+        );
+        return failed ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The files a run writes beside the looks before it replaces them, deleted from <paramref name="folder"/>, the
+    /// looks' folder, and every folder below it, when written since <paramref name="since"/>: what a run stopped at its
+    /// time limit left (decision 448); how many there were.
+    /// </summary>
+    public static int DeleteLeftovers(string folder, DateTime since) =>
+        ToolFiles.DeleteLeftovers(folder, null, since, deep: true);
+
+    /// <summary>
+    /// What a run of the command writes from, as a stamp: every <c>*.yaml</c> of the data folder <paramref name="data"/>,
+    /// by its path from it and its bytes, and the program <paramref name="program"/> that runs, by its path, size and
+    /// time. An editor reruns the command after a bake when it differs from the stamp of the last run that wrote (decision
+    /// 504): the looks can only have changed with it. The same files give the same stamp, in any order of finding them.
+    /// </summary>
+    public static string Stamp(string data, string program)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(program);
+        var files = Directory.Exists(data) ? Directory.GetFiles(data, "*.yaml", SearchOption.AllDirectories) : [];
+        var named = new List<(string Name, string Path)>(files.Length);
+        foreach (var file in files)
+        {
+            if (file.EndsWith(".yaml", StringComparison.Ordinal)) // Windows' pattern also matches `.yamlx`
+                named.Add((Path.GetRelativePath(data, file).Replace('\\', '/'), file));
+        }
+        named.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var (name, path) in named)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes($"{name}\n"));
+            hash.AppendData(File.ReadAllBytes(path));
+            hash.AppendData([0]);
+        }
+        var built = File.Exists(program) ? new FileInfo(program) : null;
+        hash.AppendData(
+            Encoding.UTF8.GetBytes(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{program}\n{built?.Length ?? -1}\n{built?.LastWriteTimeUtc.Ticks ?? -1}"
+                )
+            )
+        );
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>Every section whose entries show something, each with its schema and its entries, in the data's order.</summary>
+    internal static List<LookSection> Sections(GameData data)
+    {
+        var sections = new List<LookSection>();
+        foreach (var table in data.Tables)
+        {
+            if (table.Shape.Single)
+                continue;
+            var key = table.Shape.Key;
+            var schema = data.Looks.Schema(key);
+            var entries = new List<LookEntry>(table.Keys.Count);
+            var adds = false;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var added = data.Looks.Added(key, i);
+                adds |= added.Count > 0;
+                entries.Add(new LookEntry(table.Keys[i], added, data.Looks.Of(key, i)));
+            }
+            if (schema is not null || adds)
+                sections.Add(new LookSection(key, table.Shape.Type, schema ?? [], entries));
+        }
+        return sections;
+    }
+
+    private static (string Path, string Shown, string Text) Class(
+        string looks,
+        LookTarget target,
+        GodotClass type,
+        string text
+    ) =>
+        (
+            Path.Combine(looks, GodotLookFiles.Classes, GodotLookFiles.ClassFile(type)),
+            $"{target.Folder}/{GodotLookFiles.Classes}/{GodotLookFiles.ClassFile(type)}",
+            text
+        );
+
+    // What the looks' folder holds that this run didn't write: a `.tres` of a section's folder, its entry gone; a class
+    // or a service of the classes' folder no section or entry has any more. Nothing else of the folder is touched.
+    private static List<(string Path, string Shown, string Why)> Stale(
+        string looks,
+        LookTarget target,
+        List<(string Path, string Shown, string Text)> files
+    )
+    {
+        var stale = new List<(string, string, string)>();
+        if (!Directory.Exists(looks))
+            return stale;
+        var kept = new HashSet<string>(StringComparer.Ordinal); // looked up only
+        foreach (var (path, _, _) in files)
+            _ = kept.Add(Path.GetFullPath(path));
+        var folders = Directory.GetDirectories(looks);
+        Array.Sort(folders, StringComparer.Ordinal);
+        foreach (var folder in folders)
+        {
+            var name = Path.GetFileName(folder);
+            var classes = name == GodotLookFiles.Classes;
+            var found = Directory.GetFiles(folder, classes ? "*.cs" : "*.tres");
+            Array.Sort(found, StringComparer.Ordinal);
+            foreach (var file in found)
+            {
+                if (kept.Contains(Path.GetFullPath(file)))
+                    continue;
+                var shown = $"{target.Folder}/{name}/{Path.GetFileName(file)}";
+                stale.Add(
+                    (
+                        file,
+                        shown,
+                        classes
+                            ? "no section or entry has that class any more"
+                            : $"`{name}.{Path.GetFileNameWithoutExtension(file)}` is in the data's looks no more"
+                    )
+                );
+            }
+        }
+        return stale;
+    }
+
+    // A section's folder left empty by its removals, gone with them.
+    private static void RemoveEmpty(string looks)
+    {
+        if (!Directory.Exists(looks))
+            return;
+        foreach (var folder in Directory.GetDirectories(looks))
+        {
+            if (Directory.GetFileSystemEntries(folder).Length > 0)
+                continue;
+            try
+            {
+                Directory.Delete(folder);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an empty folder left is harmless
+        }
+    }
+}

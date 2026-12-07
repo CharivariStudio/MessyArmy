@@ -191,6 +191,61 @@ public sealed class LooksTests : IDisposable
     }
 
     [Fact]
+    public void The_look_type_scene_is_new_pointing_at_prefab_its_new_name()
+    {
+        var item = Assert.Single(Load("units:\n  look_schema: { body: scene }\n").Diagnostics);
+
+        Assert.Equal(Severity.New, item.Severity);
+        Assert.Equal(
+            "`scene` isn't implemented yet as a look type: did you mean `prefab`, its new name (decision 504)?",
+            item.Message
+        );
+    }
+
+    [Fact]
+    public void A_prefab_is_a_scene_file_under_the_assets_root()
+    {
+        Directory.CreateDirectory(Path.Combine(_assets.FullName, "unit"));
+        File.WriteAllText(Path.Combine(_assets.FullName, "unit", "grunt.tscn"), "");
+
+        var load = Load(
+            "units:\n  look_schema: { name: text, body: prefab }\n  types:\n    grunt: { look: { name: G, body: unit/grunt.tscn }, is: orc, traits: {} }\n"
+        );
+
+        Assert.Empty(load.Diagnostics);
+        var body = Assert.Single(Look(load, "grunt"), v => v.Field == "body");
+        Assert.Equal(LookType.Prefab, body.Type);
+        Assert.Equal("prefab", Looks.Name(LookType.Prefab));
+        Assert.Contains("prefab", Looks.Types);
+    }
+
+    [Fact]
+    public void A_sections_schema_and_an_entrys_additions_are_kept_apart_in_the_order_written()
+    {
+        var load = Load(
+            Schema
+                + "    grunt:\n      look_schema: { title: text, aura: animation }\n      look: { name: G, color: \"#000000\", title: Elder }\n      is: orc\n      traits: {}\n    peon: { look: { name: P, color: \"#000000\" }, is: orc, traits: {} }\n"
+        );
+
+        Assert.NotNull(load.Data);
+        var looks = load.Data.Looks;
+        Assert.Equal(
+            [("name", LookType.Text), ("color", LookType.Color), ("icon", LookType.Texture)],
+            looks.Schema("units")!.AsValueEnumerable().Select(f => (f.Name, f.Type)).ToArray() // !: written
+        );
+        Assert.Null(looks.Schema("factions"));
+        Assert.Equal(
+            [("title", LookType.Text), ("aura", LookType.Animation)],
+            looks
+                .Added("units", load.Data.Find<UnitEntry>("grunt").Index)
+                .AsValueEnumerable()
+                .Select(f => (f.Name, f.Type))
+                .ToArray()
+        );
+        Assert.Empty(looks.Added("units", load.Data.Find<UnitEntry>("peon").Index));
+    }
+
+    [Fact]
     public void An_asset_path_written_in_the_data_is_a_file_under_the_assets_root()
     {
         Directory.CreateDirectory(Path.Combine(_assets.FullName, "unit"));

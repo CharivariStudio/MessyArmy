@@ -123,9 +123,10 @@
 # Text and assets
 # - What an entry shows is its `look`, checked against its section's `look_schema` (an entry may
 #   add fields with its own `look_schema`, never change one). Each schema field is a type:
-#   text, color, number (written in `look`), or texture, animation, sound, scene (assets: a path
+#   text, color, number (written in `look`), or texture, animation, sound, prefab (assets: a path
 #   written in `look` belongs to the data and is locked in the engine; one not written is set by
-#   the artist in the engine). Every field is required for now.
+#   the artist in the engine; a prefab is a scene placed in the world, decision 504). Every field
+#   is required for now.
 # - text: a string starting with `loc:` is a localization key, anything else is literal text
 #   (fine for drafts). color: "#RRGGBB". An asset path is relative to the assets root,
 #   Messy/Art, with `/` and no `..`.

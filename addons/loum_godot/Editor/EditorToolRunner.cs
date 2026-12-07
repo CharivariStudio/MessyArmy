@@ -44,8 +44,15 @@ public sealed partial class EditorToolRunner : Node
                 GD.Print(line);
             return done ? 0 : 1;
         }
+        if (args is ["looks"])
+        {
+            var (done, lines) = LooksTool.Run(EditorGame.Load());
+            foreach (var line in lines)
+                GD.Print(line);
+            return done ? 0 : 1;
+        }
         GD.PrintErr(
-            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints|sounds"
+            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints|sounds|looks"
         );
         return 1;
     }

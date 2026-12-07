@@ -8191,7 +8191,9 @@ back into C# everywhere.
   - **Buildings first**: `buildings:`' `look_schema` gains `prefab: prefab`, and #279 takes a building's prefab from
     its look, not from a table. Units, map objects (`ObjectScenes.cs`) and terrains (`TerrainTiles`) follow, each
     its own step.
-  - **Not here**: the inspector showing a data value's source with an Edit in YAML button (decision 100).
+  - **The data's values, read-only in the inspector** (decision 100): the kit's inspector plugin shows each slot the
+    data owns read-only, its source under it ("set in buildings.yaml:24"), and an Edit in YAML button opening that
+    file at that line; a slot the data leaves out stays the artist's.
   - **Set aside**:
     - the looks built in memory only: an artist could set nothing in Godot, against decision 100;
     - the classes from a source generator: Godot registers a `[GlobalClass]` resource from its script file;

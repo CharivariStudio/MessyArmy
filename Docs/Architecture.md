@@ -8197,9 +8197,13 @@ back into C# everywhere.
   - **Read and merged as a map**: key by key down a chain (decision 293), `any` one more key. Its bounds are its
     counts', `any`'s included (`[Count(Min = 1)]`). A key naming no entry is a warning, left out (decision 281).
     Completion and hover offer `any`, and the bake writes its count.
-  - **Matched by Loum, once**: given the units, each counts toward the key its `is` chain reaches in `T`. The quota is
-    filled when every key has its count and `any` has as many units again beyond those counts. Its keys come from one
-    section only, so a unit counts toward one key at most and the match is exact.
+  - **Matched by Loum, once**: given the units, each may fill any one key its `is` chain reaches in `T`: its own entry,
+    or one it inherits from within `T`. A `veteran` that `is: grunt` fills a `grunt` place as well as a `veteran` one
+    (answered on PR #289, 2026-12-07). The quota is filled when the units can be shared out, each counted once, so
+    that every key has its count and `any` has as many units again beyond those counts. Its keys come from one
+    section, whose entries each have one `is`, so the keys a unit reaches are nested and filling the most specific
+    keys first is exact. Set aside: each unit counting toward its nearest key alone, under which two veterans and a
+    grunt wouldn't fill `{ grunt: 2, veteran: 1 }`.
   - **Set aside**:
     - a count of any family as a field of `requires` beside `families` (`any: 3`): a one-off `workplace` would need
       again;

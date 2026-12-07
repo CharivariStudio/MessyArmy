@@ -1,0 +1,17 @@
+{
+  "id": "loum-game-data",
+  "name": "Loum game data",
+  "programArgs": {
+    "default": "sh -c \"exec artifacts/server/$(cat artifacts/server/platform.txt)/Messy.Cli serve Messy/Data\"",
+    "windows": "cmd /c \"for /f %p in (artifacts\\server\\platform.txt) do artifacts\\server\\%p\\Messy.Cli.exe serve Messy\\Data\""
+  },
+  "workingDir": "$PROJECT_DIR$",
+  "fileTypeMappings": [
+    {
+      "fileType": {
+        "patterns": ["*.yaml"]
+      },
+      "languageId": "yaml"
+    }
+  ]
+}

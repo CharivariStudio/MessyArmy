@@ -9,6 +9,8 @@
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet\ (CI keeps it outside the
 # work folder, so later runs find it and the runner can clean up), under a lock beside it.
+# LOUM_SDK_INSTALL=always, set by CI only, installs the pinned SDK there even when a system `dotnet` finds a
+# matching one, and builds with it: CI builds with the SDK global.json pins, never a runner's own (#292).
 #
 # Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
@@ -53,6 +55,11 @@ $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
 if (-not $version) { Fail 'no sdk version in global.json.' }
 $sdkDir = if ($env:LOUM_DOTNET_DIR) { $env:LOUM_DOTNET_DIR } else { Join-Path $PSScriptRoot '.dotnet' }
 $local = Join-Path $sdkDir 'dotnet.exe'
+$installAlways = $false
+if ($env:LOUM_SDK_INSTALL -eq 'always') { $installAlways = $true }
+elseif ($env:LOUM_SDK_INSTALL) {
+    Fail "LOUM_SDK_INSTALL is '$env:LOUM_SDK_INSTALL': leave it unset, or set it to 'always'."
+}
 
 # CI's jobs share LOUM_DOTNET_DIR, two at a time: one installs, the other waits and finds it done.
 $gate = $null
@@ -65,9 +72,12 @@ if ($env:LOUM_DOTNET_DIR) {
     }
 }
 
-# The dotnet to run: the system one if it finds a matching SDK (in .dotnet\ or its own), else ours.
+# The dotnet to run: the system one if it finds a matching SDK (in .dotnet\ or its own), else ours. With
+# LOUM_SDK_INSTALL=always, ours only: installed if it isn't there yet.
 $dotnet = $null
-if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
+if (-not $installAlways -and (Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) {
+    $dotnet = 'dotnet'
+}
 elseif ((Test-Path $local) -and (Test-Sdk $local)) { $dotnet = $local }
 
 if ($dotnet) {
@@ -84,7 +94,9 @@ if ($dotnet) {
     }
     $dotnet = $local
     # The system dotnet now finds .dotnet\ through global.json.
-    if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
+    if (-not $installAlways -and (Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) {
+        $dotnet = 'dotnet'
+    }
 }
 if ($gate) { $gate.Dispose() }
 
@@ -97,7 +109,9 @@ Step 'Build (fetches the native toolchain on the first run)'
 if ($LASTEXITCODE -ne 0) { Fail 'the build failed (see above).' }
 
 Step 'Done'
-if ($dotnet -ne 'dotnet') {
+if ($installAlways) {
+    Write-Host "Built with $dotnet (LOUM_SDK_INSTALL=always)."
+} elseif ($dotnet -ne 'dotnet') {
     Write-Host "No system dotnet finds this repo's SDK, so run it as .dotnet\dotnet.exe, or put it on your PATH:"
     Write-Host "    `$env:PATH = `"$PSScriptRoot\.dotnet;`$env:PATH`""
 } else {

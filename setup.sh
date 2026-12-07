@@ -11,6 +11,9 @@
 #  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet/ (for CI).
+# LOUM_SDK_INSTALL=always, set by CI only, installs the pinned SDK there even when a system `dotnet` finds a
+# matching one, and builds with it: CI builds with the SDK global.json pins, never a runner's own, and its jobs
+# cache that folder for the jobs that build nothing (#292).
 #
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
 # again at any time: each step skips what is already done. Windows: setup.ps1.
@@ -62,9 +65,16 @@ version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' glo
 [[ -n "$version" ]] || fail "no sdk version in global.json."
 
 sdk_dir="${LOUM_DOTNET_DIR:-$root/.dotnet}"
-# The dotnet to run: the system one if it finds a matching SDK (in .dotnet/ or its own), else ours.
+# The dotnet to run: the system one if it finds a matching SDK (in .dotnet/ or its own), else ours. With
+# LOUM_SDK_INSTALL=always, ours only: installed if it isn't there yet.
+install_always=false
+case "${LOUM_SDK_INSTALL:-}" in
+    "") ;;
+    always) install_always=true ;;
+    *) fail "LOUM_SDK_INSTALL is '$LOUM_SDK_INSTALL': leave it unset, or set it to 'always'." ;;
+esac
 dotnet=""
-if command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
+if ! $install_always && command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
     dotnet="dotnet"
 elif [[ -x "$sdk_dir/dotnet" ]] && "$sdk_dir/dotnet" --version > /dev/null 2>&1; then
     dotnet="$sdk_dir/dotnet"
@@ -80,7 +90,7 @@ else
     curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer/dotnet-install.sh"
     bash "$installer/dotnet-install.sh" --version "$version" --install-dir "$sdk_dir" --no-path
     dotnet="$sdk_dir/dotnet"
-    if command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
+    if ! $install_always && command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
         dotnet="dotnet"   # the system dotnet now finds .dotnet/ through global.json
     fi
 fi
@@ -125,7 +135,9 @@ step "Build (fetches the native toolchain on the first run)"
 "$dotnet" build Messy.slnx
 
 step "Done"
-if [[ "$dotnet" != "dotnet" ]]; then
+if $install_always; then
+    echo "Built with $dotnet (LOUM_SDK_INSTALL=always)."
+elif [[ "$dotnet" != "dotnet" ]]; then
     echo "No system dotnet finds this repo's SDK, so run it as .dotnet/dotnet, or put it on your PATH:"
     echo "    export PATH=\"$root/.dotnet:\$PATH\""
 else

@@ -8145,7 +8145,24 @@ back into C# everywhere.
   the save are unchanged. Godot draws the grid over the building's art in the editor, from the data; buildings have no
   colliders and no Write footprints. `#` rather than the generated rows' `x`, since the two grids differ (tiles here,
   sub-tiles there) and only this one is typed. Set aside: shapes for buildings (decision 496 as first answered:
-  unreadable, Godot for every change), and shapes with a generated tile grid (readable, but not writable).
+  unreadable, Godot for every change), and shapes with a generated tile grid (readable, but not writable). Amended by
+  decision 503: the grid is a trait of its own, not a field of the entry.
+- **A building's footprint is a trait of its own** (decided 2026-12-07, decision 503; amends decision 500, answered
+  in #278). A building is defined by its traits, as every entity is: its footprint is
+  `traits: { footprint: { tiles: [ "##", "#." ] } }`, a `[TraitData("footprint")]` on buildings holding decision 500's
+  grid (`TileGrid` in Loum.Values), not a field of the entry beside its `look`.
+  - **What the trait gives**: it merges down the `is` chain and through `include:`, a section's `traits:` block can
+    give every building one, and its `Bake` is where the sim takes it, as a unit's body comes with `mobile`.
+  - **Built or not**: a building placed already built, by the level or the map's generator, holds it without
+    `constructible`. `check` refuses a `constructible` building that holds no `footprint`.
+  - **The grid** is decision 500's: `#` covered, `.` free, its origin the centre tile, at most `TileGrid.MaxSide`
+    (14) tiles a side, under `Footprints.MaxSpan`.
+  - **The word**: `footprint` is the trait's key. The `footprints:` section, map objects' generated shapes, is
+    another word.
+  - **Set aside**:
+    - the entry field decision 500 chose: a word of an entity outside its traits, with no merge, no include and no
+      `Bake`;
+    - the grid inside `constructible`: a building placed already built would cover no tile.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

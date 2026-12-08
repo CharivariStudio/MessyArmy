@@ -5627,7 +5627,8 @@ back into C# everywhere.
   (`MessyMap.SpawnPlaces`, found in one pass), drawn by its id and the tick (`SimRandom.For`, decision 418), so the
   same at any number of threads and after a load; an order sent with it goes from there. On a map with no such tile
   it stays nowhere, its orders refused, and a load's repair leaves it to the pass. Nothing spawns in play yet:
-  `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) are the tests' doors to a spawn and a death in play.
+  `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) are the tests' doors to a spawn and a death in play;
+  decision 507 gives the sim its own, the Spawning system, which those doors then go through.
 - **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
@@ -8382,6 +8383,54 @@ back into C# everywhere.
       query against the map;
     - `PresenterBanTests` and `PresenterBansTests`: the bans refuse, and name Messy.Game's real symbols;
     - the smoke run: the copy against the sim's map, tile by tile, masks and objects.
+- **Entities spawn in play through a Spawning system, and each concern of the map has its own system: Mapping edits the
+  map and its routes, Buildings owns buildings, Walking moves units** (decided 2026-12-08, decision 507; #305, found
+  guiding #280's building entity). Nothing spawned in play (only the tests' `SimUnits.Spawn` and `Delete`), and the
+  map's edits lived in `Walking` with the routes, mixing three concerns: the routes, editing the map, and walking.
+  - **Spawning in play: a Spawning system.**
+    - **Asking:** anything that wants an entity asks the Spawning system: `Spawn<T>(Id<T> entry) → SimId`, from the
+      entry's prefab, and `Despawn(SimId)`. It's a shared service from `SystemSetup`. The `SimId` is given when asked,
+      from `NextSimId`, in asking order, so a handler can say "building 42 placed" on its tick.
+    - **Applying:** the system creates and deletes the asked entities at its own slot in the tick's order, right
+      after the commands, so nothing appears or vanishes in the middle of a query. When a system first spawns
+      mid-tick (births, production), a second slot after the passes takes its requests, and a parallel pass's
+      requests are kept per worker and merged in id order.
+    - **Deterministic:** the same ids and entities on every run, thread count and load. The checksum covers them as
+      it covers any entity.
+    - **Saved like a unit:** a spawned entity is written by its template's table and spawned again by a load.
+    - **One path:** `SimUnits.Spawn` and `Delete` (`Loum.TestSupport`) move onto it.
+  - **One system per concern of the map:**
+    - **Mapping** owns the map and its routes. Every edit of the map (a terrain, an object added or removed) changes
+      the map, then its routes, in one place, inside `PathSearches.Editing` (decision 450), and is listed as the
+      rectangles it changed this tick. It handles `SetTerrain`.
+    - **Buildings** (new) owns building entities. It handles `PlaceBuilding` and `RemoveBuilding`: it checks with
+      `Placement.Check` (decision 497), asks Mapping to add or remove the building's object (decision 498), and asks
+      Spawning for its entity. The building's progress (#282) is its too.
+    - **Walking** moves units only: orders, steps, path searches. It reads Mapping's edited rectangles to reroute
+      walkers and move units off tiles closed to them (decision 442), and it handles `MoveUnit`.
+    - **Spawning** takes requests and handles no command.
+    - **Order:** commands still run first in the tick, in (tick, player, sequence) order, whichever system handles
+      them, so a `SetTerrain` then a `PlaceBuilding` on one tick see each other's result. Moving the routes and the
+      edits from `Walking` to `Mapping` changes no result: the checksums and the fresh-build check (decision 430)
+      hold.
+  - **A building's entity:**
+    - **Made from its entry's prefab** through Spawning.
+    - **Where it stands:** the shared `Position`, at the centre of the tile it stands on, with no `Mobile` and no
+      `Walk`, so the walk never moves it (a test pins this).
+    - **Progress:** 0 of `constructible.points`, a component the `constructible` trait bakes, unused until #282.
+    - **Drawn:** the presenter tells it from a unit by its template's section, read from the snapshot's template
+      channel (decision 506, after #303).
+  - **Order of work:**
+    1. #303 merges first.
+    2. The routes and map edits move from `Walking` to `Mapping`.
+    3. The Spawning system.
+    4. #280 resumes on this shape: Buildings takes the `PlaceBuilding` handler from its WIP, then the entity, saving
+       buildings and `RemoveBuilding`.
+  - **Set aside**:
+    - a spawner for command handlers alone, at once: systems would need a second mechanism later;
+    - spawns only through the data's effects: a player's command isn't an effect of the data;
+    - keeping the map's edits in `Walking`, or a Buildings system calling into `Walking` for them: buildings wired into
+      walking, the split in name only.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

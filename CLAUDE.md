@@ -287,7 +287,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   Every key in the data is snake_case (decision 131). Messy's declarations of the data are in `Messy/Game/Data/`, a file each,
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
-  `Docs/DesignerGuide.md` is the designers' guide to writing the data.
+  `Docs/DesignerGuide.md` is the designers' guide to writing the data. Messy's systems are in `Messy/Game/Systems/`, a file
+  each (`MessySystems` adds them, in order; `Mapping`, `Walking`); their components, commands and queries stay in
+  `Movement.cs`. They keep the namespace `Messy.Game`: a system draws from a random stream named by its type, so a
+  namespace change would change every seed's game.
 - Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over
   stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when

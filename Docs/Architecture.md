@@ -8297,7 +8297,9 @@ back into C# everywhere.
   not only the map.
   - **What crosses, through the session alone** (`SimSession`, `Loum.Presentation`), as values a network could carry:
     - the snapshot, the units' state, as today;
-    - the map's state once: its grid by terrain, its placed objects with their kinds' keys and shapes, its sub-tiles;
+    - the map's state once: its grid by terrain, its placed objects with their kinds' keys and shapes, its sub-tiles,
+      and its route kinds, each a name and a body's radius, with the one a walker with no body takes (amended
+      2026-12-08, #303: a unit's disc is drawn at its kind's radius, in release too);
     - then the map's changes each frame: an edit's rectangle and its new terrains, an object placed or removed;
     - presentation events;
     - query answers (`Route`, `Structure`, `Chain`, `CanPlace`): a question and its answer, never a reference to what
@@ -8315,6 +8317,23 @@ back into C# everywhere.
   - **Determinism unchanged**: the sim never reads what the presenter holds, and a query changes nothing.
   - **Corrects** m1's "`MessySystems.Add` returns the `MessyMap` a presenter reads" and m2's "`Messy.Game`'s command and
     data types (`MoveUnit`, `Position`, `MessyMap`) are allowed" ("Presenters").
+  - **How the map gets there** (answered 2026-12-08, #303):
+    - **The client map is Loum's:** `Loum.Presentation`'s `ClientMap`, owned by the session (`SimSession.Map`) and
+      updated right after `Snapshot.Build` from `Snapshot.Map` alone. Nothing in it is Godot's or Messy's, so a Unity
+      kit or a network session reuses it.
+    - **A door in `Loum.Core`:** the game's map pushes into it, and `Snapshot.Build` takes from it, never naming the
+      game's map.
+    - **Push on open:** when a session's first snapshot opens the door, the door asks the game's map to push its whole
+      current state, through an interface `Loum.Core` defines and the game's map implements. From then on, the map
+      records each change where it happens, in order. A session that opens late, a spectator or a client after a
+      reconnect, gets the map as it is then.
+    - **It costs little:** the door holds no copy of the map and never reads the sim's objects. It isn't sim state:
+      never saved, and never read by the sim. Nothing is recorded before a door is opened, so a headless run pays
+      nothing.
+    - **Set aside:**
+      - the door keeping its own copy from setup: the map held twice for the whole game, for joins that don't exist
+        yet;
+      - the door reading the map's grid when opened: it would reach into the sim's object.
   - **Set aside**:
     - the presenter reading the live sim read-only: right under lockstep alone, and a thin client would rewrite every
       view;

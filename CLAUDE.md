@@ -353,8 +353,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
-  `Messy.Content` and `Messy.Game`'s command and data types (the presenter profile's
-  `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
+  `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the presenter profile's
+  `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decision 506): the sim's state reaches it as
+  data through the session (snapshot, the map's state then its changes, query answers), never as the sim's objects, read-only
+  or not; until the migration step lands, `MessyMap` is still read by the views it lists. The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
   res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision 480),
   and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from

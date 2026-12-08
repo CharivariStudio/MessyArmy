@@ -5610,7 +5610,8 @@ back into C# everywhere.
   taking the first N, each on its tile's centre; a map with fewer walkable tiles than units is refused. A load makes
   it again, the same map from the save's seed with no unit to place yet, then writes the save over it. It does
   nothing in a tick. `MessySystems.Add(sim, data)` adds it and the walk and returns the `MessyMap` a presenter reads
-  (`Size`, `Tiles` row by row, `At(x, y)`); a test gives an exact grid through `MessySystems.Add(sim, map)`, internal.
+  (`Size`, `Tiles` row by row, `At(x, y)`; corrected by decision 506: the map reaches a presenter as data, through the
+  session); a test gives an exact grid through `MessySystems.Add(sim, map)`, internal.
   No save holds the terrain (#85); corrected by decision 449 (#142): a save holds the grid, and a load makes the map from
   it, a save of format 4 from the seed as above.
   Built in m3a (#109, decision 425): a tile holds its terrain's place in the data's `terrains:`, a byte, so at most
@@ -8289,6 +8290,36 @@ back into C# everywhere.
     source or a data error), `LookCommandTests` (the folder unchanged byte for byte, what Write looks says, a missing and
     an unreadable `.tres`, a refused section), `LookWriteTests` (`check` of Messy's data lists its 66 unset icons and
     passes).
+- **The presenter is a client of the sim: the sim's state reaches it as data, never as the sim's objects** (decided
+  2026-12-08, decision 506; #302, found reviewing #280). The sim should be able to become a server one day, an
+  authoritative one with the presenter a client over a network, without a presenter being rewritten. Decision "Goals"'
+  determinism keeps lockstep open; this keeps the other model open too. It holds for everything the presenter shows,
+  not only the map.
+  - **What crosses, through the session alone** (`SimSession`, `Loum.Presentation`), as values a network could carry:
+    - the snapshot, the units' state, as today;
+    - the map's state once: its grid by terrain, its placed objects with their kinds' keys and shapes, its sub-tiles;
+    - then the map's changes each frame: an edit's rectangle and its new terrains, an object placed or removed;
+    - presentation events;
+    - query answers (`Route`, `Structure`, `Chain`, `CanPlace`): a question and its answer, never a reference to what
+      answers it.
+    The presenter acts by commands alone.
+  - **What doesn't cross**: no object of the sim, read-only or not: `MessyMap`, `MessyObjects`, `MessyTerrains`, a
+    system, a world. From `Messy.Game` the presenter takes its commands, their refusal enums and the values they carry
+    (`Position`, `Ref<T>`), nothing that holds the sim's state.
+  - **The presenter keeps its own copy**: a client map built from the session's map state and its changes, read by
+    every view (the map, the objects, the debug overlays), so no view asks the sim between frames. Under lockstep the
+    session fills it from the local sim; over a network, from the server; the views are the same either way.
+  - **Enforced, not reviewed**: `BannedSymbols.Presenter.txt` bans `Messy.Game`'s state types once the presenter no
+    longer uses them. Until then, the migration step lists every use and removes it. The smoke runs are tests: they may
+    compare what the presenter shows with the sim, from files the ban names apart.
+  - **Determinism unchanged**: the sim never reads what the presenter holds, and a query changes nothing.
+  - **Corrects** m1's "`MessySystems.Add` returns the `MessyMap` a presenter reads" and m2's "`Messy.Game`'s command and
+    data types (`MoveUnit`, `Position`, `MessyMap`) are allowed" ("Presenters").
+  - **Set aside**:
+    - the presenter reading the live sim read-only: right under lockstep alone, and a thin client would rewrite every
+      view;
+    - a read-only interface over the sim's map: still the sim's object, and a call into the sim on each read;
+    - the whole map sent each frame: a first state, then its changes.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
@@ -9794,7 +9825,8 @@ which `Directory.Build.props` gives the projects of the presenter profile (the r
 kit and the presenter). BannedApiAnalyzers refuses any use of a member or a type's creation in
 those namespaces, but not a value of their types passed on untouched: the presenter hands
 `BakedContent.Data` and a `Sim` to its session, and `Snapshot.IdOf`'s `SimId` to `MoveUnit`.
-`Messy.Game`'s command and data types (`MoveUnit`, `Position`, `MessyMap`) are allowed.
+`Messy.Game`'s command and data types (`MoveUnit`, `Position`, `MessyMap`) are allowed; corrected by decision 506: no
+object of the sim, `MessyMap` among them, the map reaching the presenter as data through the session.
 `PresenterBanTests` runs the analyzer on the list itself. The second row holds; the others are
 m2b's. Terrain visuals will come from Godot's `TileSet`, keyed by terrain type, never from a branch
 in code nor from `GD.yaml`: the visuals row holds through that resource. Until the `TileMapLayer`

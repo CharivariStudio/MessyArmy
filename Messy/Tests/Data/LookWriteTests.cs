@@ -56,6 +56,40 @@ public sealed class LookWriteTests : IDisposable
     }
 
     [Fact]
+    public void Check_lists_the_artists_to_do_of_the_committed_looks_and_still_passes()
+    {
+        var (code, output) = DataKit.Check(
+            GameDataFileTests.Folder,
+            LoumGame.Definition,
+            Path.Combine(GameDataFileTests.Root, "Messy", "Art"),
+            LooksTarget.ToDo("Messy/Art", GameDataFileTests.Root)
+        );
+        var (_, without) = DataKit.Check(
+            GameDataFileTests.Folder,
+            LoumGame.Definition,
+            Path.Combine(GameDataFileTests.Root, "Messy", "Art")
+        );
+
+        Assert.True(code == 0, output);
+        var lines = output.ReplaceLineEndings("\n").Split('\n');
+        var title = Array.FindIndex(lines, l => l.StartsWith("The artist's to-do (", StringComparison.Ordinal));
+        Assert.True(title > 0, output);
+        var toDo = lines[(title + 1)..]
+            .AsValueEnumerable()
+            .TakeWhile(l => l.StartsWith("  ", StringComparison.Ordinal))
+            .ToArray();
+        // Every icon is unset today, the buildings' prefabs set (#296): one line per look, its icon alone.
+        Assert.Equal(
+            $"The artist's to-do ({toDo.Length}), asset slots set neither in the data nor in the engine:",
+            lines[title]
+        );
+        Assert.Equal(66, toDo.Length);
+        Assert.All(toDo, line => Assert.EndsWith(": icon", line, StringComparison.Ordinal));
+        Assert.Contains("  buildings.warehouse: icon", toDo);
+        Assert.Equal(without.ReplaceLineEndings("\n").Split('\n')[^2], lines[^2]); // the counts
+    }
+
+    [Fact]
     public void Every_buildings_look_has_a_prefab_its_artist_set()
     {
         var data = GameDataFileTests.Data;

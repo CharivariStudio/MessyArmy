@@ -8271,6 +8271,24 @@ back into C# everywhere.
       without the tool running;
     - the tool alone saying it: decision 504 asked `check` to;
     - Authoring reading `.tres` files: an engine's format in the loader, against decision 97.
+  Built in #300. The source is a `Func<string, ArtistToDo?>` from the data folder, `ArtistToDo` Authoring's record of
+  the lines and the notes, given to an overload of `DataCommands.Run` (the one without it kept, for a game with no
+  presenter); Messy's program passes `LooksTarget.ToDo`, which asks Loum's `LookCommand.ToDo`. That query loads the data
+  again and reads each `.tres` as Write looks merges it, through `GodotLookFiles.Unset`, the rule `ResourceText` keeps
+  the artist's slots by; it writes nothing and takes no lock. Write looks prints its to-do by the same rule and the same
+  line, `Unset` on the very parse of each `.tres` it merges, so the two never disagree. As built:
+  - **No looks folder, no group**: a `.tres` missing in a written looks folder has every asset slot the data leaves out
+    to do, but with no looks folder at all the query gives null and `check` says nothing (the decision's "a run with no
+    looks written yet").
+  - **Notes**: a `.tres` the reader refuses is a `note:` line under the group, said as Write looks refuses it, the other
+    looks listed; what else Write looks refuses is one too (a slot named `free`, its section's looks left out; a value
+    its slot can't take); the group keeps its title with notes alone, "The artist's to-do (0)".
+  - **Plain text, not blue**: `check` wrote no colour anywhere, so the group is plain until its output has colours; its
+    title says "nor in the engine" where Write looks, Godot's tool, says "nor in Godot".
+  - Tested: `DataCommandsTests` (the group after the developer's, the exit code and counts the same, left out with no
+    source or a data error), `LookCommandTests` (the folder unchanged byte for byte, what Write looks says, a missing and
+    an unreadable `.tres`, a refused section), `LookWriteTests` (`check` of Messy's data lists its 66 unset icons and
+    passes).
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

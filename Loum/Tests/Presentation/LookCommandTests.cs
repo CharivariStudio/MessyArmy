@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Presentation.Looks;
 
 namespace Loum.Tests.Presentation;
@@ -183,6 +184,126 @@ public sealed class LookCommandTests : IDisposable
             "The artist's to-do (2), asset slots set neither in the data nor in Godot:\n  critters.goblin_shaman: aura, icon, body, cry, prefab\n  critters.rat: body, cry\n",
             output
         );
+    }
+
+    private ArtistToDo? ToDo() =>
+        LookCommand.ToDo(Path.Combine(_project, "data"), LoumGame.Definition, "art", Target, _project);
+
+    // Every file under the project, by its path from it, and its bytes.
+    private SortedDictionary<string, string> Files()
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in Directory.GetFiles(_project, "*", SearchOption.AllDirectories))
+            files.Add(Path.GetRelativePath(_project, file), Convert.ToHexString(File.ReadAllBytes(file)));
+        return files;
+    }
+
+    [Fact]
+    public void The_artists_to_do_is_read_without_writing_anything()
+    {
+        Assert.Equal(0, Run().Exit);
+        File.Delete(Path.Combine(_project, "Looks", "critters", "rat.tres"));
+        Write("Looks/critters/goblin_shaman.tres", "[gd_scene format=3]\n");
+        var before = Files();
+        var folders = Directory.GetDirectories(_project, "*", SearchOption.AllDirectories);
+
+        Assert.NotNull(ToDo());
+
+        Assert.Equal(before, Files());
+        Assert.Equal(folders, Directory.GetDirectories(_project, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void The_artists_to_do_is_what_writing_the_looks_says()
+    {
+        Assert.Equal(0, Run().Exit);
+        Write("Looks/critters/rat.tres", ArtistsRat.Replace("CryKey = \"sfx/squeak\"\n", "", StringComparison.Ordinal));
+
+        var toDo = ToDo();
+        var (exit, output) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.NotNull(toDo);
+        Assert.Equal(["critters.goblin_shaman: aura, icon, body, cry, prefab", "critters.rat: cry"], toDo.Lines);
+        Assert.Empty(toDo.Notes);
+        Assert.Contains(
+            $"The artist's to-do (2), asset slots set neither in the data nor in Godot:\n  {string.Join("\n  ", toDo.Lines)}\n",
+            output
+        );
+    }
+
+    [Fact]
+    public void A_look_not_written_yet_has_every_asset_slot_the_data_leaves_out_to_do()
+    {
+        _ = Directory.CreateDirectory(Path.Combine(_project, "Looks"));
+
+        var toDo = ToDo();
+
+        Assert.NotNull(toDo);
+        Assert.Equal(["critters.goblin_shaman: aura, icon, body, cry, prefab", "critters.rat: body, cry"], toDo.Lines);
+        Assert.Empty(toDo.Notes);
+    }
+
+    [Fact]
+    public void A_tres_that_cant_be_read_is_a_note_of_the_artists_to_do_the_others_listed()
+    {
+        Assert.Equal(0, Run().Exit);
+        Write("Looks/critters/rat.tres", "[gd_scene format=3]\n");
+
+        var toDo = ToDo();
+
+        Assert.NotNull(toDo);
+        Assert.Equal(["critters.goblin_shaman: aura, icon, body, cry, prefab"], toDo.Lines);
+        Assert.Equal(
+            [
+                "`Looks/critters/rat.tres` can't be read (line 1: `[gd_scene]` isn't where a Godot resource's sections go, or isn't one): fix it in Godot, or delete it to write it anew.",
+            ],
+            toDo.Notes
+        );
+    }
+
+    [Fact]
+    public void A_section_whose_looks_cant_be_written_is_a_note_of_the_artists_to_do()
+    {
+        Assert.Equal(0, Run().Exit);
+        Write("data/data.yaml", Data.Replace("prefab: prefab\n", "prefab: prefab\n    free: texture\n"));
+
+        var toDo = ToDo();
+
+        Assert.NotNull(toDo);
+        Assert.Empty(toDo.Lines);
+        var note = Assert.Single(toDo.Notes);
+        Assert.Contains("`critters.look_schema.free`", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void There_is_no_artists_to_do_before_any_look_is_written()
+    {
+        Assert.Null(ToDo());
+        Assert.False(Directory.Exists(Path.Combine(_project, "Looks")));
+    }
+
+    [Fact]
+    public void There_is_no_artists_to_do_for_data_with_errors()
+    {
+        Assert.Equal(0, Run().Exit);
+        Assert.NotNull(ToDo());
+        Write("data/data.yaml", Data.Replace("name: Rat", "name: Rat, tint: red"));
+
+        Assert.Null(ToDo());
+    }
+
+    [Fact]
+    public void A_value_writing_the_looks_refuses_is_a_note_of_the_artists_to_do()
+    {
+        Assert.Equal(0, Run().Exit);
+        Write("data/data.yaml", Data.Replace("prefab: critters/rat.tscn", "prefab: critters/rat.png"));
+
+        var toDo = ToDo();
+
+        Assert.NotNull(toDo);
+        var note = Assert.Single(toDo.Notes);
+        Assert.StartsWith("`critters.rat.look.prefab` (at data.yaml:", note, StringComparison.Ordinal);
     }
 
     // As Godot writes the file once the artist set the body, inline, the cry's key and the shaman's icon, with uids.

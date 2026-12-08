@@ -12,16 +12,22 @@ public static class DataKit
     /// <summary>
     /// Checks <paramref name="folder"/> with <paramref name="game"/>'s declarations as <c>check</c> does: the exit code
     /// and every line it printed, each diagnostic with its place, then what the checks said of the data as a whole
-    /// (<see cref="DataCheck.Note"/>), then the counts.
+    /// (<see cref="DataCheck.Note"/>), then the counts; given <paramref name="artistToDo"/>, the artist's to-do its game's
+    /// program gives it too (decision 505).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static (int Code, string Output) Check(string folder, GameDefinition game, string assets)
+    public static (int Code, string Output) Check(
+        string folder,
+        GameDefinition game,
+        string assets,
+        Func<string, ArtistToDo?>? artistToDo = null
+    )
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(assets);
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        var code = DataCommands.Run(["check", folder], game, assets, output);
+        var code = DataCommands.Run(["check", folder], game, assets, output, artistToDo);
         return (code, output.ToString());
     }
 
@@ -45,7 +51,7 @@ public static class DataKit
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(assets);
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        var code = DataCommands.Run(["bake", folder, file, ns], game, assets, output);
+        var code = DataCommands.Run(["bake", folder, file, ns], game, assets, output, artistToDo: null);
         return (code, output.ToString());
     }
 }

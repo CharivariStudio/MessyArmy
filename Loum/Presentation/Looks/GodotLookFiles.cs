@@ -569,11 +569,53 @@ internal static class GodotLookFiles
     }
 
     /// <summary>
+    /// The artist's to-do of an entry (decisions 101 and 505): each asset slot of <paramref name="slots"/>, by its field's
+    /// name in their order, that <paramref name="values"/>, what the entry's <c>look</c> writes, leaves out and
+    /// <paramref name="existing"/>, its <c>.tres</c> (null for none), doesn't hold as the artist's: what
+    /// <see cref="ResourceText"/> leaves unset.
+    /// </summary>
+    public static List<string> Unset(
+        IReadOnlyList<GodotSlot> slots,
+        IReadOnlyList<LookValue> values,
+        GodotResourceText? existing
+    )
+    {
+        var wasData = WasData(existing);
+        var unset = new List<string>();
+        foreach (var slot in slots)
+        {
+            if (
+                slot.Field.Type is not (LookType.Text or LookType.Color or LookType.Number)
+                && !values.AsValueEnumerable().Any(v => v.Field == slot.Field.Name)
+                && Artists(slot, existing, wasData) is null
+            )
+            {
+                unset.Add(slot.Field.Name);
+            }
+        }
+        return unset;
+    }
+
+    // The slots the file's data set before, from its sources (decision 100): none for no file.
+    private static Dictionary<string, string> WasData(GodotResourceText? existing) =>
+        existing?.Property($"metadata/{LookSources.Metadata}") is { } meta
+            ? GodotResourceText.Sources(meta) ?? []
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // An asset slot the data doesn't write, as the artist set it in the file; null when unset there, or when the data set
+    // it there before, which goes with the data's line. A text, color or number slot is the data's always (decision 101):
+    // one it doesn't write is its check's error, never the artist's.
+    private static string? Artists(GodotSlot slot, GodotResourceText? existing, Dictionary<string, string> wasData) =>
+        slot.Field.Type is LookType.Text or LookType.Color or LookType.Number ? null
+        : existing?.Property(slot.Stored) is { } artist && !wasData.ContainsKey(slot.Stored) ? artist
+        : null;
+
+    /// <summary>
     /// An entry's <c>.tres</c>, as Godot 4.7 writes it: its class's script, each value the data writes set and listed
     /// as the data's with its source (<see cref="LookSources"/>), and from <paramref name="existing"/>, the file there
     /// (null for none), each asset slot the data leaves out as the artist set it, with what it names, and the
     /// resource's own properties and other metadata, as they were; the ids and uids it had kept. A slot left unset in
-    /// both is in <paramref name="toDo"/>, what it drops of the file in <paramref name="notes"/>.
+    /// both is left out, the artist's to-do (<see cref="Unset"/>); what it drops of the file is in <paramref name="notes"/>.
     /// </summary>
     /// <param name="type">The entry's class.</param>
     /// <param name="slots">Every slot of it, its own first, then its base's, as Godot orders their properties.</param>
@@ -588,13 +630,10 @@ internal static class GodotLookFiles
         string script,
         string assets,
         GodotResourceText? existing,
-        List<string> toDo,
         List<string> notes
     )
     {
-        var wasData = existing?.Property($"metadata/{LookSources.Metadata}") is { } meta
-            ? GodotResourceText.Sources(meta) ?? []
-            : new Dictionary<string, string>(StringComparer.Ordinal);
+        var wasData = WasData(existing);
         var externals = new List<GodotExternal>();
         var newExternals = new List<(string Type, string Path, string Name)>(); // their ids given once all are known
         var sources = new SortedDictionary<string, string>(StringComparer.Ordinal); // Godot sorts a dictionary's keys
@@ -611,17 +650,10 @@ internal static class GodotLookFiles
                     properties.Add((slot.Stored, written));
                 continue;
             }
-            if (slot.Field.Type is LookType.Text or LookType.Color or LookType.Number)
-                continue; // the data's always (decision 101): one it doesn't write is its check's error, never here
-            // The artist's: as the file has it, unless the data set it there before, which goes with the data's line.
-            if (existing?.Property(slot.Stored) is { } artist && !wasData.ContainsKey(slot.Stored))
+            if (Artists(slot, existing, wasData) is { } artist)
             {
                 properties.Add((slot.Stored, _ => artist));
                 kept.Add(artist);
-            }
-            else
-            {
-                toDo.Add(slot.Field.Name);
             }
         }
 

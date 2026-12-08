@@ -1148,7 +1148,11 @@ Loum dock) writes what each entry shows into the Godot project, `Messy/Presenter
 per entry (`buildings/farm.tres`), and the code the presenter reads them with. The editor runs it again by itself after
 a build when the data changed (untick its box in the dock to stop that), so after an edit of the data, a build is
 enough; commit the files it writes with the data. It lists the **artist's to-do**: every asset slot set neither in the
-data nor in Godot. A field name is a property's name in Godot, so it's snake_case, and a name every Godot resource
+data nor in Godot. `check` lists it too (decision 505), once the looks are written, as its own group after the
+developer's to-do, "The artist's to-do (66)", a line per look naming its unset slots (`buildings.farm: icon`). It is
+never an error or a warning: it fails no check and no build, and the counts at the end leave it out. A look file Godot
+can't read is a `note:` line under it. When the data has an error, `check` leaves the group out: fix the error first.
+Your editor's live checks don't show it, since you can't act on it from the YAML. A field name is a property's name in Godot, so it's snake_case, and a name every Godot resource
 has already (`free`, `script`) is refused, saying which.
 
 **Where an artist sets a slot the data leaves out.** Open the entry's look, `Messy/Presenter/Looks/buildings/farm.tres`,

@@ -8187,7 +8187,7 @@ back into C# everywhere.
     use and keeps it, preloads a set for a loading screen (decision 480), and is the one place a mod's looks built in
     memory (decision 107) or a test's change.
   - **The artist's to-do**: an asset slot set neither in the data nor in the `.tres` is said by the tool and by
-    `check`, blue (decision 101).
+    `check`, blue (decision 101); `check` from what the game's program gives it (decision 505).
   - **Buildings first**: `buildings:`' `look_schema` gains `prefab: prefab`, and #279 takes a building's prefab from
     its look, not from a table. Units, map objects (`ObjectScenes.cs`) and terrains (`TerrainTiles`) follow, each
     its own step.
@@ -8247,12 +8247,30 @@ back into C# everywhere.
   - **Messy's buildings** leave their prefab to the artist: each look holds a placeholder,
     `Messy/Presenter/Art/Buildings/Placeholder.tscn`, set as the artist sets one, for #279 to replace.
   - **Not built**: `check` saying the artist's to-do, which needs Loum to read the engine's `.tres` (decision 97 set
-    the loader reading an engine's format aside): a question for its own decision. The tool lists it meanwhile.
+    the loader reading an engine's format aside): decision 505 settles it, the game's program giving `check` the
+    to-do. The tool lists it meanwhile.
   - Tested: `LookCommandTests` (snapshots of the generated files), `GodotLookFilesTests`, `LookStoreTests`,
     `LooksTests`; `LookWriteTests` checks Messy's committed looks are what its data writes; the smoke run loads every
     building's look and its prefab, checks the inspector's sources and the external editor's arguments, and runs the
     published program as the tool does on a copy of the looks; the editor headless, `./godot --headless -e --path .
     -- --inspect-looks`, checks the inspector shows a look's slots as the data owns them.
+- **`check` says the artist's to-do from what the game's program gives it** (decided 2026-12-08, decision 505; #299,
+  found building #296). Decision 504 had the artist's to-do said by the tool and by `check`; `check` is
+  Loum.Authoring's, which may not call Loum.Presentation, where Godot's `.tres` reader is (CSharpRules A1), and
+  decision 97 set aside the loader reading an engine's format.
+  - **A delegate from the game's program**: `DataCommands.Run` takes an optional source of the artist's to-do; Messy's
+    program fills it from `LookCommand`, which reads the `.tres` already to keep the artist's slots. One reader of
+    Godot's text, tested once, and nothing to go stale: read on each run.
+  - **Said as a group of its own**, "The artist's to-do (n)", blue (decision 101), each look's unset slots with their
+    entry; never an error or a warning, so it fails no build. Only when the program gives the source: a Loum game with
+    no presenter, or a run with no looks written yet, says nothing of it.
+  - **Not in the language server**: a designer editing the YAML can't act on an unset asset; the tool and the Loum
+    dock list it for the artist.
+  - **Set aside**:
+    - a manifest of the set slots, written by Write looks for `check` to read: stale whenever an artist saves a look
+      without the tool running;
+    - the tool alone saying it: decision 504 asked `check` to;
+    - Authoring reading `.tres` files: an engine's format in the loader, against decision 97.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

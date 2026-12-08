@@ -8475,14 +8475,19 @@ back into C# everywhere.
   - **`placed`** is a trait of Messy's, on units and buildings, whose only bake is `Position.Nowhere`: the entity
     stands on the map, wherever the game puts it. It's written once in the `traits:` block of `units:` and
     `buildings:` (decision 285), so every entry of those sections has it, and no designer writes it per entry.
-    - `mobile` keeps movement alone: `Mobile` and `Walk`. A unit that can't move still stands somewhere.
+    - `mobile` keeps movement alone: `Mobile` and `Walk`. A unit walks from where it stands, so `check` refuses a
+      `mobile` unit without `placed`. A unit that can't move still has a `Position`, nowhere until a system places it:
+      only mobile units are placed at the start, a building by the Buildings system.
     - `footprint` keeps its shape alone.
-  - **One trait bakes a component on a prefab:** a second trait setting it is refused while the sim is built,
-    naming both traits and the component. The bakes run there, not in `check`, and a clash is a game's code
-    mistake, two `Bake`s, not a designer's.
+  - **One trait bakes a component, on a prefab and along its `is` chain:** a second trait setting it is refused while
+    the sim is built, naming both traits and the component. The bakes run there, not in `check`, and a clash is a
+    game's code mistake, two `Bake`s, not a designer's.
     - The same trait setting a component again (its section's block and its entry's, merged, or another key's pair)
       is still its own.
-    - A child type's bake overrides its base's: it writes on another prefab.
+    - Along an `is` chain the same trait on a child type overrides its base's value, as a child's own level does
+      (decision 294). Another trait on the child baking it is refused, since it would override the base's for every
+      child unit unseen: a child's owners start as its base's, a level giving no trait passing them on.
+    - A type's companion (decision 289) has owners of its own.
   - **Set aside:**
     - `Position` from `footprint`: a footprint is a shape, and a unit has none;
     - the section itself giving `Position`, a bake of its own: only traits bake, and `Position` is Messy's type,

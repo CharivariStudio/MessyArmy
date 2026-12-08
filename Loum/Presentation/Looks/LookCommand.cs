@@ -105,19 +105,7 @@ public static class LookCommand
         var notes = new List<string>();
         var refused = new List<string>();
         var (classes, entryClasses) = GodotLookFiles.Plan(sections, target, notes, refused);
-        foreach (var section in sections)
-        {
-            if (GodotLookFiles.FolderRefusal(section.Key) is { } refusal)
-                refused.Add(refusal);
-            foreach (var entry in section.Entries)
-            {
-                foreach (var value in entry.Values)
-                {
-                    if (GodotLookFiles.Refusal(value.Type, value.Value) is { } why)
-                        refused.Add($"`{section.Key}.{entry.Key}.look.{value.Field}` (at {value.At.Place}) is {why}.");
-                }
-            }
-        }
+        Refuse(sections, refused);
 
         var looks = Path.Combine(project, target.Folder);
         var res = $"res://{target.Folder.Trim('/')}";
@@ -155,21 +143,22 @@ public static class LookCommand
                 {
                     var own = entryClasses.GetValueOrDefault((section.Key, entry.Key));
                     var type = own ?? sectionClass;
-                    var path = Path.Combine(looks, section.Key, $"{entry.Key}.tres");
-                    var shown = $"{target.Folder}/{section.Key}/{entry.Key}.tres";
-                    var unset = new List<string>();
+                    var (path, shown) = ResourceFile(looks, target, section, entry);
                     var dropped = new List<string>();
                     try
                     {
                         var existing = File.Exists(path) ? GodotResourceText.Parse(File.ReadAllText(path)) : null;
+                        var slots = SlotsOf(sectionClass, own);
+                        // The query's rule on the file merged (decision 505): what `check` says, from this same parse.
+                        if (ToDoLine(section, entry, GodotLookFiles.Unset(slots, entry.Values, existing)) is { } line)
+                            toDo.Add(line);
                         var text = GodotLookFiles.ResourceText(
                             type,
-                            own is null ? sectionClass.Slots : [.. own.Slots, .. sectionClass.Slots],
+                            slots,
                             entry.Values,
                             $"{res}/{GodotLookFiles.Classes}/{GodotLookFiles.ClassFile(type)}",
                             assetsRes,
                             existing,
-                            unset,
                             dropped
                         );
                         files.Add((path, shown, text));
@@ -177,13 +166,9 @@ public static class LookCommand
                     }
                     catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
                     {
-                        refused.Add(
-                            $"`{shown}` can't be read ({ToolFiles.Said(e)}): fix it in Godot, or delete it to write it anew."
-                        );
+                        refused.Add(Unreadable(shown, e));
                         continue;
                     }
-                    if (unset.Count > 0)
-                        toDo.Add($"{section.Key}.{entry.Key}: {string.Join(", ", unset)}");
                     foreach (var note in dropped)
                         notes.Add($"{shown}: {note}");
                 }
@@ -196,7 +181,6 @@ public static class LookCommand
             output.WriteLine("Nothing was written.");
             return 1;
         }
-
         foreach (var note in notes)
             output.WriteLine($"warning: {note}");
         var failed = false;
@@ -254,6 +238,104 @@ public static class LookCommand
         );
         return failed ? 1 : 0;
     }
+
+    /// <summary>
+    /// The artist's to-do of <paramref name="folder"/>'s looks (decision 505), read from the game's looks folder in the
+    /// project's folder <paramref name="project"/> as a run of the command reads it: a line per look with an asset slot
+    /// set neither in the data nor in its <c>.tres</c>, <c>buildings.warehouse: icon, prefab</c>, as the command says
+    /// them, a <c>.tres</c> not written yet every asset slot the data leaves out. It writes nothing and takes no lock: what
+    /// it can't read (a <c>.tres</c> Godot's text reader refuses, a section whose looks can't be written) is a note. What
+    /// the game's program gives <c>check</c>
+    /// (<see cref="DataCommands.Run(string[], GameDefinition, string, Func{string, ArtistToDo?}?, string[])"/>).
+    /// </summary>
+    /// <param name="assets">The data's assets root, from <paramref name="project"/>.</param>
+    /// <returns>Null when there's nothing to read: the folder isn't one, the data has an error, or no look was written yet.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static ArtistToDo? ToDo(string folder, GameDefinition game, string assets, LookTarget target, string project)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(project);
+        var looks = Path.Combine(project, target.Folder);
+        if (!Directory.Exists(folder) || !Directory.Exists(looks)) // decision 505: no looks written yet, nothing said
+            return null;
+        if (GameData.LoadFolder(folder, game, Path.Combine(project, assets)).Data is not { } data)
+            return null;
+        var sections = Sections(data);
+        // What Write looks refuses is a note: a section whose class it refuses is left out of the lines.
+        var notes = new List<string>();
+        var (classes, entryClasses) = GodotLookFiles.Plan(sections, target, notes: [], refused: notes); // its own notes: the command's
+        Refuse(sections, notes);
+        var lines = new List<string>();
+        foreach (var section in sections)
+        {
+            if (!classes.TryGetValue(section.Key, out var sectionClass))
+                continue;
+            foreach (var entry in section.Entries)
+            {
+                var (path, shown) = ResourceFile(looks, target, section, entry);
+                List<string> unset;
+                try
+                {
+                    var existing = File.Exists(path) ? GodotResourceText.Parse(File.ReadAllText(path)) : null;
+                    unset = GodotLookFiles.Unset(
+                        SlotsOf(sectionClass, entryClasses.GetValueOrDefault((section.Key, entry.Key))),
+                        entry.Values,
+                        existing
+                    );
+                }
+                catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+                {
+                    notes.Add(Unreadable(shown, e));
+                    continue;
+                }
+                if (ToDoLine(section, entry, unset) is { } line)
+                    lines.Add(line);
+            }
+        }
+        return new ArtistToDo(lines, notes);
+    }
+
+    // What the command refuses besides the classes: a section's folder named as the classes', a value its slot can't
+    // take (a sound written in the data, an asset of another kind).
+    private static void Refuse(List<LookSection> sections, List<string> refused)
+    {
+        foreach (var section in sections)
+        {
+            if (GodotLookFiles.FolderRefusal(section.Key) is { } refusal)
+                refused.Add(refusal);
+            foreach (var entry in section.Entries)
+            {
+                foreach (var value in entry.Values)
+                {
+                    if (GodotLookFiles.Refusal(value.Type, value.Value) is { } why)
+                        refused.Add($"`{section.Key}.{entry.Key}.look.{value.Field}` (at {value.At.Place}) is {why}.");
+                }
+            }
+        }
+    }
+
+    // A look's line of the artist's to-do, `buildings.warehouse: icon, prefab`; null when nothing is unset.
+    private static string? ToDoLine(LookSection section, LookEntry entry, List<string> unset) =>
+        unset.Count == 0 ? null : $"{section.Key}.{entry.Key}: {string.Join(", ", unset)}";
+
+    // Every slot of an entry's class, its own first, then its section's, as Godot orders their properties.
+    private static IReadOnlyList<GodotSlot> SlotsOf(GodotClass section, GodotClass? own) =>
+        own is null ? section.Slots : [.. own.Slots, .. section.Slots];
+
+    // An entry's `.tres`, its path and as it's said.
+    private static (string Path, string Shown) ResourceFile(
+        string looks,
+        LookTarget target,
+        LookSection section,
+        LookEntry entry
+    ) => (Path.Combine(looks, section.Key, $"{entry.Key}.tres"), $"{target.Folder}/{section.Key}/{entry.Key}.tres");
+
+    // A `.tres` Godot's text reader refuses, said.
+    private static string Unreadable(string shown, Exception e) =>
+        $"`{shown}` can't be read ({ToolFiles.Said(e)}): fix it in Godot, or delete it to write it anew.";
 
     /// <summary>
     /// The files a run writes beside the looks before it replaces them, deleted from <paramref name="folder"/>, the

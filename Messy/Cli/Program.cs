@@ -5,7 +5,8 @@
 // generated file (decision 441); `wait-for-writes`, which the bake runs before it reads the data, waiting for the
 // editor's (decision 448); `points`, a copy of the data whose units have no body, for JPSW's runs on it (#213);
 // `mosaic-maps`, Messy's maps for the Mosaic library's tests, with the Mosaic's tables hashes (#217, decision 478);
-// `looks`, Loum's writer of the looks for Godot's project (decision 504), where Messy.Cli.LooksTarget says.
+// `looks`, Loum's writer of the looks for Godot's project (decision 504), where Messy.Cli.LooksTarget says, which
+// gives `check` the artist's to-do too (decision 505).
 const string Assets = "Messy/Art";
 if (args is ["looks", .. var data])
 {
@@ -45,6 +46,7 @@ if (args is not ["run", .. var rest])
         args,
         Messy.Game.LoumGame.Definition,
         Assets,
+        Messy.Cli.LooksTarget.ToDo(Assets, Directory.GetCurrentDirectory()), // `check`'s artist's to-do (decision 505)
         Messy.Cli.RunCommand.Command,
         Loum.Core.SaveCommand.Command,
         Messy.Cli.ChecksumsCommand.Command,

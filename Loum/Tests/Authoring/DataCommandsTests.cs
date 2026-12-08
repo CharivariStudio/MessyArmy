@@ -9,12 +9,22 @@ public sealed class DataCommandsTests : IDisposable
 
     public void Dispose() => _folder.Delete(recursive: true);
 
-    private (int Code, string Output) Run(params string[] args)
+    private (int Code, string Output) Run(params string[] args) => RunWith(null, args);
+
+    private (int Code, string Output) RunWith(Func<string, ArtistToDo?>? artistToDo, params string[] args)
     {
         var output = new StringWriter();
-        var code = DataCommands.Run(args, LoumGame.Definition, _folder.FullName, output);
+        var code = DataCommands.Run(args, LoumGame.Definition, _folder.FullName, output, artistToDo);
         return (code, output.ToString().Replace("\r\n", "\n"));
     }
+
+    // An artist's to-do as a game's program gives it, the folder it's asked for kept.
+    private static Func<string, ArtistToDo?> ToDo(List<string> asked, params string[] notes) =>
+        folder =>
+        {
+            asked.Add(folder);
+            return new ArtistToDo(["buildings.warehouse: icon, prefab", "units.grunt: icon"], notes);
+        };
 
     private void Write(string text) => File.WriteAllText(Path.Combine(_folder.FullName, "data.yaml"), text);
 
@@ -54,6 +64,94 @@ public sealed class DataCommandsTests : IDisposable
         Assert.Contains("data.yaml:4:26: error: This YAML can't be read past here", output, StringComparison.Ordinal);
         Assert.DoesNotContain("No file writes", output, StringComparison.Ordinal); // `sim:` may be in it
         Assert.Contains("1 error(s)", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Check_says_the_artists_to_do_after_the_developers_with_its_count()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { fly: {} } }\n");
+        var asked = new List<string>();
+
+        var (code, output) = RunWith(ToDo(asked, "`Looks/units/grunt.tres` can't be read"), "check", _folder.FullName);
+
+        Assert.Equal(0, code);
+        Assert.Equal([_folder.FullName], asked);
+        Assert.Equal(
+            """
+
+            Not implemented yet (1), the developer's to-do:
+              fly: data.yaml:4
+
+            The artist's to-do (2), asset slots set neither in the data nor in the engine:
+              buildings.warehouse: icon, prefab
+              units.grunt: icon
+            note: `Looks/units/grunt.tres` can't be read
+
+            0 error(s), 0 warning(s), 1 not implemented yet
+
+            """.Replace("\r\n", "\n"),
+            output
+        );
+    }
+
+    [Fact]
+    public void Check_without_the_artists_to_do_says_nothing_of_it()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { fly: {} } }\n");
+
+        var without = Run("check", _folder.FullName);
+        var none = RunWith(_ => null, "check", _folder.FullName);
+
+        Assert.DoesNotContain("artist", without.Output, StringComparison.Ordinal);
+        Assert.Equal(without, none);
+    }
+
+    [Fact]
+    public void Check_with_the_artists_to_do_counts_and_exits_as_without()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { fly: {} } }\n");
+
+        var without = Run("check", _folder.FullName);
+        var with = RunWith(ToDo([]), "check", _folder.FullName);
+
+        Assert.Contains("The artist's to-do (2)", with.Output, StringComparison.Ordinal);
+        Assert.Equal(without.Code, with.Code);
+        Assert.EndsWith(
+            without.Output[without.Output.LastIndexOf("\n0 error", StringComparison.Ordinal)..],
+            with.Output
+        );
+    }
+
+    [Fact]
+    public void Check_titles_the_artists_to_do_when_it_has_only_notes()
+    {
+        Write("sim: { ticks_per_second: 20 }\n");
+
+        var (code, output) = RunWith(
+            _ => new ArtistToDo([], ["`Looks/units/grunt.tres` can't be read"]),
+            "check",
+            _folder.FullName
+        );
+
+        Assert.Equal(0, code);
+        Assert.Contains(
+            "\nThe artist's to-do (0), asset slots set neither in the data nor in the engine:\nnote: `Looks/units/grunt.tres` can't be read\n",
+            output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void Check_of_data_with_an_error_leaves_the_artists_to_do_out()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfactions:\n  types:\n    orc: { is: brut }\n");
+        var asked = new List<string>();
+
+        var (code, output) = RunWith(ToDo(asked), "check", _folder.FullName);
+
+        Assert.Equal(1, code);
+        Assert.Empty(asked);
+        Assert.DoesNotContain("artist", output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,7 +219,15 @@ public sealed class DataCommandsTests : IDisposable
     {
         var output = new StringWriter();
 
-        DataCommands.Run(["lint"], LoumGame.Definition, _folder.FullName, output, "run <data folder>", "show <x>");
+        DataCommands.Run(
+            ["lint"],
+            LoumGame.Definition,
+            _folder.FullName,
+            output,
+            artistToDo: null,
+            "run <data folder>",
+            "show <x>"
+        );
 
         Assert.EndsWith(" | run <data folder> | show <x>", output.ToString().TrimEnd());
     }

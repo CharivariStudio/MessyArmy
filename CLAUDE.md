@@ -171,7 +171,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   side: the `csharp-reviewer` reviews it.
 - Build: `dotnet build Legacy/Messy.sln` (net11.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
-  error and warning with its place, then what has no code yet, grouped, with every place it's used).
+  error and warning with its place, then what has no code yet, grouped, with every place it's used, then the artist's
+  to-do, each look's asset slots set neither in the data nor in its `.tres`, which Messy's program gives it from
+  `LookCommand.ToDo` when the data has no error and the looks are written: never an error, the exit code and counts
+  unchanged, the language server and the bake without it, decision 505).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
   goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:

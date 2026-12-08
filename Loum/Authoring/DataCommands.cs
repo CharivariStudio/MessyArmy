@@ -17,12 +17,31 @@ public static class DataCommands
     // The MSBuild code of every item the bake prints (decision 124): the message says what's wrong.
     private const string BuildCode = "LOUMDATA";
 
-    /// <summary>Runs the command in <paramref name="args"/>, writing to the console.</summary>
+    /// <summary>Runs the command in <paramref name="args"/>, writing to the console, with no artist's to-do.</summary>
     /// <param name="game">The game's <c>LoumGame.Definition</c> (decision 111).</param>
     /// <param name="assets">Our content's assets root (decision 102), relative to the working directory.</param>
     /// <param name="commands">The game's own commands, as its program runs them (<c>run &lt;data folder&gt; ...</c>), shown in the usage after Loum's.</param>
     /// <returns>The exit code: 0 when the data has no error.</returns>
-    public static int Run(string[] args, GameDefinition game, string assets, params string[] commands)
+    public static int Run(string[] args, GameDefinition game, string assets, params string[] commands) =>
+        Run(args, game, assets, artistToDo: null, commands);
+
+    /// <summary>Runs the command in <paramref name="args"/>, writing to the console.</summary>
+    /// <param name="game">The game's <c>LoumGame.Definition</c> (decision 111).</param>
+    /// <param name="assets">Our content's assets root (decision 102), relative to the working directory.</param>
+    /// <param name="artistToDo">
+    /// The artist's to-do of the data folder it's given, read by the game's program from its engine's files, which
+    /// <c>check</c> says when the data has no error (decision 505); null, or giving null, for none. The language server
+    /// and the bake never ask it.
+    /// </param>
+    /// <param name="commands">The game's own commands, as its program runs them (<c>run &lt;data folder&gt; ...</c>), shown in the usage after Loum's.</param>
+    /// <returns>The exit code: 0 when the data has no error.</returns>
+    public static int Run(
+        string[] args,
+        GameDefinition game,
+        string assets,
+        Func<string, ArtistToDo?>? artistToDo,
+        params string[] commands
+    )
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(commands);
@@ -51,12 +70,12 @@ public static class DataCommands
             return 0;
         }
         if (args is not ["bake", ..])
-            return Run(args, game, assets, Console.Out, commands);
+            return Run(args, game, assets, Console.Out, artistToDo, commands);
         // The bake's reader is MSBuild, which reads it as UTF-8 (decision 125): a message may hold
         // `→` or a key's own letters, which Windows' code page would turn into `?`. Written so
         // without touching the console's own encoding, which a person's terminal keeps.
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
-        return Run(args, game, assets, output, commands);
+        return Run(args, game, assets, output, artistToDo: null, commands); // the bake never says it (decision 505)
     }
 
     /// <summary>Runs the command in <paramref name="args"/>, writing to <paramref name="output"/>.</summary>
@@ -65,6 +84,7 @@ public static class DataCommands
         GameDefinition game,
         string assets,
         TextWriter output,
+        Func<string, ArtistToDo?>? artistToDo,
         params string[] commands
     )
     {
@@ -72,7 +92,7 @@ public static class DataCommands
         switch (args)
         {
             case ["check", var folder]:
-                return Check(folder, game, assets, output);
+                return Check(folder, game, assets, output, artistToDo);
             case ["bake", var folder, var file, var ns]:
                 return Bake(folder, file, ns, game, assets, output);
             case ["traits", var folder, var entry]:
@@ -87,10 +107,17 @@ public static class DataCommands
 
     /// <summary>
     /// Every error and warning with its place, then what has no code yet grouped by subject with
-    /// every place it's used (decision 76), then what the game's checks said of the data as a whole
-    /// (<see cref="DataCheck.Note"/>), then the counts.
+    /// every place it's used (decision 76), then the artist's to-do when the game's program gives it
+    /// and the data has no error (decision 505), then what the game's checks said of the data as a
+    /// whole (<see cref="DataCheck.Note"/>), then the counts, which leave the to-do out.
     /// </summary>
-    private static int Check(string folder, GameDefinition game, string assets, TextWriter output)
+    private static int Check(
+        string folder,
+        GameDefinition game,
+        string assets,
+        TextWriter output,
+        Func<string, ArtistToDo?>? artistToDo
+    )
     {
         if (!Directory.Exists(folder))
         {
@@ -99,6 +126,9 @@ public static class DataCommands
         }
         var load = GameData.LoadFolder(folder, game, assets);
         WriteFound(load, at => Place(folder, at), output);
+        // Data with an error gives no looks to read (decision 94's rule for the game's checks).
+        if (load.Data is not null && artistToDo?.Invoke(folder) is { } toDo)
+            WriteToDo(toDo, output);
         if (load.Notes.Count > 0)
             output.WriteLine();
         foreach (var note in load.Notes)
@@ -284,6 +314,23 @@ public static class DataCommands
                 );
             }
         }
+    }
+
+    // The artist's to-do (decision 505), a group of its own after the developer's, then what couldn't be read for it.
+    // Plain text: `check` writes no colour anywhere yet, so decision 101's blue waits for an output that has colours.
+    private static void WriteToDo(ArtistToDo toDo, TextWriter output)
+    {
+        if (toDo.Lines.Count == 0 && toDo.Notes.Count == 0)
+            return;
+        output.WriteLine();
+        // Its title even with no line, so its notes never read as the developer's group's.
+        output.WriteLine(
+            $"The artist's to-do ({toDo.Lines.Count}), asset slots set neither in the data nor in the engine:"
+        );
+        foreach (var line in toDo.Lines)
+            output.WriteLine($"  {line}");
+        foreach (var note in toDo.Notes)
+            output.WriteLine($"note: {note}");
     }
 
     // Every error and warning with its place, then what has no code yet, grouped (decision 76).

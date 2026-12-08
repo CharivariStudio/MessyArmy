@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Presentation.Looks;
 
 namespace Messy.Cli;
@@ -20,4 +21,12 @@ internal static class LooksTarget
                 "global::Messy.Presenter.Audio.Sounds.All"
             )
         );
+
+    /// <summary>
+    /// What Messy's program gives <c>check</c> (decision 505): the artist's to-do of a data folder's looks, read from
+    /// <see cref="Messy"/>'s folder in the project's folder <paramref name="project"/>, the data's assets root
+    /// <paramref name="assets"/> from it, as <c>looks</c> reads them.
+    /// </summary>
+    public static Func<string, ArtistToDo?> ToDo(string assets, string project) =>
+        folder => LookCommand.ToDo(folder, Game.LoumGame.Definition, assets, Messy, project);
 }

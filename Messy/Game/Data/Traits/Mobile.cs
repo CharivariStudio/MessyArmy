@@ -4,8 +4,9 @@ namespace Messy.Game.Traits;
 
 /// <summary>
 /// A unit that walks (<c>mobile: { speed: 2.5, moves: walk, body: large }</c>, decisions 374, 411, 425 and 474): it
-/// gets a <see cref="Position"/>, a <see cref="Walk"/>, and its speed and its route kind, its kind of movement and its
-/// body, as a <see cref="Mobile"/>.
+/// gets a <see cref="Walk"/>, and its speed and its route kind, its kind of movement and its body, as a
+/// <see cref="Mobile"/>. It walks from where it stands, a <see cref="Position"/> that <c>placed</c> gives (decision
+/// 508): <c>check</c> refuses a <c>mobile</c> unit without it.
 /// </summary>
 [TraitData("mobile", On = [typeof(UnitEntry)], Sharing = Sharing.Never)]
 public partial struct MobileData
@@ -30,16 +31,15 @@ public partial struct MobileData
     /// </summary>
     public Id<BodyEntry>? Body;
 
-    // It's nowhere until placed: its position and its walk are placed by Messy's start (Mapping), or by the walk's
-    // first pass over a unit spawned in play (#108), its goal where it stands. Its kind of movement is one the
-    // terrains list, or `check` refused the data; were none to list it, its route kind's place is -1, one that
-    // crosses nothing and is never searched for.
+    // Its walk starts where it stands, placed by Messy's start (Mapping) or by the walk's first pass over a unit
+    // spawned in play (#108), its goal there; where it stands, its `Position`, is `placed`'s (decision 508). Its kind
+    // of movement is one the terrains list, or `check` refused the data; were none to list it, its route kind's place
+    // is -1, one that crosses nothing and is never searched for.
     private static void Bake(in MobileData mobile, TraitBake bake)
     {
         var body = mobile.Body is { } named ? bake.Data.Key(named) : null;
         var kind = MessyTerrains.KindIn(bake.Data, mobile.Moves ?? MessyTerrains.Walk, body);
         bake.Set(new Mobile { Speed = (int)mobile.Speed, Kind = kind });
-        bake.Set(Position.Nowhere);
         bake.Set(new Walk());
     }
 }

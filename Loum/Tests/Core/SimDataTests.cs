@@ -237,6 +237,127 @@ public sealed class SimDataTests
         Assert.StartsWith("A TraitBake writes only during the Bake call", error.Message);
     }
 
+    // Decision 508's bakes: `mobile` and `banner`, two traits, each setting `Speed` to `speed`.
+    private static void Mobile(TraitBake bake, long speed) =>
+        bake.Run(
+            (in MobileData _, TraitBake b) => b.Set(new Speed { MilliTilesPerTick = speed }),
+            default,
+            Entity.None
+        );
+
+    private static void Banner(TraitBake bake, long speed) =>
+        bake.Run(
+            (in BannerData _, TraitBake b) => b.Set(new Speed { MilliTilesPerTick = speed }),
+            default,
+            Entity.None
+        );
+
+    // Decision 508: one trait owns a component on a prefab. A second trait baking it is refused, naming both, before
+    // it would have overwritten the first, the last baked winning.
+    [Fact]
+    public void Two_traits_baking_one_component_on_a_prefab_are_refused_naming_both()
+    {
+        using var sim = TestSims.New();
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
+        var prefab = sim.World.CreatePrefab("tests::both");
+        bake.Target(prefab);
+        Mobile(bake, 1);
+
+        var error = Assert.Throws<InvalidOperationException>(() => Banner(bake, 2));
+
+        Assert.StartsWith(
+            "`mobile` and `banner` both bake Speed on one prefab",
+            error.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(1, sim.World.Get<Speed>(prefab).MilliTilesPerTick);
+    }
+
+    // The same trait setting it again is its own: its section's block and its entry's, merged, or another key's pair.
+    [Fact]
+    public void The_same_trait_baking_a_component_again_on_a_prefab_sets_it()
+    {
+        using var sim = TestSims.New();
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
+        var prefab = sim.World.CreatePrefab("tests::again");
+        bake.Target(prefab);
+        Mobile(bake, 1);
+
+        Mobile(bake, 3);
+
+        Assert.Equal(3, sim.World.Get<Speed>(prefab).MilliTilesPerTick);
+    }
+
+    // Along an `is` chain, the trait that owns a component on the base owns it on the child too: another one there
+    // would override it for every child unit, as unseen as on one prefab.
+    [Fact]
+    public void Another_trait_on_a_child_type_baking_its_bases_component_is_refused()
+    {
+        using var sim = TestSims.New();
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
+        var @base = sim.World.CreatePrefab("tests::base");
+        bake.Target(@base);
+        Mobile(bake, 1);
+        var middle = sim.World.CreatePrefab("tests::middle", @base);
+        bake.Target(middle, @base); // a level giving no trait still passes its base's owners on
+        var child = sim.World.CreatePrefab("tests::child", middle);
+
+        bake.Target(child, middle);
+        var error = Assert.Throws<InvalidOperationException>(() => Banner(bake, 2));
+
+        Assert.StartsWith("`mobile` and `banner` both bake Speed", error.Message, StringComparison.Ordinal);
+    }
+
+    // The same trait on a child type sets it there, its base keeping its own.
+    [Fact]
+    public void The_same_trait_on_a_child_type_overrides_its_bases_component()
+    {
+        using var sim = TestSims.New();
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
+        var @base = sim.World.CreatePrefab("tests::base");
+        bake.Target(@base);
+        Mobile(bake, 1);
+        var child = sim.World.CreatePrefab("tests::child", @base);
+
+        bake.Target(child, @base);
+        Mobile(bake, 2);
+
+        Assert.Equal(
+            (1L, 2L),
+            (sim.World.Get<Speed>(@base).MilliTilesPerTick, sim.World.Get<Speed>(child).MilliTilesPerTick)
+        );
+    }
+
+    // Decision 508 through the sim's own build: `brute` (a family) bakes `Speed` by `mobile`, `orc` (a faction) gives
+    // no trait of its own, and a unit of orc baking it by `pace` is refused, the level between passing its base's
+    // owners on. (Every entry writes `traits:`, so no level has none.)
+    [Fact]
+    public void A_unit_whose_trait_bakes_a_component_its_familys_trait_bakes_is_refused_building_the_sim()
+    {
+        var load = LoadWith("    runner: { is: orc, traits: { pace: { speed: 3 } } }\n");
+        var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
+
+        var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
+
+        Assert.StartsWith("`mobile` and `pace` both bake Speed", error.Message, StringComparison.Ordinal);
+    }
+
+    // A type's companion (decision 289) is no prefab of the type's chain: what its traits bake there is its own.
+    [Fact]
+    public void A_types_companion_has_owners_of_its_own()
+    {
+        using var sim = TestSims.New();
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
+        bake.Target(sim.World.CreatePrefab("tests::type"));
+        Mobile(bake, 1);
+        var companion = sim.World.CreatePrefab("tests::companion");
+
+        bake.TargetType(companion, []);
+        Banner(bake, 2);
+
+        Assert.Equal(2, sim.World.Get<Speed>(companion).MilliTilesPerTick);
+    }
+
     private static DataLoad LoadWith(string units) =>
         GameData.Load([("data.yaml", Units + "\n" + units)], LoumGame.Definition, Path.GetTempPath());
 

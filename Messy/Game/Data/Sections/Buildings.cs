@@ -6,7 +6,7 @@ namespace Messy.Game;
 /// <summary>
 /// Represent any building entry of the game
 /// </summary>
-[SectionData("buildings")]
+[SectionData("buildings", Spawns = true)]
 public partial struct BuildingEntry
 {
     /// <summary>

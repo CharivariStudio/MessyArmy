@@ -1551,6 +1551,7 @@ public sealed class MovementTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1, sitter: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
             sitter: { is: band, traits: {} }
@@ -1585,7 +1586,7 @@ public sealed class MovementTests
         using var sim = new Sim(1, data, MessyStart.Of(data, factions), 1);
         MessySystems.Add(sim, data);
         var look = Look.On(sim);
-        var walker = look.Units().AsValueEnumerable().Single().Id; // the sitter has no position
+        var walker = look.Units().AsValueEnumerable().Single().Id; // the sitter isn't mobile: never placed
         var sitter = Ids(sim).AsValueEnumerable().Single(id => id != walker);
 
         sim.Send(0, new MoveUnit(walker, look.Units()[0].At)); // where it stands: given, and nothing to walk
@@ -1611,6 +1612,7 @@ public sealed class MovementTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1, swimmer: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
             swimmer: { is: band, traits: { mobile: { speed: 2.5, moves: swim } } }

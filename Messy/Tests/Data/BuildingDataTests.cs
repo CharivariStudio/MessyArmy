@@ -29,6 +29,7 @@ public sealed class BuildingDataTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
 
@@ -69,7 +70,7 @@ public sealed class BuildingDataTests
 
         Assert.Null(load.Data);
         Assert.Equal(
-            [(18, Refusal("hut"))],
+            [(19, Refusal("hut"))],
             Of(load, Severity.Error).AsValueEnumerable().Select(static e => (e.Range.Line, e.Message)).ToArray()
         );
     }
@@ -120,7 +121,7 @@ public sealed class BuildingDataTests
 
         Assert.Null(load.Data);
         Assert.Equal(
-            [(18, Refusal("hut")), (19, Refusal("inn"))],
+            [(19, Refusal("hut")), (20, Refusal("inn"))],
             Of(load, Severity.Error).AsValueEnumerable().Select(static e => (e.Range.Line, e.Message)).ToArray()
         );
     }
@@ -149,7 +150,7 @@ public sealed class BuildingDataTests
         Assert.Null(load.Data);
         var error = Assert.Single(Of(load, Severity.Error));
         Assert.Equal(
-            (17, "`tiles` covers no tile: write `#` on the tiles it covers."),
+            (18, "`tiles` covers no tile: write `#` on the tiles it covers."),
             (error.Range.Line, error.Message)
         );
     }

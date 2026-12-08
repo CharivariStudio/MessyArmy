@@ -22,6 +22,14 @@ public partial struct UnitEntry
             CheckRouteKinds(check);
         if (!unit.Traits.TryGet<MobileData>(out var mobile))
             return;
+        // Decision 508: a unit walks from where it stands, its `Position`, which `placed` alone bakes.
+        if (!unit.Traits.Has<PlacedData>())
+        {
+            check.Error(
+                nameof(Traits),
+                $"`{check.Data.Key(self)}` is `mobile` but not `placed`: it would walk from nowhere. Write `placed: {{}}` in the `traits:` block of `units:`, so every unit stands on the map (decision 508)."
+            );
+        }
         var moves = mobile.Moves ?? MessyTerrains.Walk;
         if (MessyTerrains.KindIn(check.Data, moves, mobile.Body is { } body ? check.Data.Key(body) : null) >= 0)
             return;

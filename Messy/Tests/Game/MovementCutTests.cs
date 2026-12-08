@@ -219,6 +219,7 @@ public sealed class MovementCutTests
             families: { types: { folk: { traits: {} } } }
             factions: { types: { band: { is: folk, recruits: { runner: 1 }, traits: {} } } }
             units:
+              traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
               types:
                 runner: { is: band, traits: { mobile: { speed: 2.5 } } }
             """;

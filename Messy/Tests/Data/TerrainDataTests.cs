@@ -28,6 +28,7 @@ public sealed class TerrainDataTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
         """;
@@ -111,8 +112,8 @@ public sealed class TerrainDataTests
             Small
                 .Replace("water: { cost: {} }", "water: { cost: { swim: 2 } }", StringComparison.Ordinal)
                 .Replace(
-                    "units:\n  types:",
-                    "units:\n  traits: { mobile: { speed: 2.5, moves: swim } }\n  types:",
+                    "units:\n  traits: { placed: {} }",
+                    "units:\n  traits: { placed: {}, mobile: { speed: 2.5, moves: swim } }",
                     StringComparison.Ordinal
                 )
                 .Replace("mobile: { speed: 2.5 } } }", "mobile: { speed: 1 } } }", StringComparison.Ordinal)
@@ -135,7 +136,19 @@ public sealed class TerrainDataTests
             error.Message,
             StringComparison.Ordinal
         );
-        Assert.Equal(14, error.Range.Line); // the walker's line
+        Assert.Equal(15, error.Range.Line); // the walker's line
+    }
+
+    // Decision 508: a unit walks from where it stands, which `placed` alone gives: `mobile` without it is refused.
+    [Fact]
+    public void A_mobile_unit_that_isnt_placed_is_an_error_at_its_traits()
+    {
+        var load = Load("traits: { placed: {} }", "traits: {}");
+
+        Assert.Null(load.Data);
+        var error = Assert.Single(Of(load, Severity.Error));
+        Assert.StartsWith("`walker` is `mobile` but not `placed`", error.Message, StringComparison.Ordinal);
+        Assert.Equal(15, error.Range.Line); // the walker's line
     }
 
     [Fact]

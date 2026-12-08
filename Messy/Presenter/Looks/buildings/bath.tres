@@ -8,6 +8,6 @@ script = ExtResource("1_script")
 Name = "Bath"
 Prefab = ExtResource("1_am5fg")
 metadata/_loum_data = {
-"Description": "buildings.yaml:180",
-"Name": "buildings.yaml:179"
+"Description": "buildings.yaml:182",
+"Name": "buildings.yaml:181"
 }

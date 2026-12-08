@@ -136,6 +136,7 @@ units:
     icon: texture
 
   traits:                         # every unit's (decision 285); what a unit writes itself wins, field by field (decision 292)
+    placed: {}                                  # it stands on the map, a position its own (decision 508)
     builder: { rate: 20 }                       # construction points per second
     slots: { equipment: 3 }
     harvester: { rate: 20 }                     # harvest points per second; TODO: value

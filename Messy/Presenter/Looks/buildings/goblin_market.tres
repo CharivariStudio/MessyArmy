@@ -8,6 +8,6 @@ script = ExtResource("1_script")
 Name = "Goblin Market"
 Prefab = ExtResource("1_jsmxt")
 metadata/_loum_data = {
-"Description": "buildings.yaml:225",
-"Name": "buildings.yaml:224"
+"Description": "buildings.yaml:227",
+"Name": "buildings.yaml:226"
 }

@@ -2081,12 +2081,14 @@ internal sealed partial class SimContent
         _bases[prefab] = @base;
         _entries[prefab] = (section, index);
         world.Set(prefab, new OwnPrefab(prefab));
+        // Decision 508: targeted whatever its level gives, so its owners of components start as its base's and a child
+        // further down the chain finds them through it.
+        bake.Target(prefab, @base);
         // Decision 294: the traits, and keys, its own level gives, each whole, its chain's fields
         // merged in; those it doesn't give stay its base's through IsA, so a shared state set on
         // the base still reaches it (decision 42). Then its own modifiers (decision 153).
         if (_data.TraitsOf(section, index) is { } traits)
         {
-            bake.Target(prefab);
             var held = _data.HeldOf(section, index) ?? traits;
             foreach (var trait in _data.TraitShapes)
                 trait.Bake(held, bake, _keys.TryGetValue(trait.Type, out var keys) ? keys : [], only: traits);

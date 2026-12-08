@@ -8467,6 +8467,27 @@ back into C# everywhere.
       the tick it's asked, each refusal, the stats on the first tick, the same checksum at 1 and 4 threads, the
       continuation across a load (`SaveKit.Continuation`) and a spawn after a load; `AllocationTests`: a tick with no
       request allocates nothing, and ticks with requests no managed byte once its buffers have grown.
+- **One trait owns a component, and `placed` owns `Position`** (decided 2026-12-09, decision 508; asked in #280, answered
+  there, no issue of its own). A building's entity needs a `Position` (decision 507). It came from `mobile`'s bake, so
+  only moving units had one, and a second trait baking it would have overwritten the first in silence:
+  `TraitBake.Set` is a plain set on the prefab, so the last trait baked wins. Decision 165 makes two traits writing
+  one data field an error; nothing covered two traits baking one component.
+  - **`placed`** is a trait of Messy's, on units and buildings, whose only bake is `Position.Nowhere`: the entity
+    stands on the map, wherever the game puts it. It's written once in the `traits:` block of `units:` and
+    `buildings:` (decision 285), so every entry of those sections has it, and no designer writes it per entry.
+    - `mobile` keeps movement alone: `Mobile` and `Walk`. A unit that can't move still stands somewhere.
+    - `footprint` keeps its shape alone.
+  - **One trait bakes a component on a prefab:** a second trait setting it is refused while the sim is built,
+    naming both traits and the component. The bakes run there, not in `check`, and a clash is a game's code
+    mistake, two `Bake`s, not a designer's.
+    - The same trait setting a component again (its section's block and its entry's, merged, or another key's pair)
+      is still its own.
+    - A child type's bake overrides its base's: it writes on another prefab.
+  - **Set aside:**
+    - `Position` from `footprint`: a footprint is a shape, and a unit has none;
+    - the section itself giving `Position`, a bake of its own: only traits bake, and `Position` is Messy's type,
+      not Loum's;
+    - the last bake winning: an order no one chose, and a clash no one sees.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

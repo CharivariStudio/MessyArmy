@@ -21,7 +21,7 @@ public sealed partial class Smoke
     // as said (a cluster of trees round it) is let go for the next, a few at most.
     private static bool Bodied(MessySimHost host)
     {
-        var map = host.Map;
+        var map = host.SimMap;
         var snapshot = host.Session.Snapshot;
         int small = -1,
             large = -1;
@@ -86,7 +86,7 @@ public sealed partial class Smoke
     }
 
     // The radius of the body of the unit in `slot`, milli-tiles.
-    private static int Body(MessySimHost host, int slot) => host.Map.Terrains.Radius(host.KindOf(slot));
+    private static int Body(MessySimHost host, int slot) => host.SimMap.Terrains.Radius(host.KindOf(slot));
 
     // The unit in `slot` sent to `start`, standing there, then to `goal`: whether its way there crossed the segment from
     // `one` to `other`, each tick's position on it into `walked`; null when it never stood on either.

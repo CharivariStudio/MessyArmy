@@ -55,7 +55,7 @@ public sealed partial class MosaicView : Node2D
     private float _zoom; // the map's pixels a screen pixel held when it was last drawn: the chain's width is in them
 
     /// <summary>
-    /// The name of the route kind whose structure it shows (decision 474), as <see cref="MessyTerrains.Name"/> gives
+    /// The name of the route kind whose structure it shows (decision 474), as <see cref="ClientMap.RouteName"/> gives
     /// it: written over the map's first corner, and read by the smoke run. Empty before it first reads one.
     /// </summary>
     internal string KindName { get; private set; } = "";
@@ -122,9 +122,9 @@ public sealed partial class MosaicView : Node2D
         {
             // When first shown, after an edit of the map (decision 432), and when the selection's route kind changed
             // (decision 474): between two steps, as the session asks.
-            _structure = _host.Map.Terrains.Used(kind) ? _host.Session.Structure(kind) : null;
+            _structure = kind < _host.Map.RouteKinds.Count ? _host.Session.Structure(kind) : null;
             _kind = kind;
-            KindName = _host.Map.Terrains.Name(kind);
+            KindName = _host.Map.RouteName(kind);
             _read = true;
             _edits = _host.Map.Edits;
             _askedFor = -2; // the chain and what the unit reaches are of the map as it now is

@@ -8339,6 +8339,49 @@ back into C# everywhere.
       view;
     - a read-only interface over the sim's map: still the sim's object, and a call into the sim on each read;
     - the whole map sent each frame: a first state, then its changes.
+  Built in #303. As built:
+  - **The door**: `Loum.Core`'s `MapDoor`, which a system's setup names its map to (`SystemSetup.ShowMap`, one map a
+    sim).
+    - The map, `IShownMap`, pushes its whole state on opening (`MapDoor.Whole`): size, sub-tiles, grid, placed
+      objects, the route kinds and the walker's, and each terrain and kind of object with its `Shapes`. Terrains and
+      kinds are named as the data names them, `terrains.grass` and `map_objects.tree`, as a handle prints them.
+    - Then the map records each change, `Set`, `Place` and `Remove`, checked against the state pushed.
+    - Recording never throws into a tick, so a tick runs the same with a presenter or without. A change the door can't
+      hold breaks it and is dropped; the session's next step then fails saying why.
+    - A closed door, its session disposed, drops what's recorded, unchecked.
+    - The sim opens one door at a time: a second session on the same sim is refused while the first one's door is
+      open, since it would take the map's changes from the first. It's refused before it takes the sim, which is left
+      to the first.
+    - Messy's `MessyMap` implements it in `MessyMapShown.cs`, its `Set` recording beside its `Edits++`, and `Mapping`
+      shows it.
+  - **The snapshot**: `Snapshot.Map` (`SnapshotMap`) holds the whole map in the first snapshot, then the changes since
+    the snapshot before, in order (`MapChange`: a rectangle given a terrain, an object placed or removed), those of
+    every tick a `Step(n)` ran. `Step(0)` takes whatever the door holds, none since no tick ran. The next snapshot lets
+    the whole map's arrays go.
+  - **The client map**: `SimSession.Map` (`ClientMap`), applied right after each build.
+    - Its masks come from its objects' footprints, each made once through `Footprints.Of` and joined per tile as the
+      sim's are; a removal joins those kept again.
+    - It finds a terrain or a kind by its handle (`TerrainOf`, `KindOf`), refusing one of another section.
+    - Its `Edits` counts the changes taken, the whole map as one. A view counts what it drew against it:
+      `MapView` and `ObjectsView` draw a frame's changes, or everything again when two snapshots came before the frame
+      (a step run at once, then the frame's Step(0)). The smoke run's two edits in a frame are such a case.
+  - **The query**: `SimSession.Costs(kind)` (`MapCosts`, dev builds only) answers F2's per-tile costs, the sub-tiles a
+    radius closes, and the dearest terrain, through `IMapSource.Costs`.
+  - **The data rules**: an editor's are `Messy.Game.MapRules` (`SubTilesOf`, `Placed`, `Element`). The presenter's
+    `PositionParser` takes `Space.PerTile`.
+  - **The ban**: `BannedSymbols.Presenter.txt` refuses `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems`
+    and `MessyGame.Map`. The smoke runs' files are named apart in `.editorconfig`: `Smoke.cs`, `SmokeBodies.cs`, and
+    `MessySimHost.Smoke.cs`, which keeps the sim's map for them. RS0030 is every ban's ID, so these files keep to
+    ZLinq by review.
+  - **Tested**:
+    - `ClientMapTests` (Loum's): the whole map; a frame's changes in order across ticks, and none on a frame without
+      or on `Step(0)`; a late session; a second session refused; a closed door; one map a sim; a broken door, the sim
+      running on; the door's checks; nothing allocated, with edits or without;
+    - `ClientMapTests` (Messy's): the copy is the sim's on two seeds' maps, after a `SetTerrain`, after edits of two
+      ticks in one snapshot, and for a session opened after an edit; handles of another section refused; the costs'
+      query against the map;
+    - `PresenterBanTests` and `PresenterBansTests`: the bans refuse, and name Messy.Game's real symbols;
+    - the smoke run: the copy against the sim's map, tile by tile, masks and objects.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

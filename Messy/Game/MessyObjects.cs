@@ -6,7 +6,7 @@ namespace Messy.Game;
 /// <summary>
 /// The data's map objects as the map reads them (decisions 437, 444 and 445): each by its place, the order of the data's
 /// keys, with its shapes when it has a footprint, and the sub-tiles a side the data's map cuts a tile into. A presenter
-/// draws a placed object by its key (<see cref="Keys"/>). Read-only once made.
+/// never reads it: its map is told each kind's key and shapes (decision 506). Read-only once made.
 /// </summary>
 public sealed class MessyObjects
 {
@@ -75,30 +75,11 @@ public sealed class MessyObjects
     internal bool FromData => _refs.Length == 0 || !_refs[0].IsNone;
 
     /// <summary>
-    /// Whether the map's generator places the map object named <paramref name="element"/> (<c>map_objects.tree</c>, as
-    /// <see cref="Element"/> names it): the data's <c>check</c> then refuses it without a footprint (decision 437), so an
-    /// engine's editor says so when one goes (#149).
-    /// </summary>
-    public static bool Placed(string element)
-    {
-        ArgumentNullException.ThrowIfNull(element);
-        foreach (var (placed, _) in MessyMap.Placing)
-        {
-            if (string.Equals(element, $"{Section}.{placed}", StringComparison.Ordinal))
-                return true;
-        }
-        return false;
-    }
-
-    // The data's section of map objects, as an element's name starts.
-    private const string Section = "map_objects";
-
-    /// <summary>
     /// The sub-tiles a side <paramref name="data"/>'s map cuts a tile into (decision 445): what an engine's editor draws
     /// a scene's footprint at (#149), the data read as the map reads it.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Of"/>.</exception>
-    public static int SubTilesOf(GameData data)
+    internal static int SubTilesOf(GameData data)
     {
         ArgumentNullException.ThrowIfNull(data);
         var subTiles = data.Settings<MapSettings>().SubTiles;
@@ -129,17 +110,6 @@ public sealed class MessyObjects
     {
         ArgumentNullException.ThrowIfNull(mapObject);
         return Place(mapObject.Key);
-    }
-
-    /// <summary>
-    /// How the data names a map object, <c>map_objects.tree</c>, from its handle: the name an editor tool writes its
-    /// footprint under (#143), which a presenter can't read off the handle itself.
-    /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="mapObject"/> is null.</exception>
-    public static string Element(EntryKey<MapObjectEntry> mapObject)
-    {
-        ArgumentNullException.ThrowIfNull(mapObject);
-        return mapObject.ToString();
     }
 
     /// <summary>The shapes of the map object at <paramref name="place"/>; null when it has no footprint, or isn't one.</summary>

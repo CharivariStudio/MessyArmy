@@ -47,8 +47,8 @@ public sealed class FootprintWriteTests : IDisposable
         var stone = Json(ShapeOutlines.Capsule(20, 80, Affine.Of(0, 0, 1.5707964f, 1, 1)));
         return $$"""
             { "elements": [
-              { "name": "{{MessyObjects.Element(MapObjects.Tree)}}", "shapes": {{trunk}} },
-              { "name": "{{MessyObjects.Element(MapObjects.Boulder)}}", "shapes": {{stone}} } ] }
+              { "name": "{{MapRules.Element(MapObjects.Tree)}}", "shapes": {{trunk}} },
+              { "name": "{{MapRules.Element(MapObjects.Boulder)}}", "shapes": {{stone}} } ] }
             """;
     }
 

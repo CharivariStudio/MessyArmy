@@ -8,17 +8,19 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's sim in Godot (#104): the baked content (Messy/Data), the first two factions of the data as <c>run</c> picks
-/// them, and Messy's systems; with the map they made and each unit's position, which the views read.
+/// them, and Messy's systems; with the session's copy of the map and each unit's position, which the views read. A
+/// client of the sim (decision 506): the map reaches it as data, through its session, never as the sim's object.
 /// </summary>
 public sealed partial class MessySimHost : SimHost
 {
-    private MessyMap? _map;
     private Channel<Position>? _positions;
     private Channel<Mobile>? _mobiles;
 
-    /// <summary>The map, read once: from <c>_Ready</c> on.</summary>
-    public MessyMap Map =>
-        _map ?? throw new InvalidOperationException("The map comes with the session: read it from _Ready on.");
+    /// <summary>
+    /// The presenter's copy of the map (decision 506), its session's, the map as the last snapshot has it: from
+    /// <c>_Ready</c> on, while <see cref="SimHost.Running"/>.
+    /// </summary>
+    public ClientMap Map => Session.Map;
 
     /// <summary>Each unit's position, in milli-tiles, at the last tick and the one before: from <c>_Ready</c> on.</summary>
     public Channel<Position> Positions =>
@@ -42,7 +44,7 @@ public sealed partial class MessySimHost : SimHost
     {
         if (slot >= 0 && Mobiles.Has(slot))
             return Mobiles.Current(slot).Kind;
-        return Math.Max(0, Map.Terrains.Kind(MessyTerrains.Walk));
+        return Math.Max(0, Map.Walker);
     }
 
     /// <summary>
@@ -100,7 +102,11 @@ public sealed partial class MessySimHost : SimHost
             session.Dispose();
             throw;
         }
-        _map = game.Map;
+        Started(game);
         return session;
     }
+
+    // The game just started, its session made: the smoke runs' own part takes the sim's map there, to check what the
+    // views draw against it (MessySimHost.Smoke.cs, decision 506). Nothing else of the host sees it.
+    partial void Started(MessyGame game);
 }

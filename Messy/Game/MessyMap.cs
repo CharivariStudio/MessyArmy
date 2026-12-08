@@ -7,12 +7,12 @@ namespace Messy.Game;
 /// The map (decisions 412 and 425): a square of tiles, each holding its terrain by its place in the data's
 /// <c>terrains:</c> (<see cref="Terrains"/>), built with the sim, and changed in play by <see cref="SetTerrain"/>
 /// alone (decision 432). Tile <c>(x, y)</c> is Godot's <c>TileMapLayer</c> cell <c>(x, y)</c>, and a point in
-/// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter reads it from what
-/// <see cref="MessySystems.Add(Loum.Core.Sim, Loum.Authoring.GameData)"/> returns, the same map the sim walks on,
-/// and draws its tiles again when <see cref="Edits"/> says some changed. A save holds it (decision 449,
-/// <see cref="MessyMapSave"/>): every tile's terrain by key, so a load, a hot reload and a change of the generator
-/// keep what was edited in play, and the Mosaic's tables hash (decision 428) is checked against tables built from the
-/// saved grid. A save of format 4, from before, holds none: its map comes from its seed, without its edits.
+/// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter never reads it: it sees the
+/// map through its session's door, whole once, then each edit (decision 506, <see cref="IShownMap"/>). A save holds
+/// it (decision 449, <see cref="MessyMapSave"/>): every tile's terrain by key, so a load, a hot reload and a change of
+/// the generator keep what was edited in play, and the Mosaic's tables hash (decision 428) is checked against tables
+/// built from the saved grid. A save of format 4, from before, holds none: its map comes from its seed, without its
+/// edits.
 /// </summary>
 /// <remarks>
 /// The map objects placed on it, trunks and boulders, each standing anywhere to the milli-tile, block the sub-tiles
@@ -420,12 +420,14 @@ public sealed partial class MessyMap
     // among them (decision 465), its centre in a shape.
     private int WholeCost(int kind, int tile) => Masked(tile) ? 0 : Terrains.Cost(kind, _tiles[tile]);
 
-    /// <summary>The map objects a placed one is one of, by its place: what a presenter draws it by.</summary>
+    /// <summary>
+    /// The map objects a placed one is one of, by its place: what a presenter's map is told of (decision 506).
+    /// </summary>
     public MessyObjects Objects { get; }
 
     /// <summary>
-    /// The map objects placed on the map, by where they stand, row by row of milli-tiles (decisions 437 and 444): what
-    /// a presenter draws.
+    /// The map objects placed on the map, by where they stand, row by row of milli-tiles (decisions 437 and 444), as a
+    /// presenter's map is told of them (decision 506).
     /// </summary>
     public ReadOnlySpan<PlacedObject> Placed => _placed;
 
@@ -455,8 +457,8 @@ public sealed partial class MessyMap
     internal bool Cut(int x, int y) => Masked(Index(x, y));
 
     /// <summary>
-    /// How many edits changed the map so far (decision 432): a presenter that drew the tiles draws them again when
-    /// this isn't what it was.
+    /// How many edits changed the map so far (decision 432): what <c>run</c>'s watcher looks at. A presenter counts its
+    /// own map's edits (decision 506).
     /// </summary>
     public long Edits { get; private set; }
 
@@ -510,6 +512,7 @@ public sealed partial class MessyMap
         // Decision 474: a radius closes the cells near a tile its kind can't cross, the tile's own and those round it.
         Reclose(left - 1, top - 1, left + width, top + height);
         Edits++;
+        _door?.Set(left, top, width, height, terrain); // decision 506: a presenter's map takes it, once one opened it
         return true;
     }
 
@@ -638,8 +641,8 @@ public sealed partial class MessyMap
 
     /// <summary>
     /// Every tile's terrain, row by row: tile <c>(x, y)</c> at <c>y * Size + x</c>, each a place in
-    /// <see cref="Terrains"/>, whose <see cref="MessyTerrains.Keys"/> gives its key. What a presenter builds its tile
-    /// map from.
+    /// <see cref="Terrains"/>, whose <see cref="MessyTerrains.Keys"/> gives its key: what a presenter's map
+    /// is pushed whole (decision 506).
     /// </summary>
     public ReadOnlySpan<byte> Tiles => _tiles;
 

@@ -15,8 +15,9 @@ namespace Messy.Presenter;
 /// every tile, darker, each sub-tile a footprint blocks (decision 437): its tile crossed by nothing under JPSW (decision
 /// 433), at its open sub-tiles under the Mosaic (m5b, decision 460), its cost then written on it. For a kind with a
 /// body, the cells its radius closes are hatched too, lighter, and every map object's shape is drawn grown by the
-/// radius, the room the unit's centre keeps off; F2 again hides it. The costs are the map's, drawn again when an edit
-/// changed its tiles (decision 432) or the selection its kind. Nothing here reaches the sim.
+/// radius, the room the unit's centre keeps off; F2 again hides it. The costs are the session's answer
+/// (<c>SimSession.Costs</c>), the footprints and shapes its copy of the map's (decision 506), asked and drawn again when
+/// an edit changed the map (decision 432) or the selection its kind. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -44,6 +45,7 @@ public sealed partial class CostsView : Node2D
     private Isometric? _projection; // the map view's, read once ready
     private long _edits; // the map's edits when it was last drawn
     private int _kind = -1; // the route kind it was last drawn for
+    private MapCosts? _costs; // what each tile costs that kind, as the session last answered (decision 506)
 
     /// <summary>The route kind it last drew, by its place: what the smoke run checks; -1 before the first draw.</summary>
     public int Kind => _kind;
@@ -89,29 +91,30 @@ public sealed partial class CostsView : Node2D
         if (_host is not { Running: true } || _projection is null)
             return;
         var map = _host.Map;
-        _edits = map.Edits;
         var walk = _host.KindOf(_units?.Selected ?? -1);
-        _kind = walk;
-        if (!map.Terrains.Used(walk))
+        // Asked of the session (decision 506) when the map or the kind changed: a frame draws after its steps, between
+        // two of them, as a query asks.
+        if (_costs is null || map.Edits != _edits || walk != _kind)
+            _costs = _host.Session.Costs(walk);
+        (_edits, _kind) = (map.Edits, walk);
+        if (_costs is not { } costs)
             return; // no unit walks: nothing to show
-        var dearest = 1;
-        for (var terrain = 0; terrain < map.Terrains.Count; terrain++)
-            dearest = Math.Max(dearest, map.Terrains.Cost(walk, terrain));
+        var dearest = Math.Max(1, costs.Dearest);
         Masks = 0;
         Closures = 0;
         var font = ThemeDB.FallbackFont;
         var (width, height) = (_projection.TileWidth, _projection.TileHeight);
         var fontSize = Math.Max(6, height / 2);
-        for (var y = 0; y < map.Size; y++)
+        for (var y = 0; y < map.Height; y++)
         {
-            for (var x = 0; x < map.Size; x++)
+            for (var x = 0; x < map.Width; x++)
             {
-                var cost = map.Cost(walk, x, y);
+                var cost = costs.Cost(x, y);
                 if (cost == 0)
                 {
                     Hatched(x, y);
                     Masked(x, y, map.SubTiles, map.Mask(x, y));
-                    Closed(x, y, map.SubTiles, map.Closed(walk, x, y));
+                    Closed(x, y, map.SubTiles, costs.Closed(x, y));
                     continue;
                 }
                 // The cheapest a light veil, the dearest nearly black: a shade the costs' range spreads over.
@@ -120,7 +123,7 @@ public sealed partial class CostsView : Node2D
                     new Color(0, 0, 0, 0.15f + (0.55f * (cost - 1) / Math.Max(1, dearest - 1)))
                 );
                 Masked(x, y, map.SubTiles, map.Mask(x, y)); // a cut tile crossed at its open sub-tiles
-                Closed(x, y, map.SubTiles, map.Closed(walk, x, y));
+                Closed(x, y, map.SubTiles, costs.Closed(x, y));
                 var text = cost.ToString(CultureInfo.InvariantCulture);
                 var centre = _projection.TileCentre(x, y).ToVector2();
                 var baseline = centre + new Vector2(-width / 2f, fontSize * 0.35f);
@@ -128,13 +131,13 @@ public sealed partial class CostsView : Node2D
             }
         }
         GrownShapes = 0;
-        var radius = map.Terrains.Radius(walk) / 1000.0;
+        var radius = map.Radius(walk) / 1000.0;
         if (radius > 0)
         {
             foreach (var placed in map.Placed)
             {
-                if (map.Objects.Shapes(placed.Entry) is { } shapes)
-                    GrownShape(shapes, placed.At.X / 1000.0, placed.At.Y / 1000.0, radius);
+                if (map.Shapes(placed.Kind) is { } shapes)
+                    GrownShape(shapes, placed.X / 1000.0, placed.Y / 1000.0, radius);
             }
         }
     }

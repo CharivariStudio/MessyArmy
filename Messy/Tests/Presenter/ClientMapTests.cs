@@ -1,0 +1,195 @@
+using Loum.Presentation;
+using Messy.Content;
+using Messy.Game;
+
+namespace Messy.Tests.Presenter;
+
+/// <summary>
+/// Messy's map through a presenter's session (decision 506, "How the map gets there"): the session's copy, which every
+/// view reads, is the sim's map, terrain by tile, mask by tile, the objects placed and the route kinds: on a seed's map,
+/// after a <see cref="SetTerrain"/>, after several ticks' edits taken in one snapshot in order, and for a session
+/// opened after an edit. And the costs' query of the debug view, a dev build's alone.
+/// </summary>
+public sealed class ClientMapTests
+{
+    private static (SimSession Session, MessyMap Map) New(ulong seed = 1)
+    {
+        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
+        return (new SimSession(game.Sim), game.Map);
+    }
+
+    // The session's copy against the sim's own map, every part of it.
+    private static void AssertMirrors(MessyMap map, ClientMap copy)
+    {
+        Assert.Equal((map.Size, map.Size, map.SubTiles), (copy.Width, copy.Height, copy.SubTiles));
+        Assert.Equal(
+            map.Terrains.Keys.AsValueEnumerable().Select(static key => $"terrains.{key}").ToArray(),
+            copy.Terrains
+        );
+        Assert.Equal(
+            map.Objects.Keys.AsValueEnumerable().Select(static key => $"map_objects.{key}").ToArray(),
+            copy.Kinds
+        );
+        for (var kind = 0; kind < map.Objects.Count; kind++)
+            Assert.Equal(map.Objects.Shapes(kind), copy.Shapes(kind));
+        Assert.Equal(map.Tiles.ToArray(), copy.Tiles.ToArray());
+        var (masks, copied) = (new ulong[map.Size * map.Size], new ulong[map.Size * map.Size]);
+        for (var y = 0; y < map.Size; y++)
+        {
+            for (var x = 0; x < map.Size; x++)
+                (masks[(y * map.Size) + x], copied[(y * map.Size) + x]) = (map.Mask(x, y), copy.Mask(x, y));
+        }
+        Assert.Equal(masks, copied);
+        Assert.Equal(
+            map.Placed.ToArray()
+                .AsValueEnumerable()
+                .Select(static p => new MapPlacement(p.At.X, p.At.Y, p.Entry))
+                .ToArray(),
+            copy.Placed.ToArray()
+        );
+        var kinds = ValueEnumerable
+            .Range(0, map.Terrains.Kinds)
+            .Select(kind => new MapRouteKind(map.Terrains.Name(kind), map.Terrains.Radius(kind)))
+            .ToArray();
+        Assert.Equal(kinds, copy.RouteKinds);
+        Assert.Equal(map.Terrains.Kind(MessyTerrains.Walk), copy.Walker);
+    }
+
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(4UL)]
+    public void The_session_s_map_is_the_sim_s_on_a_seed_s_map(ulong seed)
+    {
+        var (session, map) = New(seed);
+        using var _ = session;
+
+        Assert.True(session.Snapshot.Map.Whole);
+        Assert.NotEmpty(map.Placed.ToArray()); // footprints to mask
+        Assert.NotEmpty(session.Map.RouteKinds);
+        AssertMirrors(map, session.Map);
+        Assert.Equal(map.Terrains.Place(Terrains.Grass), session.Map.TerrainOf(Terrains.Grass));
+        Assert.Equal(map.Terrains.Place(Terrains.Rock), session.Map.TerrainOf(Terrains.Rock));
+        Assert.Equal(map.Objects.Place(MapObjects.Tree), session.Map.KindOf(MapObjects.Tree));
+        Assert.Equal(map.Objects.Place(MapObjects.BerryBush), session.Map.KindOf(MapObjects.BerryBush));
+        // A handle of another section names none of them: refused, not taken for one keyed alike.
+        Assert.Throws<ArgumentException>(() => session.Map.TerrainOf(MapObjects.Tree));
+        Assert.Throws<ArgumentException>(() => session.Map.KindOf(Terrains.Grass));
+    }
+
+    [Fact]
+    public void After_a_set_terrain_the_session_s_map_is_the_sim_s_edited_map()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var rock = map.Terrains.Place(Terrains.Rock);
+
+        session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, 10, 12, 5, 3));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Terrain, 10, 12, 5, 3, rock)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Equal(rock, session.Map.At(14, 14));
+        AssertMirrors(map, session.Map);
+        var edits = session.Map.Edits;
+
+        session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, 10, 12, 5, 3)); // changes no tile: none recorded
+        session.Step(1);
+
+        Assert.True(session.Snapshot.Map.Changes.IsEmpty);
+        Assert.Equal(edits, session.Map.Edits);
+    }
+
+    [Fact]
+    public void Several_ticks_edits_come_in_one_snapshot_in_order()
+    {
+        var game = MessyGame.New(BakedContent.Data, 1, Factions.Goblin, Factions.Orc);
+        var (sim, map) = (game.Sim, game.Map);
+        using var session = new SimSession(sim);
+        var (rock, water) = (map.Terrains.Place(Terrains.Rock), map.Terrains.Place(Terrains.Water));
+        session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, 20, 20, 4, 4));
+        sim.Step(); // a tick no snapshot followed: its edit waits in the door
+        session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Water, 22, 22, 4, 4));
+
+        session.Step(2);
+
+        Assert.Equal(
+            [
+                new MapChange(MapChangeKind.Terrain, 20, 20, 4, 4, rock),
+                new MapChange(MapChangeKind.Terrain, 22, 22, 4, 4, water),
+            ],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Equal((rock, water, water), (session.Map.At(21, 21), session.Map.At(23, 23), session.Map.At(25, 25)));
+        AssertMirrors(map, session.Map);
+    }
+
+    [Fact]
+    public void A_session_opened_after_an_edit_gets_the_edited_map()
+    {
+        var game = MessyGame.New(BakedContent.Data, 1, Factions.Goblin, Factions.Orc);
+        var (sim, map) = (game.Sim, game.Map);
+        var rock = map.Terrains.Place(Terrains.Rock);
+        sim.Send(0, SetTerrain.Of(BakedContent.Data, Terrains.Rock, 30, 2, 2, 40));
+        sim.Step();
+        sim.Step();
+
+        using var session = new SimSession(sim);
+
+        Assert.True(session.Snapshot.Map.Whole);
+        Assert.True(session.Snapshot.Map.Changes.IsEmpty);
+        Assert.Equal(rock, session.Map.At(31, 41));
+        AssertMirrors(map, session.Map);
+    }
+
+    [Fact]
+    public void The_costs_query_is_in_dev_builds_only()
+    {
+        var costs = typeof(SimSession).GetMethod("Costs");
+        var type = typeof(SimSession).Assembly.GetType("Loum.Presentation.MapCosts");
+#if LOUM_NAMES
+        Assert.NotNull(costs);
+        Assert.NotNull(type);
+#else
+        Assert.Null(costs);
+        Assert.Null(type);
+#endif
+    }
+
+#if LOUM_NAMES
+    [Fact]
+    public void The_costs_query_answers_what_each_tile_costs_a_route_kind_and_what_its_radius_closes()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, 10, 10, 3, 3)); // rock, a radius closing cells round it
+        session.Step(1);
+
+        var closed = 0; // cells a radius closes, on every kind
+        for (var kind = 0; kind < map.Terrains.Kinds; kind++)
+        {
+            var costs = session.Costs(kind)!; // !: a kind the map's routes hold
+            Assert.Equal((map.Size, map.Size, kind), (costs.Width, costs.Height, costs.Kind));
+            var dearest = ValueEnumerable
+                .Range(0, map.Terrains.Count)
+                .Select(terrain => map.Terrains.Cost(kind, terrain))
+                .Max();
+            Assert.Equal(dearest, costs.Dearest);
+            for (var y = 0; y < map.Size; y++)
+            {
+                for (var x = 0; x < map.Size; x++)
+                {
+                    if ((costs.Cost(x, y), costs.Closed(x, y)) != (map.Cost(kind, x, y), map.Closed(kind, x, y)))
+                        Assert.Fail($"Route kind {kind}'s tile ({x}, {y}) isn't the map's.");
+                    closed += costs.Closed(x, y) != 0 ? 1 : 0;
+                }
+            }
+        }
+        Assert.True(closed > 0, "no radius closes a cell of the map: the data's bodies have none");
+        Assert.Null(session.Costs(map.Terrains.Kinds));
+        Assert.Null(session.Costs(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Costs(0)!.Cost(map.Size, 0)); // !: as above
+    }
+#endif
+}

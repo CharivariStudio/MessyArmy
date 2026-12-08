@@ -81,16 +81,16 @@ public sealed class MapObjectDataTests
     [Fact]
     public void An_editor_reads_the_real_datas_sub_tiles_as_the_map_does()
     {
-        Assert.Equal(5, MessyObjects.SubTilesOf(Data));
+        Assert.Equal(5, MapRules.SubTilesOf(Data));
     }
 
     [Fact]
     public void An_editor_knows_which_map_objects_the_generator_places()
     {
-        Assert.True(MessyObjects.Placed(MessyObjects.Element(MapObjects.Tree)));
-        Assert.True(MessyObjects.Placed(MessyObjects.Element(MapObjects.Boulder)));
-        Assert.False(MessyObjects.Placed(MessyObjects.Element(MapObjects.BerryBush)));
-        Assert.False(MessyObjects.Placed("tree"));
+        Assert.True(MapRules.Placed(MapRules.Element(MapObjects.Tree)));
+        Assert.True(MapRules.Placed(MapRules.Element(MapObjects.Boulder)));
+        Assert.False(MapRules.Placed(MapRules.Element(MapObjects.BerryBush)));
+        Assert.False(MapRules.Placed("tree"));
     }
 
     [Fact]

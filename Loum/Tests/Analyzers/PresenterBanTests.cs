@@ -33,6 +33,23 @@ public sealed class PresenterBanTests
         Assert.All(errors, error => Assert.Contains(banned, error, StringComparison.Ordinal));
     }
 
+    // Decision 506: the sim's map, its objects, its terrains and its systems are no presenter's, by name; Messy.Game's
+    // stand-ins, as Loum.Tests references no game.
+    [Theory]
+    [InlineData("MessyMap", "_ = map.Size;")]
+    [InlineData("MessyGame.Map", "_ = game.Map;")]
+    [InlineData("MessyObjects", "_ = objects.Count;")]
+    [InlineData("MessyTerrains", "_ = terrains.Count;")]
+    [InlineData("MessySystems", "_ = Messy.Game.MessySystems.Add(sim);")]
+    public void A_presenter_using_the_sim_s_map_doesnt_build(string banned, string line)
+    {
+        var errors = Analyze(line);
+
+        Assert.NotEmpty(errors);
+        Assert.All(errors, error => Assert.Contains(banned, error, StringComparison.Ordinal));
+        Assert.All(errors, error => Assert.Contains("decision 506", error, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_presenter_reading_the_session_and_passing_a_sim_on_builds()
     {
@@ -44,11 +61,31 @@ public sealed class PresenterBanTests
             var clock = new TickClock(session.TickLength);
             session.Step(clock.Advance(System.TimeSpan.Zero));
             using var other = new SimSession(sim);
+            using var started = new SimSession(game.Sim);
+            _ = session.Map.Width + session.Map.At(0, 0) + session.Map.Radius(session.Map.Walker);
+            _ = session.Snapshot.Map.Changes.Length + Messy.Game.MapRules.SubTilesOf();
             """
         );
 
         Assert.Empty(errors);
     }
+
+    // Messy.Game's types the profile bans, and one it doesn't, as a game's assembly of its own.
+    private const string StandIns = """
+        namespace Messy.Game
+        {
+            public sealed class MessyMap { public int Size => 0; }
+            public sealed class MessyObjects { public int Count => 0; }
+            public sealed class MessyTerrains { public int Count => 0; }
+            public static class MessySystems { public static MessyMap Add(Loum.Core.Sim sim) => null!; }
+            public sealed class MessyGame
+            {
+                public Loum.Core.Sim Sim => null!;
+                public MessyMap Map => null!;
+            }
+            public static class MapRules { public static int SubTilesOf() => 5; }
+        }
+        """;
 
     private static readonly MetadataReference[] References = AppDomain
         .CurrentDomain.GetAssemblies()
@@ -58,6 +95,23 @@ public sealed class PresenterBanTests
         .Distinct()
         .Select(assembly => (MetadataReference)MetadataReference.CreateFromFile(assembly.Location))
         .ToArray();
+
+    private static readonly MetadataReference Game = Compiled(StandIns);
+
+    // `source` compiled into an assembly of its own, referenced as a game's would be.
+    private static PortableExecutableReference Compiled(string source)
+    {
+        var compilation = CSharpCompilation.Create(
+            "Messy.Game",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image);
+        Assert.True(emitted.Success, emitted.Diagnostics.AsValueEnumerable().JoinToString("\n"));
+        return MetadataReference.CreateFromImage(image.ToArray());
+    }
 
     private static string Metadata(string key) =>
         typeof(PresenterBanTests)
@@ -87,7 +141,14 @@ public sealed class PresenterBanTests
 
             class Presenter
             {
-                void Frame(SimSession session, Loum.Core.Sim sim)
+                void Frame(
+                    SimSession session,
+                    Loum.Core.Sim sim,
+                    Messy.Game.MessyGame game,
+                    Messy.Game.MessyMap map,
+                    Messy.Game.MessyObjects objects,
+                    Messy.Game.MessyTerrains terrains
+                )
                 {
                     {{body}}
                 }
@@ -96,7 +157,7 @@ public sealed class PresenterBanTests
         var compilation = CSharpCompilation.Create(
             "Presenter",
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
-            References,
+            [.. References, Game],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         var compileErrors = compilation

@@ -6,9 +6,10 @@ namespace Loum.Presentation;
 /// <summary>
 /// What a presenter reads of the sim ("Output: events and the snapshot", "Reading the snapshot" in
 /// Docs/Architecture.md, #104): built at most once per tick, after a frame's steps, as flat columns, one per channel,
-/// indexed by an entity's slot, each with the slots whose value changed since the snapshot before. A presenter reads
-/// only the snapshot, never the live sim. Building it allocates nothing, but for its columns growing past the most
-/// entities seen so far.
+/// indexed by an entity's slot, each with the slots whose value changed since the snapshot before; and the game's map,
+/// whole in the first snapshot, then its changes (<see cref="Map"/>, decision 506). A presenter reads only the snapshot,
+/// never the live sim. Building it allocates nothing, but for its columns growing past the most entities seen so far,
+/// and the map's changes past the most a snapshot took.
 /// </summary>
 public sealed class Snapshot
 {
@@ -36,6 +37,12 @@ public sealed class Snapshot
 
     /// <summary>Each unit's template (#104): its number in <see cref="ContentLooks"/>, for its look.</summary>
     public Channel<int> Templates { get; }
+
+    /// <summary>
+    /// The game's map (decision 506): the whole map in the first snapshot, if the game shows one, then the map's changes
+    /// since the snapshot before, built with the channels, so units and the map always come from the same tick.
+    /// </summary>
+    public SnapshotMap Map { get; } = new();
 
     /// <summary>
     /// A channel of the game's component <typeparamref name="T"/>, as each entity holding it has it (a unit's
@@ -84,11 +91,15 @@ public sealed class Snapshot
         _previousTaken = true;
     }
 
-    /// <summary>Empties every channel's change list: after a frame that ran no tick.</summary>
+    /// <summary>
+    /// Empties every channel's change list: after a frame that ran no tick. The map's are those it recorded since,
+    /// none since no tick ran.
+    /// </summary>
     internal void ClearChanges()
     {
         foreach (var channel in _channels)
             channel.ClearChanges();
+        Map.Take();
     }
 
     /// <summary>Copies every channel from the sim, with what changed: after a frame's steps.</summary>
@@ -96,15 +107,20 @@ public sealed class Snapshot
     {
         foreach (var channel in _channels)
             channel.Copy(_slots, _previousTaken);
+        if (_built)
+            Map.Take();
+        else
+            Map.Open(_sim); // decision 506: the first snapshot holds the whole map, as it is now
         _previousTaken = false;
         _built = true;
         Time = new SimTime(_sim.Tick, _perSecond);
     }
 
-    /// <summary>Frees every channel's query.</summary>
+    /// <summary>Frees every channel's query, and closes the map's door.</summary>
     internal void Free()
     {
         foreach (var channel in _channels)
             channel.Free();
+        Map.Close();
     }
 }

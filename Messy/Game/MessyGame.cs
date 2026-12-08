@@ -19,7 +19,10 @@ public sealed class MessyGame
     /// <summary>The sim at tick 0, Messy's systems added: the caller owns it, a presenter's session once handed over.</summary>
     public Sim Sim { get; }
 
-    /// <summary>The map the sim walks on, which a presenter draws once.</summary>
+    /// <summary>
+    /// The map the sim walks on, for tests, tools and the smoke runs: a presenter sees it through its session alone
+    /// (decision 506), its profile refusing this.
+    /// </summary>
     public MessyMap Map { get; }
 
     /// <summary>A new game, its routes searched by the Mosaic (decision 434).</summary>

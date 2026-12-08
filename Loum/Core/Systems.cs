@@ -99,6 +99,9 @@ public sealed class SystemSetup
     /// <summary>The path searches the factory made, if it did: the sim's to stop, or the factory's failure's.</summary>
     internal PathSearches? Searches { get; private set; }
 
+    /// <summary>The map the factory showed presenters, if it did (<see cref="ShowMap"/>).</summary>
+    internal IShownMap? Shown { get; private set; }
+
     /// <summary>Ends the setup: what only a factory may use is refused from now on.</summary>
     internal void End() => _ended = true;
 
@@ -342,6 +345,22 @@ public sealed class SystemSetup
             );
         }
         return Searches = new PathSearches(_pathWorkers);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="map"/> the map a presenter's session sees (decision 506, "How the map gets there"): when
+    /// a session's first snapshot opens its door, the sim asks the map to push its whole state into it, then the map
+    /// records each change there. One map a sim.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The system showed a map already, or setup has ended.</exception>
+    public void ShowMap(IShownMap map)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        Open();
+        if (Shown is not null)
+            throw new InvalidOperationException("A sim shows one map: this system showed one already.");
+        Shown = map;
     }
 
     /// <summary>

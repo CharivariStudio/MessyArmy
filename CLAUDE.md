@@ -308,7 +308,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   is set there and nowhere else); `TerrainTiles` in `MapView.cs` is the one table from a terrain's
   key to its tile: grass and dirt the first tile of the user's sheets, water and rock flat
   diamonds until their art comes. A `SetTerrain` command edits the map in play (decision 432): the map view
-  draws the changed cells again, and the debug overlays follow (`MessyMap.Edits`). Trees and boulders the sim
+  draws the changed cells again, from the snapshot's map changes, and the debug overlays follow (`ClientMap.Edits`). Trees and boulders the sim
   placed (#131, decisions 437 and 444), each standing anywhere to the milli-tile, are each
   their scene, by key (`ObjectScenes.cs`, the one table, `Art/Objects/`), drawn at that point and Y-sorted
   by it with the units, flat diamonds on the sub-tiles their shapes block there until their art comes,
@@ -356,7 +356,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the presenter profile's
   `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decision 506): the sim's state reaches it as
   data through the session (snapshot, the map's state then its changes, query answers), never as the sim's objects, read-only
-  or not; until the migration step lands, `MessyMap` is still read by the views it lists. The headless smoke run, local only (Godot isn't on the CI
+  or not: the views read the session's copy of the map, `SimSession.Map` (`Loum.Presentation.ClientMap`), and each
+  frame's changes, `Snapshot.Map`; F2's costs come from `SimSession.Costs`, dev builds only. The ban list refuses
+  `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in the presenter, but in the smoke
+  runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
+  data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
   res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision 480),
   and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from
@@ -368,11 +372,12 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
-  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, sends it along a line between
+  the grid alone under JPSW), checks the session's copy of the map is the sim's, tile by tile, masks and objects
+  (decision 506), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, sends it along a line between
   two trunks that cut one tile (under the Mosaic it must thread between them, its route sampled every milli-tile
   against every shape, under JPSW go round the tile), then edits the map (a wall with one
-  gap, the unit sent through it, the gap walled as it walks: it must stop before the wall, an order
-  across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
+  gap, the unit sent through it, the gap walled as it walks: the map view and the session's copy must show the
+  edits, the unit stop before the wall, an order across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:
   `./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
   screen, the console and the menu loaded and the screen hidden, a second `Load` refused, a scene that can't load

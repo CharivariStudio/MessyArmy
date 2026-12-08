@@ -240,6 +240,38 @@ public sealed class PlaceBuildingTests
         return sim;
     }
 
+    // MessyMap.Add is the map's making for one object, with no handler: a map given a warehouse in play holds what a map
+    // made with it holds, its objects and masks, which kinds cross it and every cell a body's radius closes (decision
+    // 474), with a tree beside it and without. PlaceBuilding's handler (the Buildings system) calls it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_map_given_a_building_by_add_is_the_map_made_with_it(bool tree)
+    {
+        var data = GameDataFileTests.Data; // with bodies, so a radius closes cells round it
+        var trees = tree ? new[] { new PlacedObject(MessyMap.Centre(9, 10), MessyObjects.Of(data).Place("tree")) } : [];
+        var played = Map(data, 24, placed: trees);
+        var warehouse = new PlacedObject(MessyMap.Centre(11, 10), WarehouseKind(played));
+
+        played.Add(warehouse);
+        var made = Map(data, 24, placed: [.. trees, warehouse]);
+
+        Assert.Equal(made.Placed.ToArray(), played.Placed.ToArray());
+        Assert.Equal(made.Masks(), played.Masks());
+        Assert.Equal(made.MapObjects(), played.MapObjects());
+        Assert.Equal(1L, played.Edits);
+        Assert.Contains(played.Terrains.Radii(), static radius => radius > 0);
+        for (var kind = 0; kind < played.Terrains.Kinds; kind++)
+        {
+            Assert.Equal(made.Crossable(kind), played.Crossable(kind));
+            for (var y = 0; y < 24; y++)
+            {
+                for (var x = 0; x < 24; x++)
+                    Assert.True(made.Closed(kind, x, y) == played.Closed(kind, x, y), $"kind {kind}, tile ({x}, {y})");
+            }
+        }
+    }
+
     // A PlaceBuilding gives the map a building made with it would have (decision 498): its objects and masks, every cell a
     // body's radius closes (decision 474), which kinds cross it, and, its routes built, every sub-tile's centre round it
     // costing the same; on a map with no object before, the first has it judged by sub-tile (BySubTile). With a tree

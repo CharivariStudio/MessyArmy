@@ -1,6 +1,7 @@
 using Loum.Presentation;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Commands;
 
 namespace Messy.Tests.Presenter;
 
@@ -43,12 +44,15 @@ public sealed class ClientMapTests
                 (masks[(y * map.Size) + x], copied[(y * map.Size) + x]) = (map.Mask(x, y), copy.Mask(x, y));
         }
         Assert.Equal(masks, copied);
+        // As a set: the sim keeps its objects sorted (row, column, kind), the client appends one placed in play, and a
+        // presenter draws each where it stands whatever their order.
         Assert.Equal(
             map.Placed.ToArray()
                 .AsValueEnumerable()
                 .Select(static p => new MapPlacement(p.At.X, p.At.Y, p.Entry))
+                .OrderBy(static p => (p.Y, p.X, p.Kind))
                 .ToArray(),
-            copy.Placed.ToArray()
+            copy.Placed.ToArray().AsValueEnumerable().OrderBy(static p => (p.Y, p.X, p.Kind)).ToArray()
         );
         var kinds = ValueEnumerable
             .Range(0, map.Terrains.Kinds)
@@ -77,6 +81,38 @@ public sealed class ClientMapTests
         // A handle of another section names none of them: refused, not taken for one keyed alike.
         Assert.Throws<ArgumentException>(() => session.Map.TerrainOf(MapObjects.Tree));
         Assert.Throws<ArgumentException>(() => session.Map.KindOf(Terrains.Grass));
+    }
+
+    [Fact]
+    public void A_building_added_to_the_sims_map_reaches_the_sessions_map_by_its_own_key()
+    {
+        // The map's own door call (#280): the Buildings system will add it from PlaceBuilding's handler; a test adds it
+        // between two ticks, which the door takes the same way.
+        var (session, map) = New();
+        using var _ = session;
+        var buildings = map.Objects.Buildings;
+        var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
+        var answer = new PlaceAnswer(buildings.MostTiles);
+        var at = -1;
+        for (var tile = 0; tile < map.Size * map.Size && at < 0; tile++)
+        {
+            Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
+            if (answer.Refusal is null)
+                at = tile;
+        }
+        Assert.True(at >= 0, "The seed's map has no place for a warehouse.");
+        var point = MessyMap.Centre(at % map.Size, at / map.Size);
+        var kind = map.Objects.BuildingKind(warehouse);
+
+        map.Add(new PlacedObject(point, kind));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Placed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Equal("buildings.warehouse", session.Map.Kinds[kind]);
+        AssertMirrors(map, session.Map);
     }
 
     [Fact]

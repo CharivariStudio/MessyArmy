@@ -497,8 +497,9 @@ public sealed partial class MessyMap
     /// <summary>
     /// <paramref name="placed"/> put on the map in play, a building (decision 498, #280): it blocks what its kind's
     /// shapes cover where it stands, its masks joined to those already there, as the map's own objects are from its
-    /// making. The walk's alone, which edits its routes with it, after asking <c>Placement.Check</c> whether it may
-    /// stand there: nothing here refuses a blocked sub-tile.
+    /// making. The Buildings system's alone (decision 507), which has <c>Mapping.Edited</c> edit the routes with it, after
+    /// asking <c>Placement.Check</c> whether it may stand there: nothing here refuses a blocked sub-tile. A presenter's
+    /// map takes it through the map's door (decision 506).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">It stands off the map or isn't one of <see cref="Objects"/>.</exception>
     internal void Add(PlacedObject placed)

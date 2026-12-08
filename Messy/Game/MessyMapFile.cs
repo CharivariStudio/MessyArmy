@@ -79,14 +79,14 @@ public static class MessyMapFile
             );
 
         var dataObjects = MessyObjects.Of(data);
-        if (file.Kinds.Count > dataObjects.Count)
+        if (file.Kinds.Count > dataObjects.MapObjects)
         {
             throw new MapFileException(
                 lines.ObjectKinds,
-                $"{file.Kinds.Count} object kinds, where the data has {dataObjects.Count} map objects: kind k is the data's at place k (decision 489)"
+                $"{file.Kinds.Count} object kinds, where the data has {dataObjects.MapObjects} map objects: kind k is the data's at place k (decision 489)"
             );
         }
-        var kinds = new (string Key, Shapes? Shapes)[dataObjects.Count];
+        var kinds = new (string Key, Shapes? Shapes)[dataObjects.MapObjects]; // its map objects alone: a read-only map takes no building (decision 490)
         for (var kind = 0; kind < kinds.Length; kind++)
             kinds[kind] = (dataObjects.Keys[kind], kind < file.Kinds.Count ? file.Kinds[kind] : null);
         var objects = new MessyObjects(file.SubTiles, kinds);

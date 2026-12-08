@@ -14,8 +14,11 @@ public sealed partial class MessyMap
     // By route kind: the cells its radius closes; none for a kind of radius 0, which closes nothing.
     private readonly Closures?[] _closures;
 
-    // The furthest a vertex of any map object's shape lies from its object's point, either way, in milli-tiles.
-    private readonly int _shapeReach;
+    // By map object, the furthest a vertex of its shapes lies from its point, either way, in milli-tiles.
+    private readonly int[] _shapeReaches;
+
+    // The furthest of those of the kinds placed (`Reach`): a kind never placed widens no cell's look.
+    private int _shapeReach;
 
     /// <summary>
     /// The sub-tiles of tile <c>(x, y)</c> the radius of the route kind at place <paramref name="kind"/> closes
@@ -36,12 +39,13 @@ public sealed partial class MessyMap
     private ulong Closed(int kind, int tile) =>
         (uint)kind < (uint)_closures.Length && _closures[kind] is { } closures ? closures.Of(tile) : 0;
 
-    // The furthest a vertex of `objects`' shapes lies from its object's point, either way.
-    private static int ShapeReach(MessyObjects objects)
+    // By place, the furthest a vertex of `objects`' shapes lies from its object's point, either way.
+    private static int[] ShapeReaches(MessyObjects objects)
     {
-        var reach = 0;
+        var reaches = new int[objects.Count];
         for (var place = 0; place < objects.Count; place++)
         {
+            var reach = 0;
             var shapes = objects.Shapes(place) ?? Shapes.None;
             for (var shape = 0; shape < shapes.Count; shape++)
             {
@@ -51,8 +55,9 @@ public sealed partial class MessyMap
                         reach = Math.Max(reach, Math.Max(Math.Abs(x), Math.Abs(y)));
                 }
             }
+            reaches[place] = reach;
         }
-        return reach;
+        return reaches;
     }
 
     // Every route kind's closed cells over the whole map, at its making: the tiles a shape's box grown by the radius

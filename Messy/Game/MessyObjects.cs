@@ -1,5 +1,6 @@
 using Loum.Authoring;
 using Loum.Values;
+using Messy.Game.Tables;
 
 namespace Messy.Game;
 
@@ -19,24 +20,61 @@ public sealed class MessyObjects
     private readonly Ref<MapObjectEntry>[] _refs; // each one as a save names it (decision 449); none for a test's own
 
     /// <summary>
-    /// Map objects with their shapes, by place, a tile cut into <paramref name="subTiles"/> a side: a test's exact
-    /// table, and what <see cref="Of"/> makes from the data.
+    /// Map objects with their shapes, by place, a tile cut into <paramref name="subTiles"/> a side, then a kind for each
+    /// of <paramref name="buildings"/>, by its number, its shapes its footprint's outline (decision 498): a test's exact
+    /// table, and what <see cref="Of"/> makes from the data. A building is placed on the map as a map object is, so its
+    /// masks, the routes and the walkers take it with no code of their own (#280).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="subTiles"/> isn't one of <see cref="TileMasks.Sides"/>.</exception>
-    internal MessyObjects(int subTiles, (string Key, Shapes? Shapes)[] objects)
+    internal MessyObjects(int subTiles, (string Key, Shapes? Shapes)[] objects, BuildingIndices? buildings = null)
     {
         TileMasks.ThrowIfNoSide(subTiles);
+        ArgumentNullException.ThrowIfNull(objects);
         SubTiles = subTiles;
-        _keys = [.. objects.AsValueEnumerable().Select(static o => o.Key)];
-        _shapes = [.. objects.AsValueEnumerable().Select(static o => o.Shapes)];
-        _refs = new Ref<MapObjectEntry>[_keys.Length];
-        _rest = new Footprint?[_shapes.Length];
-        for (var i = 0; i < _shapes.Length; i++)
+        Buildings = buildings ?? BuildingIndices.Own();
+        MapObjects = objects.Length;
+        var count = objects.Length + Buildings.Index.Count;
+        _keys = new string[count];
+        _shapes = new Shapes?[count];
+        for (var i = 0; i < objects.Length; i++)
+            (_keys[i], _shapes[i]) = objects[i];
+        for (var number = 0; number < Buildings.Index.Count; number++)
+        {
+            _keys[MapObjects + number] = $"{BuildingSection}.{Buildings.Index.Keys[number]}";
+            _shapes[MapObjects + number] = Buildings.Shapes(number);
+        }
+        _refs = new Ref<MapObjectEntry>[MapObjects]; // a building's kind is no map object's: a save names it apart
+        _rest = new Footprint?[count];
+        for (var i = 0; i < count; i++)
             _rest[i] = _shapes[i] is { } shapes ? Footprints.Of(subTiles, shapes, Footprints.TileCentre) : null;
     }
 
+    // The data's section of buildings, as a building's kind's key starts: never a map object's key.
+    private const string BuildingSection = "buildings";
+
     /// <summary>No map object: a map that has none, at Messy's sub-tiles.</summary>
     internal static MessyObjects None { get; } = new(MessySubTiles, []);
+
+    /// <summary>How many of the kinds are map objects, the first places; the buildings' come after them.</summary>
+    internal int MapObjects { get; }
+
+    /// <summary>The buildings whose kinds follow the map objects', by their numbers.</summary>
+    internal BuildingIndices Buildings { get; }
+
+    /// <summary>
+    /// The place of the kind of the building numbered <paramref name="number"/> in <see cref="Buildings"/>: what a
+    /// placed building's <see cref="PlacedObject.Entry"/> is.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is no building's.</exception>
+    internal int BuildingKind(int number)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(number);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(number, Buildings.Index.Count);
+        return MapObjects + number;
+    }
+
+    /// <summary>True when the kind at <paramref name="place"/> is a building's, not a map object's.</summary>
+    internal bool IsBuilding(int place) => place >= MapObjects && place < Count;
 
     /// <summary>
     /// The map objects of <paramref name="data"/>, each with its shapes, from <c>footprints:</c> (decisions 441 and
@@ -56,7 +94,7 @@ public sealed class MessyObjects
                     : null;
             objects[i] = (data.Key(ids[i]), shapes);
         }
-        var made = new MessyObjects((int)subTiles, objects);
+        var made = new MessyObjects((int)subTiles, objects, BuildingIndices.Of(data));
         for (var i = 0; i < ids.Length; i++)
             made._refs[i] = ids[i].AsRef;
         return made;
@@ -66,7 +104,15 @@ public sealed class MessyObjects
     public int SubTiles { get; }
 
     /// <summary>The map object at place <paramref name="place"/> as a value points at it: what a save writes a placed one by (decision 449).</summary>
-    internal Ref<MapObjectEntry> RefOf(int place) => _refs[place];
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="place"/> is no map object's: a building's kind is saved with its building.</exception>
+    internal Ref<MapObjectEntry> RefOf(int place) =>
+        (uint)place < (uint)_refs.Length
+            ? _refs[place]
+            : throw new ArgumentOutOfRangeException(
+                nameof(place),
+                place,
+                $"A map object's place is 0 to {_refs.Length - 1}: a building's kind is saved with its building, not as a map object."
+            );
 
     /// <summary>The place of the map object a value points at; -1 when it points at nothing, or the objects are a test's own.</summary>
     internal int Place(Ref<MapObjectEntry> mapObject) => mapObject.IsNone ? -1 : Array.IndexOf(_refs, mapObject);
@@ -92,10 +138,10 @@ public sealed class MessyObjects
         return (int)subTiles;
     }
 
-    /// <summary>How many map objects there are.</summary>
+    /// <summary>How many kinds there are: the map objects, then the buildings.</summary>
     public int Count => _keys.Length;
 
-    /// <summary>Each map object's key, by its place.</summary>
+    /// <summary>Each kind's key, by its place: a map object's own, a building's <c>buildings.warehouse</c>.</summary>
     public IReadOnlyList<string> Keys => _keys;
 
     /// <summary>The place of the map object keyed <paramref name="key"/>; -1 when there's none.</summary>

@@ -21,14 +21,14 @@ public sealed class MapSaveTests
     private static GameData Data => GameDataFileTests.Points;
 
     // On the sim's thread: an await would come back on another, which the sim refuses.
-    private static void Write(Sim sim, string path)
+    internal static void Write(Sim sim, string path)
     {
         using var capture = sim.Capture();
         capture.WriteAsync(path).GetAwaiter().GetResult();
     }
 
     // In a folder of its own, deleted after.
-    private static void InFolder(Action<string> use)
+    internal static void InFolder(Action<string> use)
     {
         var folder = Directory.CreateTempSubdirectory("messy-map-save-");
         try

@@ -352,6 +352,28 @@ public sealed class TerrainDataTests
         );
     }
 
+    // What the sim's placement check reads (decision 497): a terrain is buildable by its place in the map's table.
+    [Fact]
+    public void The_sims_terrains_say_which_are_buildable_by_their_place()
+    {
+        var terrains = MessyTerrains.Of(Data);
+        bool Buildable(EntryKey<TerrainEntry> terrain) => terrains.Buildable(terrains.Place(terrain));
+
+        Assert.Equal(
+            (true, true, false, false),
+            (Buildable(Terrains.Grass), Buildable(Terrains.Dirt), Buildable(Terrains.Water), Buildable(Terrains.Rock))
+        );
+    }
+
+    // A test's own table names no terrain of the data: none is buildable, nor a place that's no terrain's.
+    [Fact]
+    public void A_table_not_from_the_data_has_no_buildable_terrain()
+    {
+        var terrains = new MessyTerrains([("grass", [("walk", 1)]), ("water", [])], ["walk"]);
+
+        Assert.Equal((false, false, false), (terrains.Buildable(0), terrains.Buildable(1), terrains.Buildable(-1)));
+    }
+
     // Decision 497: with no buildable terrain, no constructible building is ever placed; said once, at the first
     // terrain by key, with how many buildings it leaves out; the building named is the first by key, `hut`, though
     // `keep` is written first.

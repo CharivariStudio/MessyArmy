@@ -104,18 +104,36 @@ internal static class MessyMapSave
         }
     }
 
-    // The map objects in the map's order, row by row of milli-tiles, then by object.
+    // The map objects in the map's order, row by row of milli-tiles, then by object. A building placed in play (#280)
+    // is no map object: it's left out, saved with its building by #280's save, to come. Until then a strict load of a save
+    // taken after a placement is refused, the routes' tables (decision 428) built from the map without it, and a dev load or
+    // a hot reload (decision 422) drops the building, the tables' mismatch a warning.
     private sealed class Placed(MessyMap map) : ISavedTable<PlacedTile>
     {
         public int Width => 1;
 
-        public int Count => map.Placed.Length;
+        public int Count
+        {
+            get
+            {
+                var count = 0;
+                foreach (var each in map.Placed)
+                {
+                    if (!map.Objects.IsBuilding(each.Entry))
+                        count++;
+                }
+                return count;
+            }
+        }
 
         public void Write(Span<PlacedTile> rows)
         {
-            var placed = map.Placed;
-            for (var i = 0; i < placed.Length; i++)
-                rows[i] = new PlacedTile(placed[i].At, map.Objects.RefOf(placed[i].Entry));
+            var row = 0;
+            foreach (var each in map.Placed)
+            {
+                if (!map.Objects.IsBuilding(each.Entry))
+                    rows[row++] = new PlacedTile(each.At, map.Objects.RefOf(each.Entry));
+            }
         }
     }
 }

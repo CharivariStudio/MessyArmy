@@ -1,5 +1,6 @@
 using Loum.Core;
 using Messy.Game;
+using Messy.Game.Commands;
 
 namespace Messy.Tests.Game;
 
@@ -21,7 +22,10 @@ public sealed class CommandCatalogueTests
             commands.Add($"{command.Name}({string.Join(", ", fields)})");
         }
 
-        Assert.Equal(["move_unit(unit, to)", "set_terrain(x, y, width, height, terrain)"], commands);
+        Assert.Equal(
+            ["move_unit(unit, to)", "place_building(building, x, y)", "set_terrain(x, y, width, height, terrain)"],
+            commands
+        );
     }
 
     [Fact]
@@ -34,6 +38,7 @@ public sealed class CommandCatalogueTests
         Assert.Equal(nameof(MoveRefusal.NotMobile), move.Reason((int)MoveRefusal.NotMobile));
         Assert.Equal(nameof(TerrainRefusal.NoSuchTerrain), terrain.Reason((int)TerrainRefusal.NoSuchTerrain));
         Assert.Null(terrain.Reason(99));
+        Assert.Equal(nameof(PlaceRefusal.Blocked), Info("place_building").Reason((int)PlaceRefusal.Blocked));
     }
 
     private static CommandInfo Info(string name)

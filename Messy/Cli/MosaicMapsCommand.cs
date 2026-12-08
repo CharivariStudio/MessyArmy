@@ -131,7 +131,7 @@ internal static class MosaicMapsCommand
                     map.Size,
                     kinds,
                     map.Costs(),
-                    map.Ground(),
+                    map.Ground(buildings: false), // a generated map holds no building
                     map.Masks(),
                     map.MapObjects()
                 )

@@ -23,7 +23,13 @@ public sealed partial class MessyMap : IShownMap
             terrains[terrain] = $"{MapRules.TerrainSection}.{Terrains.Keys[terrain]}";
         var kinds = new (string Name, Shapes? Shapes)[Objects.Count];
         for (var kind = 0; kind < kinds.Length; kind++)
-            kinds[kind] = ($"{MapRules.MapObjectSection}.{Objects.Keys[kind]}", Objects.Shapes(kind));
+        {
+            // A building's kind is keyed by its own section already (`buildings.warehouse`, MessyObjects).
+            var name = Objects.IsBuilding(kind)
+                ? Objects.Keys[kind]
+                : $"{MapRules.MapObjectSection}.{Objects.Keys[kind]}";
+            kinds[kind] = (name, Objects.Shapes(kind));
+        }
         var routeKinds = new (string Name, int Radius)[Terrains.Kinds];
         for (var kind = 0; kind < routeKinds.Length; kind++)
             routeKinds[kind] = (Terrains.Name(kind), Terrains.Radius(kind));

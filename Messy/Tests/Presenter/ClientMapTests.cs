@@ -26,8 +26,11 @@ public sealed class ClientMapTests
             map.Terrains.Keys.AsValueEnumerable().Select(static key => $"terrains.{key}").ToArray(),
             copy.Terrains
         );
+        // A map object's kind is named by its section; a building's key carries its own (`buildings.warehouse`).
         Assert.Equal(
-            map.Objects.Keys.AsValueEnumerable().Select(static key => $"map_objects.{key}").ToArray(),
+            map.Objects.Keys.AsValueEnumerable()
+                .Select((key, kind) => map.Objects.IsBuilding(kind) ? key : $"map_objects.{key}")
+                .ToArray(),
             copy.Kinds
         );
         for (var kind = 0; kind < map.Objects.Count; kind++)

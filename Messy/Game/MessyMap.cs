@@ -541,6 +541,8 @@ public sealed partial class MessyMap
         }
         Count(); // its masks, and a first object, which has the map judged by sub-tile under the Mosaic (BySubTile)
         Edits++;
+        // Decision 506: a presenter's map takes it, once one opened the door.
+        _door?.Place(new MapObject(new MapPoint(placed.At.X, placed.At.Y), placed.Entry));
     }
 
     // The order the placed objects are kept in: by row of milli-tiles, then column, then kind.

@@ -1,0 +1,481 @@
+using Loum.Authoring;
+using Loum.Core;
+using Loum.Ecs;
+using Loum.TestGame;
+using Loum.TestSupport;
+
+namespace Loum.Tests.Core;
+
+/// <summary>
+/// The Spawning system (decision 507): a command's handler asks it for an entity, the id given at once from the sim's
+/// counter, and it's made, or removed, at the system's slot right after the commands, in id order.
+/// </summary>
+public sealed class SpawningTests
+{
+    private static readonly GameData Data = Load();
+
+    private const int After = 30; // ticks a load runs beside its original
+
+    private static GameData Load() =>
+        GameData
+            .Load(
+                [("beasts.yaml", Beasts.Text)],
+                Loum.TestGame.LoumGame.Definition,
+                Path.Combine(Path.GetTempPath(), "loum-no-assets")
+            )
+            .Data!; // !: the game's data has no error
+
+    // A cub asked for, its nest starting with Eggs, or its prefab's nest when Eggs is negative; or a pup.
+    private readonly record struct SpawnBeast(int Eggs, bool Pup = false);
+
+    // The removal of a beast, by its SimId.
+    private readonly record struct DespawnBeast(long Id);
+
+    // A spawn asked with what's refused: 0 a SimId, 1 a shared banner, 2 a nest on a pup, 3 an entry of another load.
+    private readonly record struct SpawnWrong(int How);
+
+    // Asks the Spawning system what its commands say; when told to keep, keeps what it gave or refused, and the nests
+    // of what it was given as its pass, the first after the slot, reads them.
+    private sealed class Spawner : ISystem, ICommandHandler<SpawnBeast>, ICommandHandler<DespawnBeast>
+    {
+        private readonly Spawning _spawning;
+        private readonly World _world;
+        private readonly Id<BeastEntry> _cub;
+        private readonly Id<BeastEntry> _pup;
+        private readonly bool _keep;
+
+        public Spawner(SystemSetup setup, GameData data, bool keep)
+        {
+            _spawning = setup.Spawning();
+            _world = setup.World;
+            _cub = data.Find<BeastEntry>("cub");
+            _pup = data.Find<BeastEntry>("pup");
+            _keep = keep;
+            setup.Handle<SpawnBeast>(this);
+            setup.Handle<DespawnBeast>(this);
+        }
+
+        public List<SimId> Given { get; } = [];
+
+        public List<string> Refused { get; } = [];
+
+        public List<(long Id, int Eggs)> Nests { get; } = [];
+
+        public void Handle(in Tick tick, in Command<SpawnBeast> command)
+        {
+            var (eggs, pup) = command.Value;
+            SimId id;
+            if (pup)
+                id = _spawning.Spawn(_pup);
+            else if (eggs < 0)
+                id = _spawning.Spawn(_cub);
+            else
+                id = _spawning.Spawn(_cub, new Nest { Eggs = eggs });
+            if (_keep)
+                Given.Add(id);
+        }
+
+        public void Handle(in Tick tick, in Command<DespawnBeast> command)
+        {
+            try
+            {
+                _spawning.Despawn(new SimId(command.Value.Id));
+            }
+            catch (InvalidOperationException refused)
+            {
+                Refused.Add(refused.Message);
+            }
+        }
+
+        public void Run(in Tick tick)
+        {
+            if (!_keep)
+                return;
+            foreach (var id in Given)
+            {
+                var entity = Of(_world, id.Value);
+                if (!entity.IsNone && _world.Has<Nest>(entity))
+                    Nests.Add((id.Value, _world.Get<Nest>(entity).Eggs));
+            }
+            Given.Clear();
+        }
+    }
+
+    // Asks with what's refused, and keeps each refusal.
+    private sealed class Wrong : ISystem, ICommandHandler<SpawnWrong>
+    {
+        private static readonly GameData Other = Load();
+
+        private readonly Spawning _spawning;
+        private readonly Id<BeastEntry> _cub;
+        private readonly Id<BeastEntry> _pup;
+
+        public Wrong(SystemSetup setup)
+        {
+            _spawning = setup.Spawning();
+            _cub = Data.Find<BeastEntry>("cub");
+            _pup = Data.Find<BeastEntry>("pup");
+            setup.Handle<SpawnWrong>(this);
+        }
+
+        public List<string> Refused { get; } = [];
+
+        public void Handle(in Tick tick, in Command<SpawnWrong> command)
+        {
+            try
+            {
+                _ = command.Value.How switch
+                {
+                    0 => _spawning.Spawn(_cub, new SimId(5)),
+                    1 => _spawning.Spawn(_cub, new Banner { Color = 1 }),
+                    2 => _spawning.Spawn(_pup, new Nest()),
+                    _ => _spawning.Spawn(Other.Find<BeastEntry>("cub")),
+                };
+            }
+            catch (Exception refused) when (refused is InvalidOperationException or ArgumentException)
+            {
+                Refused.Add(refused.Message);
+            }
+        }
+
+        public void Run(in Tick tick) { }
+    }
+
+    // Asks in its pass, which nothing may yet.
+    private sealed class AskingInItsPass(SystemSetup setup) : ISystem
+    {
+        private readonly Spawning _spawning = setup.Spawning();
+        private readonly Id<BeastEntry> _cub = Data.Find<BeastEntry>("cub");
+
+        public void Run(in Tick tick) => _spawning.Spawn(_cub);
+    }
+
+    // The test game with the spawner added first, so its pass is the first after the slot.
+    private static Sim New(out Spawner spawner, int threads = 1, bool keep = true)
+    {
+        var sim = SimColumns.NewSplit(1, Data, Beasts.Start(Data), threads, rowsPerWorker: 2);
+        Spawner? made = null;
+        sim.Add(setup => made = new Spawner(setup, Data, keep));
+        Beasts.AddSystems(sim, Data);
+        spawner = made!; // !: Add ran the factory
+        return sim;
+    }
+
+    private static void AddSystems(Sim sim)
+    {
+        sim.Add(static setup => new Spawner(setup, Data, keep: false));
+        Beasts.AddSystems(sim, Data);
+    }
+
+    // The test game played with spawns and despawns on several ticks, at that many threads, split from 2 rows a worker.
+    private static Sim Played(int threads)
+    {
+        var sim = New(out _, threads, keep: false);
+        sim.Step();
+        sim.Send(0, new SpawnBeast(3));
+        sim.Send(0, new SpawnBeast(-1, Pup: true));
+        sim.Send(1, new DespawnBeast(2));
+        sim.Step();
+        for (var i = 0; i < 6; i++)
+            sim.Step();
+        sim.Send(0, new DespawnBeast(9));
+        sim.Send(0, new SpawnBeast(-1));
+        sim.Send(0, new SpawnBeast(7));
+        sim.Step();
+        for (var i = 0; i < 12; i++)
+            sim.Step();
+        return sim;
+    }
+
+    private static Entity Of(World world, long id)
+    {
+        using var query = world.Query().With<SimId>(Access.Read).BuildTransient();
+        foreach (var chunk in query)
+        {
+            var ids = chunk.Field<SimId>(0);
+            for (var i = 0; i < ids.Length; i++)
+            {
+                if (ids[i].Value == id)
+                    return chunk.Entities[i];
+            }
+        }
+        return Entity.None;
+    }
+
+    // Every living SimId, in order.
+    private static long[] Ids(Sim sim)
+    {
+        var ids = new List<long>();
+        using (var query = sim.World.Query().With<SimId>(Access.Read).BuildTransient())
+        {
+            foreach (var chunk in query)
+            {
+                foreach (var id in chunk.Field<SimId>(0))
+                    ids.Add(id.Value);
+            }
+        }
+        ids.Sort();
+        return [.. ids];
+    }
+
+    [Fact]
+    public void Two_spawns_and_a_despawn_asked_on_a_tick_are_applied_at_the_slot_with_the_ids_given_when_asked()
+    {
+        using var sim = New(out var spawner);
+        sim.Step();
+
+        sim.Send(0, new SpawnBeast(5));
+        sim.Send(0, new DespawnBeast(3));
+        sim.Send(1, new SpawnBeast(-1, Pup: true));
+        sim.Step();
+
+        // Asked in (player, sequence) order: the cub 9, the pup 10, the start's 8 cubs being 1 to 8. The cub was there,
+        // with the nest it was given, for the first system after the slot.
+        Assert.Equal([(9L, 5)], spawner.Nests);
+        Assert.Equal([1L, 2, 4, 5, 6, 7, 8, 9, 10], Ids(sim));
+        Assert.Equal(11, sim.State.Read().NextSimId);
+        var cub = Of(sim.World, 9);
+        Assert.Equal(sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")), sim.World.Get<OwnPrefab>(cub).Prefab);
+        var pup = Of(sim.World, 10);
+        Assert.Equal(sim.Content.PrefabOf(Data.Find<BeastEntry>("pup")), sim.World.Get<OwnPrefab>(pup).Prefab);
+        Assert.False(sim.World.Has<Nest>(pup)); // its prefab's traits: no nest
+        Assert.Empty(spawner.Refused);
+    }
+
+    [Fact]
+    public void A_spawn_with_no_value_starts_from_its_prefabs()
+    {
+        using var sim = New(out var spawner);
+
+        sim.Send(0, new SpawnBeast(-1));
+        sim.Step();
+
+        Assert.Equal([(9L, 1)], spawner.Nests); // the data's `nest: { eggs: 1 }`
+    }
+
+    [Fact]
+    public void Spawns_past_the_systems_first_room_each_keep_their_id_and_value()
+    {
+        using var sim = New(out var spawner);
+
+        for (var eggs = 0; eggs < 20; eggs++)
+            sim.Send(0, new SpawnBeast(eggs));
+        sim.Step();
+
+        Assert.Equal(
+            [.. ValueEnumerable.Range(0, 20).Select(static eggs => (9L + eggs, eggs))],
+            spawner.Nests.AsValueEnumerable().ToArray()
+        );
+    }
+
+    [Fact]
+    public void The_spawning_system_added_as_a_game_system_refuses_to_run()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        sim.Add(static setup => setup.Spawning());
+
+        var error = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.StartsWith("The Spawning system runs at its own slot", error.Message);
+    }
+
+    [Fact]
+    public void A_despawn_of_an_id_asked_on_the_same_tick_makes_it_and_removes_it_and_its_id_is_never_given_again()
+    {
+        using var sim = New(out var spawner);
+
+        sim.Send(0, new SpawnBeast(2));
+        sim.Send(0, new DespawnBeast(9));
+        sim.Send(0, new SpawnBeast(2));
+        sim.Step();
+
+        Assert.Empty(spawner.Refused);
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8, 10], Ids(sim));
+        Assert.Equal(11, sim.State.Read().NextSimId);
+    }
+
+    [Fact]
+    public void A_despawn_of_an_id_neither_alive_nor_asked_or_asked_twice_is_refused_saying_why()
+    {
+        using var sim = New(out var spawner);
+        sim.Step();
+
+        sim.Send(0, new DespawnBeast(42)); // never given
+        sim.Send(0, new DespawnBeast(4));
+        sim.Send(0, new DespawnBeast(4)); // asked already
+        sim.Step();
+        sim.Send(0, new DespawnBeast(4)); // gone
+        sim.Step();
+
+        Assert.Equal(
+            [
+                "No entity alive or asked for has id 42: only one is removed (decision 507).",
+                "The removal of 4 is asked already this tick: ask once (decision 507).",
+                "No entity alive or asked for has id 4: only one is removed (decision 507).",
+            ],
+            spawner.Refused
+        );
+        Assert.Equal([1L, 2, 3, 5, 6, 7, 8], Ids(sim));
+    }
+
+    [Fact]
+    public void A_spawn_with_a_value_it_cant_start_with_or_an_entry_of_another_load_is_refused_saying_why()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        Wrong? made = null;
+        sim.Add(setup => made = new Wrong(setup));
+        var wrong = made!; // !: Add ran the factory
+
+        for (var how = 0; how < 4; how++)
+            sim.Send(0, new SpawnWrong(how));
+        sim.Step();
+
+        Assert.Equal(4, wrong.Refused.Count);
+        Assert.StartsWith("A spawn's SimId is the Spawning system's to give", wrong.Refused[0]);
+        Assert.StartsWith("Banner isn't a [State], a [Derived] or a [Fixed]", wrong.Refused[1]);
+        Assert.StartsWith("This `beasts` entry's prefab gives no Nest", wrong.Refused[2]);
+        Assert.StartsWith("This id of `beasts` comes from another load of the data", wrong.Refused[3]);
+        Assert.Equal(9, sim.State.Read().NextSimId); // nothing refused took an id
+        Assert.Equal(8, Ids(sim).Length);
+    }
+
+    [Fact]
+    public void A_spawn_asked_in_a_systems_pass_is_refused_saying_why()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        sim.Add(static setup => new AskingInItsPass(setup));
+
+        var error = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.StartsWith("A system's pass can't spawn or remove an entity yet (decision 507)", error.Message);
+    }
+
+    [Fact]
+    public void A_spawn_asked_between_two_ticks_is_refused_saying_why()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        Spawning? spawning = null;
+        sim.Add(setup =>
+        {
+            spawning = setup.Spawning();
+            return new AskingInItsPass(setup);
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            spawning!.Spawn(Data.Find<BeastEntry>("cub")) // !: Add ran the factory
+        );
+        var despawn = Assert.Throws<InvalidOperationException>(() => spawning!.Despawn(new SimId(1))); // !: as above
+
+        Assert.StartsWith("Nothing spawns or removes an entity between two ticks (decision 507)", error.Message);
+        Assert.Equal(error.Message, despawn.Message);
+    }
+
+    [Fact]
+    public void The_spawning_service_is_the_factorys_alone()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        SystemSetup? kept = null;
+        sim.Add(setup =>
+        {
+            kept = setup;
+            return new AskingInItsPass(setup);
+        });
+
+        Assert.Throws<InvalidOperationException>(() => kept!.Spawning()); // !: Add ran the factory
+    }
+
+    [Fact]
+    public void A_spawned_units_stats_are_computed_on_its_first_tick_as_a_starting_units_are()
+    {
+        var calm = Data.Stat(new StatKey("calm", "value"));
+        using var started = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        started.Step();
+        var first = Of(started.World, 1);
+        var expected = started.World.Get<StatValue>(first, started.Content.KeyOf(calm)).Value;
+
+        using var sim = New(out _);
+        Steps(sim, 5);
+        sim.Send(0, new SpawnBeast(-1));
+        sim.Step();
+
+        var cub = Of(sim.World, 9);
+        Assert.False(sim.World.Get<StatsDirty>(cub).Value);
+        Assert.Equal(expected, sim.World.Get<StatValue>(cub, sim.Content.KeyOf(calm)).Value);
+    }
+
+    [Fact]
+    public void Spawns_and_despawns_give_the_same_checksum_at_1_and_4_threads()
+    {
+        using var one = Played(threads: 1);
+        using var four = Played(threads: 4);
+
+        Assert.True(four.SplitPasses > 0);
+        Assert.Equal([1L, 3, 4, 5, 6, 7, 8, 10, 11, 12], Ids(one));
+        Assert.Equal(Ids(one), Ids(four));
+        Assert.Equal(one.Checksum(), four.Checksum());
+    }
+
+    [Fact]
+    public void A_save_after_spawns_and_despawns_loads_with_them_and_goes_on_as_the_run_that_never_saved()
+    {
+        Assert.Empty(SaveKit.Continuation(Data, Played, AddSystems, After));
+    }
+
+    [Fact]
+    public void A_spawn_after_a_load_gets_the_id_the_run_that_never_saved_gives()
+    {
+        var folder = Directory.CreateTempSubdirectory("loum-spawning-");
+        try
+        {
+            using var played = Played(threads: 1);
+            var path = Path.Combine(folder.FullName, "a.sav");
+            Save(played, path);
+            using var loaded =
+                Sim.Load(path, Data, SaveCheck.Strict, AddSystems, threads: 1).Sim
+                ?? throw new InvalidOperationException("The save was refused.");
+
+            played.Send(0, new SpawnBeast(4));
+            loaded.Send(0, new SpawnBeast(4));
+            played.Step();
+            loaded.Step();
+
+            Assert.Equal(Ids(played), Ids(loaded));
+            Assert.Equal(13, Ids(loaded)[^1]);
+            Assert.Equal(played.Checksum(), loaded.Checksum());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_tests_doors_spawn_and_remove_at_once_between_two_ticks_through_the_system()
+    {
+        using var sim = New(out _);
+        sim.Step();
+
+        var spawned = SimUnits.Spawn(sim, Data.Find<BeastEntry>("pup"));
+        SimUnits.Delete(sim, new SimId(2));
+
+        Assert.Equal(new SimId(9), spawned);
+        Assert.Equal([1L, 3, 4, 5, 6, 7, 8, 9], Ids(sim));
+        Assert.Throws<InvalidOperationException>(() => SimUnits.Delete(sim, new SimId(2)));
+        sim.Send(0, new SpawnBeast(-1));
+        sim.Step();
+        Assert.Equal(10, Ids(sim)[^1]); // the counter the doors moved
+    }
+
+    // On the sim's thread, which an await would leave.
+    private static void Save(Sim sim, string path)
+    {
+        using var capture = sim.Capture();
+        capture.WriteAsync(path).GetAwaiter().GetResult();
+    }
+
+    private static void Steps(Sim sim, int count)
+    {
+        for (var i = 0; i < count; i++)
+            sim.Step();
+    }
+}

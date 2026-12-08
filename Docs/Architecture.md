@@ -5626,9 +5626,9 @@ back into C# everywhere.
   tick, as a starting unit is placed: on the centre of one of the two tiles any unit can stand on nearest the centre
   (`MessyMap.SpawnPlaces`, found in one pass), drawn by its id and the tick (`SimRandom.For`, decision 418), so the
   same at any number of threads and after a load; an order sent with it goes from there. On a map with no such tile
-  it stays nowhere, its orders refused, and a load's repair leaves it to the pass. Nothing spawns in play yet:
-  `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) are the tests' doors to a spawn and a death in play;
-  decision 507 gives the sim its own, the Spawning system, which those doors then go through.
+  it stays nowhere, its orders refused, and a load's repair leaves it to the pass. Nothing spawned in play then:
+  `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) were the tests' doors to a spawn and a death in play;
+  decision 507 gives the sim its own, the Spawning system, built in #307, which those doors now go through.
 - **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
@@ -8442,6 +8442,31 @@ back into C# everywhere.
     bounds. Mapping runs before Walking in the tick, so it can't empty its list after the walk has read it: the list
     is of one tick, reset by that tick's first edit, and `EditedOn(tick)` and `OpenedOn(tick)` give it on its own tick
     alone, nothing on any other. The load's repair stays with Walking, which owns the units it moves.
+  - **Built in #307** (spawning in play, `Loum/Core/Spawning.cs`):
+    - **Asking:** `setup.Spawning()` gives the sim's one `Spawning`, made by the sim, so every game has it.
+      `Spawn<T>(Id<T> entry)`, `T` an entry of a section that spawns (decision 109, `ISpawnData<T>`), and
+      `Spawn<T, TValue>(entry, in value)`, the entity starting with its own value of a per-unit component its prefab
+      gives (a `[State]`, `[Derived]` or `[Fixed]`), as a `Position`, give the `SimId` at once from `NextSimId`;
+      `Despawn(SimId)` asks a removal.
+    - **Applying:** the system's slot is right after the commands, in its own Tracy zone; the requests are sorted by
+      id, then by the order they were asked, each spawn made from its prefab with its `SimId` (and its value set
+      in place, no table move), each removal deleted. `World.Spawned` moves, so the stats system computes the new
+      entities on their first tick (decision 146).
+    - **Refusals,** each an `InvalidOperationException` (an `ArgumentException` for a starting `SimId`) saying why:
+      - a request from a system's pass, or between two ticks;
+      - an entry from another load of the data (`PrefabOf`'s check);
+      - a starting value that isn't a per-unit component, or that the prefab doesn't give, or a `SimId`;
+      - a removal of an id neither alive nor asked this tick, or asked twice in a tick.
+    - **A removal of an id asked on the same tick** is accepted, as the plan's refusals have it: the entity is made,
+      then removed, at the slot, and its id is never given again. The plan left whether that should be allowed open:
+      a decision if it isn't.
+    - **The tests' doors:** `SimUnits.Spawn` and `Delete` ask the system between two ticks and apply at once, through
+      the same requests, so no request waits across a save and a test's order sent next meets the unit as before.
+    - **Saving** is unchanged: a spawned entity is saved by its template's table, `NextSimId` with the sim's state.
+    - **Tested** (`SpawningTests`): the ids and order on one tick, a spawn's prefab and starting value, a removal on
+      the tick it's asked, each refusal, the stats on the first tick, the same checksum at 1 and 4 threads, the
+      continuation across a load (`SaveKit.Continuation`) and a spawn after a load; `AllocationTests`: a tick with no
+      request allocates nothing, and ticks with requests no managed byte once its buffers have grown.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

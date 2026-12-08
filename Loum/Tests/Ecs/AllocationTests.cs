@@ -1679,4 +1679,68 @@ public class AllocationTests
             times: 100
         );
     }
+
+    // A walker spawned each tick its command comes, and a unit removed with it (decision 507).
+    private readonly record struct Hatch(long Remove);
+
+    private sealed class Hatching : Loum.Core.ISystem, Loum.Core.ICommandHandler<Hatch>
+    {
+        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> _walker;
+
+        public Hatching(Loum.Core.SystemSetup setup, Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> walker)
+        {
+            _spawning = setup.Spawning();
+            _walker = walker;
+            setup.Handle(this);
+        }
+
+        public void Handle(in Loum.Core.Tick tick, in Loum.Core.Command<Hatch> command)
+        {
+            _ = _spawning.Spawn(_walker);
+            _spawning.Despawn(new Loum.Core.SimId(command.Value.Remove));
+        }
+
+        public void Run(in Loum.Core.Tick tick) { }
+    }
+
+    [Fact]
+    public void A_tick_with_no_spawn_asked_allocates_nothing_and_ticks_with_spawns_no_managed_byte()
+    {
+        // Two stats a unit, one decaying, one still, as A_sim_step_with_stats_allocates_nothing has: no zone, no hook.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                walker:
+                  is: orc
+                  traits:
+                    vitals:
+                      stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+                      calm: { start: 50, max: 100 }
+            """
+        );
+        var walker = data.Find<Loum.Tests.Authoring.UnitEntry>("walker");
+        using var sim = new Loum.Core.Sim(9, data, Loum.Core.SimStart.Empty.Spawn(walker, 1_000), threads: 1);
+        sim.Add(setup => new Hatching(setup, walker));
+        sim.Step(); // the first tick computes every unit: not every tick's work
+
+        AllocationGuard.AssertNone(sim.Step, times: 200);
+
+        // Each tick a walker spawned and the oldest unit removed: the system's buffers hold them from the start.
+        // Flecs' tables are the world's, not the system's: only the managed bytes are its.
+        var oldest = 1L;
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                sim.Send(0, new Hatch(oldest++));
+                sim.Step();
+            },
+            times: 200
+        );
+        Assert.Equal(0, managedBytes);
+    }
 }

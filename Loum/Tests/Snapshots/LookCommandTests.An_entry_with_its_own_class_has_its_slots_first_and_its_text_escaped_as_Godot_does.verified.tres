@@ -1,0 +1,16 @@
+﻿[gd_resource type="Resource" script_class="GoblinShamanLook" format=3]
+
+[ext_resource type="Script" path="res://Looks/Generated/GoblinShamanLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Title = "Elder"
+Name = "Goblin \"shaman\" \\ of the
+swamp"
+Tint = Color(0, 0, 0, 1)
+metadata/_loum_data = {
+"Name": "data.yaml:21",
+"Scale": "data.yaml:21",
+"Tint": "data.yaml:21",
+"Title": "data.yaml:21"
+}

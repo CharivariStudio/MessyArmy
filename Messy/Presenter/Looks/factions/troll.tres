@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FactionLook" format=3]
+
+[ext_resource type="Script" path="res://Messy/Presenter/Looks/Generated/FactionLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Name = "Troll"
+Color = Color(0.43137255, 0.47058824, 0.50980395, 1)
+metadata/_loum_data = {
+"Color": "units.yaml:118",
+"Description": "units.yaml:117",
+"Name": "units.yaml:116"
+}

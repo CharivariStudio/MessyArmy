@@ -50,6 +50,13 @@ public abstract partial class EditorGame : RefCounted
     /// </summary>
     public virtual SoundsSource? Sounds => null;
 
+    /// <summary>
+    /// The folder the game's program writes its looks into (decision 504), a <c>res://</c> path: what Write looks
+    /// cleans of a run it stopped at its limit, the program itself knowing it too; empty, the default, for a game
+    /// without looks, which Write looks then refuses.
+    /// </summary>
+    public virtual string LooksFolder => "";
+
     /// <summary>The game's, from the project's settings.</summary>
     /// <exception cref="InvalidOperationException">The setting is missing, or names no <c>[Tool]</c> script deriving this class.</exception>
     public static EditorGame Load()

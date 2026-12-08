@@ -103,6 +103,39 @@ found by their `[ScriptPath]`, and it says at start when one can't load. The smo
 script's base. One thing it can't cover: a Godot object of a type with no script path (a generic class), made while a
 scene loads, by a `Resource` script's constructor: such a constructor makes none.
 
+## Reading the looks
+
+What an entry shows (its `look`, decision 97) is a resource of the game's, one per entry, written by **Write looks**
+(decision 504, below): a node takes the kit's `ILooks` by `[Inject]` and reads an entry's look by the bake's handle:
+
+```csharp
+public partial class BuildingView : Node2D
+{
+    [Inject] internal ILooks Looks { get; set; } = null!;
+
+    public void Show(EntryKey<BuildingEntry> building)
+    {
+        var look = Looks.Of(building);                 // a BuildingLook: Name, Description, Icon, Prefab...
+        if (look.Prefab?.Instantiate() is { } prefab)  // an asset the artist hasn't set yet is null
+            AddChild(prefab);
+    }
+}
+
+await Looks.Preload(MessyLooks.Buildings, screen);    // a loading screen's: every building's look, in the background
+```
+
+Each section's look is a class, `BuildingLook`, a property a slot, typed (`text` a `string`, `color` a `Color`,
+`number` a `float`, `texture` a `Texture2D`, `animation` a `SpriteFrames`, `prefab` a `PackedScene`, `sound` the game's
+`SoundKey`, from the key's name the artist sets); an entry adding slots of its own has a class deriving it
+(`GoblinShamanLook : UnitLook`), what `Of` gives typed as the section's. A slot renamed in the data stops the code that
+reads it from compiling. The game's service (Messy's `MessyLooks`, generated beside the classes) derives the kit's
+`LookService`, bound once in the composition: `Bind<ILooks>().As(Singleton).To<MessyLooks>()`. It loads a look's `.tres`
+the first time it's asked for and keeps it; `Preload` loads a set on Godot's loader threads, the game's scripts warmed up
+first as the scenes' are, its progress reported, and a later `Of` takes each, finished or not. A look missing, or of
+another class, is said once in the output and given empty: the game never stops on a look. A test or a mod's looks built
+in memory replace the binding, never the nodes. Loum's `LookStore` holds that logic, engine-agnostic, tested with a fake
+loader.
+
 ## The in-game console
 
 `Console/ConsoleView.tscn` is the console's view (#227): the log, the line typed, its hint and its completions, over
@@ -171,10 +204,11 @@ is the kit's is shared, what is the tool's is its own.
   removed in `_ExitTree`; nothing in the editor's toolbar. An assembly reload calls neither: the menu
   and the dock stay as they were made, their handlers the plugin's methods by name (never a closure,
   which a reload can't restore), finding the tool by its name, so a tool added or renamed shows once
-  the plugin is disabled and enabled again (Project Settings > Plugins). It runs only when pressed, never on Play,
-  and says what it did in the Output panel and in the dock, which it brings to the front. A tool's
-  editor settings (each user's own, under `loum/`) are boxes at the dock's foot: Write sounds' run
-  on a bank's reimport, ticked unless unticked. What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
+  the plugin is disabled and enabled again (Project Settings > Plugins). It runs when pressed, and says what it did in
+  the Output panel and in the dock, which it brings to the front. A tool's
+  editor settings (each user's own, under `loum/`) are boxes at the dock's foot, ticked unless unticked: Write sounds'
+  run on a bank's reimport, Write looks' after a build when the data changed (its only run on Play, before the game
+  starts). What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
   on save, below), saying what it did in the Output panel only, never a dialog in the way of a save;
   what it runs outside the editor runs in the background, behind a modal progress window when it
   takes long enough to see.
@@ -205,8 +239,11 @@ is the kit's is shared, what is the tool's is its own.
 - **How it runs headless.** `Editor/EditorTools.tscn` (`EditorToolRunner`, whose code is under
   `#if TOOLS`, so an export holds the scene and the script's path but no code) runs a tool by its
   name after `--` and quits with its exit code:
-  `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`.
-  A new tool adds its name there.
+  `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints` (`sounds`,
+  `looks`). A new tool adds its name there.
+- **How it runs the game's program.** `Editor/ToolProgram.cs`: a `ProgramRun` (the program, its folder, its arguments,
+  what it's given on its standard input, its limit, and how to delete what a run stopped at its limit was writing),
+  made on the editor's thread, run on any (decision 448). Write footprints, a save's footprint and Write looks share it.
 - **How it's tested.** Everything engine-agnostic is in Loum and tested by `dotnet test`: the
   command with plain vertices (`Loum/Tests/Presentation/FootprintCommandTests.cs`, as a Unity tool
   would call it), the writer, the shapes' rings and the conversion
@@ -279,3 +316,48 @@ is the kit's is shared, what is the tool's is its own.
   turned, scaled or skewed is refused (it would turn the art in the game but not the footprint);
   turn or scale the shapes or a node under the root instead. A shape under a top-level node, or
   under a node that isn't 2D, is refused too, as is a `CollisionPolygon2D` built as segments.
+
+**Write looks' own** (decision 504):
+
+- `Editor/LooksTool.cs`: the game's program run as `looks <data folder>` (Loum's `LookCommand`) from the project's
+  folder, within a minute, the bake's lock held meanwhile (decision 448), so a build started then compiles the classes
+  it writes whole; stopped at its limit, what it was writing beside the looks is deleted from
+  `EditorGame.LooksFolder`. A class written or removed is compiled code: it says to build again. After it wrote, the
+  plugin scans Godot's file system, so the editor reloads a look it has open, and stamps what it wrote from
+  (`LookCommand.Stamp`: the data's YAML and the program) in the project's editor metadata; after a build (the editor's
+  start and each assembly reload, and Play's build before the game runs) it runs again when that stamp changed, unless
+  its box in the dock is unticked.
+- What the command writes, into the game's looks folder (Messy's `Messy/Presenter/Looks/`), never edited by hand but for
+  the artist's slots: in `Generated/`, a `[GlobalClass]` class per section and per entry adding slots, each in a file
+  named as its class (`BuildingLook.cs`, never a `.g.cs`: Godot finds a script's class by its file's name, and would
+  register none), and the service (`MessyLooks.g.cs`); a `.tres` per entry, `<section>/<key>.tres`, in Godot 4.7's own
+  text, so an artist's save there and a rewrite give the same bytes: each value the data writes set, listed as the
+  data's with its source in the resource's metadata (`_loum_data`, hidden from Godot's inspector), each asset slot the
+  data leaves out as the artist set it, with what it names (an inline `SpriteFrames` among them), its ids and uids
+  kept, one external resource a file however many slots name it. A slot the data takes over is the data's; one it stops
+  writing is unset, the artist's again; an entry gone has its `.tres` removed, a class gone its file and `.uid`, said.
+  Only what it wrote is removed (a `.tres` holding the data's sources): an artist's own resource saved beside the looks
+  is never touched. It lists the artist's to-do: each asset slot set
+  neither in the data nor in Godot. All or nothing: data with an error, a slot C# or Godot would refuse (one named as
+  a member every resource has, `free`, `script`), a `.tres` it can't read, an asset of another kind than its slot, or
+  a sound written in the data (no key of the game's stands for a file yet) writes nothing, said.
+- **The data's slots, read-only in the inspector** (decision 100): `Editor/LooksInspector.cs`, an
+  `EditorInspectorPlugin` the plugin adds, handles a resource holding the data's sources. Each slot the data owns is
+  Godot's own editor for it, read-only, its source under it, "set in buildings.yaml:24", and an **Edit in YAML** button
+  opening that file at that line in Godot's external editor (Editor Settings > Text Editor > External, its arguments
+  as Godot gives them for a script). Without one, the file is selected in the FileSystem dock, its line said in the
+  Output panel: Godot 4.7 opens a text file in its own editor from there, but gives a plugin no way to open one at a
+  line. A slot the data leaves out keeps Godot's editor: the artist's. Two things of Godot's inspector it works with:
+  the editor a plugin makes for a property (`EditorInspector.InstantiatePropertyEditor`) is made by asking the plugins
+  again, so it leaves that ask to Godot (else it recurses until the editor crashes); and the inspector sets each
+  editor's read-only state after its plugins, so it sets its own deferred. `Editor/LookInspection.cs` holds what the
+  smoke run checks of it as a game: the source of a slot, and the external editor's arguments; `Editor/InspectorCheck.cs`
+  checks it in the real editor, headless: `./godot --headless -e --path . -- --inspect-looks` inspects a look whose data
+  owns a slot and quits 0 when each slot the data owns is read-only with its source and its button, each other
+  editable, 1 otherwise.
+- Tested: the command on a small data folder (`Loum/Tests/Presentation/LookCommandTests.cs`, its generated files as
+  snapshots), Godot's text format (`GodotLookFilesTests.cs`), the service's logic (`LookStoreTests.cs`); Messy's
+  committed looks are what its data writes (`Messy/Tests/Data/LookWriteTests.cs`, CI having no Godot); the smoke run
+  loads every building's look and instantiates its prefab, checks the inspector's sources and the external editor's
+  arguments, and runs the published program as the tool does on a copy of the looks, which must write nothing; and the
+  editor's `-- --inspect-looks` checks the inspector itself.

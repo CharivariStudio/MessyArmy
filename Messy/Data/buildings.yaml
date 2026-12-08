@@ -3,6 +3,7 @@ buildings:
     name: text
     description: text
     icon: texture
+    prefab: prefab                # the scene placed in the world (decision 504): the artist's, set in Godot
   types:
     dungeon:
       look:

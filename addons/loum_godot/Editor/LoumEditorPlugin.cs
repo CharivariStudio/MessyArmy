@@ -7,8 +7,9 @@ namespace Loum.GodotKit.Editor;
 
 /// <summary>
 /// The kit's editor plugin (#143): its tools grouped in Project &gt; Tools &gt; Loum and in the Loum dock, each run
-/// only when pressed (Write sounds also when a bank is reimported, unless its box in the dock is unticked), saying what
-/// it did in the Output panel and in the dock; and on saving a scene whose root is a
+/// only when pressed (Write sounds also when a bank is reimported, Write looks after a build when the data changed, each
+/// unless its box in the dock is unticked), saying what it did in the Output panel and in the dock; the inspector of a
+/// look showing the data's slots read-only (<see cref="LooksInspector"/>, decision 504); and on saving a scene whose root is a
 /// ticked <see cref="FootprintNode"/>, its element's footprint written (#149, <see cref="FootprintSave"/>) in the
 /// background, in turn (Loum's <see cref="DataWrites"/>), behind a progress window blocking the editor once they have
 /// run <see cref="ProgressAfter"/>, said in the Output panel. Enabled in the project's settings
@@ -26,10 +27,18 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     // The editor setting (each user's own) that has Write sounds run when a bank is reimported.
     private const string SoundsOnReimport = "loum/sounds/write_on_bank_reimport";
 
-    // The editor settings the dock shows as boxes: each one's key and label.
+    // The editor setting (each user's own) that has Write looks run after a build when the data changed (decision 504).
+    private const string LooksAfterBuild = "loum/looks/write_after_build";
+
+    // Where, in the project's editor metadata, the stamp of what Write looks last wrote from is (LookCommand.Stamp).
+    private const string LooksSection = "loum";
+    private const string LooksStamp = "looks_written_from";
+
+    // The editor settings the dock shows as boxes: each one's key and label, each ticked unless unticked.
     private static readonly (string Key, string Label)[] Settings =
     [
         (SoundsOnReimport, "Write sounds when a bank is reimported"),
+        (LooksAfterBuild, "Write looks after a build, when the data changed"),
     ];
 
     // How long a save's write runs before its progress window shows, in milliseconds: a quick one never flashes it.
@@ -45,10 +54,18 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     // Write sounds among them, run when a bank is reimported.
     private readonly KitTool _sounds;
 
+    // Write looks among them, run after a build when the data changed.
+    private readonly KitTool _looks;
+
     // Godot objects, kept across an assembly reload (Godot saves and restores such fields): the new plugin finds them.
     private PopupMenu? _menu;
 
     private EditorDock? _dock;
+
+    private LooksInspector? _inspector;
+
+    // The look the inspector check inspects, between its two steps.
+    private Resource? _checked;
 
     // The progress window, while it shows.
     private Window? _progress;
@@ -68,6 +85,11 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
             "Writes the game's sound keys from its sounds, FMOD's banks (decision 479).",
             SoundsTool.Run
         );
+        _looks = new(
+            LooksTool.Name,
+            "Writes each section's look class and each entry's look resource from the data, keeping the artist's slots (decision 504).",
+            WriteLooks
+        );
         _tools =
         [
             new(
@@ -80,6 +102,7 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
                 }
             ),
             _sounds,
+            _looks,
         ];
 
         // A reload doesn't call _ExitTree: the outgoing assembly waits for its writes as it unloads, so none is left
@@ -87,15 +110,41 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         _context = AssemblyLoadContext.GetLoadContext(typeof(LoumEditorPlugin).Assembly)!;
         _drainOnUnload = _ => Said(_writes.Drain());
         _context.Unloading += _drainOnUnload;
+
+        // Made at the editor's start and after every build (an assembly reload): the looks follow a bake, once the
+        // editor is ready.
+        _ = CallDeferred(MethodName.WriteLooksAfterBuild);
+    }
+
+    /// <inheritdoc/>
+    // Play's build is done (the C# build comes first, decision 448): the looks written before the game runs when the
+    // data changed. Never stops Play: what failed is said.
+    public override bool _Build()
+    {
+        WriteLooksAfterBuild();
+        return true;
     }
 
     /// <inheritdoc/>
     public override void _EnterTree()
     {
         var settings = EditorInterface.Singleton.GetEditorSettings();
-        if (!settings.HasSetting(SoundsOnReimport))
-            settings.SetSetting(SoundsOnReimport, true);
-        settings.SetInitialValue(SoundsOnReimport, true, false);
+        foreach (var (key, _) in Settings)
+        {
+            if (!settings.HasSetting(key))
+                settings.SetSetting(key, true);
+            settings.SetInitialValue(key, true, false);
+        }
+
+        _inspector = new LooksInspector();
+        AddInspectorPlugin(_inspector);
+        // The inspector checked headless, once the editor is up (InspectorCheck).
+        if (OS.GetCmdlineUserArgs().AsSpan().Contains(InspectorCheck.Argument))
+        {
+            _ = GetTree()
+                .CreateTimer(1)
+                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.InspectLook));
+        }
 
         _menu = new PopupMenu();
         for (var i = 0; i < _tools.Length; i++)
@@ -133,6 +182,9 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         if (settings.IsConnected(EditorSettings.SignalName.SettingsChanged, follow))
             settings.Disconnect(EditorSettings.SignalName.SettingsChanged, follow);
         CloseProgress();
+        if (_inspector is not null && IsInstanceValid(_inspector))
+            RemoveInspectorPlugin(_inspector);
+        _inspector = null;
         RemoveToolMenuItem(Menu);
         if (_menu is not null && IsInstanceValid(_menu)) // the editor may have freed it with its item
             _menu.QueueFree();
@@ -248,6 +300,98 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
                 return;
             }
         }
+    }
+
+    // Write looks, from the menu, the dock or after a build: the saves' footprints first, never beside it; once it wrote,
+    // what it wrote from stamped in the project's editor metadata, and Godot's file system scanned, so the editor reloads
+    // the looks it has open.
+    private (bool Done, IReadOnlyList<string> Lines) WriteLooks(EditorGame game)
+    {
+        Said(_writes.Drain());
+        var stamp = LooksTool.Stamp(game); // before the run: data changed while it runs is written again next time
+        var (done, lines) = LooksTool.Run(game);
+        if (done)
+        {
+            EditorInterface.Singleton.GetEditorSettings().SetProjectMetadata(LooksSection, LooksStamp, stamp);
+            EditorInterface.Singleton.GetResourceFilesystem().Scan();
+        }
+        return (done, lines);
+    }
+
+    // After a build (an assembly reload at the editor's start and after each, and Play's), the looks written again when
+    // the data or the program changed since they were last written, the bake having read that data (decision 504), unless
+    // its box is unticked. A game with no looks or no program yet has nothing to write. Never throws: Play's _Build calls
+    // it, and what failed is said, the game run all the same.
+    private void WriteLooksAfterBuild()
+    {
+        var settings = EditorInterface.Singleton.GetEditorSettings();
+        if (!settings.HasSetting(LooksAfterBuild) || !settings.GetSetting(LooksAfterBuild).AsBool())
+            return;
+        try
+        {
+            var game = EditorGame.Load();
+            if (game.LooksFolder.Length == 0 || game.Program.Length == 0 || !File.Exists(game.Program))
+                return;
+            if (settings.GetProjectMetadata(LooksSection, LooksStamp, "").AsString() == LooksTool.Stamp(game))
+                return;
+        }
+        catch (InvalidOperationException) // no game named: the tools say so when asked for
+        {
+            return;
+        }
+        catch (Exception error) // the data unreadable now (a file locked as it's saved): said, and tried after the next build
+        {
+            GD.PushWarning($"{LooksTool.Name}: whether the data changed couldn't be read: {error.Message}");
+            return;
+        }
+        Run(_looks, show: false); // says what failed itself
+    }
+
+    // The inspector check's first step (InspectorCheck): a look the data owns a slot of, inspected; the check a moment
+    // later, once the inspector has built its editors and set their read-only state.
+    private void InspectLook()
+    {
+        try
+        {
+            if (InspectorCheck.Look(EditorGame.Load()) is not { } look)
+            {
+                GD.PrintErr("inspect-looks: no look whose data owns a slot and leaves one to the artist");
+                GetTree().Quit(1);
+                return;
+            }
+            _checked = look;
+            EditorInterface.Singleton.InspectObject(look);
+            _ = GetTree()
+                .CreateTimer(1)
+                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+        }
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
+        {
+            GD.PrintErr($"inspect-looks: {error.Message}");
+            GetTree().Quit(1);
+        }
+    }
+
+    // The inspector check's last step: what the inspector shows of the look, said, and the editor quit with it.
+    private void CheckLook()
+    {
+        var held = false;
+        try
+        {
+            List<string> lines;
+            (held, lines) = _checked is null
+                ? (false, ["no look inspected"])
+                : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
+            foreach (var line in lines)
+                GD.Print($"inspect-looks: {_checked?.ResourcePath}: {line}");
+        }
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
+        {
+            GD.PrintErr($"inspect-looks: {error.Message}");
+            held = false;
+        }
+        GD.Print($"inspect-looks: {(held ? "ok" : "FAILED")}");
+        GetTree().Quit(held ? 0 : 1);
     }
 
     // Decision 443: the scene is saved already; what it gives is read now, on the editor's thread, and written in the

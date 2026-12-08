@@ -40,8 +40,6 @@ public static class FootprintCommand
         # In Godot: Project > Tools > Loum > Write footprints; or `footprints <data folder> <shapes>` of the game's program.
         """;
 
-    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
-
     /// <summary>
     /// Runs it on <paramref name="args"/>, the data folder and where the shapes are, writing to
     /// <paramref name="output"/>; 0 when every element was written or was already so.
@@ -245,10 +243,11 @@ public static class FootprintCommand
         // No footprint and no file: none made for nothing (an element given without a shape that never had one).
         if (!failed && (footprints.Count > 0 || File.Exists(Path.Combine(folder, GeneratedFile))))
         {
-            var (refused, wrote) = Write(
+            var (refused, wrote) = ToolFiles.Write(
                 Path.Combine(folder, GeneratedFile),
                 Text(section, footprints),
-                replace ?? Replace
+                GeneratedFile,
+                replace ?? ToolFiles.Replace
             );
             if (refused is not null)
             {
@@ -510,62 +509,6 @@ public static class FootprintCommand
         return -1;
     }
 
-    // The file written, when its text changed: why it wasn't (null when it was, or needn't be), and whether it was. A
-    // read-only file is refused; the new text goes to a file of a name of its own beside its target (a symbolic link's
-    // target, so the link stays), with its mode, then replaces it, so a failure, or another run at once, leaves the
-    // old file whole.
-    private static (string? Refused, bool Wrote) Write(string path, string text, Action<string, string> replace)
-    {
-        string? beside = null;
-        try
-        {
-            // A symbolic link's target written, the link kept; a new file, its folder made first.
-            // Whole, so the file beside is too, as .NET's messages name it (a relative data folder included).
-            var target = Path.GetFullPath(
-                new FileInfo(path).LinkTarget is null
-                    ? path
-                    : new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true)!.FullName // !: a link's
-            );
-            if (File.Exists(target))
-            {
-                if (File.ReadAllText(target) == text)
-                    return (null, false);
-                if ((File.GetAttributes(target) & FileAttributes.ReadOnly) != 0)
-                    return ($"`{GeneratedFile}` is read-only: make it writable, then write again.", false);
-            }
-            else
-            {
-                _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!); // !: a file's folder
-            }
-            // Not a `.yaml`, so the loader never reads it; a name of its own, so two runs at once never share one.
-            beside = Path.Combine(
-                Path.GetDirectoryName(target)!, // !: a file's folder
-                $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.writing"
-            );
-            try
-            {
-                File.WriteAllBytes(beside, Utf8.GetBytes(text));
-                if (!OperatingSystem.IsWindows() && File.Exists(target))
-                    File.SetUnixFileMode(beside, File.GetUnixFileMode(target));
-                replace(beside, target);
-            }
-            finally
-            {
-                File.Delete(beside); // gone once moved; left by a failure, removed
-            }
-            return (null, true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Said of the data file, never of the file beside it, nor in .NET's words.
-            var why =
-                e is UnauthorizedAccessException ? "this user may not write it or its folder"
-                : beside is null ? Said(e)
-                : Said(e).Replace(beside, GeneratedFile, StringComparison.Ordinal);
-            return ($"`{GeneratedFile}` couldn't be written ({why}), so it's as it was.", false);
-        }
-    }
-
     // Why the generated file holds what the tool doesn't write, which a rewrite would lose: a section other than
     // `section`, or in it a key other than its entries' `types`; null when it holds none, or isn't there.
     private static string? Foreign(string path, string section)
@@ -600,11 +543,6 @@ public static class FootprintCommand
             $"{what} is written at {at.Place}, in `{GeneratedFile}`, which the tool writes whole and would lose it: move it to a file of your own (decision 441). Nothing was written.";
     }
 
-    private static void Replace(string from, string to) => File.Move(from, to, overwrite: true);
-
-    // How much coarser a file system's times may be than the clock: a file written as a run began counts as since.
-    private static readonly TimeSpan ClockMargin = TimeSpan.FromSeconds(1);
-
     /// <summary>
     /// The files a run writes beside the generated file before it replaces it, deleted from <paramref name="folder"/>,
     /// the data folder, when written since <paramref name="since"/> (UTC, less a second for the file system's coarser
@@ -617,28 +555,15 @@ public static class FootprintCommand
     {
         ArgumentNullException.ThrowIfNull(folder);
         var generated = Path.Combine(folder, GeneratedFile);
-        var beside = Path.GetDirectoryName(generated)!; // !: a file's folder
-        if (!Directory.Exists(beside))
-            return 0;
-        var deleted = 0;
-        foreach (var file in Directory.GetFiles(beside, $".{Path.GetFileName(generated)}.*.writing"))
-        {
-            if (File.GetLastWriteTimeUtc(file) + ClockMargin < since)
-                continue;
-            File.Delete(file);
-            deleted++;
-        }
-        return deleted;
+        return ToolFiles.DeleteLeftovers(
+            Path.GetDirectoryName(generated)!, // !: a file's folder
+            Path.GetFileName(generated),
+            since,
+            deep: false
+        );
     }
 
-    // An exception's message for a designer: its first line, without .NET's own wording (a parameter's name, its
-    // value) and its last full stop.
-    private static string Said(Exception e)
-    {
-        var first = e.Message.Split('\n')[0].TrimEnd('\r');
-        var parameter = first.IndexOf(" (Parameter '", StringComparison.Ordinal);
-        return (parameter < 0 ? first : first[..parameter]).TrimEnd('.', ' ');
-    }
+    private static string Said(Exception e) => ToolFiles.Said(e);
 
     private static string Tile(TileOffset tile) => string.Create(CultureInfo.InvariantCulture, $"{tile.X}, {tile.Y}");
 

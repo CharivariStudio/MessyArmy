@@ -78,15 +78,39 @@ public sealed class LookWriteTests : IDisposable
             .AsValueEnumerable()
             .TakeWhile(l => l.StartsWith("  ", StringComparison.Ordinal))
             .ToArray();
-        // Every icon is unset today, the buildings' prefabs set (#296): one line per look, its icon alone.
+        // The buildings' prefabs are set (#296), so the to-do is the icons: each committed look whose class has an icon
+        // and whose file sets none, worked out from the files so a look added or an icon set changes no number here.
+        var unsetIcons = Directory
+            .GetFiles(Committed, "*.tres", SearchOption.AllDirectories)
+            .AsValueEnumerable()
+            .Where(static file => IconUnset(file))
+            .Select(file =>
+                $"  {Path.GetFileName(Path.GetDirectoryName(file))}.{Path.GetFileNameWithoutExtension(file)}: icon"
+            )
+            .Order(StringComparer.Ordinal)
+            .ToArray();
         Assert.Equal(
             $"The artist's to-do ({toDo.Length}), asset slots set neither in the data nor in the engine:",
             lines[title]
         );
-        Assert.Equal(66, toDo.Length);
-        Assert.All(toDo, line => Assert.EndsWith(": icon", line, StringComparison.Ordinal));
+        Assert.NotEmpty(unsetIcons);
+        Assert.Equal(unsetIcons, toDo.AsValueEnumerable().Order(StringComparer.Ordinal).ToArray());
         Assert.Contains("  buildings.warehouse: icon", toDo);
         Assert.Equal(without.ReplaceLineEndings("\n").Split('\n')[^2], lines[^2]); // the counts
+    }
+
+    // A look's file sets no icon while its generated class has one: `script_class="X"` names `Generated/X.cs`.
+    private static bool IconUnset(string file)
+    {
+        var text = File.ReadAllText(file).ReplaceLineEndings("\n");
+        const string Marker = "script_class=\"";
+        var found = text.IndexOf(Marker, StringComparison.Ordinal);
+        Assert.True(found >= 0, $"{file} names no script_class.");
+        var start = found + Marker.Length;
+        var name = text[start..text.IndexOf('"', start)];
+        var type = File.ReadAllText(Path.Combine(Committed, "Generated", $"{name}.cs"));
+        return type.Contains(" Icon ", StringComparison.Ordinal)
+            && !text.Contains("\nIcon = ", StringComparison.Ordinal);
     }
 
     [Fact]

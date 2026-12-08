@@ -248,8 +248,9 @@ public static class MessySystems
 {
     /// <summary>
     /// Adds Messy's systems to <paramref name="sim"/>: the map, generated from the sim's seed on a stream of its own,
-    /// with the start's units placed on it; then the walk, which runs <see cref="MoveUnit"/> on the map's routes for
-    /// each kind of movement, searched by the Mosaic (decision 434). Returns the map, for tests and tools: a presenter
+    /// with the start's units placed on it, and its routes for each kind of movement, searched by the Mosaic (decision
+    /// 434), the two edited together by <see cref="SetTerrain"/> (decision 507); then the walk, which runs
+    /// <see cref="MoveUnit"/> on those routes. Returns the map, for tests and tools: a presenter
     /// sees it through its session (decision 506).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -330,14 +331,14 @@ public static class MessySystems
         MessyMap map,
         int delay = Walking.SearchDelay,
         Search search = Search.Mosaic,
-        int patch = Walking.PatchBytes,
+        int patch = Mapping.PatchBytes,
         TurnCuts? cuts = null,
         bool wraps = true,
         int radius = 0
     ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch, wraps: wraps, radius: radius);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
-    // `Walking.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
+    // `Mapping.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
     // (decision 449), where a test's exact grid comes from the test again, as decision 412 has it.
     private static MessyMap Add(
         Sim sim,
@@ -345,7 +346,7 @@ public static class MessySystems
         int delay,
         Search search,
         TurnCuts cuts,
-        int patch = Walking.PatchBytes,
+        int patch = Mapping.PatchBytes,
         bool saved = false,
         bool wraps = true,
         int radius = 0
@@ -355,34 +356,147 @@ public static class MessySystems
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(patch, 1);
         Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map(setup), saved));
-        var made = mapping!.Map; // !: Add ran the factory
-        sim.Add(setup => new Walking(setup, made, delay, search, cuts, patch, wraps, radius));
-        return made;
+        sim.Add(setup => mapping = new Mapping(setup, map(setup), saved, search, patch));
+        var made = mapping!; // !: Add ran the factory
+        sim.Add(setup => new Walking(setup, made, delay, cuts, wraps, radius));
+        return made.Map;
     }
 }
 
 /// <summary>
-/// The map's system (decision 412): made with the sim, it generates the map from its own stream, then places the start's
-/// mobile units on it, in <see cref="SimId"/> order, from the same stream (Messy's rule). It saves the map's grid and the
-/// map objects placed on it as two tables (decision 449, <see cref="MessyMapSave"/>), so a load makes the map the save
-/// holds, read before the system is made, edits in play among it, with no unit yet to place, then writes the save over
-/// the rest; a save holding no grid, one of format 4, gets the generator's map from its seed. It does nothing in a tick.
+/// The map's system (decisions 412 and 507): made with the sim, it generates the map from its own stream, then places
+/// the start's mobile units on it, in <see cref="SimId"/> order, from the same stream (Messy's rule). It owns the map and
+/// its routes: the routes of each kind of movement, made from the map at setup under the search the sim is run with
+/// (decision 433), and every edit of the map, which changes the map, then its routes, in one place
+/// (<see cref="Edited"/>), and is listed among the rectangles the tick's edits changed, for the walk to read. It handles
+/// <see cref="SetTerrain"/> (decision 432). It saves the map's grid and the map objects placed on it as two tables
+/// (decision 449, <see cref="MessyMapSave"/>), so a load makes the map the save holds, read before the system is made,
+/// edits in play among it, with no unit yet to place, builds its routes from that map, then writes the save over the
+/// rest; a save holding no grid, one of format 4, gets the generator's map from its seed. It does nothing in a tick.
 /// </summary>
-internal sealed class Mapping : ISystem
+internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
 {
+    /// <summary>
+    /// About the most bytes of costs an edit hands the routes at once: a rectangle of more goes row band by row
+    /// band, each as many whole storage tiles' rows as this holds, one storage tile's at the least, so the scratch
+    /// it's written to stays small whatever the rectangle.
+    /// </summary>
+    internal const int PatchBytes = 1 << 20;
+
+    private readonly CommandRejections _rejections;
+    private readonly int _patchBytes; // about what an edit hands the routes at once: `PatchBytes`, but in a test
+
+    [NotSimState(
+        "derived from the map, and worked out again when an edit changes it: the tiles a unit spawned in play is placed among"
+    )]
+    private Position[] _spawnPlaces;
+
+    [NotSimState("derived from the map, as above: whether any kind of movement in use crosses any tile of the map")]
+    private bool _walkable;
+
+    [NotSimState("derived from the map, as above: by kind of movement, whether it crosses some tile of the map")]
+    private readonly bool[] _crossable;
+
+    [NotSimState(
+        "scratch: by kind of movement, whether the edits of tick `_editedOn` opened tiles to it where it crossed none, read on that tick alone"
+    )]
+    private readonly bool[] _opened;
+
+    [NotSimState("scratch: an edit's costs, read by nothing once it's made")]
+    private byte[] _patch = [];
+
+    [NotSimState("scratch: an edit's masks, read by nothing once it's made")]
+    private ulong[] _patchMasks = [];
+
+    [NotSimState("scratch: the map objects standing in an edit's band, read by nothing once it's made")]
+    private MapObject[] _patchObjects = [];
+
+    [NotSimState(
+        "scratch: the rectangles the edits of tick `_editedOn` changed, whose units the walk moves off a tile closed to them, read on that tick alone"
+    )]
+    private (int X, int Y, int Width, int Height)[] _edited = new (int, int, int, int)[4];
+
+    [NotSimState("scratch: how many rectangles the edits of tick `_editedOn` changed")]
+    private int _editedCount;
+
+    [NotSimState("scratch: the tick `_edited` and `_opened` are of, 0 for none: read on that tick alone")]
+    private long _editedOn;
+
+    internal Mapping(SystemSetup setup, MessyMap map, bool saved, Search search = Search.Mosaic, int patch = PatchBytes)
+    {
+        // Decision 474: a body's radius is grown by the Mosaic alone; JPSW is frozen (decision 433) and keeps none.
+        if (search == Search.Jpsw && map.Terrains.Radii().AsValueEnumerable().Any(static each => each > 0))
+            throw new InvalidOperationException(JpswRefusal(map.Terrains));
+        Map = map;
+        _patchBytes = patch;
+        setup.ShowMap(map); // decision 506: a presenter's session sees it through its door, never as this object
+        if (saved)
+            MessyMapSave.Declare(setup, map);
+        PlaceStarts(setup, map);
+        _rejections = setup.Rejections();
+        Searches = setup.PathSearches();
+        _spawnPlaces = map.SpawnPlaces();
+        // Decisions 425 and 429: one map of routes, a copy of what the map costs each kind of movement; a kind no
+        // unit moves by crosses nothing there. With what stands on it (m5b, decision 457): under the Mosaic a tile a
+        // footprint stands on is its sub-tiles, under JPSW it's blocked whole (decision 433); the map judges points
+        // as its routes do from then on (decision 460), so once the start's units stand on it.
+        var kinds = map.Terrains.Kinds;
+        if (kinds > 0)
+        {
+            // #228: each kind of movement's costs once, each route kind naming its own.
+            var (movements, firsts) = map.Terrains.RouteMovements();
+            Routes = setup.Map(
+                map.Size,
+                map.Size,
+                firsts.Length,
+                map.Costs(firsts),
+                movements,
+                map.Ground(),
+                map.Masks(),
+                map.MapObjects(),
+                search
+            );
+            map.Route(Routes);
+        }
+        _walkable = WalkableNow();
+        _crossable = new bool[kinds];
+        for (var kind = 0; kind < kinds; kind++)
+            _crossable[kind] = map.Crossable(kind);
+        _opened = new bool[kinds];
+        setup.Handle<SetTerrain>(this);
+    }
+
     /// <summary>The map, which a presenter's session sees through its door (decision 506).</summary>
     [NotSimState(
         "the map, which a save holds through the tables this system declares (decision 449): a load makes it from them before the system is made"
     )]
     internal MessyMap Map { get; }
 
-    internal Mapping(SystemSetup setup, MessyMap map, bool saved)
+    /// <summary>
+    /// The routes of each kind of movement (decisions 425, 429 and 433), a copy of what the map costs each, edited with
+    /// it: what the walk searches and asks its line tests of. None when the data has no kind of movement.
+    /// </summary>
+    [NotSimState(
+        "the routes of each kind of movement, derived from the map: made from it at setup and edited with it (Edited), a load building them again from the map it has; none when the data has no kind"
+    )]
+    internal Map? Routes { get; }
+
+    /// <summary>
+    /// The sim's path searches (decision 415), among which an edit of the routes takes its turn (decision 450): the
+    /// walk asks its ways on of them, and takes the answers.
+    /// </summary>
+    internal PathSearches Searches { get; }
+
+    /// <summary>Whether any kind of movement in use crosses any tile of the map, as it now is.</summary>
+    internal bool Walkable => _walkable;
+
+    /// <summary>Where a mobile unit spawned in play is placed among (#108, <see cref="MessyMap.SpawnPlaces"/>), as the map now is.</summary>
+    internal ReadOnlySpan<Position> SpawnPlaces => _spawnPlaces;
+
+    // The start's mobile units placed on the map, in `SimId` order, from the system's stream (decision 412): none on a
+    // load, whose units come from the save.
+    private static void PlaceStarts(SystemSetup setup, MessyMap map)
     {
-        Map = map;
-        setup.ShowMap(map); // decision 506: a presenter's session sees it through its door, never as this object
-        if (saved)
-            MessyMapSave.Declare(setup, map);
         using var walkers = WalkerQuery.Build(setup.World);
         var count = 0;
         foreach (var chunk in walkers)
@@ -412,6 +526,160 @@ internal sealed class Mapping : ISystem
         }
     }
 
+    /// <summary>
+    /// Why a sim whose units have bodies with a radius can't be walked under <c>--search jpsw</c> (decision 474): the
+    /// route kinds with one, by name and radius in tiles.
+    /// </summary>
+    internal static string JpswRefusal(MessyTerrains terrains)
+    {
+        var bodies = new List<string>();
+        for (var kind = 0; kind < terrains.Kinds; kind++)
+        {
+            if (terrains.Radius(kind) > 0)
+                bodies.Add($"`{terrains.Name(kind)}` ({MessyTerrains.Tiles(terrains.Radius(kind))} tile)");
+        }
+        return $"Units move with bodies under `--search jpsw`: {bodies.AsValueEnumerable().JoinToString(", ")}. JPSW is frozen (decision 433) and keeps no body's radius (decision 474): run under the Mosaic, `--search mosaic`, or give these units no body.";
+    }
+
+    // Whether any route kind crosses any tile of the map, as it now is.
+    private bool WalkableNow()
+    {
+        var walkable = false;
+        for (var kind = 0; kind < Map.Terrains.Kinds; kind++)
+            walkable |= Map.Crossable(kind);
+        return walkable;
+    }
+
+    /// <summary>
+    /// The rectangles, in tiles, that the edits of <paramref name="tick"/> changed, in the order they ran: none when
+    /// none changed the map on that tick. Read on that tick alone.
+    /// </summary>
+    internal ReadOnlySpan<(int X, int Y, int Width, int Height)> EditedOn(in Tick tick) =>
+        _editedOn == tick.Number ? _edited.AsSpan(0, _editedCount) : [];
+
+    /// <summary>
+    /// By kind of movement, whether the edits of <paramref name="tick"/> gave it tiles to cross where it crossed none
+    /// (#150): none when no edit changed the map on that tick. Read on that tick alone.
+    /// </summary>
+    internal ReadOnlySpan<bool> OpenedOn(in Tick tick) => _editedOn == tick.Number ? _opened : [];
+
+    /// <inheritdoc/>
+    public void Handle(in Tick tick, in Command<SetTerrain> command)
+    {
+        var edit = command.Value;
+        if (Map.ReadOnly)
+        {
+            _rejections.Reject(command.Stamp, (int)TerrainRefusal.ReadOnlyMap); // decision 490
+            return;
+        }
+        if (!Map.Holds(edit.X, edit.Y, edit.Width, edit.Height))
+        {
+            _rejections.Reject(command.Stamp, (int)TerrainRefusal.OffMap);
+            return;
+        }
+        var terrain = Map.Terrains.Place(edit.Terrain);
+        if (terrain < 0)
+        {
+            _rejections.Reject(command.Stamp, (int)TerrainRefusal.NoSuchTerrain);
+            return;
+        }
+        if (Map.Set(edit.X, edit.Y, edit.Width, edit.Height, (byte)terrain))
+            Edited(tick, edit.X, edit.Y, edit.Width, edit.Height); // else the terrain its tiles have already
+    }
+
+    /// <summary>
+    /// What follows every edit of the map (decision 507), made on <paramref name="tick"/> by a command's handler: the
+    /// map's tiles, or what stands on them, in the rectangle from (<paramref name="left"/>, <paramref name="top"/>),
+    /// whole on the map, just changed. The routes are edited over it as the map now is (decision 432), in their turn
+    /// among the searches (decision 450); the rectangle is listed among the tick's for the walk, which moves the units
+    /// on it off a tile closed to them and has the walkers it cuts ask their way again (decisions 440 and 442); and
+    /// which kinds of movement cross the map, and the spawn places, are worked out again. A terrain's edit
+    /// (<see cref="SetTerrain"/>) calls it; Buildings will too, after adding an object to the map or removing one, over
+    /// its bounds (decisions 498 and 507).
+    /// </summary>
+    /// <remarks>
+    /// Called from a command's handler, which runs before every system: the walk reads the tick's rectangles in its
+    /// pass, on that tick alone, so an edit made after the walk ran would never be seen by it.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map.</exception>
+    internal void Edited(in Tick tick, int left, int top, int width, int height)
+    {
+        if (!Map.Holds(left, top, width, height))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(width),
+                "An edit of the map takes a rectangle whole on it: clip an object's bounds to the map first."
+            );
+        }
+        if (Routes is { } routes)
+            Edit(routes, left, top, width, height);
+        if (_editedOn != tick.Number)
+        {
+            // The tick's first edit: an earlier tick's rectangles and opened kinds, read on their own tick, let go.
+            _editedOn = tick.Number;
+            _editedCount = 0;
+            Array.Clear(_opened);
+        }
+        // Decision 442: its units looked at in the walk's pass, once every command of the tick ran.
+        if (_editedCount == _edited.Length)
+            Array.Resize(ref _edited, _edited.Length * 2); // grown once, as a tick's orders are
+        _edited[_editedCount++] = (left, top, width, height);
+        _walkable = WalkableNow();
+        // #150: a kind that crossed no tile and now crosses some has its stranded units looked at, wherever they stand.
+        for (var kind = 0; kind < _crossable.Length; kind++)
+        {
+            var crossable = Map.Crossable(kind);
+            _opened[kind] |= crossable && !_crossable[kind];
+            _crossable[kind] = crossable;
+        }
+        // `_spawnPlaces` are still those from before the edit: only this changes them.
+        if (Map.SpawnPlacesChanged(_spawnPlaces, left, top, width, height))
+            _spawnPlaces = Map.SpawnPlaces();
+    }
+
+    // The routes edited as the map's tiles were (decision 432): what crossing each tile of the rectangle now costs
+    // each kind, a kind's rectangle after another's, its terrain's whatever its mask, 0 for a kind no unit moves by,
+    // as `MessyMap.Costs` gives the whole map's, with each band's masks and objects as they stand, which a terrain
+    // edit leaves as they were (decision 457: the routes take a band's whole, or they'd lose them); handed over row
+    // band by row band, each about `PatchBytes`. A band ends on a row where storage tiles do
+    // (`Map.StorageSide`), so each storage tile the rectangle covers is rebuilt once, never once for every band
+    // crossing it; each band is still an edit of its own, a whole pass under the Mosaic and a grid made anew under
+    // JPSW, which a rectangle of a few million tiles pays a few times. In its turn among the searches, all the bands
+    // one edit (PathSearches.Editing): no search runs from before the first band to after the last, so none sees the
+    // rectangle half edited, and what was asked before it is asked again once, of the map as edited (decision 450).
+    private void Edit(Map routes, int left, int first, int width, int height)
+    {
+        const long Side = Loum.Core.Map.StorageSide;
+        var row = (long)width * routes.Kinds; // bytes a row: 524,288 at the most, a map's side by its kinds
+        var band = Math.Max(Side, _patchBytes / row / Side * Side);
+        var most = Math.Min(band, height) * row;
+        if (_patch.Length < most)
+            _patch = new byte[most]; // grown once to the largest band, as a tick's orders are
+        long bottom = (long)first + height;
+        using var editing = Searches.Editing(routes);
+        for (long top = first; top < bottom; )
+        {
+            var end = Math.Min(bottom, (top / Side * Side) + band);
+            var tiles = (end - top) * width;
+            var patch = _patch.AsSpan(0, (int)(tiles * routes.Kinds));
+            patch.Clear();
+            for (var kind = 0; kind < routes.Kinds; kind++)
+            {
+                var costs = patch.Slice((int)(kind * tiles), (int)tiles);
+                Map.CostsInto(kind, left, (int)top, width, (int)(end - top), costs);
+            }
+            var rows = (int)(end - top);
+            if (_patchMasks.Length < tiles)
+                _patchMasks = new ulong[tiles]; // grown once to the largest band, as the costs' scratch is
+            var masks = Map.MasksInto(left, (int)top, width, rows, _patchMasks.AsSpan(0, (int)tiles))
+                ? _patchMasks.AsSpan(0, (int)tiles)
+                : [];
+            var objects = Map.ObjectsIn(left, (int)top, width, rows, ref _patchObjects);
+            editing.Edit(left, (int)top, width, rows, patch, masks, _patchObjects.AsSpan(0, objects));
+            top = end;
+        }
+    }
+
     /// <inheritdoc/>
     public void Run(in Tick tick) { }
 }
@@ -432,11 +700,12 @@ internal sealed class Mapping : ISystem
 /// the tick it was due; one asked before an edit and due after it is the edited map's either way (decision 450).
 /// Nothing weighs an order against a unit's own goals (decision 413). A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
-/// again (<see cref="Repair"/>). It also runs <see cref="SetTerrain"/> (decision 432): the map's tiles and its
-/// routes edited together, first in the tick, the routes in their turn among the searches; each walker asking its
-/// way on of the map as it then is, at once where its way is cut; and in the pass, before its tick is walked, each
-/// unit on a tile the edit closed to its kind moved to the nearest place it can cross, as the repair moves one
-/// (decision 442).
+/// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
+/// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
+/// among the searches, so each walker asks its way on of the map as it then is. The walk reads what the tick's edits
+/// changed (<see cref="Mapping.EditedOn"/>): in the pass, before its tick is walked, each unit on a tile an edit closed
+/// to its kind is moved to the nearest place it can cross, as the repair moves one (decision 442), and each walker
+/// whose way is cut asks it again at once.
 /// </summary>
 /// <remarks>
 /// The searches run on Loum's path workers across ticks (<see cref="PathSearches"/>), never in this pass; an answer
@@ -445,7 +714,7 @@ internal sealed class Mapping : ISystem
 /// a search not done by then makes that tick wait. The pull is this pass's, on the sim's thread, from the answer's
 /// turns.
 /// </remarks>
-internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICommandHandler<SetTerrain>, ILoadRepair
+internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
 {
     // What became of an order of this tick: not looked at yet, taken by its unit (or replaced by a later one), or
     // the refusal it's rejected for once the pass has run.
@@ -471,8 +740,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     private static readonly DrawPurpose Placing = DrawPurpose.Of("place"); // decision 418: which tile a unit spawned in play takes
 
-    // The map, the same object the map's system holds: its tiles change by `SetTerrain` alone, here, and a save holds
-    // them through that system's tables (decision 449).
+    // The map's system (decision 507): it edits the map and its routes, and says what each tick's edits changed.
+    private readonly Mapping _mapping;
+
+    // The map, the same object the map's system holds: its tiles change by that system's edits alone, and a save holds
+    // them through its tables (decision 449).
     private readonly MessyMap _map;
     private readonly WalkerQuery _walkers;
     private readonly StillQuery _still;
@@ -480,7 +752,6 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private readonly PathSearches _searches; // decision 415: Loum's path workers, asked on one tick and taken on a later one
     private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
-    private readonly int _patchBytes; // about what an edit hands the routes at once: `PatchBytes`, but in a test
     private readonly TurnCuts _cuts; // decision 468: how a turn's corner is cut, the data's (decision 469)
     private readonly bool _wraps; // decision 470: whether a turn is wrapped round the corners it bends at, but in a test
 
@@ -490,34 +761,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private readonly int[] _radii;
 
     [NotSimState(
-        "the routes of each kind of movement, derived from the map: made from it at setup and edited with it (SetTerrain), a load building them again from the map it has; none when the data has no kind"
+        "the map's routes, the map's system's (Mapping.Routes): read here, made and edited there; none when the data has no kind"
     )]
     private readonly Map? _ways;
-
-    [NotSimState(
-        "derived from the map, and worked out again when an edit changes it: the tiles a unit spawned in play is placed among"
-    )]
-    private Position[] _spawnPlaces;
-
-    [NotSimState("derived from the map, as above: whether any kind of movement in use crosses any tile of the map")]
-    private bool _walkable;
-
-    [NotSimState("derived from the map, as above: by kind of movement, whether it crosses some tile of the map")]
-    private readonly bool[] _crossable;
-
-    [NotSimState(
-        "scratch: by kind of movement, whether this tick's edits opened tiles to it where it crossed none, false between ticks"
-    )]
-    private readonly bool[] _opened;
-
-    [NotSimState("scratch: an edit's costs, read by nothing once it's made")]
-    private byte[] _patch = [];
-
-    [NotSimState("scratch: an edit's masks, read by nothing once it's made")]
-    private ulong[] _patchMasks = [];
-
-    [NotSimState("scratch: the map objects standing in an edit's band, read by nothing once it's made")]
-    private MapObject[] _patchObjects = [];
 
     [NotSimState("scratch: this tick's orders, empty between ticks")]
     private (SimId Unit, Position To, CommandStamp Stamp, int Outcome)[] _orders = new (
@@ -534,190 +780,34 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private int _count;
 
     [NotSimState(
-        "scratch: the rectangles this tick's edits changed, whose units the pass moves off a tile closed to them, empty between ticks"
-    )]
-    private (int X, int Y, int Width, int Height)[] _edited = new (int, int, int, int)[4];
-
-    [NotSimState("scratch: how many rectangles this tick's edits changed, 0 between ticks")]
-    private int _editedCount;
-
-    [NotSimState(
         "whether the path workers were handed what the units have in flight: when a search starts, never what it answers (decision 450)"
     )]
     private bool _asked;
 
     internal Walking(
         SystemSetup setup,
-        MessyMap map,
+        Mapping mapping,
         int delay = SearchDelay,
-        Search search = Search.Mosaic,
         TurnCuts? cuts = null,
-        int patch = PatchBytes,
         bool wraps = true,
         int radius = 0
     )
     {
-        _map = map;
+        _mapping = mapping;
+        _map = mapping.Map;
+        _ways = mapping.Routes;
+        _searches = mapping.Searches;
         _delay = delay;
         _cuts = cuts ?? TurnCuts.Default; // the data's way unless said, as MessySystems.Add's
         _wraps = wraps;
-        // Decision 474: a body's radius is grown by the Mosaic alone; JPSW is frozen (decision 433) and keeps none.
-        if (search == Search.Jpsw && map.Terrains.Radii().AsValueEnumerable().Any(static each => each > 0))
-            throw new InvalidOperationException(JpswRefusal(map.Terrains));
-        _radii = map.Terrains.Radii();
+        _radii = _map.Terrains.Radii();
         if (radius > 0)
             Array.Fill(_radii, radius);
-        _patchBytes = patch;
         _walkers = WalkerQuery.Build(setup.World);
         _still = StillQuery.Build(setup.World);
         _rejections = setup.Rejections();
-        _searches = setup.PathSearches();
         _random = setup.Random;
-        _spawnPlaces = map.SpawnPlaces();
-        // Decisions 425 and 429: one map of routes, a copy of what the map costs each kind of movement; a kind no
-        // unit moves by crosses nothing there. With what stands on it (m5b, decision 457): under the Mosaic a tile a
-        // footprint stands on is its sub-tiles, under JPSW it's blocked whole (decision 433); the map judges points
-        // as its routes do from then on (decision 460).
-        var kinds = map.Terrains.Kinds;
-        if (kinds > 0)
-        {
-            // #228: each kind of movement's costs once, each route kind naming its own.
-            var (movements, firsts) = map.Terrains.RouteMovements();
-            _ways = setup.Map(
-                map.Size,
-                map.Size,
-                firsts.Length,
-                map.Costs(firsts),
-                movements,
-                map.Ground(),
-                map.Masks(),
-                map.MapObjects(),
-                search
-            );
-            map.Route(_ways);
-        }
-        _walkable = Walkable();
-        _crossable = new bool[kinds];
-        for (var kind = 0; kind < kinds; kind++)
-            _crossable[kind] = map.Crossable(kind);
-        _opened = new bool[kinds];
         setup.Handle<MoveUnit>(this);
-        setup.Handle<SetTerrain>(this);
-    }
-
-    /// <summary>
-    /// Why a sim whose units have bodies with a radius can't be walked under <c>--search jpsw</c> (decision 474): the
-    /// route kinds with one, by name and radius in tiles.
-    /// </summary>
-    internal static string JpswRefusal(MessyTerrains terrains)
-    {
-        var bodies = new List<string>();
-        for (var kind = 0; kind < terrains.Kinds; kind++)
-        {
-            if (terrains.Radius(kind) > 0)
-                bodies.Add($"`{terrains.Name(kind)}` ({MessyTerrains.Tiles(terrains.Radius(kind))} tile)");
-        }
-        return $"Units move with bodies under `--search jpsw`: {bodies.AsValueEnumerable().JoinToString(", ")}. JPSW is frozen (decision 433) and keeps no body's radius (decision 474): run under the Mosaic, `--search mosaic`, or give these units no body.";
-    }
-
-    // Whether any route kind crosses any tile of the map, as it now is.
-    private bool Walkable()
-    {
-        var walkable = false;
-        for (var kind = 0; kind < _map.Terrains.Kinds; kind++)
-            walkable |= _map.Crossable(kind);
-        return walkable;
-    }
-
-    /// <summary>
-    /// About the most bytes of costs an edit hands the routes at once: a rectangle of more goes row band by row
-    /// band, each as many whole storage tiles' rows as this holds, one storage tile's at the least, so the scratch
-    /// it's written to stays small whatever the rectangle.
-    /// </summary>
-    internal const int PatchBytes = 1 << 20;
-
-    /// <inheritdoc/>
-    public void Handle(in Tick tick, in Command<SetTerrain> command)
-    {
-        var edit = command.Value;
-        if (_map.ReadOnly)
-        {
-            _rejections.Reject(command.Stamp, (int)TerrainRefusal.ReadOnlyMap); // decision 490
-            return;
-        }
-        if (!_map.Holds(edit.X, edit.Y, edit.Width, edit.Height))
-        {
-            _rejections.Reject(command.Stamp, (int)TerrainRefusal.OffMap);
-            return;
-        }
-        var terrain = _map.Terrains.Place(edit.Terrain);
-        if (terrain < 0)
-        {
-            _rejections.Reject(command.Stamp, (int)TerrainRefusal.NoSuchTerrain);
-            return;
-        }
-        var places = _spawnPlaces;
-        if (!_map.Set(edit.X, edit.Y, edit.Width, edit.Height, (byte)terrain))
-            return; // the terrain its tiles have already
-        if (_ways is { } ways)
-            Edit(ways, edit);
-        // Decision 442: its units looked at in the pass, once every command of the tick ran.
-        if (_editedCount == _edited.Length)
-            Array.Resize(ref _edited, _edited.Length * 2); // grown once, as a tick's orders are
-        _edited[_editedCount++] = (edit.X, edit.Y, edit.Width, edit.Height);
-        _walkable = Walkable();
-        // #150: a kind that crossed no tile and now crosses some has its stranded units looked at, wherever they stand.
-        for (var kind = 0; kind < _crossable.Length; kind++)
-        {
-            var crossable = _map.Crossable(kind);
-            _opened[kind] |= crossable && !_crossable[kind];
-            _crossable[kind] = crossable;
-        }
-        if (_map.SpawnPlacesChanged(places, edit.X, edit.Y, edit.Width, edit.Height))
-            _spawnPlaces = _map.SpawnPlaces();
-    }
-
-    // The routes edited as the map's tiles were (decision 432): what crossing each tile of the rectangle now costs
-    // each kind, a kind's rectangle after another's, its terrain's whatever its mask, 0 for a kind no unit moves by,
-    // as `MessyMap.Costs` gives the whole map's, with each band's masks and objects as they stand, which a terrain
-    // edit leaves as they were (decision 457: the routes take a band's whole, or they'd lose them); handed over row
-    // band by row band, each about `PatchBytes`. A band ends on a row where storage tiles do
-    // (`Map.StorageSide`), so each storage tile the rectangle covers is rebuilt once, never once for every band
-    // crossing it; each band is still an edit of its own, a whole pass under the Mosaic and a grid made anew under
-    // JPSW, which a rectangle of a few million tiles pays a few times. In its turn among the searches, all the bands
-    // one edit (PathSearches.Editing): no search runs from before the first band to after the last, so none sees the
-    // rectangle half edited, and what was asked before it is asked again once, of the map as edited (decision 450).
-    private void Edit(Map ways, in SetTerrain edit)
-    {
-        const long Side = Map.StorageSide;
-        var row = (long)edit.Width * ways.Kinds; // bytes a row: 524,288 at the most, a map's side by its kinds
-        var band = Math.Max(Side, _patchBytes / row / Side * Side);
-        var most = Math.Min(band, edit.Height) * row;
-        if (_patch.Length < most)
-            _patch = new byte[most]; // grown once to the largest band, as a tick's orders are
-        long bottom = (long)edit.Y + edit.Height;
-        using var editing = _searches.Editing(ways);
-        for (long top = edit.Y; top < bottom; )
-        {
-            var end = Math.Min(bottom, (top / Side * Side) + band);
-            var tiles = (end - top) * edit.Width;
-            var patch = _patch.AsSpan(0, (int)(tiles * ways.Kinds));
-            patch.Clear();
-            for (var kind = 0; kind < ways.Kinds; kind++)
-            {
-                var costs = patch.Slice((int)(kind * tiles), (int)tiles);
-                _map.CostsInto(kind, edit.X, (int)top, edit.Width, (int)(end - top), costs);
-            }
-            var rows = (int)(end - top);
-            if (_patchMasks.Length < tiles)
-                _patchMasks = new ulong[tiles]; // grown once to the largest band, as the costs' scratch is
-            var masks = _map.MasksInto(edit.X, (int)top, edit.Width, rows, _patchMasks.AsSpan(0, (int)tiles))
-                ? _patchMasks.AsSpan(0, (int)tiles)
-                : [];
-            var objects = _map.ObjectsIn(edit.X, (int)top, edit.Width, rows, ref _patchObjects);
-            editing.Edit(edit.X, (int)top, edit.Width, rows, patch, masks, _patchObjects.AsSpan(0, objects));
-            top = end;
-        }
     }
 
     /// <inheritdoc/>
@@ -728,7 +818,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             _rejections.Reject(command.Stamp, (int)MoveRefusal.OffMap);
             return;
         }
-        if (!_walkable)
+        if (!_mapping.Walkable)
         {
             _rejections.Reject(command.Stamp, (int)MoveRefusal.NoWalkableTile);
             return;
@@ -758,7 +848,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         var byUnit = _byUnit.AsSpan(0, _count);
         // D5: by unit, then by the order's place among the tick's, (tick, player, sequence): the last is the one kept.
         byUnit.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
-        ReadOnlySpan<(int X, int Y, int Width, int Height)> edited = _edited.AsSpan(0, _editedCount);
+        var edited = _mapping.EditedOn(tick); // decision 507: what the map's system edited this tick, read once its commands ran
+        var opened = _mapping.OpenedOn(tick);
         foreach (var chunk in _walkers)
         {
             var units = chunk.SimId;
@@ -779,7 +870,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 // (decision 474).
                 if (edited.Length > 0)
                 {
-                    MoveOff(units[row], edited, ref positions[row], ref walks[row], mobiles[row].Kind, now);
+                    MoveOff(units[row], edited, opened, ref positions[row], ref walks[row], mobiles[row].Kind, now);
                     KeepClear(units[row], edited, positions[row], ref walks[row], mobiles[row].Kind, now);
                 }
                 // Its tick walked first, an answer due now taken with it; then its order, which changes where it goes
@@ -795,9 +886,6 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                     Give(byUnit, units[row], positions[row], ref walks[row], mobiles[row].Kind, now);
             }
         }
-        if (_editedCount > 0)
-            Array.Clear(_opened);
-        _editedCount = 0;
         if (_count == 0)
             return;
         RejectRefused(byUnit);
@@ -809,10 +897,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // and after a load; standing there. On a map with no such tile it stays nowhere, its orders refused.
     private void Place(SimId unit, in Tick tick, ref Position position, ref Walk walk)
     {
-        if (_spawnPlaces.Length == 0)
+        var places = _mapping.SpawnPlaces;
+        if (places.Length == 0)
             return;
         var draw = _random.For(unit, tick, Placing);
-        position = _spawnPlaces[draw.Next(_spawnPlaces.Length)];
+        position = places[draw.Next(places.Length)];
         walk = Standing(position);
     }
 
@@ -826,10 +915,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // wherever it stands: one its kind crossed no tile for stood there, its orders refused, and waits no longer.
     // On the sim's thread, in the pass's row order, from the map alone: the same at any threads and path workers.
     // A body (decision 474) is moved so off a point the edits closed or brought within its radius, on a tile of one of
-    // `edited` or beside it, as an order onto it would be moved.
+    // `edited` or beside it, as an order onto it would be moved. `opened`: by kind, whether the edits gave it tiles to
+    // cross where it had none.
     private void MoveOff(
         SimId unit,
         ReadOnlySpan<(int X, int Y, int Width, int Height)> edited,
+        ReadOnlySpan<bool> opened,
         ref Position position,
         ref Walk walk,
         int kind,
@@ -839,7 +930,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         if (!_map.Holds(position))
             return;
         // The cheap filter first: a body's room is a line test of the routes.
-        if (!InAny(edited, position, Reach(kind)) && !((uint)kind < (uint)_opened.Length && _opened[kind]))
+        if (!InAny(edited, position, Reach(kind)) && !((uint)kind < (uint)opened.Length && opened[kind]))
             return;
         if (_map.Cost(kind, position) != 0 && Room(kind, position))
             return;

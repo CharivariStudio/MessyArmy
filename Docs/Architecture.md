@@ -8431,6 +8431,17 @@ back into C# everywhere.
     - spawns only through the data's effects: a player's command isn't an effect of the data;
     - keeping the map's edits in `Walking`, or a Buildings system calling into `Walking` for them: buildings wired into
       walking, the split in name only.
+  - Built in #306 (Mapping and Walking split). `Mapping` makes the routes at setup, once the start's units are placed,
+    as `Walking` did, so `MessySystems.Add` hands it the search and the test's band size (`Mapping.PatchBytes`), and the
+    JPSW refusal of bodies is its own. It makes the sim's `PathSearches`, which an edit takes its turn among; `Walking`
+    asks and takes its ways on of the same object (`Mapping.Searches`) and still calls `Deliver` first in its tick, so
+    the Dev check (decision 430) is the same path's. `Mapping.Edited(tick, left, top, width, height)` is the one edit
+    operation: given a rectangle whose tiles, or what stands on them, a handler just changed, it edits the routes over
+    it in bands, lists it and works out again which kinds cross the map and the spawn places. `SetTerrain` calls it
+    after `MessyMap.Set`; #280's Buildings calls it after `MessyMap.Add`, and later `Remove`, over the building's
+    bounds. Mapping runs before Walking in the tick, so it can't empty its list after the walk has read it: the list
+    is of one tick, reset by that tick's first edit, and `EditedOn(tick)` and `OpenedOn(tick)` give it on its own tick
+    alone, nothing on any other. The load's repair stays with Walking, which owns the units it moves.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

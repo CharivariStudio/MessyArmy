@@ -589,11 +589,15 @@ public sealed class FootprintTests
         ]
     );
 
-    // The walk alone on `map`, on a sim of its own with no unit: what a test asks the way of.
+    // The walk on `map`, with the map's system that holds its routes (decision 507), on a sim of its own with no unit:
+    // what a test asks the way of.
     private static Walking WalkOn(Sim sim, MessyMap map)
     {
+        Mapping? mapping = null;
+        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        var made = mapping!; // !: Add ran the factory
         Walking? walking = null;
-        sim.Add(setup => walking = new Walking(setup, map));
+        sim.Add(setup => walking = new Walking(setup, made));
         return walking!; // !: Add ran the factory
     }
 

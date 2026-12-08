@@ -331,8 +331,9 @@ public sealed class SystemSetup
     /// <summary>
     /// The sim's path searches (decision 415): what the system that walks units asks its way on of on one tick and
     /// takes on a later one, searched meanwhile on workers of their own, as many as the sim was made with
-    /// (<see cref="Sim.PathWorkers"/>). One system has them: it calls <see cref="Loum.Core.PathSearches.Deliver"/>
-    /// first in its tick.
+    /// (<see cref="Sim.PathWorkers"/>). One system makes them; the one that asks and takes the ways on, which may be
+    /// another holding them through it (a map's system that edits the map, and a walk), calls
+    /// <see cref="Loum.Core.PathSearches.Deliver"/> first in its tick.
     /// </summary>
     /// <exception cref="InvalidOperationException">Setup has ended, or a system of the sim has them already.</exception>
     public PathSearches PathSearches()

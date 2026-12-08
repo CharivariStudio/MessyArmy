@@ -76,6 +76,18 @@ public sealed class EntryIndexTests
         Assert.Equal((0, true), (index.Count, index.FromData));
     }
 
+    // Decision 507: a spawn takes the data's id, which the number gives back.
+    [Fact]
+    public void A_number_gives_back_the_datas_id_and_a_tests_own_index_has_none()
+    {
+        var index = EntryIndex<BuildingEntry>.Of(Data);
+
+        Assert.Equal(Data.Id(Buildings.Warehouse), index.IdOf(index.NumberOf(Buildings.Warehouse)));
+        var error = Assert.Throws<InvalidOperationException>(() => EntryIndex<BuildingEntry>.Own("hut").IdOf(0));
+        Assert.StartsWith("A test's own index names no entry of the data", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => index.IdOf(index.Count));
+    }
+
     [Fact]
     public void A_number_that_is_no_entrys_is_refused_saying_where_numbers_come_from()
     {

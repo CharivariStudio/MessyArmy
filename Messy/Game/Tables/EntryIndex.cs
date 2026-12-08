@@ -15,11 +15,13 @@ internal sealed class EntryIndex<TEntry>
 {
     private readonly string[] _keys;
     private readonly Ref<TEntry>[] _refs; // each entry as a command or a save names it; none in a test's own index
+    private readonly Id<TEntry>[] _ids; // each entry as the data names it, what a spawn takes; none in a test's own index
 
-    private EntryIndex(string[] keys, Ref<TEntry>[] refs)
+    private EntryIndex(string[] keys, Ref<TEntry>[] refs, Id<TEntry>[] ids)
     {
         _keys = keys;
         _refs = refs;
+        _ids = ids;
     }
 
     /// <summary>Every entry of <paramref name="data"/>'s section, numbered in its order.</summary>
@@ -35,7 +37,7 @@ internal sealed class EntryIndex<TEntry>
             keys[i] = data.Key(ids[i]);
             refs[i] = ids[i].AsRef;
         }
-        return new EntryIndex<TEntry>(keys, refs);
+        return new EntryIndex<TEntry>(keys, refs, ids.ToArray());
     }
 
     /// <summary>A test's own index: <paramref name="keys"/> numbered in their order, with no entry of the data, so no <see cref="Ref{T}"/>.</summary>
@@ -50,7 +52,7 @@ internal sealed class EntryIndex<TEntry>
             if (Array.IndexOf(keys, keys[i]) != i)
                 throw new ArgumentException($"`{keys[i]}` is given twice: a section's keys are unique.", nameof(keys));
         }
-        return new EntryIndex<TEntry>([.. keys], new Ref<TEntry>[keys.Length]);
+        return new EntryIndex<TEntry>([.. keys], new Ref<TEntry>[keys.Length], []);
     }
 
     /// <summary>How many entries there are.</summary>
@@ -89,4 +91,29 @@ internal sealed class EntryIndex<TEntry>
                 number,
                 $"An entry's number is 0 to {_refs.Length - 1}: take it from NumberOf, which gives -1 for none."
             );
+
+    /// <summary>
+    /// The entry numbered <paramref name="number"/> as the data's id: what <c>Spawning.Spawn</c> takes (decision 507),
+    /// the Buildings system spawning a building's entity from its number.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is no entry's.</exception>
+    /// <exception cref="InvalidOperationException">The index is a test's own: it names no entry of the data.</exception>
+    public Id<TEntry> IdOf(int number)
+    {
+        if ((uint)number >= (uint)_keys.Length)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(number),
+                number,
+                $"An entry's number is 0 to {_keys.Length - 1}: take it from NumberOf, which gives -1 for none."
+            );
+        }
+        if (!FromData)
+        {
+            throw new InvalidOperationException(
+                "A test's own index names no entry of the data, so no id: index the data with EntryIndex.Of to spawn."
+            );
+        }
+        return _ids[number];
+    }
 }

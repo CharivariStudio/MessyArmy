@@ -423,6 +423,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.
+- An entity spawned or removed in play goes through the sim's Spawning system (decision 507, #307,
+  `Loum/Core/Spawning.cs`): a command's handler asks `setup.Spawning()` (`Spawn(entry)`, `Spawn(entry, value)`,
+  `Despawn(id)`), the `SimId` given at once, the entity made or removed at its slot right after the commands, in id
+  order; a system's pass asking is refused until a second slot exists. The tests' `SimUnits.Spawn` and `Delete` go
+  through it, applied at once between two ticks.
 
 - `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
   includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.

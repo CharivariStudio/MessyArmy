@@ -54,6 +54,7 @@ public sealed class SystemSetup
     private readonly SimContent _content;
     private readonly SimEvents _events;
     private readonly CommandQueue _commands;
+    private readonly Spawning _spawning;
     private readonly string _system;
     private readonly World _world;
     private readonly List<object> _handlers = [];
@@ -71,6 +72,7 @@ public sealed class SystemSetup
         SimEvents events,
         string system,
         CommandQueue commands,
+        Spawning spawning,
         int pathWorkers = 0,
         bool searching = false,
         IReadOnlyDictionary<string, LoadedRows>? loaded = null
@@ -82,6 +84,7 @@ public sealed class SystemSetup
         _events = events;
         _system = system;
         _commands = commands;
+        _spawning = spawning;
         _pathWorkers = pathWorkers;
         _searching = searching;
         _loaded = loaded;
@@ -219,6 +222,18 @@ public sealed class SystemSetup
         _commands.Add(handler);
         _handlers.Add(handler);
         _ = Rejections(); // decision 374: a sim that runs commands can say one was rejected
+    }
+
+    /// <summary>
+    /// The sim's Spawning system (decision 507), every system's to share: a command's handler asks it for an entity of an
+    /// entry, or for one's removal, the <see cref="SimId"/> given at once, the entity made or removed right after the
+    /// tick's commands. Kept in a <c>readonly</c> field, as a service is.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    public Spawning Spawning()
+    {
+        Open();
+        return _spawning;
     }
 
     /// <summary>What publishes a <see cref="CommandRejected"/>: made at setup, used in a tick by the system's handler.</summary>

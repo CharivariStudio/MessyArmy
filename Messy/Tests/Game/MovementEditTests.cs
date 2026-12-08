@@ -778,7 +778,7 @@ public sealed class MovementEditTests
     public void An_edit_of_more_costs_than_one_band_holds_goes_in_bands_of_whole_storage_tiles_rows()
     {
         // A map of 200 tiles a side turned to dirt but for its first ten rows by one command, the walk made to hand
-        // the routes about 16,000 bytes at once where it hands a million (`Walking.PatchBytes`): 80 rows of 200
+        // the routes about 16,000 bytes at once where it hands a million (`Mapping.PatchBytes`): 80 rows of 200
         // would fit, so a band is 64, a storage tile's, and ends where storage tiles do. Rows 10 to 63, 64 to 127,
         // 128 to 191 and 192 to 199: four edits, each storage tile rebuilt by one of them. The routes' tables are
         // then those of a map made so from the start (decision 430), by their hash.
@@ -796,6 +796,91 @@ public sealed class MovementEditTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             MessySystems.Add(sim, MovementTests.Map(Side, static (_, _) => "grass"), patch: 0)
         );
+    }
+
+    // A system after the map's that keeps, each tick, the rectangles the map's system says that tick's edits changed:
+    // what the walk reads in its pass.
+    private sealed class EditedSeen : ISystem
+    {
+        private readonly Mapping _mapping;
+
+        public EditedSeen(Mapping mapping) => _mapping = mapping;
+
+        [NotSimState("a test's record, read between ticks")]
+        public List<(long Tick, (int X, int Y, int Width, int Height) Rectangle)> Seen { get; } = new(8);
+
+        public void Run(in Tick tick)
+        {
+            foreach (var rectangle in _mapping.EditedOn(tick))
+                Seen.Add((tick.Number, rectangle));
+        }
+    }
+
+    // The map's system alone on `map`, with no walk, on a sim of the real data with no unit (decision 507), and what
+    // a system after it sees of each tick's edits.
+    private static (Sim Sim, Mapping Mapping, EditedSeen Seen) MappingAlone(MessyMap map)
+    {
+        var sim = new Sim(1, Data, SimStart.Empty, 1);
+        Mapping? mapping = null;
+        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        var made = mapping!; // !: Add ran the factory
+        EditedSeen? seen = null;
+        sim.Add(_ => seen = new EditedSeen(made));
+        return (sim, made, seen!); // !: as above
+    }
+
+    [Fact]
+    public void The_maps_system_alone_handles_a_SetTerrain_and_edits_the_routes_with_the_map()
+    {
+        // Decision 507: Mapping owns the map and its routes, and handles SetTerrain, with no walk at all. A wall of rock
+        // edited in leaves the routes' tables those of a map made so from the start (decision 430), by their hash.
+        var (sim, mapping, _) = MappingAlone(MovementTests.Grid(64));
+        using var edited = sim;
+        var (fresh, _, _) = MappingAlone(MovementTests.Grid(64, static (x, y) => x == 36 && y < 40));
+        using var walled = fresh;
+
+        sim.Send(0, Rock(36, 0, 1, 40));
+        sim.Step();
+
+        Assert.Equal((1L, 1L), (mapping.Map.Edits, SimColumns.MapEdits(sim).Edits));
+        var routes = SimColumns.Maps(sim)[0];
+        for (var kind = 0; kind < routes.Kinds; kind++)
+            Assert.Equal(SimColumns.Maps(fresh)[0].TablesHash(kind), routes.TablesHash(kind));
+    }
+
+    [Fact]
+    public void The_rectangles_an_edit_changed_are_read_on_its_tick_alone()
+    {
+        // Decision 507: the map's system lists what each tick's edits changed for a system after it, the walk, to read
+        // on that tick; the tick after, with no edit, it lists nothing, and a later tick's edits only their own.
+        var (sim, _, seen) = MappingAlone(MovementTests.Grid(64));
+        using var edited = sim;
+
+        sim.Send(0, Rock(36, 0, 1, 40));
+        sim.Send(0, Rock(10, 10, 2, 2));
+        sim.Step();
+        sim.Step();
+        sim.Send(0, Rock(20, 20, 1, 1));
+        sim.Step();
+
+        // Tick 3's edit listed alone: its first edit let tick 1's go.
+        Assert.Equal([(1L, (36, 0, 1, 40)), (1L, (10, 10, 2, 2)), (3L, (20, 20, 1, 1))], seen.Seen);
+    }
+
+    [Fact]
+    public void An_edit_off_the_map_is_rejected_by_the_maps_system_alone()
+    {
+        // Decision 507: Mapping checks a SetTerrain, with no walk: a rectangle not whole on the map changes nothing.
+        var (sim, mapping, seen) = MappingAlone(MovementTests.Grid(64));
+        using var edited = sim;
+        var look = MovementTests.Look.On(sim);
+
+        sim.Send(0, Rock(63, 0, 2, 1));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 1, (int)TerrainRefusal.OffMap)], look.Rejected);
+        Assert.Equal(0L, mapping.Map.Edits);
+        Assert.Empty(seen.Seen);
     }
 
     [Fact]

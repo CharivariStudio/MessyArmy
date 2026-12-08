@@ -249,8 +249,8 @@ public static class MessySystems
     /// <summary>
     /// Adds Messy's systems to <paramref name="sim"/>: the map, generated from the sim's seed on a stream of its own,
     /// with the start's units placed on it; then the walk, which runs <see cref="MoveUnit"/> on the map's routes for
-    /// each kind of movement, searched by the Mosaic (decision 434). Returns the map, which a presenter builds its
-    /// tile map from.
+    /// each kind of movement, searched by the Mosaic (decision 434). Returns the map, for tests and tools: a presenter
+    /// sees it through its session (decision 506).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or lacks a terrain the generator gives tiles, or the map has fewer walkable tiles than mobile units.</exception>
@@ -371,7 +371,7 @@ public static class MessySystems
 /// </summary>
 internal sealed class Mapping : ISystem
 {
-    /// <summary>The map, a presenter's too.</summary>
+    /// <summary>The map, which a presenter's session sees through its door (decision 506).</summary>
     [NotSimState(
         "the map, which a save holds through the tables this system declares (decision 449): a load makes it from them before the system is made"
     )]
@@ -380,6 +380,7 @@ internal sealed class Mapping : ISystem
     internal Mapping(SystemSetup setup, MessyMap map, bool saved)
     {
         Map = map;
+        setup.ShowMap(map); // decision 506: a presenter's session sees it through its door, never as this object
         if (saved)
             MessyMapSave.Declare(setup, map);
         using var walkers = WalkerQuery.Build(setup.World);

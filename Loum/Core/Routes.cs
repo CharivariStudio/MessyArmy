@@ -38,6 +38,15 @@ public interface IMapSource
     /// </summary>
     /// <returns>False when no unit the system walks has that id.</returns>
     bool Walker(SimId unit, out int kind, out MapPoint at, out MapPoint waypoint, out MapPoint goal);
+
+    /// <summary>
+    /// What crossing each tile of <see cref="Routes"/> costs the route kind at place <paramref name="kind"/>, one of its
+    /// kinds, for a debug view of the costs (#111, decision 506): each tile's cost, row by row, into
+    /// <paramref name="costs"/>, 0 where it can't cross it; each tile whose sub-tiles its body's radius closes, by its
+    /// place row by row, with them, into <paramref name="closed"/> (decision 474); and the dearest any terrain costs it,
+    /// returned. Between two ticks, on the sim's thread; writes nothing.
+    /// </summary>
+    int Costs(int kind, Span<byte> costs, List<(int Tile, ulong Closed)> closed);
 }
 
 public sealed partial class Sim

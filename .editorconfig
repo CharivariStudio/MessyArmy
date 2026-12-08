@@ -148,3 +148,9 @@ dotnet_diagnostic.IDE0005.severity = none
 dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.CA1307.severity = none
 dotnet_diagnostic.RS0030.severity = none   # System.Linq: the task has no ZLinq (decision 138)
+
+# The smoke runs are tests (decision 506): they compare what the presenter shows with the sim's own map, which the
+# presenter profile's bans (BannedSymbols.Presenter.txt) refuse everywhere else. RS0030 is every ban's, ZLinq's
+# (BannedSymbols.txt) among them: these files keep to ZLinq by review.
+[Messy/Presenter/{Smoke.cs,SmokeBodies.cs,MessySimHost.Smoke.cs}]
+dotnet_diagnostic.RS0030.severity = none

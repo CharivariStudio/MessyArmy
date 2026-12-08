@@ -150,7 +150,7 @@ public sealed partial class Smoke : Node
             return false;
         var snapshot = host.Session.Snapshot;
         var positions = host.Positions;
-        var map = host.Map;
+        var map = host.SimMap;
         GD.Print($"smoke: seed {host.Seed}, a {map.Size}×{map.Size} map, {snapshot.Count} units at {snapshot.Time}");
         if (snapshot.Count == 0 || !positions.Has(0) || !Laid(mapView))
             return false;
@@ -321,7 +321,7 @@ public sealed partial class Smoke : Node
     // has no route to ask: its ticks alone are sampled.
     private static bool Threaded(MessySimHost host)
     {
-        var (map, positions) = (host.Map, host.Positions);
+        var (map, positions) = (host.SimMap, host.Positions);
         if (Between(map, Body(host, 0)) is not { } found)
         {
             GD.PrintErr("smoke: no tile two map objects cut with a clear line between them, to thread a unit through");
@@ -397,7 +397,7 @@ public sealed partial class Smoke : Node
     // block whose start no route reaches is let go for the next nearest the unit, a few at most.
     private static bool Turned(MessySimHost host)
     {
-        var map = host.Map;
+        var map = host.SimMap;
         var unit = host.Session.Snapshot.IdOf(0);
         var rock = map.Terrains.Place(Terrains.Rock);
         var tries = 0;
@@ -473,7 +473,7 @@ public sealed partial class Smoke : Node
     // go for the next nearest the unit, a few at most.
     private static bool Hugged(MessySimHost host)
     {
-        var map = host.Map;
+        var map = host.SimMap;
         var unit = host.Session.Snapshot.IdOf(0);
         var water = map.Terrains.Place(Terrains.Water);
         var tries = 0;
@@ -618,7 +618,7 @@ public sealed partial class Smoke : Node
             );
             return false;
         }
-        var map = host.Map;
+        var map = host.SimMap;
         var unit = host.Session.Snapshot.IdOf(0);
         var tries = 0;
         foreach (var (left, top) in Blocks(map, host.Positions.Current(0)))
@@ -739,7 +739,7 @@ public sealed partial class Smoke : Node
     {
         const int FramesPerTick = 10;
         const double MostTurn = 20; // degrees
-        var map = host.Map;
+        var map = host.SimMap;
         var unit = host.Session.Snapshot.IdOf(0);
         var tries = 0;
         foreach (var (left, top) in Blocks(map, host.Positions.Current(0)))
@@ -1042,7 +1042,7 @@ public sealed partial class Smoke : Node
     private async Task<bool> Sealed(MessySimHost host, UnitsView units, MapView mapView, Camera2D camera, int walk)
     {
         const int Still = 20;
-        var (map, positions, data) = (host.Map, host.Positions, BakedContent.Data);
+        var (map, positions, data) = (host.SimMap, host.Positions, BakedContent.Data);
         var from = positions.Current(0);
         var (ux, uy) = (from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
         int top = Math.Max(0, uy - 2),
@@ -1070,15 +1070,17 @@ public sealed partial class Smoke : Node
             return false;
         }
         if (
-            !mapView.Shows(wall, gap)
-            || !mapView.Shows(wall, 0)
-            || !mapView.Shows(wall, map.Size - 1)
-            || !mapView.Shows(0, uy)
+            !mapView.Shows(wall, gap, map.At(wall, gap))
+            || !mapView.Shows(wall, 0, map.At(wall, 0))
+            || !mapView.Shows(wall, map.Size - 1, map.At(wall, map.Size - 1))
+            || !mapView.Shows(0, uy, map.At(0, uy))
         )
         {
             GD.PrintErr("smoke: the map view doesn't show the edited tiles' terrains");
             return false;
         }
+        if (!Mirrored(host))
+            return false;
         GD.Print(
             $"smoke: a wall at column {wall}, its gap on row {gap}; unit 0 sent through it to tile ({beyond}, {row})"
         );
@@ -1206,11 +1208,57 @@ public sealed partial class Smoke : Node
     }
 #endif
 
+    // The session's copy of the map, which every view reads, against the sim's own (decision 506): every tile's terrain
+    // and mask, and the objects placed.
+    private static bool Mirrored(MessySimHost host)
+    {
+        var (copy, map) = (host.Map, host.SimMap);
+        if (copy.Width != map.Size || copy.Height != map.Size || copy.Placed.Length != map.Placed.Length)
+        {
+            GD.PrintErr(
+                $"smoke: the session's map is {copy.Width}×{copy.Height} with {copy.Placed.Length} objects, the sim's {map.Size}×{map.Size} with {map.Placed.Length}"
+            );
+            return false;
+        }
+        for (var y = 0; y < map.Size; y++)
+        {
+            for (var x = 0; x < map.Size; x++)
+            {
+                if (copy.At(x, y) != map.At(x, y) || copy.Mask(x, y) != map.Mask(x, y))
+                {
+                    GD.PrintErr($"smoke: the session's map isn't the sim's at tile ({x}, {y})");
+                    return false;
+                }
+            }
+        }
+        // The same objects, whatever order each keeps them in: the sim sorts them where they stand, the copy keeps
+        // those placed in play after the map's own.
+        var copied = copy.Placed.ToArray();
+        Array.Sort(copied, static (a, b) => (a.Y, a.X, a.Kind).CompareTo((b.Y, b.X, b.Kind)));
+        var placed = map
+            .Placed.ToArray()
+            .AsValueEnumerable()
+            .Select(static p => new MapPlacement(p.At.X, p.At.Y, p.Entry))
+            .ToArray();
+        Array.Sort(placed, static (a, b) => (a.Y, a.X, a.Kind).CompareTo((b.Y, b.X, b.Kind)));
+        for (var i = 0; i < placed.Length; i++)
+        {
+            if (copied[i] != placed[i])
+            {
+                GD.PrintErr($"smoke: the session's map has {copied[i]} where the sim's has {placed[i]}");
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The map's objects (#131, decisions 437 and 444): a scene each, at least one on the seed's map, each drawn where it
     // stands; and in a dev build, F2 hatching each sub-tile their shapes block there, N a tile, then hidden again.
     private async Task<bool> Footprinted()
     {
-        var map = GetNode<MessySimHost>(Host).Map;
+        if (!Mirrored(GetNode<MessySimHost>(Host)))
+            return false;
+        var map = GetNode<MessySimHost>(Host).SimMap;
         var objects = GetNode<ObjectsView>(Objects);
         var placed = objects.Placed;
         GD.Print(
@@ -1267,7 +1315,7 @@ public sealed partial class Smoke : Node
         var current = true;
         foreach (var (entry, scene) in ObjectScenes.All)
         {
-            var element = MessyObjects.Element(entry);
+            var element = MapRules.Element(entry);
             var root = FootprintTool.Scene(scene).Instantiate(); // not in the tree: no script of it runs
             bool ticked;
             (int X, int Y)[][][] shapes;
@@ -1338,10 +1386,10 @@ public sealed partial class Smoke : Node
 #if TOOLS
         var game = EditorGame.Load();
         var projection = game.Projection;
-        var element = MessyObjects.Element(MapObjects.Tree);
+        var element = MapRules.Element(MapObjects.Tree);
         var path = "";
         foreach (var (entry, scene) in ObjectScenes.All)
-            path = MessyObjects.Element(entry) == element ? scene : path;
+            path = MapRules.Element(entry) == element ? scene : path;
         var data = Directory.CreateTempSubdirectory("messy-footprint-save-").FullName;
         MapObjectMarker? tree = null;
         try
@@ -1476,10 +1524,10 @@ public sealed partial class Smoke : Node
     {
         var game = EditorGame.Load();
         var projection = game.Projection;
-        var element = MessyObjects.Element(MapObjects.Tree);
+        var element = MapRules.Element(MapObjects.Tree);
         var path = "";
         foreach (var (entry, scene) in ObjectScenes.All)
-            path = MessyObjects.Element(entry) == element ? scene : path;
+            path = MapRules.Element(entry) == element ? scene : path;
         var data = Directory.CreateTempSubdirectory("messy-footprint-turn-").FullName;
         var held = Path.Combine(data, "writes.lock");
         var writes = new DataWrites(held);

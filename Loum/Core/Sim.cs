@@ -55,6 +55,7 @@ public sealed partial class Sim : IDisposable
     private readonly List<SimTable> _tables = []; // decision 449: what the systems' setups declared, by row's name
     private Dictionary<string, LoadedRows>? _loadedTables; // decision 449: a load's tables while its systems are set up
     private PathSearches? _searches; // decision 415: what a system's setup made, its workers stopped with the sim
+    private IShownMap? _shown; // decision 506: the map a system showed presenters, pushed into a session's door on open
     private readonly int _pathWorkers; // decision 415: how many path workers a system's searches get, a setting
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
@@ -651,6 +652,12 @@ public sealed partial class Sim : IDisposable
                         );
                     }
                 }
+                if (setup.Shown is not null && _shown is not null)
+                {
+                    throw new InvalidOperationException(
+                        $"{type.Name} shows a map, but another system of this sim does already: a sim shows one map (decision 506)."
+                    );
+                }
                 foreach (var handler in setup.Handlers)
                 {
                     if (!ReferenceEquals(handler, system))
@@ -684,6 +691,7 @@ public sealed partial class Sim : IDisposable
             _tables.AddRange(setup.Tables);
             _tables.Sort(static (a, b) => string.CompareOrdinal(a.Layout.Name, b.Layout.Name)); // D5: by name, whoever declared first
             _searches ??= setup.Searches;
+            _shown ??= setup.Shown;
 #if LOUM_NAMES
             if (_checkMapEdits)
                 _searches?.CheckEdits(); // decision 430: asked for before the system that searches was added

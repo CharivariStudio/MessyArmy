@@ -60,10 +60,10 @@ public sealed partial class MessyEditorGame : EditorGame
         );
 
     /// <summary>The data's <c>map: { sub_tiles }</c> as this build baked it (decision 445).</summary>
-    public override int SubTiles => MessyObjects.SubTilesOf(BakedContent.Data);
+    public override int SubTiles => MapRules.SubTilesOf(BakedContent.Data);
 
     /// <inheritdoc/>
-    public override bool Placed(string element) => MessyObjects.Placed(element);
+    public override bool Placed(string element) => MapRules.Placed(element);
 
     /// <summary>
     /// Messy's sounds: every event of its FMOD strings bank (<c>banks/Desktop/Master.strings.bank</c>), a key each in
@@ -95,7 +95,7 @@ public sealed partial class MessyEditorGame : EditorGame
         {
             var elements = new List<(string, string)>();
             foreach (var (entry, scene) in ObjectScenes.All)
-                elements.Add((MessyObjects.Element(entry), scene));
+                elements.Add((MapRules.Element(entry), scene));
             return elements;
         }
     }

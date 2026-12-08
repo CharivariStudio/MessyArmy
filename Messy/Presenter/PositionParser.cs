@@ -1,4 +1,5 @@
 using System.Globalization;
+using Loum.Presentation;
 using Loum.Presentation.Console;
 using Messy.Game;
 
@@ -51,9 +52,9 @@ internal sealed class PositionParser : IConsoleParser<Position>
         }
 
         // Bounded first: a decimal far beyond an int's tiles would overflow the product.
-        if (tiles > (decimal)int.MaxValue / MessyMap.TileSize || tiles < (decimal)int.MinValue / MessyMap.TileSize)
+        if (tiles > (decimal)int.MaxValue / Space.PerTile || tiles < (decimal)int.MinValue / Space.PerTile)
             return null;
-        var milli = decimal.Round(tiles * MessyMap.TileSize, MidpointRounding.AwayFromZero);
+        var milli = decimal.Round(tiles * Space.PerTile, MidpointRounding.AwayFromZero);
         // Within the bound, rounding can still go one past an int at the very edge (2147483.6475 tiles).
         return milli is >= int.MinValue and <= int.MaxValue ? (int)milli : null;
     }

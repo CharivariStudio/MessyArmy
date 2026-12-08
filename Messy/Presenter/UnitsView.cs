@@ -137,7 +137,7 @@ public sealed partial class UnitsView : Node2D
                 return;
             }
             // Decision 474: a body's disc is the circle of its radius on the ground, a point's the disc it always was.
-            var body = _host.Map.Terrains.Radius(_host.KindOf(_checked)) / 1000f;
+            var body = _host.Map.Radius(_host.KindOf(_checked)) / 1000f;
             var marker = new UnitMarker
             {
                 Color = color,

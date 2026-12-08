@@ -4,9 +4,9 @@ namespace Loum.Presentation;
 
 /// <summary>
 /// A presenter's hold on one sim (#104, "Presenter layers" in Docs/Architecture.md): it steps the sim, builds the
-/// snapshot after a frame's steps, and hands out what a presenter reads (<see cref="Snapshot"/>, <see cref="Looks"/>).
-/// It owns the sim, which a presenter only passes to it, never uses: the presenter profile refuses
-/// <c>Loum.Core</c>'s members. One thread, the sim's.
+/// snapshot after a frame's steps, and hands out what a presenter reads (<see cref="Snapshot"/>, <see cref="Looks"/>,
+/// <see cref="Map"/>, decision 506). It owns the sim, which a presenter only passes to it, never uses: the presenter
+/// profile refuses <c>Loum.Core</c>'s members. One thread, the sim's.
 /// </summary>
 public sealed class SimSession : IDisposable, ICommandSink
 {
@@ -17,15 +17,26 @@ public sealed class SimSession : IDisposable, ICommandSink
 
     /// <summary>
     /// A session on <paramref name="sim"/>, which it now owns, with the snapshot of its current tick built. If that
-    /// fails, the sim is disposed and the exception goes on: it's owned either way.
+    /// fails, the sim is disposed and the exception goes on: it's owned either way. But a sim whose map another session
+    /// sees is refused before it's taken, and left to that session (decision 506).
     /// </summary>
     /// <param name="sim">A sim with the game's systems added, before or after its first step.</param>
     /// <param name="player">The player it sends commands as: 0 for the one player of a game on one machine.</param>
     /// <exception cref="ArgumentNullException"><paramref name="sim"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative: the sim is disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Another session sees the sim's map (decision 506): the sim is left to it, not disposed. Or the game's map pushed
+    /// no whole state when its door opened: the sim is disposed.
+    /// </exception>
     public SimSession(Sim sim, int player = 0)
     {
         ArgumentNullException.ThrowIfNull(sim);
+        if (sim.MapOpen)
+        {
+            throw new InvalidOperationException(
+                "Another session sees this sim's map: one session sees it at a time (decision 506), so the sim is left to that one."
+            );
+        }
         _sim = sim;
         Snapshot? snapshot = null;
         try
@@ -40,6 +51,7 @@ public sealed class SimSession : IDisposable, ICommandSink
             _rejections = rejections!; // !: Watch made it, or threw
             snapshot = new Snapshot(sim, Looks);
             snapshot.Build();
+            Map.Apply(snapshot.Map);
             Snapshot = snapshot;
         }
         catch
@@ -59,6 +71,14 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <summary>The sim as the last <see cref="Step"/> left it, or as the session found it.</summary>
     public Snapshot Snapshot { get; }
 
+    /// <summary>
+    /// The presenter's copy of the game's map (decision 506, "How the map gets there"): made from the first snapshot's
+    /// whole map, and updated from each later snapshot's changes right after it's built, so it's the map as
+    /// <see cref="Snapshot"/> has it. Every view reads it; the snapshot's map says what changed in the frame. Empty
+    /// while the game shows no map.
+    /// </summary>
+    public ClientMap Map { get; } = new();
+
     /// <summary>The sim, for Loum's own code beside the session (its command envelope, its tests).</summary>
     internal Sim Sim => _sim;
 
@@ -69,6 +89,10 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The game's map recorded a change its door couldn't take (decision 506): the copy would drift from it, so every
+    /// step after says so. The ticks ran as they would with no presenter.
+    /// </exception>
     public void Step(int ticks)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(ticks);
@@ -76,6 +100,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (ticks == 0)
         {
             Snapshot.ClearChanges();
+            Map.Apply(Snapshot.Map);
             return;
         }
         for (var t = 1; t < ticks; t++)
@@ -84,6 +109,7 @@ public sealed class SimSession : IDisposable, ICommandSink
             Snapshot.TakePrevious();
         _sim.Step();
         Snapshot.Build();
+        Map.Apply(Snapshot.Map);
     }
 
     /// <summary>The ticks run so far: 0 before the first. A command sent now runs on the next.</summary>
@@ -177,6 +203,24 @@ public sealed class SimSession : IDisposable, ICommandSink
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _sim.Mapped(source =>
             source.Routes is { } map && (uint)kind < (uint)map.Kinds ? new MapStructure(map, kind) : null
+        );
+    }
+
+    /// <summary>
+    /// What crossing each tile of the map costs the route kind at place <paramref name="kind"/>, for a debug view of the
+    /// costs (#111, decision 506): dev builds only. Read and kept by the view, and read again after the game edited its
+    /// map (decision 432): it's the map's as it then is. Between two steps, like <see cref="Send{T}"/>.
+    /// </summary>
+    /// <returns>Null when the game's walk has no map, or no such kind.</returns>
+    /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public MapCosts? Costs(int kind)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _sim.Mapped(source =>
+            source.Routes is { } map && (uint)kind < (uint)map.Kinds
+                ? new MapCosts(source, map.Width, map.Height, kind)
+                : null
         );
     }
 

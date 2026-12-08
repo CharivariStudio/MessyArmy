@@ -2,16 +2,16 @@ using Godot;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Content;
-using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's map (#104, #116): an isometric <c>TileMapLayer</c> whose cell <c>(x, y)</c> is the sim's tile <c>(x, y)</c>,
-/// each its terrain's tile, drawn as the sim made the map, and again where an edit changed it (decision 432): the
-/// cells whose terrain isn't the one drawn, after the frame's steps. Its <see cref="TileSet"/>
-/// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's
-/// <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
+/// each its terrain's tile, drawn from the session's copy of the map (decision 506), and again where an edit changed it
+/// (decision 432): each rectangle a snapshot's changes give a terrain, after the frame's steps; every cell whose terrain
+/// isn't the one drawn when the map took changes the frame didn't see (two snapshots built before it, a step run at
+/// once). Its <see cref="TileSet"/> (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the
+/// map's <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
 /// Terrain visuals belong to that resource, never to the game data (decision 425).
 /// </summary>
 public sealed partial class MapView : TileMapLayer
@@ -36,8 +36,11 @@ public sealed partial class MapView : TileMapLayer
         _projection
         ?? throw new InvalidOperationException("The projection comes with the map's tile set: read it from _Ready on.");
 
-    /// <summary>The map's tiles a side, 0 while there's none to draw: its sim or its tile set failed, saying so.</summary>
-    public int Size => _projection is not null && _host is { Running: true } ? _host.Map.Size : 0;
+    /// <summary>
+    /// The map's tiles a side, Messy's map being square; 0 while there's none to draw: its sim or its tile set failed,
+    /// saying so.
+    /// </summary>
+    public int Size => _projection is not null && _host is { Running: true } ? _host.Map.Width : 0;
 
     /// <inheritdoc/>
     public override void _Ready()
@@ -57,49 +60,66 @@ public sealed partial class MapView : TileMapLayer
         Position = _projection.TileCentre(0, 0).ToVector2() - MapToLocal(Vector2I.Zero);
         TextureFilter = TextureFilterEnum.LinearWithMipmaps; // the whole map in view draws its tiles a tenth of their size
         var map = _host.Map;
-        _tiles = TerrainTiles(map.Terrains);
+        _tiles = TerrainTiles(map);
         _drawn = new byte[map.Tiles.Length];
-        Lay(map, all: true);
+        Lay(map, 0, 0, map.Width, map.Height, all: true);
+        _edits = map.Edits;
     }
 
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
-        // Decision 432: tiles edited in the frame's ticks, drawn again; a look at one number while nothing changed.
-        if (_projection is not null && _host is { Running: true } && _host.Map.Edits != _edits)
-            Lay(_host.Map, all: false);
+        if (_projection is null || _host is not { Running: true } || _host.Map.Edits == _edits)
+            return; // a look at one number while nothing changed
+        // Decision 432: the rectangles edited in the frame's ticks, drawn again. Changes it didn't see, a snapshot's
+        // before the frame's, leave its count short of the map's: every cell is looked at.
+        var map = _host.Map;
+        var changes = _host.Session.Snapshot.Map.Changes;
+        if (_edits + changes.Length != map.Edits)
+        {
+            Lay(map, 0, 0, map.Width, map.Height, all: false);
+        }
+        else
+        {
+            foreach (var change in changes)
+            {
+                if (change.Kind == MapChangeKind.Terrain)
+                    Lay(map, change.X, change.Y, change.Width, change.Height, all: false);
+            }
+        }
+        _edits = map.Edits;
     }
 
     /// <summary>
-    /// True when cell <c>(x, y)</c> shows the tile of the terrain the map has there now: for the smoke run, which
-    /// sees no screen.
+    /// True when cell <c>(x, y)</c> shows the tile of the terrain at place <paramref name="terrain"/>: for the smoke run,
+    /// which sees no screen, and compares it with the sim's own map.
     /// </summary>
-    internal bool Shows(int x, int y)
+    internal bool Shows(int x, int y, int terrain)
     {
-        if (_host is not { Running: true } || x < 0 || y < 0 || x >= _host.Map.Size || y >= _host.Map.Size)
-            return false;
-        var (source, tile) = _tiles[_host.Map.At(x, y)];
+        if (x < 0 || y < 0 || x >= Size || y >= Size || (uint)terrain >= _tiles.Length)
+            return false; // off the map, or none drawn: its sim or its tile set failed
+        var (source, tile) = _tiles[terrain];
         var cell = new Vector2I(x, y);
         return GetCellSourceId(cell) == source && GetCellAtlasCoords(cell) == tile;
     }
 
-    // Each cell given its terrain's tile: every one, or those whose terrain isn't the one drawn.
-    private void Lay(MessyMap map, bool all)
+    // The cells of a rectangle of the map given their terrain's tile: every one, or those whose terrain isn't the one
+    // drawn.
+    private void Lay(ClientMap map, int left, int top, int width, int height, bool all)
     {
         var terrains = map.Tiles;
-        for (var y = 0; y < map.Size; y++)
+        for (var y = top; y < top + height; y++)
         {
-            for (var x = 0; x < map.Size; x++)
+            for (var x = left; x < left + width; x++)
             {
-                var terrain = terrains[(y * map.Size) + x];
-                if (!all && _drawn[(y * map.Size) + x] == terrain)
+                var terrain = terrains[(y * map.Width) + x];
+                if (!all && _drawn[(y * map.Width) + x] == terrain)
                     continue;
                 var (source, tile) = _tiles[terrain];
                 SetCell(new Vector2I(x, y), source, tile);
-                _drawn[(y * map.Size) + x] = terrain;
+                _drawn[(y * map.Width) + x] = terrain;
             }
         }
-        _edits = map.Edits;
     }
 
     // Whether the tile set is laid out as the projection: isometric, its cells diamonds matching the sim's grid one for
@@ -122,19 +142,19 @@ public sealed partial class MapView : TileMapLayer
     // the edges and corners around it are for autotiling, later, placed by measure (the sheets aren't an exact grid).
     // Water and rock are flat blue and grey until their art comes; a terrain the table doesn't know yet is magenta, so
     // it shows. Each terrain is named by its handle, so one renamed in the data stops this build.
-    private static (int Source, Vector2I Tile)[] TerrainTiles(MessyTerrains terrains)
+    private static (int Source, Vector2I Tile)[] TerrainTiles(ClientMap map)
     {
-        var tiles = new (int Source, Vector2I Tile)[terrains.Count];
+        var tiles = new (int Source, Vector2I Tile)[map.Terrains.Count];
         Array.Fill(tiles, (FlatTiles, new Vector2I(2, 0)));
         void Put(int place, int source, Vector2I tile)
         {
             if (place >= 0)
                 tiles[place] = (source, tile);
         }
-        Put(terrains.Place(Terrains.Grass), GrassSheet, new Vector2I(0, 0));
-        Put(terrains.Place(Terrains.Dirt), DirtSheet, new Vector2I(0, 0));
-        Put(terrains.Place(Terrains.Water), FlatTiles, new Vector2I(0, 0));
-        Put(terrains.Place(Terrains.Rock), FlatTiles, new Vector2I(1, 0));
+        Put(map.TerrainOf(Terrains.Grass), GrassSheet, new Vector2I(0, 0));
+        Put(map.TerrainOf(Terrains.Dirt), DirtSheet, new Vector2I(0, 0));
+        Put(map.TerrainOf(Terrains.Water), FlatTiles, new Vector2I(0, 0));
+        Put(map.TerrainOf(Terrains.Rock), FlatTiles, new Vector2I(1, 0));
         return tiles;
     }
 }

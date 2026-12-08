@@ -40,6 +40,26 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
     }
 
     /// <inheritdoc/>
+    public int Costs(int kind, Span<byte> costs, List<(int Tile, ulong Closed)> closed)
+    {
+        ArgumentNullException.ThrowIfNull(closed);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, _map.Size * _map.Size, nameof(costs));
+        for (var y = 0; y < _map.Size; y++)
+        {
+            for (var x = 0; x < _map.Size; x++)
+            {
+                costs[(y * _map.Size) + x] = (byte)_map.Cost(kind, x, y);
+                if (_map.Closed(kind, x, y) is var mask and not 0)
+                    closed.Add(((y * _map.Size) + x, mask));
+            }
+        }
+        var dearest = 0;
+        for (var terrain = 0; terrain < _map.Terrains.Count; terrain++)
+            dearest = Math.Max(dearest, _map.Terrains.Cost(kind, terrain));
+        return dearest;
+    }
+
+    /// <inheritdoc/>
     public bool Route(SimId unit, List<Position> waypoints)
     {
         ArgumentNullException.ThrowIfNull(waypoints);

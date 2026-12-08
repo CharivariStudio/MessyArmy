@@ -1,6 +1,6 @@
 using Loum.Authoring;
 using Loum.Values;
-using Messy.Game.TraitData;
+using Messy.Game.Traits;
 
 namespace Messy.Game.Tables;
 

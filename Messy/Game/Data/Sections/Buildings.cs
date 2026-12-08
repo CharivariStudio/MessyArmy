@@ -1,5 +1,5 @@
 using Loum.Authoring;
-using Messy.Game.TraitData;
+using Messy.Game.Traits;
 
 namespace Messy.Game;
 

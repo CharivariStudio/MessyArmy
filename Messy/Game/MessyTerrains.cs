@@ -1,6 +1,7 @@
 using System.Globalization;
 using Loum.Authoring;
 using Loum.Core;
+using Messy.Game.Traits;
 
 namespace Messy.Game;
 

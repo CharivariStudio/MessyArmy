@@ -1,7 +1,7 @@
 using Loum.Authoring;
 using Loum.Values;
 using Messy.Game;
-using Messy.Game.TraitData;
+using Messy.Game.Traits;
 using Messy.Tests.Game;
 
 namespace Messy.Tests.Data;

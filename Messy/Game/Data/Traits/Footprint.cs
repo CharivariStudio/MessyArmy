@@ -1,7 +1,7 @@
 using Loum.Authoring;
 using Loum.Values;
 
-namespace Messy.Game.TraitData;
+namespace Messy.Game.Traits;
 
 /// <summary>
 /// Add footprint to an entity

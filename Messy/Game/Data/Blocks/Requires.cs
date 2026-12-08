@@ -1,6 +1,6 @@
 using Loum.Authoring;
 
-namespace Messy.Game.BlockData;
+namespace Messy.Game.Blocks;
 
 /// <summary>
 /// This block enable to specify requirement

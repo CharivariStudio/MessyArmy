@@ -152,19 +152,7 @@ public sealed class ClientMapTests
                 (3, 0) => 3,
                 _ => 1,
             };
-        var text = new StringBuilder("mosaic-map 1\nsize 16 16\nsub_tiles 5\nmovements 1\n");
-        for (var y = 0; y < 16; y++)
-        {
-            for (var x = 0; x < 16; x++)
-                text.Append(CultureInfo.InvariantCulture, $"{Cost(x, y)} ");
-            text.Append('\n');
-        }
-        text.Append("bodies 1\n0 0\nobject_kinds 0\nmasks 0\nobjects 0\n");
-        var map = MessyMapFile.Of(data, MosaicMapFile.Read(new StringReader(text.ToString())));
-        HashSet<Id<FactionEntry>> picks = [data.Id(Factions.Goblin), data.Id(Factions.Orc)];
-        using var sim = new Sim(1, data, MessyStart.Of(data, picks));
-        MessySystems.Add(sim, data, Search.Mosaic, map);
-        using var session = new SimSession(sim);
+        using var session = FileSession(data, Cost);
         var rules = PlacementRules.Of(data);
         var ground = new ClientGround(session.Map, rules);
         var named = MessyTerrains.Of(data);
@@ -183,6 +171,45 @@ public sealed class ClientMapTests
             Assert.Equal(expected[x], Assert.Single(answer.Tiles.ToArray(), t => (t.X, t.Y) == (x, 0)).Status);
         }
         Assert.False(ground.Holds(16, 0) || ground.Holds(0, -1));
+    }
+
+    // A map read from a file takes no edit (decision 490): the session's copy says so; a seed's map takes edits.
+    [Fact]
+    public void A_map_read_from_a_file_reaches_the_session_read_only()
+    {
+        using var file = FileSession(GameDataFileTests.Points, static (_, _) => 1);
+        var (seeded, _) = New();
+        using var generated = seeded;
+
+        Assert.True(file.Map.ReadOnly);
+        Assert.False(generated.Map.ReadOnly);
+    }
+
+    // A session on a 16 by 16 map read from a file in the Mosaic library's test format, one movement and no object, each
+    // tile of the cost `cost` gives it, the game started with two factions on `data`. The session owns the sim.
+    private static SimSession FileSession(GameData data, Func<int, int, int> cost)
+    {
+        var text = new StringBuilder("mosaic-map 1\nsize 16 16\nsub_tiles 5\nmovements 1\n");
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++)
+                text.Append(CultureInfo.InvariantCulture, $"{cost(x, y)} ");
+            text.Append('\n');
+        }
+        text.Append("bodies 1\n0 0\nobject_kinds 0\nmasks 0\nobjects 0\n");
+        var map = MessyMapFile.Of(data, MosaicMapFile.Read(new StringReader(text.ToString())));
+        HashSet<Id<FactionEntry>> picks = [data.Id(Factions.Goblin), data.Id(Factions.Orc)];
+        var sim = new Sim(1, data, MessyStart.Of(data, picks));
+        try
+        {
+            MessySystems.Add(sim, data, Search.Mosaic, map);
+        }
+        catch
+        {
+            sim.Dispose();
+            throw;
+        }
+        return new SimSession(sim); // owns the sim from here, failing or not
     }
 
     // The ghost asks each frame: after its table of terrains is made, a check over the session's map allocates nothing.

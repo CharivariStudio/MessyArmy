@@ -104,6 +104,9 @@ public sealed class SnapshotMap
     /// <summary>The place of the route kind a walker with no body takes; -1 for none, and unless <see cref="Whole"/>.</summary>
     public int Walker => _whole?.Walker ?? -1;
 
+    /// <summary>True when the map takes no edit (a map read from a file, decision 490); false unless <see cref="Whole"/>.</summary>
+    public bool ReadOnly => _whole?.ReadOnly ?? false;
+
     /// <summary>
     /// The map's changes since the snapshot before, in the order they happened, across every tick the snapshot covers;
     /// empty in the snapshot holding the whole map, and after a frame that ran no tick.

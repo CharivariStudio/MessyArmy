@@ -249,8 +249,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   each set of costs a terrain, the data's key where one has those costs, else made up (`cost_3`); the data's kinds of
   movement and bodies; object kind k the data's map object at place k with the file's shapes, the file's masks having to
   be what those shapes give (`Footprints.Of`); a file it can't play refused saying its line; read-only, so `--edit`,
-  `--save-at`, `--load` and `--watch` are refused with it and every `SetTerrain` rejected `ReadOnlyMap`; map files are
-  never committed;
+  `--save-at`, `--load` and `--watch` are refused with it and every `SetTerrain`, `PlaceBuilding` and `RemoveBuilding`
+  rejected `ReadOnlyMap`; map files are never committed;
   `--orders`, dev builds only (decision 491), that many move orders drawn before the first tick from the seed, the same
   pairs under either search on the same data (`points`' copy for JPSW): each goal a tile every kind crosses whole and
   no footprint masks, in its start's four-connected stretch of such tiles, 16 tiles away at least; the start's units

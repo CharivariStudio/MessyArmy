@@ -489,6 +489,9 @@ public sealed partial class MessyMap : IPlacementGround
         left >= 0 && top >= 0 && width >= 1 && height >= 1 && width <= Size - left && height <= Size - top;
 
     /// <inheritdoc/>
+    bool IPlacementGround.IsReadOnly => ReadOnly;
+
+    /// <inheritdoc/>
     bool IPlacementGround.Holds(int x, int y) => Holds(x, y, 1, 1);
 
     /// <inheritdoc/>

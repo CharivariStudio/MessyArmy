@@ -29,6 +29,9 @@ internal sealed class ClientGround : IPlacementGround
     }
 
     /// <inheritdoc/>
+    public bool IsReadOnly => _map.ReadOnly;
+
+    /// <inheritdoc/>
     public bool Holds(int x, int y) => (uint)x < (uint)_map.Width && (uint)y < (uint)_map.Height;
 
     /// <inheritdoc/>

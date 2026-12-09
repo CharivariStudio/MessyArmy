@@ -146,6 +146,9 @@ public sealed class PlaceAnswer
 /// </summary>
 public interface IPlacementGround
 {
+    /// <summary>True when the map takes no edit (a map read from a file, decision 490): every placement on it is refused.</summary>
+    bool IsReadOnly { get; }
+
     /// <summary>True when tile (<paramref name="x"/>, <paramref name="y"/>) is on the map.</summary>
     bool Holds(int x, int y);
 
@@ -159,15 +162,16 @@ public interface IPlacementGround
 /// <summary>
 /// Whether a building may stand on a tile (decisions 497 and 503): the one rule <see cref="PlaceBuilding"/> runs on its
 /// tick over the sim's map, and a presenter runs each frame over its own copy for its ghost (decision 506, amended),
-/// never worked out a second time. Its map's being read-only is the handler's to say first, as for a
-/// <c>SetTerrain</c>: that's the map's, not the place's.
+/// never worked out a second time. A map that takes no edit refuses it first (<see cref="PlaceRefusal.ReadOnlyMap"/>),
+/// on either side.
 /// </summary>
 public static class Placement
 {
     /// <summary>
     /// Fills <paramref name="into"/> with whether <paramref name="building"/> may stand on the centre of tile
-    /// (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="ground"/>: <see cref="PlaceRefusal.NoSuchBuilding"/>
-    /// for a value that's no constructible building of <paramref name="rules"/>, otherwise every tile it would cover, each
+    /// (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="ground"/>: <see cref="PlaceRefusal.ReadOnlyMap"/>
+    /// for a ground that takes no edit, whatever the building; then <see cref="PlaceRefusal.NoSuchBuilding"/> for a value
+    /// that's no constructible building of <paramref name="rules"/>, either with no tile; otherwise every tile it would cover, each
     /// with its status. The answer's refusal is the worst of its tiles': off the map, then not buildable, then blocked.
     /// Every tile is looked at, past the first refused, so each shows its own; a tile past <c>int</c>'s range is off the
     /// map. Allocates nothing.
@@ -216,6 +220,12 @@ public static class Placement
             );
         }
         into.Start();
+        // The map's before the building's, as SetTerrain's: a map that takes no edit has no tile to show wrong.
+        if (ground.IsReadOnly)
+        {
+            into.Refuse(PlaceRefusal.ReadOnlyMap);
+            return;
+        }
         if (!buildings.Constructible(number))
         {
             into.Refuse(PlaceRefusal.NoSuchBuilding);

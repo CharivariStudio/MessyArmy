@@ -162,13 +162,12 @@ public sealed class ClientMapTests
         Assert.Equal(named.Place(Terrains.Dirt), ground.Terrain(1, 0));
         Assert.Equal(named.Place(Terrains.Rock), ground.Terrain(2, 0));
         Assert.Equal(-1, ground.Terrain(3, 0));
-        var answer = new PlaceAnswer(rules);
-        TileStatus[] expected = [TileStatus.Free, TileStatus.Free, TileStatus.NotBuildable, TileStatus.NotBuildable];
+        // Its map refuses every placement read-only (decision 490), so the rules are asked of each matched terrain.
+        bool[] buildable = [true, true, false, false];
         for (var x = 0; x < 4; x++)
         {
             Assert.True(ground.Holds(x, 0));
-            Placement.Check(ground, rules, data.Id(Buildings.Warehouse).AsRef, x + 1, 0, answer); // its rows 0 and 1
-            Assert.Equal(expected[x], Assert.Single(answer.Tiles.ToArray(), t => (t.X, t.Y) == (x, 0)).Status);
+            Assert.Equal(buildable[x], rules.Buildable(ground.Terrain(x, 0)));
         }
         Assert.False(ground.Holds(16, 0) || ground.Holds(0, -1));
     }
@@ -183,6 +182,20 @@ public sealed class ClientMapTests
 
         Assert.True(file.Map.ReadOnly);
         Assert.False(generated.Map.ReadOnly);
+    }
+
+    // What the ghost sees on a `--map` game: its free grass refused read-only, no tile shown, as the sim rejects it.
+    [Fact]
+    public void On_a_map_read_from_a_file_the_session_s_map_refuses_a_placement_read_only()
+    {
+        var data = GameDataFileTests.Points;
+        using var session = FileSession(data, static (_, _) => 1);
+        var rules = PlacementRules.Of(data);
+        var answer = new PlaceAnswer(rules);
+
+        Placement.Check(new ClientGround(session.Map, rules), rules, data.Id(Buildings.Warehouse).AsRef, 5, 5, answer);
+
+        Assert.Equal((PlaceRefusal.ReadOnlyMap, 0), (answer.Refusal, answer.Tiles.Length));
     }
 
     // A session on a 16 by 16 map read from a file in the Mosaic library's test format, one movement and no object, each

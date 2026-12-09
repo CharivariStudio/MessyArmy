@@ -8062,6 +8062,10 @@ back into C# everywhere.
   Built in m5e (#135, part A): `MessyMap.ReadOnly`, and `TerrainRefusal.ReadOnlyMap` (3), the reason a `SetTerrain` on
   such a map is rejected; `MessySystems.Add(sim, data, search, map)` adds the walk on it with no save table of the map
   (decision 449's), the data's turn cuts its own.
+  Built in #280: a building is neither placed nor removed on such a map, each rejected `ReadOnlyMap`.
+  `Placement.Check` refuses it first, with no tile, through `IPlacementGround.IsReadOnly`, on the sim's map and on the
+  client map alike (`ClientMap.ReadOnly`, sent with the whole map's state), so a presenter's ghost shows it too
+  (decision 506); `RemoveBuilding` and `SetTerrain` keep their own check.
 - **Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
   stream from the run's seed draws every pair up front, goals on unmasked tiles every kind crosses and the unit reaches,
   at least 16 tiles away (the bench's rule); the start's mobile units take them in turn, each its next on arrival, so

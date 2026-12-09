@@ -51,11 +51,7 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
         var map = _mapping.Map;
         var (x, y) = (command.Value.X, command.Value.Y);
         var number = _buildings.Index.NumberOf(command.Value.Building);
-        if (map.ReadOnly)
-        {
-            _rejections.Reject(command.Stamp, (int)PlaceRefusal.ReadOnlyMap);
-            return;
-        }
+        // A read-only map refused first by the rule itself, as a presenter's ghost sees it.
         Placement.Check(map, _rules, number, x, y, _answer);
         if (_answer.Refusal is { } refusal)
         {

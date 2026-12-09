@@ -170,6 +170,25 @@ public sealed class PlacementTests
         Assert.Equal((PlaceRefusal.NoSuchBuilding, 0), (answer.Refusal, answer.Tiles.Length));
     }
 
+    // Decision 490: a map that takes no edit refuses a placement before anything else, whatever the building or the place,
+    // an unknown number and a place off the map among them, with no tile to show wrong.
+    [Theory]
+    [InlineData(Hut, 5)]
+    [InlineData(Ruin, 5)]
+    [InlineData(99, 5)]
+    [InlineData(Hut, Size + 3)]
+    public void On_a_read_only_ground_a_placement_is_refused_before_anything_else(int number, int x)
+    {
+        var free = Map();
+        var map = new MessyMap(Ground, Size, [.. free.Tiles], Objects, []) { ReadOnly = true };
+        var answer = new PlaceAnswer(Own.MostTiles);
+        Placement.Check(free, Rules, Hut, 5, 5, answer); // filled first: a reused answer keeps none of its tiles
+
+        Placement.Check(map, Rules, number, x, 5, answer);
+
+        Assert.Equal((PlaceRefusal.ReadOnlyMap, 0), (answer.Refusal, answer.Tiles.Length));
+    }
+
     // A test's own table names no entry of the data: a command's value for the data's warehouse is no building of it.
     [Fact]
     public void A_data_entry_is_no_building_of_a_tests_own_table()

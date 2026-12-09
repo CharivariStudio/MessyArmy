@@ -38,6 +38,8 @@
     <Compile Include="../Presenter/PositionParser.cs" Link="Presenter/PositionParser.cs" />
     <!-- The session's map as a placement reads it, a building's ghost's (#280). -->
     <Compile Include="../Presenter/ClientGround.cs" Link="Presenter/ClientGround.cs" />
+    <!-- Whether a building may stand on a tile, the ghost's and can_place's (#280). -->
+    <Compile Include="../Presenter/BuildingPlacement.cs" Link="Presenter/BuildingPlacement.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -50,6 +52,9 @@
     <ProjectReference Include="../Cli/Messy.Cli.csproj" />
     <!-- Loum.Generators: the tests' own queries, to look into a sim as a system does. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- Loum.Presentation.Generators: the console commands of the presenter's classes linked above (#280's can_place). -->
+    <ProjectReference Include="../../Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

@@ -119,9 +119,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `rejected: <reason>`, a later rejection (a move's `Unreachable`) a line of its own; the kit's `SimHost` answers them
   after each step. In the game (#227): the kit's `Console/ConsoleView.tscn`, loaded once by the Bootstrap, opened by the
   key under Esc (the `loum_console` action), Godot's warnings and errors mirrored in a dev build; `IConsole` bound in
-  the kit's global setup; `SimHost`'s own `pause` and `step`; Messy's `PositionParser` (tiles typed, `40,30.5`). How to
-  add a command: `addons/loum_godot/README.md`, "Adding a console command". The smoke run opens it, runs `pause`,
-  `step`, a `set_terrain`, and checks two rejections said by their reasons.
+  the kit's global setup; `SimHost`'s own `pause` and `step`; Messy's `can_place` (#280: `yes` or `no: <refusal>`,
+  answered on the client from the session's map, `BuildingPlacement`, through `SimHost.GameCommands`); Messy's
+  `PositionParser` (tiles typed, `40,30.5`). How to add a command: `addons/loum_godot/README.md`, "Adding a console command". The smoke run opens it, runs `pause`,
+  `step`, a `set_terrain` and a `can_place`, and checks two rejections said by their reasons.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its

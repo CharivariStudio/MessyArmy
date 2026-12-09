@@ -151,8 +151,10 @@ as Messy's `CameraRig` does. A dev build shows Godot's warnings and errors in it
 
 The sim's commands come by themselves (#226): the game's `SimHost` makes `Commands = new SimCommands(LoumCommands.Catalogue,
 session, Console)` in `Start`, after adding the parsers of its own types (Messy's `PositionParser`), and the host adds
-them, answers them after each step and abandons them when the game ends. `SimHost`'s own commands are `pause [on|off]`
-and `step [ticks]`.
+them, answers them after each step and abandons them when the game ends. A command of the game's over the session, not
+the sim's (Messy's `can_place`), goes in `GameCommands`, one object made in `Start` beside `Commands`: the host adds it
+after them and removes it when the game ends or the sim fails, so it never outlives its session. `SimHost`'s own
+commands are `pause [on|off]` and `step [ticks]`.
 
 ### Adding a console command
 

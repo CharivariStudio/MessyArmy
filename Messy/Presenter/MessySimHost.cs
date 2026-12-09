@@ -96,6 +96,9 @@ public sealed partial class MessySimHost : SimHost
             Console.Context.Parsers.Add(new PositionParser());
             Console.Context.Data = BakedContent.Data;
             Commands = new SimCommands(LoumCommands.Catalogue, session, Console);
+            // can_place (#280): the placement rule over this session's copy of the map and its data's rules, a new one
+            // with each session.
+            GameCommands = new BuildingPlacement(session.Map, PlacementRules.Of(BakedContent.Data));
         }
         catch
         {

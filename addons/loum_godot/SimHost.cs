@@ -13,7 +13,9 @@ namespace Loum.GodotKit;
 /// snapshot and <see cref="Alpha"/> in their own
 /// <c>_Process</c>, which runs after this one (<see cref="Node.ProcessPriority"/>). A game makes its session in
 /// <see cref="Start"/>, and there its <see cref="Commands"/>, the sim's commands in the console (#227), which the host
-/// adds, answers after each step and abandons when the game ends. Its own commands: <c>pause</c> and <c>step</c>.
+/// adds, answers after each step and abandons when the game ends; and its <see cref="GameCommands"/>, console commands of
+/// the game's over the session, which the host adds and removes with the sim's. Its own commands: <c>pause</c> and
+/// <c>step</c>.
 /// </summary>
 public abstract partial class SimHost : Node
 {
@@ -50,6 +52,13 @@ public abstract partial class SimHost : Node
     /// </summary>
     protected SimCommands? Commands { get; set; }
 
+    /// <summary>
+    /// The game's console commands over its session, not the sim's: one object, made by the game in <see cref="Start"/>
+    /// (Messy's <c>can_place</c>, computed from the session's copy of the map), added after the sim's, and removed with
+    /// them when the game ends or the sim fails, so none outlives its session; none when the game has none.
+    /// </summary>
+    protected IConsoleCommands? GameCommands { get; set; }
+
     /// <summary>Whether the session runs: false before <see cref="_Ready"/>, and after a start or a tick that failed.</summary>
     public bool Running => _session is not null;
 
@@ -75,6 +84,8 @@ public abstract partial class SimHost : Node
             Console.Add(this);
             if (Commands is not null)
                 Console.Add(Commands);
+            if (GameCommands is not null)
+                Console.Add(GameCommands);
         }
         catch (Exception error) // whatever failed, the game stops saying so, rather than running on without a sim
         {
@@ -175,6 +186,12 @@ public abstract partial class SimHost : Node
             Commands.Abandon(why);
             Console.Remove(Commands);
             Commands = null;
+        }
+
+        if (GameCommands is not null)
+        {
+            Console.Remove(GameCommands);
+            GameCommands = null;
         }
 
         Console.Remove(this);

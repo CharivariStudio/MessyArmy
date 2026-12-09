@@ -1736,6 +1736,7 @@ public sealed partial class Smoke : Node
         view.Run("set_terrain 0 0 1 1 grass");
         view.Run("set_terrain -5 0 1 1 rock");
         view.Run("move_unit 999999 3,4.5");
+        view.Run("can_place warehouse -5 0"); // the client's own answer, at once (#280)
         view.Run("step");
         await Drawn();
         if (
@@ -1743,6 +1744,7 @@ public sealed partial class Smoke : Node
             || !Answered(view, "set_terrain 0 0 1 1 grass", "ran")
             || !Answered(view, "set_terrain -5 0 1 1 rock", "rejected: OffMap")
             || !Answered(view, "move_unit 999999 3,4.5", "rejected: NoSuchUnit")
+            || !Answered(view, "can_place warehouse -5 0", "no: OffMap")
             || !Answered(view, "step", "tick ", startsWith: true)
         )
         {

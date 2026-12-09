@@ -19,7 +19,7 @@ namespace Messy.Tests.Presenter;
 /// </summary>
 public sealed class ClientMapTests
 {
-    private static (SimSession Session, MessyMap Map) New(ulong seed = 1)
+    internal static (SimSession Session, MessyMap Map) New(ulong seed = 1)
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
         return (new SimSession(game.Sim), game.Map);
@@ -200,7 +200,7 @@ public sealed class ClientMapTests
 
     // A session on a 16 by 16 map read from a file in the Mosaic library's test format, one movement and no object, each
     // tile of the cost `cost` gives it, the game started with two factions on `data`. The session owns the sim.
-    private static SimSession FileSession(GameData data, Func<int, int, int> cost)
+    internal static SimSession FileSession(GameData data, Func<int, int, int> cost)
     {
         var text = new StringBuilder("mosaic-map 1\nsize 16 16\nsub_tiles 5\nmovements 1\n");
         for (var y = 0; y < 16; y++)
@@ -248,7 +248,7 @@ public sealed class ClientMapTests
     }
 
     // The first tile, row by row, a warehouse may stand on, on `map`: the seed's map has one.
-    private static (int X, int Y) FreeForWarehouse(MessyMap map)
+    internal static (int X, int Y) FreeForWarehouse(MessyMap map)
     {
         var buildings = map.Objects.Buildings;
         var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);

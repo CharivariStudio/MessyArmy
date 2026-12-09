@@ -252,12 +252,26 @@ public sealed class MessyTerrains
         for (var i = 0; i < ids.Length; i++)
             terrains[i] = (data.Key(ids[i]), data.Entry(ids[i]).Cost.Items.ToArray());
         var made = new MessyTerrains(terrains, Used(data, radii: true));
+        var buildable = BuildableOf(data);
         for (var i = 0; i < ids.Length; i++)
         {
             made._refs[i] = ids[i].AsRef;
-            made._buildable[i] = data.Entry(ids[i]).Buildable == true;
+            made._buildable[i] = buildable[i];
         }
         return made;
+    }
+
+    /// <summary>
+    /// Whether a building may stand on each terrain of <paramref name="data"/> (decision 497), by its place: its
+    /// <c>buildable: true</c>. The one reading of it, the sim's table's and a presenter's rules' (<see cref="PlacementRules"/>).
+    /// </summary>
+    internal static bool[] BuildableOf(GameData data)
+    {
+        var ids = data.Ids<TerrainEntry>();
+        var buildable = new bool[ids.Length];
+        for (var i = 0; i < ids.Length; i++)
+            buildable[i] = data.Entry(ids[i]).Buildable == true;
+        return buildable;
     }
 
     /// <summary>

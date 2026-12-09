@@ -89,9 +89,10 @@ public sealed class ClientMapTests
         var buildings = map.Objects.Buildings;
         var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
         var answer = new PlaceAnswer(buildings.MostTiles);
+        var rules = new PlacementRules(buildings, map.Terrains);
         for (var tile = 0; tile < map.Size * map.Size; tile++)
         {
-            Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
+            Placement.Check(map, rules, warehouse, tile % map.Size, tile / map.Size, answer);
             if (answer.Refusal is null)
                 return (tile % map.Size, tile / map.Size);
         }

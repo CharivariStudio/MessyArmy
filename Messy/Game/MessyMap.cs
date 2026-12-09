@@ -1,5 +1,6 @@
 using Loum.Core;
 using Loum.Values;
+using Messy.Game.Commands;
 using Messy.Game.Systems;
 
 namespace Messy.Game;
@@ -25,7 +26,7 @@ namespace Messy.Game;
 /// its mask, and no spawn place under either. A save holds where each stands and which it is, by key (decision 449); what it
 /// blocks is made again at load from the loaded data's shapes.
 /// </remarks>
-public sealed partial class MessyMap
+public sealed partial class MessyMap : IPlacementGround
 {
     /// <summary>
     /// The most obstacle corners a turn's wrap looks at (decision 470): a turn whose triangle holds more is cut as decision
@@ -486,6 +487,15 @@ public sealed partial class MessyMap
     /// </summary>
     internal bool Holds(int left, int top, int width, int height) =>
         left >= 0 && top >= 0 && width >= 1 && height >= 1 && width <= Size - left && height <= Size - top;
+
+    /// <inheritdoc/>
+    bool IPlacementGround.Holds(int x, int y) => Holds(x, y, 1, 1);
+
+    /// <inheritdoc/>
+    int IPlacementGround.Terrain(int x, int y) => At(x, y);
+
+    /// <inheritdoc/>
+    ulong IPlacementGround.Mask(int x, int y) => Mask(x, y);
 
     /// <summary>
     /// True when a unit moving by the kind at place <paramref name="kind"/> walks the straight line from

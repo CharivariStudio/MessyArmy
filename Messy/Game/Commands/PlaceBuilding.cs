@@ -89,6 +89,14 @@ public sealed class PlaceAnswer
     private readonly PlaceTile[] _tiles;
     private int _count;
 
+    /// <summary>
+    /// An answer holding as many tiles as the largest footprint of <paramref name="rules"/>: what a presenter makes once
+    /// for its ghost (decision 506, amended), and fills again each frame.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="rules"/> is null.</exception>
+    public PlaceAnswer(PlacementRules rules)
+        : this((rules ?? throw new ArgumentNullException(nameof(rules))).MostTiles) { }
+
     /// <summary>An answer holding up to <paramref name="most"/> tiles: <see cref="BuildingIndices.MostTiles"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="most"/> is less than 1.</exception>
     internal PlaceAnswer(int most)
@@ -131,39 +139,74 @@ public sealed class PlaceAnswer
 }
 
 /// <summary>
-/// Whether a building may stand on a tile (decisions 497 and 503): the one rule <see cref="PlaceBuilding"/> runs on its
-/// tick and a presenter's query asks between ticks (#281), never worked out a second time. Its map's being read-only is
-/// the handler's to say first, as for a <c>SetTerrain</c>: that's the map's, not the place's.
+/// What a placement reads of a map (#280, decision 506 amended): the sim's map on the command's tick, a presenter's copy
+/// for its ghost, so both run the one rule. A tile's terrain is by its place in the <see cref="PlacementRules"/>' table:
+/// the sim's map's own; a presenter's copy matches its terrains to the data's by key, a map read from a file numbering
+/// them in its own order.
 /// </summary>
-internal static class Placement
+public interface IPlacementGround
+{
+    /// <summary>True when tile (<paramref name="x"/>, <paramref name="y"/>) is on the map.</summary>
+    bool Holds(int x, int y);
+
+    /// <summary>The terrain of tile (<paramref name="x"/>, <paramref name="y"/>), on the map, by its place.</summary>
+    int Terrain(int x, int y);
+
+    /// <summary>The sub-tiles the footprints standing there block on tile (<paramref name="x"/>, <paramref name="y"/>), on the map; 0 for none.</summary>
+    ulong Mask(int x, int y);
+}
+
+/// <summary>
+/// Whether a building may stand on a tile (decisions 497 and 503): the one rule <see cref="PlaceBuilding"/> runs on its
+/// tick over the sim's map, and a presenter runs each frame over its own copy for its ghost (decision 506, amended),
+/// never worked out a second time. Its map's being read-only is the handler's to say first, as for a
+/// <c>SetTerrain</c>: that's the map's, not the place's.
+/// </summary>
+public static class Placement
 {
     /// <summary>
     /// Fills <paramref name="into"/> with whether <paramref name="building"/> may stand on the centre of tile
-    /// (<paramref name="x"/>, <paramref name="y"/>): <see cref="PlaceRefusal.NoSuchBuilding"/> for a value that's no
-    /// constructible building of <paramref name="buildings"/>, otherwise every tile it would cover, each with its status.
-    /// The answer's refusal is the worst of its tiles': off the map, then not buildable, then blocked. Every tile is
-    /// looked at, past the first refused, so each shows its own; a tile past <c>int</c>'s range is off the map.
+    /// (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="ground"/>: <see cref="PlaceRefusal.NoSuchBuilding"/>
+    /// for a value that's no constructible building of <paramref name="rules"/>, otherwise every tile it would cover, each
+    /// with its status. The answer's refusal is the worst of its tiles': off the map, then not buildable, then blocked.
+    /// Every tile is looked at, past the first refused, so each shows its own; a tile past <c>int</c>'s range is off the
+    /// map. Allocates nothing.
     /// </summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="into"/> holds fewer tiles than the building covers.</exception>
-    internal static void Check(
-        MessyMap map,
-        BuildingIndices buildings,
+    public static void Check(
+        IPlacementGround ground,
+        PlacementRules rules,
         Ref<BuildingEntry> building,
         int x,
         int y,
         PlaceAnswer into
-    ) => Check(map, buildings, buildings.Index.NumberOf(building), x, y, into);
+    )
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        Check(ground, rules, rules.Buildings.Index.NumberOf(building), x, y, into);
+    }
 
     /// <summary>
-    /// As <see cref="Check(MessyMap, BuildingIndices, Ref{BuildingEntry}, int, int, PlaceAnswer)"/>, the building by its
-    /// number in <paramref name="buildings"/>: what a test's own table, which names no entry of the data, is asked by.
+    /// As <see cref="Check(IPlacementGround, PlacementRules, Ref{BuildingEntry}, int, int, PlaceAnswer)"/>, the building
+    /// by its number in <paramref name="rules"/>' buildings: what a test's own table, which names no entry of the data,
+    /// is asked by.
     /// </summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="into"/> holds fewer tiles than the building covers.</exception>
-    internal static void Check(MessyMap map, BuildingIndices buildings, int number, int x, int y, PlaceAnswer into)
+    internal static void Check(
+        IPlacementGround ground,
+        PlacementRules rules,
+        int number,
+        int x,
+        int y,
+        PlaceAnswer into
+    )
     {
-        ArgumentNullException.ThrowIfNull(map);
-        ArgumentNullException.ThrowIfNull(buildings);
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(into);
+        var buildings = rules.Buildings;
         // Before Start, so an answer made for another table (one kept across a hot reload) is refused as it was, never
         // left half filled and refused by none, which would read as a place it may stand.
         if (buildings.Constructible(number) && buildings.Tiles(number).Length > into.Capacity)
@@ -183,14 +226,14 @@ internal static class Placement
         {
             int tx = x + dx,
                 ty = y + dy;
-            var status = StatusOf(map, tx, ty);
+            var status = StatusOf(ground, rules, tx, ty);
             into.Add(new PlaceTile(tx, ty, status));
             if (status != TileStatus.Free && (worst == TileStatus.Free || status < worst))
                 worst = status;
         }
         // The point it stands on, its center tile's centre, is on the map too, covered or not (decision 500 lets a grid leave
         // it free): the map holds no object off it.
-        if (!map.Holds(x, y, 1, 1))
+        if (!ground.Holds(x, y))
             worst = TileStatus.OffMap;
         if (worst != TileStatus.Free)
             into.Refuse((PlaceRefusal)worst);
@@ -198,12 +241,12 @@ internal static class Placement
 
     // One tile, in the order its refusals are told. Off the map, its terrain and masks aren't asked: they throw there.
     // A tile a shape cuts by its centre alone, its mask 0, is free: decision 497 refuses a blocked sub-tile.
-    private static TileStatus StatusOf(MessyMap map, int x, int y)
+    private static TileStatus StatusOf(IPlacementGround ground, PlacementRules rules, int x, int y)
     {
-        if (!map.Holds(x, y, 1, 1))
+        if (!ground.Holds(x, y))
             return TileStatus.OffMap;
-        if (!map.Terrains.Buildable(map.At(x, y)))
+        if (!rules.Buildable(ground.Terrain(x, y)))
             return TileStatus.NotBuildable;
-        return map.Mask(x, y) != 0 ? TileStatus.Blocked : TileStatus.Free;
+        return ground.Mask(x, y) != 0 ? TileStatus.Blocked : TileStatus.Free;
     }
 }

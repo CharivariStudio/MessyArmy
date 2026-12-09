@@ -69,6 +69,35 @@ public sealed class PlaceBuildingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => objects.BuildingNumber(0)); // a map object's kind
     }
 
+    // Decision 506, amended: a presenter's rules, read from the data, are the sim's, which its handler makes from its
+    // map's tables: every building on every tile of the seed's map, its trees and a warehouse placed on it, answered the
+    // same, each tile's status among it.
+    [Fact]
+    public void The_presenters_rules_answer_as_the_sims_on_every_tile()
+    {
+        using var sim = Placed(out var map);
+        var data = GameDataFileTests.Data;
+        var theirs = PlacementRules.Of(data);
+        var ours = new PlacementRules(map.Objects.Buildings, map.Terrains);
+        var (answer, expected) = (new PlaceAnswer(theirs), new PlaceAnswer(ours));
+        var (refused, free) = (0, 0);
+
+        for (var number = 0; number < map.Objects.Buildings.Index.Count; number++)
+        {
+            var building = map.Objects.Buildings.Index.RefOf(number);
+            for (var tile = 0; tile < map.Size * map.Size; tile++)
+            {
+                var (x, y) = (tile % map.Size, tile / map.Size);
+                Placement.Check(map, theirs, building, x, y, answer);
+                Placement.Check(map, ours, building, x, y, expected);
+                Assert.True(expected.Refusal == answer.Refusal, $"{building} at ({x}, {y})");
+                Assert.Equal(expected.Tiles.ToArray(), answer.Tiles.ToArray());
+                (refused, free) = expected.Refusal is null ? (refused, free + 1) : (refused + 1, free);
+            }
+        }
+        Assert.True(refused > 0 && free > 0, $"{refused} refused, {free} free: both must be asked.");
+    }
+
     // Each refusal, said by its reason, the tick it runs: a building placed already blocks the next on the same
     // tick, commands running in the order sent.
     [Fact]
@@ -219,10 +248,11 @@ public sealed class PlaceBuildingTests
         var buildings = map.Objects.Buildings;
         var warehouse = data.Id(Buildings.Warehouse).AsRef;
         var answer = new PlaceAnswer(buildings.MostTiles);
+        var rules = new PlacementRules(buildings, map.Terrains);
         var (x, y) = (-1, -1);
         for (var tile = 0; tile < map.Size * map.Size && x < 0; tile++)
         {
-            Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
+            Placement.Check(map, rules, warehouse, tile % map.Size, tile / map.Size, answer);
             if (answer.Refusal is null)
                 (x, y) = (tile % map.Size, tile / map.Size);
         }
@@ -529,9 +559,10 @@ public sealed class PlaceBuildingTests
         var buildings = map.Objects.Buildings;
         var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
         var answer = new PlaceAnswer(buildings.MostTiles);
+        var rules = new PlacementRules(buildings, map.Terrains);
         for (var tile = 0; tile < map.Size * map.Size; tile++)
         {
-            Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
+            Placement.Check(map, rules, warehouse, tile % map.Size, tile / map.Size, answer);
             if (answer.Refusal is null)
                 return (tile % map.Size, tile / map.Size);
         }

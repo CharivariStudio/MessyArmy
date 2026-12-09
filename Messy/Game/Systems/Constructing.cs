@@ -21,6 +21,7 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
 {
     private readonly Mapping _mapping;
     private readonly BuildingIndices _buildings;
+    private readonly PlacementRules _rules;
     private readonly CommandRejections _rejections;
     private readonly Spawning _spawning;
     private readonly StandingQuery _standing;
@@ -32,6 +33,7 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
     {
         _mapping = mapping;
         _buildings = mapping.Map.Objects.Buildings;
+        _rules = new PlacementRules(_buildings, mapping.Map.Terrains);
         _rejections = setup.Rejections();
         _spawning = setup.Spawning();
         _standing = StandingQuery.Build(setup.World);
@@ -54,7 +56,7 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
             _rejections.Reject(command.Stamp, (int)PlaceRefusal.ReadOnlyMap);
             return;
         }
-        Placement.Check(map, _buildings, number, x, y, _answer);
+        Placement.Check(map, _rules, number, x, y, _answer);
         if (_answer.Refusal is { } refusal)
         {
             _rejections.Reject(command.Stamp, (int)refusal);

@@ -34,6 +34,9 @@ public sealed class PlacementTests
         ("ruin", false, TileGrid.Of("#"))
     );
 
+    // Own's rules on the data's terrains.
+    private static readonly PlacementRules Rules = new(Own, Ground);
+
     private const int Hut = 0,
         Corner = 1,
         Row = 2,
@@ -58,7 +61,7 @@ public sealed class PlacementTests
     private static PlaceAnswer Check(MessyMap map, int building, int x, int y)
     {
         var answer = new PlaceAnswer(Own.MostTiles);
-        Placement.Check(map, Own, building, x, y, answer);
+        Placement.Check(map, Rules, building, x, y, answer);
         return answer;
     }
 
@@ -160,9 +163,9 @@ public sealed class PlacementTests
     {
         var map = Map();
         var answer = new PlaceAnswer(Own.MostTiles);
-        Placement.Check(map, Own, Hut, 5, 5, answer); // filled first: a reused answer keeps none of its tiles
+        Placement.Check(map, Rules, Hut, 5, 5, answer); // filled first: a reused answer keeps none of its tiles
 
-        Placement.Check(map, Own, number, 5, 5, answer);
+        Placement.Check(map, Rules, number, 5, 5, answer);
 
         Assert.Equal((PlaceRefusal.NoSuchBuilding, 0), (answer.Refusal, answer.Tiles.Length));
     }
@@ -173,7 +176,7 @@ public sealed class PlacementTests
     {
         var answer = new PlaceAnswer(Own.MostTiles);
 
-        Placement.Check(Map(), Own, Data.Id(Buildings.Warehouse).AsRef, 5, 5, answer);
+        Placement.Check(Map(), Rules, Data.Id(Buildings.Warehouse).AsRef, 5, 5, answer);
 
         Assert.Equal(PlaceRefusal.NoSuchBuilding, answer.Refusal);
     }
@@ -184,8 +187,8 @@ public sealed class PlacementTests
         var map = Map();
         var answer = new PlaceAnswer(Own.MostTiles);
 
-        Placement.Check(map, Own, Hut, Size - 1, Size - 1, answer);
-        Placement.Check(map, Own, Post, 3, 4, answer);
+        Placement.Check(map, Rules, Hut, Size - 1, Size - 1, answer);
+        Placement.Check(map, Rules, Post, 3, 4, answer);
 
         Assert.Null(answer.Refusal);
         Assert.Equal([new PlaceTile(3, 4, TileStatus.Free)], Tiles(answer));
@@ -197,9 +200,9 @@ public sealed class PlacementTests
     {
         var map = Map();
         var answer = new PlaceAnswer(1);
-        Placement.Check(map, Own, Post, 3, 4, answer);
+        Placement.Check(map, Rules, Post, 3, 4, answer);
 
-        var error = Assert.Throws<InvalidOperationException>(() => Placement.Check(map, Own, Hut, 5, 5, answer));
+        var error = Assert.Throws<InvalidOperationException>(() => Placement.Check(map, Rules, Hut, 5, 5, answer));
 
         Assert.StartsWith(
             "The answer holds 1 tiles and the building covers 4",
@@ -217,7 +220,7 @@ public sealed class PlacementTests
         var gate = BuildingIndices.Own(("gate", true, TileGrid.Of("..", "##")));
         var answer = new PlaceAnswer(gate.MostTiles);
 
-        Placement.Check(Map(), gate, 0, 5, -1, answer);
+        Placement.Check(Map(), new PlacementRules(gate, Ground), 0, 5, -1, answer);
 
         Assert.Equal(PlaceRefusal.OffMap, answer.Refusal);
         Assert.Equal([new PlaceTile(5, 0, TileStatus.Free), new PlaceTile(6, 0, TileStatus.Free)], Tiles(answer));
@@ -242,11 +245,12 @@ public sealed class PlacementTests
         var map = Map(water: [(6, 5)]);
         var buildings = BuildingIndices.Of(Data);
         var warehouse = Data.Id(Buildings.Warehouse).AsRef;
+        var rules = new PlacementRules(buildings, Ground);
         var answer = new PlaceAnswer(buildings.MostTiles);
-        Placement.Check(map, buildings, warehouse, 5, 5, answer); // warmed
+        Placement.Check(map, rules, warehouse, 5, 5, answer); // warmed
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        Placement.Check(map, buildings, warehouse, 5, 5, answer);
+        Placement.Check(map, rules, warehouse, 5, 5, answer);
         var after = GC.GetAllocatedBytesForCurrentThread();
 
         Assert.Equal(0, after - before);

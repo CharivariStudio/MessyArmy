@@ -1095,8 +1095,9 @@ public sealed class MovementTests
     {
         // Each walk, there and back, arrives on the tick the lines it walks say, each priced stretch by stretch at
         // its tile's cost (the user's B, #114), at 500 a tick, and never moves faster than its stretch's pace.
+        var pinned = false;
         Pairs(
-            static (sim, look, map, _, from, to) =>
+            (sim, look, map, _, from, to) =>
             {
                 Watched(sim, look, map, from);
                 var there = Watched(sim, look, map, to);
@@ -1106,10 +1107,15 @@ public sealed class MovementTests
                 if (from == new Position(35_773, 32_444) && to == new Position(36_018, 33_016))
                 {
                     Assert.Equal((10, 10, 10, 12), (there.Expected, there.Ticks, back.Expected, back.Ticks));
+                    pinned = true;
                     return;
                 }
                 Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
             }
+        );
+        Assert.True(
+            pinned,
+            "#311's pair is drawn no more: find its late walk again, or remove its case if #311 is fixed."
         );
     }
 

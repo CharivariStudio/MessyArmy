@@ -233,8 +233,8 @@ internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
     /// among the searches (decision 450); the rectangle is listed among the tick's for the walk, which moves the units
     /// on it off a tile closed to them and has the walkers it cuts ask their way again (decisions 440 and 442); and
     /// which kinds of movement cross the map, and the spawn places, are worked out again. A terrain's edit
-    /// (<see cref="SetTerrain"/>) calls it; Buildings will too, after adding an object to the map or removing one, over
-    /// its bounds (decisions 498 and 507).
+    /// (<see cref="SetTerrain"/>) calls it; <see cref="Constructing"/> does, after adding an object to the map, and later
+    /// removing one, over its bounds (decisions 498 and 507).
     /// </summary>
     /// <remarks>
     /// Called from a command's handler, which runs before every system: the walk reads the tick's rectangles in its

@@ -344,14 +344,15 @@ public sealed class TerrainDataTests
         );
     }
 
-    // `data` with a `buildings:` section of `names`, each constructible with a footprint of one tile (decision 503).
+    // `data` with a `buildings:` section of `names`, each constructible with a footprint of one tile (decision 503) and
+    // placed (decision 508).
     private static string WithBuildings(string data, params string[] names) =>
         data
         + "\nbuildings:\n  types:\n"
         + names
             .AsValueEnumerable()
             .Select(static name =>
-                $"    {name}: {{ traits: {{ constructible: {{ points: 10 }}, footprint: {{ tiles: [ \"#\" ] }} }} }}\n"
+                $"    {name}: {{ traits: {{ constructible: {{ points: 10 }}, footprint: {{ tiles: [ \"#\" ] }}, placed: {{}} }} }}\n"
             )
             .JoinToString("");
 

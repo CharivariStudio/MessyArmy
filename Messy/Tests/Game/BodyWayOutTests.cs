@@ -24,7 +24,10 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
     internal const double MostDepth = 16;
 
     /// <summary>The review's seeds, and 52, the one that sends a body back (`ReachedBack`).</summary>
-    public static TheoryData<ulong> Seeds => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, ReachedBack];
+    public static TheoryData<ulong> Seeds => [.. ReviewSeeds, ReachedBack];
+
+    // The review's seeds: the probe's, and those a walk hugging trees is looked for on.
+    private static readonly ulong[] ReviewSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
     // The seed whose probe has a body's step end where it has no room, so the probe asks what it means to: seed 1's
     // until Messy's systems moved to Messy.Game.Systems, which reseeded their streams; of seeds 1 to 64, 52's alone since.
@@ -391,7 +394,7 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
     // Messy.Game.Systems, which reseeded their streams.)
     private static (ulong Seed, Position Goal, int[] Ticks) Hugging(bool large)
     {
-        foreach (var seed in new ulong[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 })
+        foreach (var seed in ReviewSeeds)
         {
             if (HuggingOn(seed, large) is { } found)
                 return (seed, found.Goal, found.Ticks);

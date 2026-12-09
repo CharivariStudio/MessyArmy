@@ -105,9 +105,11 @@ internal static class MessyMapSave
     }
 
     // The map objects in the map's order, row by row of milli-tiles, then by object. A building placed in play (#280)
-    // is no map object: it's left out, saved with its building by #280's save, to come. Until then a strict load of a save
-    // taken after a placement is refused, the routes' tables (decision 428) built from the map without it, and a dev load or
-    // a hot reload (decision 422) drops the building, the tables' mismatch a warning.
+    // is no map object: it's left out, its map object to be saved with its building by #280's save, to come. Its entity
+    // is saved already, by its template's table, as a unit is. Until then a strict load of a save taken after a
+    // placement is refused, the routes' tables (decision 428) built from the map without its object; and a dev load or a
+    // hot reload (decision 422) keeps the building's entity, standing at its point, but not its object on the map:
+    // nothing blocks its tiles, the tables' mismatch a warning.
     private sealed class Placed(MessyMap map) : ISavedTable<PlacedTile>
     {
         public int Width => 1;

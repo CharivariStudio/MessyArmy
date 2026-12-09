@@ -50,10 +50,12 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>
             _rejections.Reject(command.Stamp, (int)refusal);
             return;
         }
+        // Its entity asked first: Spawn checks its prefab and only queues, so a refusal leaves the map as it was; once
+        // Placement.Check passed, Add and Edited can't throw.
         var at = MessyMap.Centre(x, y);
+        _spawning.Spawn<BuildingEntry, Position>(_buildings.Index.IdOf(number), at);
         map.Add(new PlacedObject(at, map.Objects.BuildingKind(number)));
         var (dx, dy, width, height) = _buildings.Bounds(number);
         _mapping.Edited(tick, x + dx, y + dy, width, height);
-        _spawning.Spawn<BuildingEntry, Position>(_buildings.Index.IdOf(number), at);
     }
 }

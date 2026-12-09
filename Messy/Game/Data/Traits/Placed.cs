@@ -11,7 +11,7 @@ namespace Messy.Game.Traits;
 public partial struct PlacedData
 {
     // Nowhere until a system puts it somewhere: a mobile unit by Messy's start (Mapping) or the walk's first pass over
-    // one spawned in play (#108), a building by the Buildings system, which spawns it at its point (decision 507). A
+    // one spawned in play (#108), a building by Constructing, which spawns it at its point (decision 507). A
     // unit that isn't mobile has its Position but stays nowhere: no system places one yet.
     private static void Bake(in PlacedData placed, TraitBake bake)
     {

@@ -20,7 +20,7 @@ public sealed partial class MessyMap : IShownMap
         ArgumentNullException.ThrowIfNull(door);
         var terrains = new string[Terrains.Count];
         for (var terrain = 0; terrain < terrains.Length; terrain++)
-            terrains[terrain] = $"{MapRules.TerrainSection}.{Terrains.Keys[terrain]}";
+            terrains[terrain] = MapRules.TerrainName(Terrains.Keys[terrain]);
         var kinds = new (string Name, Shapes? Shapes)[Objects.Count];
         for (var kind = 0; kind < kinds.Length; kind++)
         {

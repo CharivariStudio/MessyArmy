@@ -2220,6 +2220,17 @@ internal sealed partial class SimContent
         return null;
     }
 
+    /// <summary>
+    /// The entry <paramref name="entity"/> was spawned from, as the data names it, <c>buildings.warehouse</c>; null for
+    /// one spawned from no entry's prefab, or not alive: what a test asks of a unit (<c>SimUnits.TemplateOf</c>).
+    /// </summary>
+    internal string? EntryNameOf(World world, Entity entity) =>
+        world.IsAlive(entity)
+        && world.Has<OwnPrefab>(entity)
+        && _entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out var entry)
+            ? $"{_tables[entry.Section].Shape.Key}.{_tables[entry.Section].Keys[entry.Index]}"
+            : null;
+
     /// <summary>The companion of an entry with one (decision 244).</summary>
     /// <exception cref="InvalidOperationException">The entry's section has no companions: an <c>is</c> into a gauge.</exception>
     internal Entity Companion(Type section, int index) =>

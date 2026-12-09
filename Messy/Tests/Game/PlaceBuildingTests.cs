@@ -1,16 +1,18 @@
 using Loum.Authoring;
 using Loum.Core;
+using Loum.TestSupport;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
 using Messy.Game.Commands;
 using Messy.Game.Tables;
 using Messy.Tests.Data;
-#if LOUM_NAMES
-using Loum.TestSupport;
-#endif
 
 namespace Messy.Tests.Game;
+
+// Every entity that stands but doesn't walk: a building's, every unit of the test data being mobile.
+[Loum.Ecs.Read<SimId>, Loum.Ecs.Read<Position>, Loum.Ecs.Without<Mobile>]
+public readonly partial struct StandingQuery;
 
 /// <summary>
 /// A building placed in play (#280, decisions 497 and 498): an object kind after the map objects', its footprint's
@@ -364,6 +366,88 @@ public sealed class PlaceBuildingTests
 
             Assert.Equal(SaveRefusal.MapTablesMismatch, load.Refusal);
         });
+    }
+
+    // What a watcher reads of the entities that stand but don't walk: each by its id, and where it stands.
+    private sealed class Standing(WatchSetup setup) : IWatcher
+    {
+        private readonly StandingQuery _standing = StandingQuery.Build(setup.View);
+
+        public void Watch(in Tick tick) { }
+
+        public (SimId Id, Position At)[] All()
+        {
+            var all = new List<(SimId, Position)>();
+            foreach (var chunk in _standing)
+            {
+                for (var i = 0; i < chunk.Count; i++)
+                    all.Add((chunk.SimId[i], chunk.Position[i]));
+            }
+            return [.. all.AsValueEnumerable().OrderBy(static s => s.Item1)];
+        }
+
+        public static Standing On(Sim sim)
+        {
+            Standing? standing = null;
+            sim.Watch(setup => standing = new Standing(setup));
+            return standing!; // !: Watch ran the factory
+        }
+    }
+
+    // Decisions 507 and 508: a placement spawns its building's entity, from the building's own prefab, standing at the
+    // centre of the tile it's placed on, on the placement's tick; the units, all mobile, none of it.
+    [Fact]
+    public void A_placement_spawns_its_buildings_entity_standing_at_its_point()
+    {
+        using var sim = MovementTests.New(out _, map: Map(Points, 64));
+        var standing = Standing.On(sim);
+        var (_, _, x, y) = First(MovementTests.Look.On(sim));
+        Assert.Empty(standing.All());
+
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+
+        var (id, at) = Assert.Single(standing.All());
+        Assert.Equal(MessyMap.Centre(x + 6, y), at);
+        Assert.Equal("buildings.warehouse", SimUnits.TemplateOf(sim, id));
+    }
+
+    // A placement rejected spawns nothing: its entity is asked only once the check passed.
+    [Fact]
+    public void A_rejected_placement_spawns_no_entity()
+    {
+        using var sim = MovementTests.New(out _, map: Map(Points, 64, water: [(40, 40)]));
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+
+        sim.Send(0, Warehouse(0, 30)); // off the map
+        sim.Send(0, Warehouse(40, 39)); // on water
+        sim.Step();
+
+        Assert.Equal(2, look.Rejected.Count);
+        Assert.Empty(standing.All());
+    }
+
+    // A building isn't mobile: an order to walk it is rejected for that, as a unit that can't move is.
+    [Fact]
+    public void An_order_to_walk_a_building_is_rejected_as_not_mobile()
+    {
+        using var sim = MovementTests.New(out _, map: Map(Points, 64));
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (_, _, x, y) = First(look);
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        var (building, at) = Assert.Single(standing.All());
+
+        sim.Send(0, new MoveUnit(building, MessyMap.Centre(x, y + 10)));
+        sim.Step();
+
+        Assert.Equal(
+            [(int)MoveRefusal.NotMobile],
+            look.Rejected.AsValueEnumerable().Select(static r => r.Reason).ToArray()
+        );
+        Assert.Equal(at, Assert.Single(standing.All()).At);
     }
 
 #if LOUM_NAMES

@@ -83,26 +83,31 @@ public sealed class ClientMapTests
         Assert.Throws<ArgumentException>(() => session.Map.KindOf(Terrains.Grass));
     }
 
-    [Fact]
-    public void A_building_added_to_the_sims_map_reaches_the_sessions_map_by_its_own_key()
+    // The first tile, row by row, a warehouse may stand on, on `map`: the seed's map has one.
+    private static (int X, int Y) FreeForWarehouse(MessyMap map)
     {
-        // The map's own door call (#280): the Buildings system will add it from PlaceBuilding's handler; a test adds it
-        // between two ticks, which the door takes the same way.
-        var (session, map) = New();
-        using var _ = session;
         var buildings = map.Objects.Buildings;
         var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
         var answer = new PlaceAnswer(buildings.MostTiles);
-        var at = -1;
-        for (var tile = 0; tile < map.Size * map.Size && at < 0; tile++)
+        for (var tile = 0; tile < map.Size * map.Size; tile++)
         {
             Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
             if (answer.Refusal is null)
-                at = tile;
+                return (tile % map.Size, tile / map.Size);
         }
-        Assert.True(at >= 0, "The seed's map has no place for a warehouse.");
-        var point = MessyMap.Centre(at % map.Size, at / map.Size);
-        var kind = map.Objects.BuildingKind(warehouse);
+        throw new InvalidOperationException("The seed's map has no place for a warehouse.");
+    }
+
+    [Fact]
+    public void A_building_added_to_the_sims_map_reaches_the_sessions_map_by_its_own_key()
+    {
+        // The map's own door call (#280): Constructing adds it from PlaceBuilding's handler; a test adds it between two
+        // ticks, which the door takes the same way.
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
 
         map.Add(new PlacedObject(point, kind));
         session.Step(1);
@@ -112,6 +117,28 @@ public sealed class ClientMapTests
             session.Snapshot.Map.Changes.ToArray()
         );
         Assert.Equal("buildings.warehouse", session.Map.Kinds[kind]);
+        AssertMirrors(map, session.Map);
+    }
+
+    // A placement sent as a player sends it: Constructing runs it on its tick, and the session's map takes its building
+    // as it takes a map object, by its own key (decisions 506 and 507).
+    [Fact]
+    public void A_building_placed_by_its_command_reaches_the_sessions_map()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
+
+        session.Send(PlaceBuilding.Of(BakedContent.Data, Buildings.Warehouse, x, y));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Placed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Contains(new MapPlacement(point.X, point.Y, kind), session.Map.Placed.ToArray());
         AssertMirrors(map, session.Map);
     }
 

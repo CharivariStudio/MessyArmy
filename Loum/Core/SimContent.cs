@@ -1654,11 +1654,7 @@ internal sealed partial class SimContent
     /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one.</exception>
     public IReadOnlyList<TraitLine> TraitsOf(World world, Entity entity)
     {
-        if (
-            !world.IsAlive(entity)
-            || !world.Has<OwnPrefab>(entity)
-            || !_entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out var entry)
-        )
+        if (!TryEntryOf(world, entity, out var entry))
         {
             throw new ArgumentException(
                 "The entity is neither an entry's prefab nor spawned from one in this sim: take a unit from a query or an event.",
@@ -2225,11 +2221,18 @@ internal sealed partial class SimContent
     /// one spawned from no entry's prefab, or not alive: what a test asks of a unit (<c>SimUnits.TemplateOf</c>).
     /// </summary>
     internal string? EntryNameOf(World world, Entity entity) =>
-        world.IsAlive(entity)
-        && world.Has<OwnPrefab>(entity)
-        && _entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out var entry)
+        TryEntryOf(world, entity, out var entry)
             ? $"{_tables[entry.Section].Shape.Key}.{_tables[entry.Section].Keys[entry.Index]}"
             : null;
+
+    // The entry `entity` was spawned from, or is the prefab of: false for one not alive or from no entry's prefab.
+    private bool TryEntryOf(World world, Entity entity, out (Type Section, int Index) entry)
+    {
+        entry = default;
+        return world.IsAlive(entity)
+            && world.Has<OwnPrefab>(entity)
+            && _entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out entry);
+    }
 
     /// <summary>The companion of an entry with one (decision 244).</summary>
     /// <exception cref="InvalidOperationException">The entry's section has no companions: an <c>is</c> into a gauge.</exception>

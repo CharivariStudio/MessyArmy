@@ -26,7 +26,8 @@ public static class SimUnits
 
     /// <summary>
     /// The entry the living unit <paramref name="unit"/> of <paramref name="sim"/> was spawned from, as the data names it,
-    /// <c>buildings.warehouse</c>: what a game's test asks of an entity its systems spawned. Null for no living unit.
+    /// <c>buildings.warehouse</c>: what a game's test asks of an entity its systems spawned. Null for no living unit, or
+    /// one spawned from no entry.
     /// </summary>
     public static string? TemplateOf(Sim sim, SimId unit)
     {

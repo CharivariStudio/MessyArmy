@@ -142,6 +142,30 @@ public sealed class ClientMapTests
         AssertMirrors(map, session.Map);
     }
 
+    // A building taken off the sim's map (#280, RemoveBuilding's handler calls it) leaves the session's map the same way,
+    // a change of its own, the building gone from what it shows.
+    [Fact]
+    public void A_building_removed_from_the_sims_map_leaves_the_sessions_map()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
+        map.Add(new PlacedObject(point, kind));
+        session.Step(1);
+
+        map.Remove(new PlacedObject(point, kind));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Removed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.DoesNotContain(new MapPlacement(point.X, point.Y, kind), session.Map.Placed.ToArray());
+        AssertMirrors(map, session.Map);
+    }
+
     [Fact]
     public void After_a_set_terrain_the_session_s_map_is_the_sim_s_edited_map()
     {

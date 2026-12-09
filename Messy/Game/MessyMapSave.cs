@@ -192,7 +192,7 @@ internal static class MessyMapSave
             foreach (var each in map.Placed)
             {
                 if (map.Objects.IsBuilding(each.Entry))
-                    rows[row++] = new BuildingTile(each.At, index.RefOf(each.Entry - map.Objects.MapObjects));
+                    rows[row++] = new BuildingTile(each.At, index.RefOf(map.Objects.BuildingNumber(each.Entry)));
             }
         }
     }

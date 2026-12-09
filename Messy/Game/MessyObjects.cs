@@ -77,6 +77,20 @@ public sealed class MessyObjects
     internal bool IsBuilding(int place) => place >= MapObjects && place < Count;
 
     /// <summary>
+    /// The number in <see cref="Buildings"/> of the building whose kind is at <paramref name="place"/>: what
+    /// <see cref="BuildingKind"/> gave, the other way.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The kind at <paramref name="place"/> is no building's.</exception>
+    internal int BuildingNumber(int place) =>
+        IsBuilding(place)
+            ? place - MapObjects
+            : throw new ArgumentOutOfRangeException(
+                nameof(place),
+                place,
+                $"A building's kind is {MapObjects} to {Count - 1}: a map object's, or no kind, has no building number."
+            );
+
+    /// <summary>
     /// The map objects of <paramref name="data"/>, each with its shapes, from <c>footprints:</c> (decisions 441 and
     /// 444), a tile cut into the map's <c>sub_tiles</c>.
     /// </summary>

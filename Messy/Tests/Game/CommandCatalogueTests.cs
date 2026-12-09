@@ -32,13 +32,22 @@ public sealed class CommandCatalogueTests
     }
 
     [Fact]
-    public void Place_building_is_in_the_catalogue_with_its_fields_and_refusals()
+    public void The_building_commands_are_in_the_catalogue_with_their_fields_and_refusals()
     {
         Assert.Equal(
-            ["move_unit(unit, to)", "place_building(building, x, y)", "set_terrain(x, y, width, height, terrain)"],
+            [
+                "move_unit(unit, to)",
+                "place_building(building, x, y)",
+                "remove_building(building)",
+                "set_terrain(x, y, width, height, terrain)",
+            ],
             Commands()
         );
         Assert.Equal(nameof(PlaceRefusal.Blocked), Info("place_building").Reason((int)PlaceRefusal.Blocked));
+        Assert.Equal(
+            nameof(RemoveRefusal.NoSuchBuilding),
+            Info("remove_building").Reason((int)RemoveRefusal.NoSuchBuilding)
+        );
     }
 
     // Each command as `name(field, ...)`, in the catalogue's order.

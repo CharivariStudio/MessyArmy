@@ -145,6 +145,21 @@ public sealed class Spawning : ISystem
         Add(new Request(id.Value, _count, Entity.None, target, 0, 0, 0));
     }
 
+    /// <summary>
+    /// True when the removal of <paramref name="id"/> is asked already this tick: what a handler asks before
+    /// <see cref="Despawn"/>, which refuses a second, when two commands may name the same entity (decision 507). Its
+    /// entity still stands until the slot applies it, so a query still finds it meanwhile.
+    /// </summary>
+    public bool DespawnAsked(SimId id)
+    {
+        foreach (ref readonly var request in _requests.AsSpan(0, _count))
+        {
+            if (request.Id == id.Value && request.IsDespawn)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>The system's slot: what the tick's commands asked, applied, after which nothing asks until the next tick.</summary>
     void ISystem.Run(in Tick tick)
     {

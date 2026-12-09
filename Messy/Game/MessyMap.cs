@@ -597,6 +597,136 @@ public sealed partial class MessyMap
     }
 
     /// <summary>
+    /// <paramref name="placed"/> taken off the map in play, a building (#280, <c>RemoveBuilding</c>): each tile its
+    /// shapes cut gets the mask the objects still standing there give, as the map's own are made, and is no longer cut
+    /// when none cuts it. Masks are joined (<see cref="Add"/>), so they're made again, never taken apart: another
+    /// object's blocked sub-tiles on the same tile stay blocked. Constructing's alone (decision 507), which has
+    /// <c>Mapping.Edited</c> edit the routes with it. A presenter's map takes it through the map's door (decision 506).
+    /// </summary>
+    /// <exception cref="ArgumentException">No such object stands on the map.</exception>
+    internal void Remove(PlacedObject placed)
+    {
+        var at = Array.IndexOf(_placed, placed);
+        if (at < 0)
+        {
+            throw new ArgumentException(
+                $"No object of kind {placed.Entry} stands at {placed.At}: take it from Placed, as it was added.",
+                nameof(placed)
+            );
+        }
+        _placed = [.. _placed.AsSpan(0, at), .. _placed.AsSpan(at + 1)];
+        if (Objects.Footprint(placed.Entry, placed.At) is { } footprint)
+        {
+            var near = StandingNear(footprint);
+            var dropped = new List<int>(); // the tiles no object cuts any more, in rising order
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = footprint.From.X + x,
+                        tileY = footprint.From.Y + y;
+                    if (footprint.Cuts(tileX, tileY) && tileX >= 0 && tileY >= 0 && tileX < Size && tileY < Size)
+                        Unjoin(tileX, tileY, near, dropped);
+                }
+            }
+            if (dropped.Count > 0)
+                Unmerge(dropped);
+            // Decision 474: a radius closes the cells near what it blocked no more, as near a tile its kind can't cross.
+            var grown = 1 + (Terrains.Radii().AsValueEnumerable().Append(0).Max() / TileSize);
+            Reclose(
+                footprint.From.X - grown,
+                footprint.From.Y - grown,
+                footprint.From.X + footprint.Masks.Width - 1 + grown,
+                footprint.From.Y + footprint.Masks.Height - 1 + grown
+            );
+        }
+        Count(); // its masks gone, and a last object, which leaves the map judged by tile under the Mosaic (BySubTile)
+        Edits++;
+        // Decision 506: a presenter's map takes it, once one opened the door.
+        _door?.Remove(new MapObject(new MapPoint(placed.At.X, placed.At.Y), placed.Entry));
+    }
+
+    // The footprints of the objects still standing whose shapes may reach a tile of `footprint`'s block: those whose
+    // point lies within the shapes' reach of it, every vertex being no further from its point (`_shapeReach`).
+    private List<Footprint> StandingNear(Footprint footprint)
+    {
+        long left = ((long)footprint.From.X * TileSize) - _shapeReach,
+            top = ((long)footprint.From.Y * TileSize) - _shapeReach,
+            right = ((long)(footprint.From.X + footprint.Masks.Width) * TileSize) + _shapeReach,
+            bottom = ((long)(footprint.From.Y + footprint.Masks.Height) * TileSize) + _shapeReach;
+        // The placed objects are sorted by row of milli-tiles: the first at or past the box's top.
+        int low = 0,
+            high = _placed.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_placed[middle].At.Y < top)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        var near = new List<Footprint>();
+        for (var i = low; i < _placed.Length && _placed[i].At.Y <= bottom; i++)
+        {
+            var at = _placed[i].At;
+            if (at.X >= left && at.X <= right && Objects.Footprint(_placed[i].Entry, at) is { } standing)
+                near.Add(standing);
+        }
+        return near;
+    }
+
+    // The tile (`x`, `y`), which a removed object cut, given the mask `near`'s footprints give it, joined, its
+    // terrain's counts moved between crossed whole, at its open sub-tiles and by nothing as `Join` moves them, the
+    // other way; to `dropped` when none of them cuts it, left for `Unmerge`.
+    private void Unjoin(int x, int y, List<Footprint> near, List<int> dropped)
+    {
+        var tile = (y * Size) + x;
+        var (cut, mask) = (false, 0UL);
+        foreach (var standing in near)
+        {
+            if (!standing.Cuts(x, y))
+                continue;
+            cut = true;
+            mask |= standing.Masks[x - standing.From.X, y - standing.From.Y];
+        }
+        var was = Blocks(tile);
+        if (cut)
+            _masks[Array.BinarySearch(_maskedTiles, tile)] = mask;
+        else
+            dropped.Add(tile);
+        var terrain = _tiles[tile];
+        if (was == 0)
+            _counts[terrain]--;
+        else if (was != _full)
+            _openCounts[terrain]--;
+        if (mask == 0)
+            _counts[terrain]++; // not cut, or cut by a centre alone (decision 465): crossed whole
+        else if (mask != _full)
+            _openCounts[terrain]++;
+    }
+
+    // The tiles `dropped` holds, in rising order, each masked, taken out of the masked tiles in one pass.
+    private void Unmerge(List<int> dropped)
+    {
+        var tiles = new int[_maskedTiles.Length - dropped.Count];
+        var masks = new ulong[tiles.Length];
+        int kept = 0,
+            next = 0;
+        for (var i = 0; i < _maskedTiles.Length; i++)
+        {
+            if (next < dropped.Count && _maskedTiles[i] == dropped[next])
+            {
+                _masked[_maskedTiles[i] >> 6] &= ~(1UL << _maskedTiles[i]);
+                next++;
+                continue;
+            }
+            (tiles[kept], masks[kept]) = (_maskedTiles[i], _masks[i]);
+            kept++;
+        }
+        (_maskedTiles, _masks) = (tiles, masks);
+    }
+
+    /// <summary>
     /// The tiles of a rectangle whole on the map given the terrain at place <paramref name="terrain"/>, one of
     /// <see cref="Terrains"/> (<see cref="SetTerrain"/>, decision 432): true when a tile changed. A tile keeps the
     /// mask of the footprints on it (decision 437), its blocked sub-tiles crossed by nothing whatever its terrain. The

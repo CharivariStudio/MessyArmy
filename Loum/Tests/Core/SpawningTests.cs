@@ -59,6 +59,9 @@ public sealed class SpawningTests
 
         public List<string> Refused { get; } = [];
 
+        // What DespawnAsked said of each despawn's id, before it was asked.
+        public List<bool> Asked { get; } = [];
+
         public List<(long Id, int Eggs)> Nests { get; } = [];
 
         public void Handle(in Tick tick, in Command<SpawnBeast> command)
@@ -77,6 +80,7 @@ public sealed class SpawningTests
 
         public void Handle(in Tick tick, in Command<DespawnBeast> command)
         {
+            Asked.Add(_spawning.DespawnAsked(new SimId(command.Value.Id)));
             try
             {
                 _spawning.Despawn(new SimId(command.Value.Id));
@@ -330,6 +334,7 @@ public sealed class SpawningTests
             spawner.Refused
         );
         Assert.Equal([1L, 2, 3, 5, 6, 7, 8], Ids(sim));
+        Assert.Equal([false, false, true, false], spawner.Asked); // the second of the tick told it's asked, the next tick's not
     }
 
     [Fact]

@@ -11,7 +11,6 @@ using Messy.Tests.Data;
 using System.Text.RegularExpressions;
 #endif
 
-
 namespace Messy.Tests.Game;
 
 // Every entity that stands but doesn't walk: a building's, every unit of the test data being mobile.
@@ -66,6 +65,8 @@ public sealed class PlaceBuildingTests
         Assert.True(objects.IsBuilding(objects.BuildingKind(warehouse)));
         Assert.False(objects.IsBuilding(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => objects.RefOf(objects.BuildingKind(warehouse)));
+        Assert.Equal(warehouse, objects.BuildingNumber(objects.BuildingKind(warehouse)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => objects.BuildingNumber(0)); // a map object's kind
     }
 
     // Each refusal, said by its reason, the tick it runs: a building placed already blocks the next on the same
@@ -272,6 +273,131 @@ public sealed class PlaceBuildingTests
                     Assert.True(made.Closed(kind, x, y) == played.Closed(kind, x, y), $"kind {kind}, tile ({x}, {y})");
             }
         }
+    }
+
+    // MessyMap.Remove undoes Add (#280): a map given a warehouse and then rid of it is the map made with what's left, its
+    // objects and masks, which kinds cross it, every cell a radius closes and whether it's judged by sub-tile; alone, it's
+    // the bare map again. Masks are joined, so what's left keeps its own: a tree on a tile it cut, or a second warehouse
+    // overlapping it (Add checks no placement), the sub-tiles they block there staying blocked.
+    [Theory]
+    [InlineData("none")]
+    [InlineData("tree")]
+    [InlineData("warehouse")]
+    public void A_map_rid_of_a_building_by_remove_is_the_map_made_without_it(string beside)
+    {
+        var data = GameDataFileTests.Data; // with bodies, so a radius closes cells round it
+        var bare = Map(data, 24);
+        var warehouse = new PlacedObject(MessyMap.Centre(11, 10), WarehouseKind(bare));
+        var cut = bare.Objects.Footprint(warehouse.Entry, warehouse.At)!; // !: a warehouse has a footprint
+        PlacedObject[] left = beside switch
+        {
+            "tree" => [new PlacedObject(MessyMap.Centre(cut.From.X, cut.From.Y), bare.Objects.Place("tree"))],
+            "warehouse" => [new PlacedObject(MessyMap.Centre(12, 10), warehouse.Entry)],
+            _ => [],
+        };
+        foreach (var each in left) // so a removal clearing every tile the warehouse cut fails
+        {
+            var other = bare.Objects.Footprint(each.Entry, each.At)!;
+            Assert.True(other.Cuts(cut.From.X, cut.From.Y) || other.Cuts(cut.From.X + 1, cut.From.Y), beside);
+        }
+        var played = Map(data, 24, placed: left);
+        played.Add(warehouse);
+
+        played.Remove(warehouse);
+        var made = Map(data, 24, placed: left);
+
+        Assert.Equal(2L, played.Edits);
+        Assert.Equal(made.Placed.ToArray(), played.Placed.ToArray());
+        Assert.Equal(made.Masks(), played.Masks());
+        Assert.Equal(made.MapObjects(), played.MapObjects());
+        Assert.Equal(made.BySubTile, played.BySubTile);
+        for (var kind = 0; kind < played.Terrains.Kinds; kind++)
+        {
+            Assert.Equal(made.Crossable(kind), played.Crossable(kind));
+            for (var y = 0; y < 24; y++)
+            {
+                for (var x = 0; x < 24; x++)
+                {
+                    Assert.True(made.Closed(kind, x, y) == played.Closed(kind, x, y), $"kind {kind}, tile ({x}, {y})");
+                    Assert.True(made.Cut(x, y) == played.Cut(x, y), $"tile ({x}, {y})"); // a mask of 0 or none
+                }
+            }
+        }
+    }
+
+    // What a kind crosses comes back with the tiles a removed building freed (#280): on an island of grass where it
+    // stood, water round it, crossed by nothing while it stands and again once it's gone, from the terrain's tiles
+    // crossed whole. With a tree on the one tile of grass, sharing it, that tile is left crossed at its open sub-tiles
+    // alone: crossable under the Mosaic, the map routed, as the map made with the tree is.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_kind_crosses_again_the_tiles_a_removed_building_freed(bool tree)
+    {
+        var data = GameDataFileTests.Data;
+        const int Size = 32;
+        var bare = Map(data, Size);
+        var warehouse = new PlacedObject(MessyMap.Centre(11, 10), WarehouseKind(bare));
+        var cut = bare.Objects.Footprint(warehouse.Entry, warehouse.At)!; // !: a warehouse has a footprint
+        PlacedObject[] left = tree
+            ? [new PlacedObject(MessyMap.Centre(cut.From.X, cut.From.Y), bare.Objects.Place("tree"))]
+            : [];
+        bool Grass(int x, int y) =>
+            tree
+                ? (x, y) == (cut.From.X, cut.From.Y)
+                : cut.Cuts(x, y) && cut.Masks[x - cut.From.X, y - cut.From.Y] != 0;
+        var played = Map(data, Size, placed: left);
+        var made = Map(data, Size, placed: left);
+        using var playing = OnMap(data, played); // routed, its units started on grass, then flooded: no tick runs
+        using var fresh = OnMap(data, made);
+        var water = (byte)played.Terrains.Place(Terrains.Water);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (!Grass(x, y))
+                {
+                    played.Set(x, y, 1, 1, water);
+                    made.Set(x, y, 1, 1, water);
+                }
+            }
+        }
+        played.Add(warehouse);
+        var crossedWithIt = Crossed(played);
+
+        played.Remove(warehouse);
+
+        Assert.Empty(crossedWithIt); // every tile of grass blocked whole by it
+        Assert.NotEmpty(Crossed(made));
+        Assert.Equal(Crossed(made), Crossed(played));
+        Assert.Equal(tree, played.BySubTile); // the tree's tile crossed at its open sub-tiles, under the Mosaic
+    }
+
+    // The kinds of movement `map` has a tile for.
+    private static List<int> Crossed(MessyMap map)
+    {
+        var kinds = new List<int>();
+        for (var kind = 0; kind < map.Terrains.Kinds; kind++)
+        {
+            if (map.Crossable(kind))
+                kinds.Add(kind);
+        }
+        return kinds;
+    }
+
+    // A building that isn't on the map can't be taken off it, nor one taken off already: the map is left as it was.
+    [Fact]
+    public void Removing_an_object_the_map_doesnt_hold_throws_and_changes_nothing()
+    {
+        var map = Map(GameDataFileTests.Data, 24);
+        var warehouse = new PlacedObject(MessyMap.Centre(11, 10), WarehouseKind(map));
+        Assert.Throws<ArgumentException>(() => map.Remove(warehouse));
+        map.Add(warehouse);
+        map.Remove(warehouse);
+
+        Assert.Throws<ArgumentException>(() => map.Remove(warehouse));
+        Assert.Equal(2L, map.Edits);
+        Assert.Empty(map.Placed.ToArray());
     }
 
     // A PlaceBuilding gives the map a building made with it would have (decision 498): its objects and masks, every cell a
@@ -494,6 +620,207 @@ public sealed class PlaceBuildingTests
         Assert.Equal(at, Assert.Single(standing.All()).At);
     }
 
+    // RemoveBuilding (#280) undoes a placement on its tick: the building's entity gone, and the map as it was before,
+    // its objects and masks, edited once more.
+    [Fact]
+    public void A_removal_takes_the_building_off_the_map_and_its_entity_with_it()
+    {
+        using var sim = MovementTests.New(out var map, map: Map(Points, 64));
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (_, _, x, y) = First(look);
+        var masks = map.Masks();
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        var (building, _) = Assert.Single(standing.All());
+
+        sim.Send(0, new RemoveBuilding(building));
+        sim.Step();
+
+        Assert.Empty(look.Rejected);
+        Assert.Empty(standing.All());
+        Assert.Null(SimUnits.TemplateOf(sim, building));
+        Assert.Empty(map.Placed.ToArray());
+        Assert.Equal(masks, map.Masks());
+        Assert.Equal(2L, map.Edits);
+    }
+
+    // Where a removed building stood is crossed again: a walker sent across its tiles walks over them, under either
+    // search. Its straight line is judged by the map's costs (decision 420): that the routes were edited too is
+    // The_routes_a_removal_edits_are_those_a_fresh_build_gives'.
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_walker_crosses_where_a_removed_building_stood(Search search)
+    {
+        using var sim = MovementTests.New(out _, map: Map(Points, 64), search: search);
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (unit, _, x, y) = First(look);
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        sim.Send(0, new RemoveBuilding(Assert.Single(standing.All()).Id));
+        sim.Step();
+        var goal = MessyMap.Centre(x + 12, y);
+
+        sim.Send(0, new MoveUnit(unit, goal));
+        var (there, over) = (false, false);
+        for (var tick = 0; tick < 2_000 && !there; tick++)
+        {
+            sim.Step();
+            var (_, at, walk) = look.Units()[0];
+            var (tx, ty) = (at.X / MessyMap.TileSize, at.Y / MessyMap.TileSize);
+            over |= tx >= x + 5 && tx <= x + 7 && ty == y; // a tile the warehouse covered
+            there = at == goal && walk.Left == 0;
+        }
+
+        Assert.True(there);
+        Assert.True(over, "The walker went round where the warehouse stood.");
+        Assert.Empty(look.Rejected);
+    }
+
+    // A removal names a building standing: an id no entity has, a walker's, and a building's taken off already, by an
+    // earlier removal of the same tick or a tick before, are each rejected NoSuchBuilding, changing nothing.
+    [Fact]
+    public void A_removal_of_no_building_standing_is_rejected_no_such_building()
+    {
+        using var sim = MovementTests.New(out var map, map: Map(Points, 64));
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (unit, _, x, y) = First(look);
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        var (building, _) = Assert.Single(standing.All());
+
+        const int NoSuch = (int)RemoveRefusal.NoSuchBuilding;
+        sim.Send(0, new RemoveBuilding(default)); // no entity has it
+        sim.Send(0, new RemoveBuilding(unit)); // it walks
+        sim.Send(0, new RemoveBuilding(building));
+        sim.Send(0, new RemoveBuilding(building)); // taken off by the one before, its entity still standing this tick
+        sim.Step();
+        sim.Send(0, new RemoveBuilding(building)); // gone
+        sim.Step();
+
+        Assert.Equal(
+            new[] { NoSuch, NoSuch, NoSuch, NoSuch },
+            look.Rejected.AsValueEnumerable().Select(static r => r.Reason).ToArray()
+        );
+        Assert.Empty(standing.All());
+        Assert.Equal((0, 2L), (map.Placed.Length, map.Edits));
+        Assert.Single(look.Units().AsValueEnumerable().Where(u => u.Id == unit).ToArray()); // the walker kept
+    }
+
+    // A tick may take a building off and place another on its freed tiles, the new one standing once the commands ran.
+    // A second removal of the first on that tick is refused NoSuchBuilding: its entity still stands until the Spawning
+    // slot, but its removal is asked already, and the building now at its point is the new one, which it leaves be.
+    [Fact]
+    public void A_building_placed_where_one_was_removed_on_the_same_tick_stands_and_a_second_removal_is_refused()
+    {
+        using var sim = MovementTests.New(out var map, map: Map(Points, 64));
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (_, _, x, y) = First(look);
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        var (first, at) = Assert.Single(standing.All());
+
+        sim.Send(0, new RemoveBuilding(first));
+        sim.Send(0, Warehouse(x + 6, y)); // on its tiles, freed by the removal before it
+        sim.Send(0, new RemoveBuilding(first)); // asked already: its point is the new one's now
+        sim.Step();
+
+        Assert.Equal(
+            [(int)RemoveRefusal.NoSuchBuilding],
+            look.Rejected.AsValueEnumerable().Select(static r => r.Reason).ToArray()
+        );
+        var (second, stands) = Assert.Single(standing.All());
+        Assert.NotEqual(first, second);
+        Assert.Equal(at, stands);
+        Assert.Equal(new PlacedObject(at, WarehouseKind(map)), Assert.Single(map.Placed.ToArray()));
+        Assert.Equal(3L, map.Edits);
+    }
+
+    // Decision 490: a map read from a file takes no edit, a removal's neither.
+    [Fact]
+    public void On_a_read_only_map_a_removal_is_rejected_read_only()
+    {
+        var readOnly = Map(Points, 64);
+        readOnly = new MessyMap(readOnly.Terrains, 64, [.. readOnly.Tiles], readOnly.Objects, []) { ReadOnly = true };
+        using var sim = MovementTests.New(out var map, map: readOnly);
+        var look = MovementTests.Look.On(sim);
+
+        sim.Send(0, new RemoveBuilding(First(look).Unit));
+        sim.Step();
+
+        Assert.Equal(
+            [(int)RemoveRefusal.ReadOnlyMap],
+            look.Rejected.AsValueEnumerable().Select(static r => r.Reason).ToArray()
+        );
+        Assert.Equal(0L, map.Edits);
+    }
+
+    // The same sim whatever its threads: a removal is a command, run in its turn on the sim's thread, a walker under way
+    // across where the building stood.
+    [Fact]
+    public void A_removal_gives_the_same_checksum_on_one_thread_and_four()
+    {
+        ulong Run(int threads)
+        {
+            using var sim = MovementTests.New(threads: threads, map: Map(Points, 64));
+            var standing = Standing.On(sim);
+            var look = MovementTests.Look.On(sim);
+            var (unit, _, x, y) = First(look);
+            sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 12, y)));
+            sim.Send(0, Warehouse(x + 6, y));
+            for (var tick = 0; tick < 50; tick++)
+                sim.Step();
+            Assert.True(look.Units()[0].Walk.Left > 0, "The walker got there before the removal."); // under way still
+            sim.Send(0, new RemoveBuilding(Assert.Single(standing.All()).Id));
+            for (var tick = 0; tick < 150; tick++)
+                sim.Step();
+            Assert.Empty(standing.All()); // removed
+            Assert.Empty(look.Rejected);
+            return sim.Checksum();
+        }
+
+        Assert.Equal(Run(1), Run(4));
+    }
+
+    // A save after a removal holds no building, and loads strictly: the map as it was rid of it, and no entity standing.
+    [Fact]
+    public void A_save_after_a_removal_loads_strictly_with_no_building()
+    {
+        using var sim = Placed(out var map);
+        sim.Send(0, new RemoveBuilding(Assert.Single(Standing.On(sim).All()).Id));
+        sim.Step();
+        Assert.DoesNotContain(map.Placed.ToArray(), p => map.Objects.IsBuilding(p.Entry));
+        MapSaveTests.InFolder(folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            MapSaveTests.Write(sim, path);
+            var data = GameDataFileTests.Data;
+            MessyMap? reloaded = null;
+
+            var load = Sim.Load(
+                path,
+                data,
+                SaveCheck.Strict,
+                loaded => reloaded = MessySystems.Add(loaded, data),
+                threads: 1
+            );
+            using var loadedSim =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+            Assert.DoesNotContain(
+                SaveInfo.Read(path).Tables,
+                static t => t.Name == MessyMapSave.BuildingRow && t.Rows > 0
+            );
+            Assert.Equal(map.Placed.ToArray(), reloaded!.Placed.ToArray()); // !: the load ran the factory
+            Assert.Equal(map.Masks(), reloaded.Masks());
+            Assert.Empty(Standing.On(loadedSim).All());
+        });
+    }
+
 #if LOUM_NAMES
     // A dev load across data that lost the building (decision 396, a hot reload's among them) drops its map object and
     // its entity together, and says so: both keyed by the building, gone the same way.
@@ -556,6 +883,31 @@ public sealed class PlaceBuildingTests
 
         Assert.Empty(found);
         Assert.Equal(1L, SimColumns.MapEditChecks(sim));
+    }
+
+    // Decision 430's Dev check: the routes edited by a removal are what a fresh build of the map rid of it gives, bodies
+    // and their radii among them, the tree beside it keeping its own.
+    [Fact]
+    public void The_routes_a_removal_edits_are_those_a_fresh_build_gives()
+    {
+        var data = GameDataFileTests.Data;
+        HashSet<Id<FactionEntry>> picks = [data.Id(Factions.Goblin), data.Id(Factions.Orc)];
+        using var sim = new Sim(1, data, MessyStart.Of(data, picks));
+        sim.CheckMapEdits();
+        var tree = new PlacedObject(MessyMap.Centre(29, 30), MessyObjects.Of(data).Place("tree"));
+        MessySystems.Add(sim, Map(data, 64, placed: [tree]));
+        var standing = Standing.On(sim);
+        var found = new List<MapEditMismatch>();
+        sim.Send(0, PlaceBuilding.Of(data, Buildings.Warehouse, 31, 30));
+        sim.Step();
+
+        sim.Send(0, new RemoveBuilding(Assert.Single(standing.All()).Id));
+        sim.Step();
+        sim.Step();
+        sim.TakeMapEditMismatches(found, wait: true);
+
+        Assert.Empty(found);
+        Assert.Equal(2L, SimColumns.MapEditChecks(sim));
     }
 #endif
 }

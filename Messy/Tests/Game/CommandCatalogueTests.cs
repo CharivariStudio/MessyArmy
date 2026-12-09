@@ -10,10 +10,6 @@ namespace Messy.Tests.Game;
 /// </summary>
 public sealed class CommandCatalogueTests
 {
-    // #280: the catalogue lists `place_building` once a system handles PlaceBuilding, the Buildings system (decision
-    // 507). Its test is that system's acceptance test, turned back on by removing its Skip once it does.
-    private const string UntilBuildings = "Until the Buildings system handles PlaceBuilding (#280, decision 507).";
-
     [Fact]
     public void Each_of_messys_commands_is_in_the_catalogue_with_its_fields()
     {
@@ -35,7 +31,7 @@ public sealed class CommandCatalogueTests
         Assert.Null(terrain.Reason(99));
     }
 
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void Place_building_is_in_the_catalogue_with_its_fields_and_refusals()
     {
         Assert.Equal(

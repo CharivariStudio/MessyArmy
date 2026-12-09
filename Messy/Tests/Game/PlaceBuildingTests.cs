@@ -20,10 +20,6 @@ namespace Messy.Tests.Game;
 /// </summary>
 public sealed class PlaceBuildingTests
 {
-    // #280: these send PlaceBuilding, which nothing handles until the Buildings system (decision 507) does: they're its
-    // acceptance tests, turned back on by removing their Skip once it handles the command.
-    private const string UntilBuildings = "Until the Buildings system handles PlaceBuilding (#280, decision 507).";
-
     // The real data with its units as points (#213), as the walk's tests'.
     private static GameData Points => GameDataFileTests.Points;
 
@@ -68,7 +64,7 @@ public sealed class PlaceBuildingTests
 
     // Each refusal, said by its reason, the tick it runs: a building placed already blocks the next on the same
     // tick, commands running in the order sent.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void A_placement_the_check_refuses_is_rejected_with_its_reason_and_changes_nothing()
     {
         using var sim = MovementTests.New(out var map, map: Map(Points, 64, water: [(40, 40)]));
@@ -95,7 +91,7 @@ public sealed class PlaceBuildingTests
     }
 
     // Decision 490: a map read from a file takes no edit, whatever the place.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void On_a_read_only_map_a_placement_is_rejected_read_only()
     {
         var readOnly = Map(Points, 64);
@@ -114,7 +110,7 @@ public sealed class PlaceBuildingTests
     }
 
     // Decision 498: a walker whose way the warehouse cuts goes round it and gets there, never on a point it blocks.
-    [Theory(Skip = UntilBuildings)]
+    [Theory]
     [InlineData(Search.Mosaic)]
     [InlineData(Search.Jpsw)]
     public void A_walker_goes_round_a_building_placed_across_its_way(Search search)
@@ -141,7 +137,7 @@ public sealed class PlaceBuildingTests
     }
 
     // Decision 442: a unit standing where the building goes is moved off it, as off a tile an edit closed.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void A_unit_standing_where_a_building_is_placed_is_moved_off_it()
     {
         using var sim = MovementTests.New(out var map, map: Map(Points, 64));
@@ -160,7 +156,7 @@ public sealed class PlaceBuildingTests
     }
 
     // The same sim whatever its threads: a placement is a command, run in its turn on the sim's thread.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void A_placement_gives_the_same_checksum_on_one_thread_and_four()
     {
         ulong Run(int threads)
@@ -276,7 +272,7 @@ public sealed class PlaceBuildingTests
     // body's radius closes (decision 474), which kinds cross it, and, its routes built, every sub-tile's centre round it
     // costing the same; on a map with no object before, the first has it judged by sub-tile (BySubTile). With a tree
     // beside it, the same.
-    [Theory(Skip = UntilBuildings)]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_map_placed_on_in_play_costs_what_the_map_made_with_it_costs(bool tree)
@@ -319,7 +315,7 @@ public sealed class PlaceBuildingTests
 
     // The data's own map is saved with its tables (decision 449), its map objects alone: a building placed on it is no map
     // object, saved with its building by #280's save, to come. Until then a dev load, a hot reload's among them, drops it.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void A_save_after_a_placement_holds_its_map_objects_and_none_of_its_buildings()
     {
         using var sim = Placed(out var map);
@@ -353,7 +349,7 @@ public sealed class PlaceBuildingTests
 
     // Until #280 saves buildings, a strict load of a save taken after a placement is refused, the routes' tables
     // (decision 428) built from the map without it: pinned here, so the step that saves them turns it round.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void A_strict_load_of_a_save_after_a_placement_is_refused_until_buildings_are_saved()
     {
         using var sim = Placed(out _);
@@ -373,7 +369,7 @@ public sealed class PlaceBuildingTests
 #if LOUM_NAMES
     // Decision 430's Dev check: the routes edited by a placement are what a fresh build of the map as placed gives,
     // bodies and their radii among them, a tree beside it.
-    [Fact(Skip = UntilBuildings)]
+    [Fact]
     public void The_routes_a_placement_edits_are_those_a_fresh_build_gives()
     {
         var data = GameDataFileTests.Data;

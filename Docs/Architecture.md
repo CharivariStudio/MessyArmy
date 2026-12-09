@@ -8384,7 +8384,7 @@ back into C# everywhere.
     - `PresenterBanTests` and `PresenterBansTests`: the bans refuse, and name Messy.Game's real symbols;
     - the smoke run: the copy against the sim's map, tile by tile, masks and objects.
 - **Entities spawn in play through a Spawning system, and each concern of the map has its own system: Mapping edits the
-  map and its routes, Buildings owns buildings, Walking moves units** (decided 2026-12-08, decision 507; #305, found
+  map and its routes, Constructing owns buildings, Walking moves units** (decided 2026-12-08, decision 507; #305, found
   guiding #280's building entity). Nothing spawned in play (only the tests' `SimUnits.Spawn` and `Delete`), and the
   map's edits lived in `Walking` with the routes, mixing three concerns: the routes, editing the map, and walking.
   - **Spawning in play: a Spawning system.**
@@ -8403,9 +8403,10 @@ back into C# everywhere.
     - **Mapping** owns the map and its routes. Every edit of the map (a terrain, an object added or removed) changes
       the map, then its routes, in one place, inside `PathSearches.Editing` (decision 450), and is listed as the
       rectangles it changed this tick. It handles `SetTerrain`.
-    - **Buildings** (new) owns building entities. It handles `PlaceBuilding` and `RemoveBuilding`: it checks with
-      `Placement.Check` (decision 497), asks Mapping to add or remove the building's object (decision 498), and asks
-      Spawning for its entity. The building's progress (#282) is its too.
+    - **Constructing** (new; named Buildings when decided, renamed 2026-12-09 by CSharpRules A6) owns building
+      entities. It handles `PlaceBuilding` and `RemoveBuilding`: it checks with `Placement.Check` (decision 497),
+      asks Mapping to add or remove the building's object (decision 498), and asks Spawning for its entity. The
+      building's progress (#282) is its too.
     - **Walking** moves units only: orders, steps, path searches. It reads Mapping's edited rectangles to reroute
       walkers and move units off tiles closed to them (decision 442), and it handles `MoveUnit`.
     - **Spawning** takes requests and handles no command.
@@ -8424,13 +8425,13 @@ back into C# everywhere.
     1. #303 merges first.
     2. The routes and map edits move from `Walking` to `Mapping`.
     3. The Spawning system.
-    4. #280 resumes on this shape: Buildings takes the `PlaceBuilding` handler from its WIP, then the entity, saving
+    4. #280 resumes on this shape: Constructing takes the `PlaceBuilding` handler from its WIP, then the entity, saving
        buildings and `RemoveBuilding`.
   - **Set aside**:
     - a spawner for command handlers alone, at once: systems would need a second mechanism later;
     - spawns only through the data's effects: a player's command isn't an effect of the data;
-    - keeping the map's edits in `Walking`, or a Buildings system calling into `Walking` for them: buildings wired into
-      walking, the split in name only.
+    - keeping the map's edits in `Walking`, or a Constructing system calling into `Walking` for them: buildings
+      wired into walking, the split in name only.
   - Built in #306 (Mapping and Walking split). `Mapping` makes the routes at setup, once the start's units are placed,
     as `Walking` did, so `MessySystems.Add` hands it the search and the test's band size (`Mapping.PatchBytes`), and the
     JPSW refusal of bodies is its own. It makes the sim's `PathSearches`, which an edit takes its turn among; `Walking`
@@ -8438,7 +8439,7 @@ back into C# everywhere.
     the Dev check (decision 430) is the same path's. `Mapping.Edited(tick, left, top, width, height)` is the one edit
     operation: given a rectangle whose tiles, or what stands on them, a handler just changed, it edits the routes over
     it in bands, lists it and works out again which kinds cross the map and the spawn places. `SetTerrain` calls it
-    after `MessyMap.Set`; #280's Buildings calls it after `MessyMap.Add`, and later `Remove`, over the building's
+    after `MessyMap.Set`; #280's Constructing calls it after `MessyMap.Add`, and later `Remove`, over the building's
     bounds. Mapping runs before Walking in the tick, so it can't empty its list after the walk has read it: the list
     is of one tick, reset by that tick's first edit, and `EditedOn(tick)` and `OpenedOn(tick)` give it on its own tick
     alone, nothing on any other. The load's repair stays with Walking, which owns the units it moves.
@@ -8477,7 +8478,7 @@ back into C# everywhere.
     `buildings:` (decision 285), so every entry of those sections has it, and no designer writes it per entry.
     - `mobile` keeps movement alone: `Mobile` and `Walk`. A unit walks from where it stands, so `check` refuses a
       `mobile` unit without `placed`. A unit that can't move still has a `Position`, nowhere until a system places it:
-      only mobile units are placed at the start, a building by the Buildings system.
+      only mobile units are placed at the start, a building by the Constructing system.
     - `footprint` keeps its shape alone.
   - **One trait bakes a component, on a prefab and along its `is` chain:** a second trait setting it is refused while
     the sim is built, naming both traits and the component. The bakes run there, not in `check`, and a clash is a

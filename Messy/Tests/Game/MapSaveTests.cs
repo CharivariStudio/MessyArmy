@@ -325,7 +325,8 @@ public sealed class MapSaveTests
 
             var grid = Assert.Single(info.Tables, static t => t.Name == GridRow);
             Assert.Equal((map.Size, (long)map.Size * map.Size), (grid.Width, grid.Rows));
-            Assert.Equal(map.Placed.Length, Assert.Single(info.Tables, static t => t.Name == PlacedRow).Rows);
+            var placed = Assert.Single(info.Tables, static t => t.Name == PlacedRow);
+            Assert.Equal(map.Placed.Length, placed.Rows);
             var lines = dump.ToString().Split('\n');
             var at = Array.FindIndex(lines, static l => l.StartsWith($"table {GridRow}:", StringComparison.Ordinal));
             Assert.True(at >= 0, "No grid in the dump.");
@@ -338,7 +339,7 @@ public sealed class MapSaveTests
             var said = new StringWriter();
             Assert.Equal(0, SaveCommand.Run(["info", path], said, TextWriter.Null));
             var told = said.ToString().Split('\n', StringSplitOptions.TrimEntries);
-            Assert.Contains($"table {PlacedRow}: {map.Placed.Length} rows, hash {info.Tables[0].Hash:x16}", told);
+            Assert.Contains($"table {PlacedRow}: {map.Placed.Length} rows, hash {placed.Hash:x16}", told);
             Assert.Contains($"table {GridRow}: {map.Size} x {map.Size}, hash {grid.Hash:x16}", told);
         });
     }

@@ -527,6 +527,7 @@ internal static class RunCommand
                 {
                     MessyMapSave.GridRow => "tile(s) given the first terrain by key",
                     MessyMapSave.PlacedRow => "map object(s) removed",
+                    MessyMapSave.BuildingRow => "building(s) removed from the map",
                     _ => $"row(s) of {note.Of} without it",
                 };
                 output.WriteLine(

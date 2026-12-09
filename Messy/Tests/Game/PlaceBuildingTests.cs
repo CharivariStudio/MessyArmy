@@ -7,6 +7,10 @@ using Messy.Game;
 using Messy.Game.Commands;
 using Messy.Game.Tables;
 using Messy.Tests.Data;
+#if LOUM_NAMES
+using System.Text.RegularExpressions;
+#endif
+
 
 namespace Messy.Tests.Game;
 
@@ -315,10 +319,10 @@ public sealed class PlaceBuildingTests
         }
     }
 
-    // The data's own map is saved with its tables (decision 449), its map objects alone: a building placed on it is no map
-    // object, saved with its building by #280's save, to come. Until then a dev load, a hot reload's among them, drops it.
+    // The data's own map is saved with its tables (decision 449): its map objects in theirs, its buildings in their own
+    // (#280), each where it stands and which by key.
     [Fact]
-    public void A_save_after_a_placement_holds_its_map_objects_and_none_of_its_buildings()
+    public void A_save_after_a_placement_holds_its_map_objects_and_its_buildings_each_in_its_table()
     {
         using var sim = Placed(out var map);
         MapSaveTests.InFolder(folder =>
@@ -326,46 +330,86 @@ public sealed class PlaceBuildingTests
             var path = Path.Combine(folder, "a.sav");
             MapSaveTests.Write(sim, path);
 
-            var objects = map
-                .Placed.ToArray()
-                .AsValueEnumerable()
-                .Where(p => !map.Objects.IsBuilding(p.Entry))
-                .ToArray();
+            var buildings = map.Placed.ToArray().AsValueEnumerable().Count(p => map.Objects.IsBuilding(p.Entry));
             var info = SaveInfo.Read(path);
-            Assert.Equal(objects.Length, Assert.Single(info.Tables, static t => t.Name == MessyMapSave.PlacedRow).Rows);
-#if LOUM_NAMES
-            var data = GameDataFileTests.Data;
-            MessyMap? reloaded = null;
-            var dev = Sim.Load(
-                path,
-                data,
-                SaveCheck.Dev,
-                loaded => reloaded = MessySystems.Add(loaded, data),
-                threads: 1
+            Assert.Equal(1, buildings);
+            Assert.Equal(
+                (map.Placed.Length - buildings, buildings),
+                (
+                    Assert.Single(info.Tables, static t => t.Name == MessyMapSave.PlacedRow).Rows,
+                    Assert.Single(info.Tables, static t => t.Name == MessyMapSave.BuildingRow).Rows
+                )
             );
-            using var devSim = dev.Sim ?? throw new InvalidOperationException($"Refused: {dev.Refusal} {dev.Subject}");
-            Assert.Equal(objects, reloaded!.Placed.ToArray()); // !: the load ran the factory
-#endif
         });
     }
 
-    // Until #280 saves buildings, a strict load of a save taken after a placement is refused, the routes' tables
-    // (decision 428) built from the map without it: pinned here, so the step that saves them turns it round.
+    // A strict load of a save taken after a placement makes the map the saved one was, the building among what stands
+    // on it, so its routes' tables match (decision 428); and the building's entity, saved by its template's table,
+    // stands on it.
     [Fact]
-    public void A_strict_load_of_a_save_after_a_placement_is_refused_until_buildings_are_saved()
+    public void A_save_after_a_placement_loads_strictly_its_building_on_the_map_and_its_entity_standing_there()
     {
-        using var sim = Placed(out _);
+        using var sim = Placed(out var map);
         MapSaveTests.InFolder(folder =>
         {
             var path = Path.Combine(folder, "a.sav");
             MapSaveTests.Write(sim, path);
             var data = GameDataFileTests.Data;
+            MessyMap? reloaded = null;
 
-            var load = Sim.Load(path, data, SaveCheck.Strict, loaded => MessySystems.Add(loaded, data), threads: 1);
-            load.Sim?.Dispose();
+            var load = Sim.Load(
+                path,
+                data,
+                SaveCheck.Strict,
+                loaded => reloaded = MessySystems.Add(loaded, data),
+                threads: 1
+            );
+            using var loadedSim =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
 
-            Assert.Equal(SaveRefusal.MapTablesMismatch, load.Refusal);
+            Assert.Equal(map.Placed.ToArray(), reloaded!.Placed.ToArray()); // !: the load ran the factory
+            Assert.Equal(map.Masks(), reloaded.Masks());
+            var building = map.Placed.ToArray().AsValueEnumerable().Single(p => map.Objects.IsBuilding(p.Entry));
+            var (id, at) = Assert.Single(Standing.On(loadedSim).All());
+            Assert.Equal(building.At, at);
+            Assert.Equal("buildings.warehouse", SimUnits.TemplateOf(loadedSim, id));
         });
+    }
+
+    // A game saved after a placement, walkers under way round it, and loaded goes on as the one that never saved.
+    [Fact]
+    public void A_game_saved_after_a_placement_goes_on_as_the_one_never_saved()
+    {
+        static Sim Played(int threads)
+        {
+            var sim = MovementTests.New(out var map, threads: threads);
+            var (x, y) = FreeForWarehouse(map);
+            MovementTests.Send(sim, MovementTests.Ids(sim), 0);
+            sim.Send(0, Warehouse(x, y));
+            sim.Step(); // the placement, and the orders, their first waypoints due the delay later
+            sim.Step();
+            Assert.Contains(map.Placed.ToArray(), p => map.Objects.IsBuilding(p.Entry)); // placed, so the save holds one
+            return sim;
+        }
+
+        Assert.Empty(
+            SaveKit.Continuation(Points, Played, static loaded => MessySystems.Add(loaded, Points), ticks: 100)
+        );
+    }
+
+    // The first tile, row by row, a warehouse may stand on, on `map`.
+    private static (int X, int Y) FreeForWarehouse(MessyMap map)
+    {
+        var buildings = map.Objects.Buildings;
+        var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
+        var answer = new PlaceAnswer(buildings.MostTiles);
+        for (var tile = 0; tile < map.Size * map.Size; tile++)
+        {
+            Placement.Check(map, buildings, warehouse, tile % map.Size, tile / map.Size, answer);
+            if (answer.Refusal is null)
+                return (tile % map.Size, tile / map.Size);
+        }
+        throw new InvalidOperationException("The seed's map has no place for a warehouse.");
     }
 
     // What a watcher reads of the entities that stand but don't walk: each by its id, and where it stands.
@@ -451,6 +495,47 @@ public sealed class PlaceBuildingTests
     }
 
 #if LOUM_NAMES
+    // A dev load across data that lost the building (decision 396, a hot reload's among them) drops its map object and
+    // its entity together, and says so: both keyed by the building, gone the same way.
+    [Fact]
+    public void A_dev_load_whose_data_lost_the_building_drops_its_object_and_its_entity()
+    {
+        using var sim = Placed(out _);
+        MapSaveTests.InFolder(folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            MapSaveTests.Write(sim, path);
+            var without = GameDataFileTests.Edited(
+                "buildings.yaml",
+                static text => Regex.Replace(text, @"(?ms)^    warehouse:\n.*?(?=^    [a-z_]+:|\z)", "")
+            );
+            Assert.False(without.TryFind<BuildingEntry>("warehouse", out _));
+            MessyMap? reloaded = null;
+
+            var dev = Sim.Load(
+                path,
+                without,
+                SaveCheck.Dev,
+                loaded => reloaded = MessySystems.Add(loaded, without),
+                threads: 1
+            );
+            using var devSim = dev.Sim ?? throw new InvalidOperationException($"Refused: {dev.Refusal} {dev.Subject}");
+
+            Assert.DoesNotContain(reloaded!.Placed.ToArray(), p => reloaded.Objects.IsBuilding(p.Entry)); // !: loaded
+            Assert.Empty(Standing.On(devSim).All());
+            Assert.Contains(
+                new LoadNote(
+                    LoadChange.Dropped,
+                    LoadItem.TableRows,
+                    "buildings.warehouse",
+                    MessyMapSave.BuildingRow,
+                    1
+                ),
+                dev.Report
+            );
+        });
+    }
+
     // Decision 430's Dev check: the routes edited by a placement are what a fresh build of the map as placed gives,
     // bodies and their radii among them, a tree beside it.
     [Fact]

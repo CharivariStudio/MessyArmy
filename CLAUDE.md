@@ -221,7 +221,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   its kind crosses no tile left (decision 442); an
   order no route answers any more is rejected `Unreachable` the tick it runs; a walker whose later legs alone change
   takes another way on and nothing is said, no route being kept; a way on asked before an edit is asked again of the
-  edited map, due on its tick (decision 450); a save holds the map's grid and its placed map objects (decision 449), so
+  edited map, due on its tick (decision 450); a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
+  stands and which by key in a table of its own (`BuildingTile`, #280; its entity by its template's table), so
   a save taken after an edit, `--save-at`, loads back onto the edited map, a hot reload (`--watch`) keeps the edit, and
   a save of format 4, from before, gets the seed's map; a data edit of `map.size` doesn't change a loaded map;
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`

@@ -23,8 +23,12 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
     /// </summary>
     internal const double MostDepth = 16;
 
-    /// <summary>The review's seeds.</summary>
-    public static TheoryData<ulong> Seeds => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    /// <summary>The review's seeds, and 52, the one that sends a body back (`ReachedBack`).</summary>
+    public static TheoryData<ulong> Seeds => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, ReachedBack];
+
+    // The seed whose probe has a body's step end where it has no room, so the probe asks what it means to: seed 1's
+    // until Messy's systems moved to Messy.Game.Systems, which reseeded their streams; of seeds 1 to 64, 52's alone since.
+    private const ulong ReachedBack = 52;
 
     [Theory]
     [MemberData(nameof(Seeds))]
@@ -35,7 +39,7 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
         // very tick and sent nowhere else after (an order asked from its step's end, which left seeds 1 and 2 with a
         // body stuck for good before the way out). Then every body is sent to the map's middle: each stands where an
         // order there goes, or where no route leads on, and no body ever stood deeper inside its radius than MostDepth.
-        // Seed 1 has a body sent back, so the probe asks what it means to.
+        // Seed ReachedBack has a body sent back, so the probe asks what it means to.
         using var sim = BodyTests.New(out var map, seed: seed);
         var units = BodyTests.Units.On(sim);
         var routes = SimColumns.Maps(sim)[0];
@@ -95,8 +99,8 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
             );
         }
         Assert.InRange(worst, 0, MostDepth);
-        if (seed == 1)
-            Assert.True(sent > 0, "No body's step ended where it had no room.");
+        if (seed == ReachedBack)
+            Assert.True(sent > 0, "No body's step ended where it had no room: find the seed that does again.");
     }
 
     [Theory]
@@ -104,12 +108,12 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
     [InlineData(true)]
     public void An_order_on_every_tick_of_a_walk_hugging_trees_is_taken(bool large)
     {
-        // A body's walk on seed 1's map that passes trees within a few milli-tiles of its radius; on each tick of it, in
+        // A body's walk on a seed's map that passes trees within a few milli-tiles of its radius; on each tick of it, in
         // a sim of its own, the body sent back where it came from: it gets there.
-        var (goal, ticks) = Hugging(large);
+        var (seed, goal, ticks) = Hugging(large);
         foreach (var tick in ticks)
         {
-            using var sim = BodyTests.New(out var map, seed: 1);
+            using var sim = BodyTests.New(out var map, seed: seed);
             var units = BodyTests.Units.On(sim);
             var (id, start, _, kind) = units.First(large ? BodyTests.Large : BodyTests.Small);
             sim.Send(0, new MoveUnit(id, goal));
@@ -132,10 +136,10 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
         // The same walk; on each tick of it, in a sim of its own, rock laid on the tile two tiles ahead of the body and
         // one aside, which its way may pass within its radius (KeepClear, standing it where it is to ask again), or
         // not. It gets where an order to its goal now goes, or stands where no route leads there.
-        var (goal, ticks) = Hugging(large);
+        var (seed, goal, ticks) = Hugging(large);
         foreach (var tick in ticks)
         {
-            using var sim = BodyTests.New(out var map, seed: 1);
+            using var sim = BodyTests.New(out var map, seed: seed);
             var units = BodyTests.Units.On(sim);
             var routes = SimColumns.Maps(sim)[0];
             var (id, _, _, kind) = units.First(large ? BodyTests.Large : BodyTests.Small);
@@ -381,16 +385,28 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
         }
     }
 
-    // A walk on seed 1's map of the first small or large body to a goal drawn on a grid of the map, the first whose way,
-    // between its points tick by tick, passes within 5 milli-tiles of its radius off a tree's shape: its goal, and the
-    // ticks round where it does.
-    private static (Position Goal, int[] Ticks) Hugging(bool large)
+    // A walk of the first small or large body to a goal drawn on a grid of the map, on the first of the review's seeds
+    // whose map has one whose way, between its points tick by tick, passes within 5 milli-tiles of its radius off a tree's
+    // shape: its seed, its goal, and the ticks round where it does. (Seed 1's had one until Messy's systems moved to
+    // Messy.Game.Systems, which reseeded their streams.)
+    private static (ulong Seed, Position Goal, int[] Ticks) Hugging(bool large)
+    {
+        foreach (var seed in new ulong[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 })
+        {
+            if (HuggingOn(seed, large) is { } found)
+                return (seed, found.Goal, found.Ticks);
+        }
+        throw new InvalidOperationException("No walk on the review's seeds' maps hugs a tree.");
+    }
+
+    // The same on `seed`'s map alone; none when no walk there hugs a tree.
+    private static (Position Goal, int[] Ticks)? HuggingOn(ulong seed, bool large)
     {
         for (var gy = 1; gy < 8; gy++)
         {
             for (var gx = 1; gx < 8; gx++)
             {
-                using var sim = BodyTests.New(out var map, seed: 1);
+                using var sim = BodyTests.New(out var map, seed: seed);
                 var units = BodyTests.Units.On(sim);
                 var (id, before, _, kind) = units.First(large ? BodyTests.Large : BodyTests.Small);
                 var goal = map.Reachable(kind, new Position(gx * map.Size * 125, gy * map.Size * 125));
@@ -414,7 +430,7 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
                 return (to, [.. ValueEnumerable.Range(first, last - first + 1)]);
             }
         }
-        throw new InvalidOperationException("No walk on seed 1's map hugs a tree.");
+        return null;
     }
 
     // The least distance from a shape on `map` of the straight way from `a` to `b`, sampled every milli-tile.

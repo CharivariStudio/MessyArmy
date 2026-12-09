@@ -1565,7 +1565,9 @@ public sealed class RunCommandTests
     [Fact]
     public void Move_prints_the_walkers_position_after_each_row_while_it_walks()
     {
-        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "60", "--every", "20", "--move", "1", "40,30.5");
+        // A goal open on seed 1's map, so the order isn't moved and each row ends on it (40,30.5 was, until Messy's systems
+        // moved to Messy.Game.Systems and reseeded the map).
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "60", "--every", "20", "--move", "1", "42,30.5");
 
         Assert.Equal(0, code);
         var walked = lines
@@ -1573,7 +1575,7 @@ public sealed class RunCommandTests
             .Where(static l => l.StartsWith("  unit 1  at ", StringComparison.Ordinal))
             .ToArray();
         Assert.Equal(3, walked.Length); // at 20, 40 and 60: under way all along
-        Assert.All(walked, static l => Assert.EndsWith(" → 40.000,30.500", l, StringComparison.Ordinal));
+        Assert.All(walked, static l => Assert.EndsWith(" → 42.000,30.500", l, StringComparison.Ordinal));
         Assert.DoesNotContain(lines, static l => l.Contains("arrived", StringComparison.Ordinal));
     }
 
@@ -1740,8 +1742,9 @@ public sealed class RunCommandTests
     )
     {
         // Decisions 425 and 432, seed 1's map: a wall of rock top to bottom at column 36, put up while unit 1 walks
-        // east to column 45. It stops where its next way on finds no route, said so, and never arrives; sent again
-        // once the wall stands, its order is rejected the tick it runs. JPSW on the data with its units as points (#213).
+        // east to column 45, to a point open on that map (45,31.5; 45,32.5 until the systems' reseed). It stops where
+        // its next way on finds no route, said so, and never arrives; sent again once the wall stands, its order is
+        // rejected the tick it runs. JPSW on the data with its units as points (#213).
         InFolder(folder => Walled(search, search == "jpsw" ? Points(folder) : GameDataFileTests.Folder));
     }
 
@@ -1754,14 +1757,14 @@ public sealed class RunCommandTests
             "120",
             "--move",
             "1",
-            "45,32.5",
+            "45,31.5",
             "--at",
             "2",
             .. wall,
             "--at",
             "22",
         ]);
-        var (_, ordered) = Run([data, "--ticks", "12", "--move", "1", "45,32.5", "--at", "4", .. wall, "--at", "2"]);
+        var (_, ordered) = Run([data, "--ticks", "12", "--move", "1", "45,31.5", "--at", "4", .. wall, "--at", "2"]);
 
         Assert.Equal(0, code);
         Assert.Contains("  tick 22  edit 36,0 1x64 rock", walked);
@@ -1769,7 +1772,7 @@ public sealed class RunCommandTests
             walked,
             static l =>
                 l.Contains("  unit 1  stopped at ", StringComparison.Ordinal)
-                && l.EndsWith(": no route to 45.000,32.500", StringComparison.Ordinal)
+                && l.EndsWith(": no route to 45.000,31.500", StringComparison.Ordinal)
         );
         Assert.DoesNotContain(walked, static l => l.Contains("arrived", StringComparison.Ordinal));
         Assert.Contains("  tick 2  edit 36,0 1x64 rock", ordered);
@@ -2109,7 +2112,7 @@ public sealed class RunCommandTests
 #if LOUM_NAMES
             Assert.Equal(0, code);
             Assert.Contains(
-                $"Map read from {path}: 64 by 64 tiles, terrains grass, dirt, rock; 233 map object(s); read-only",
+                $"Map read from {path}: 64 by 64 tiles, terrains grass, dirt, rock; 225 map object(s); read-only",
                 lines
             );
             Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal));

@@ -1,7 +1,7 @@
 #if LOUM_NAMES
 using Loum.Core;
 
-namespace Messy.Game;
+namespace Messy.Game.Systems;
 
 /// <summary>
 /// The walk's routes for a presenter's debug view (#111), dev builds only: a unit's waypoints asked now, from its

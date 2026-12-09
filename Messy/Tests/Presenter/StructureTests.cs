@@ -239,7 +239,7 @@ public sealed class StructureTests
     [Fact]
     public void A_short_routes_chain_is_the_box_s_round_its_goal_and_a_long_one_crosses_a_portal_between_two_pieces()
     {
-        // Decision 447: on a map of 256 tiles, unit 1 (at 130, 128) sent 20 tiles west, well inside the box round its
+        // Decision 447: on a map of 256 tiles, unit 1 (at 128, 127) sent 20 tiles west, well inside the box round its
         // goal, round a wall of rock that holds its next waypoint off the goal; and another time 100 tiles east,
         // outside it, across storage tiles: that one's chain crosses a portal wherever two points in a row are of two
         // pieces.
@@ -257,7 +257,7 @@ public sealed class StructureTests
             using var _ = session;
             var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
             var (unit, start, _) = look.Units()[0];
-            Assert.Equal((130, 128), (start.X / MessyMap.TileSize, start.Y / MessyMap.TileSize)); // east of the wall
+            Assert.Equal((128, 127), (start.X / MessyMap.TileSize, start.Y / MessyMap.TileSize)); // east of the wall
             var goal = start with { X = start.X + (along * 1_000) };
             session.Send(new MoveUnit(unit, goal));
             session.Step(1 + MovementTests.Delay);

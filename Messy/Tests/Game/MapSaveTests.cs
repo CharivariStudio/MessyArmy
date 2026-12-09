@@ -256,7 +256,7 @@ public sealed class MapSaveTests
             var (load, _) = Loaded(forged, Data, SaveCheck.Strict, Search.Mosaic);
 
             Assert.Equal(
-                (SaveRefusal.SystemRefused, "Messy.Game.Mapping", nameof(MapRefusal.GridShape)),
+                (SaveRefusal.SystemRefused, "Messy.Game.Systems.Mapping", nameof(MapRefusal.GridShape)),
                 (load.Refusal, load.Subject, load.Field)
             );
             Assert.Null(load.Sim);

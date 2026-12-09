@@ -1,5 +1,6 @@
 using Loum.Authoring;
 using Loum.Core;
+using Messy.Game.Systems;
 
 namespace Messy.Game;
 
@@ -121,6 +122,7 @@ public static class MessySystems
         Mapping? mapping = null;
         sim.Add(setup => mapping = new Mapping(setup, map(setup), saved, search, patch));
         var made = mapping!; // !: Add ran the factory
+        sim.Add(setup => new Constructing(setup, made));
         sim.Add(setup => new Walking(setup, made, delay, cuts, wraps, radius));
         return made.Map;
     }

@@ -1,6 +1,6 @@
 using Loum.Core;
 
-namespace Messy.Game;
+namespace Messy.Game.Systems;
 
 /// <summary>
 /// The map's system (decisions 412 and 507): made with the sim, it generates the map from its own stream, then places

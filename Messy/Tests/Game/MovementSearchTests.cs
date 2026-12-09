@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.TestSupport;
 using Messy.Game;
+using Messy.Game.Systems;
 
 namespace Messy.Tests.Game;
 

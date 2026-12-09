@@ -1,6 +1,6 @@
 using Loum.Core;
 
-namespace Messy.Game;
+namespace Messy.Game.Systems;
 
 /// <summary>
 /// The walk (decisions 374, 411, 415, 416, 420, 425 and 432), and <see cref="MoveUnit"/>'s handler. An order is checked when

@@ -288,9 +288,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
   `Docs/DesignerGuide.md` is the designers' guide to writing the data. Messy's systems are in `Messy/Game/Systems/`, a file
-  each (`MessySystems` adds them, in order; `Mapping`, `Walking`); their components, commands and queries stay in
-  `Movement.cs`. They keep the namespace `Messy.Game`: a system draws from a random stream named by its type, so a
-  namespace change would change every seed's game.
+  each, namespace `Messy.Game.Systems` (`Mapping`, `Constructing`, `Walking`), added in order by `MessySystems`
+  (`Messy/Game/MessySystems.cs`); their components, commands and queries stay in `Movement.cs`. A system draws from a
+  random stream seeded by its full type name (decision 62), so renaming one or moving its namespace changes every seed's
+  game: `SystemNamesTests` lists the names, to change on purpose with the pinned checksums and routes it moves.
 - Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over
   stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when

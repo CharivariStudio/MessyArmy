@@ -4,6 +4,7 @@ using Loum.TestSupport;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Systems;
 using Messy.Tests.Data;
 using Xunit.Abstractions;
 

@@ -8303,12 +8303,20 @@ back into C# everywhere.
       2026-12-08, #303: a unit's disc is drawn at its kind's radius, in release too);
     - then the map's changes each frame: an edit's rectangle and its new terrains, an object placed or removed;
     - presentation events;
-    - query answers (`Route`, `Structure`, `Chain`, `CanPlace`): a question and its answer, never a reference to what
-      answers it.
+    - query answers (`Route`, `Structure`, `Chain`): a question and its answer, never a reference to what answers it.
     The presenter acts by commands alone.
   - **What doesn't cross**: no object of the sim, read-only or not: `MessyMap`, `MessyObjects`, `MessyTerrains`, a
     system, a world. From `Messy.Game` the presenter takes its commands, their refusal enums and the values they carry
     (`Position`, `Ref<T>`), nothing that holds the sim's state.
+  - **What the presenter predicts, it computes from what it holds** (amended 2026-12-09, #280): a rule whose inputs are
+    all on the client, its map and the data, runs there, never asked of the sim, by a query or a command. The
+    placement check is the first: a building's ghost, each frame, is `Placement.Check` over the client map and the
+    data's rules, the very rule `PlaceBuilding` runs on its tick over the sim's map, so the two agree but where the
+    map changed in between, and the command's answer wins. One rule, never two copies: `Placement.Check` reads a map
+    through `IPlacementGround`, which the sim's map and the client map both give, and the data through
+    `PlacementRules`, public, as `MapRules` is. No round trip a frame, so a networked client predicts its ghost the
+    same way; nothing is recorded, a command alone being the game's input. Its console form, `can_place`, answers on
+    the client, `yes` or `no` with the refusal, over the same `bool` check the ghost calls.
   - **The presenter keeps its own copy**: a client map built from the session's map state and its changes, read by
     every view (the map, the objects, the debug overlays), so no view asks the sim between frames. Under lockstep the
     session fills it from the local sim; over a network, from the server; the views are the same either way.

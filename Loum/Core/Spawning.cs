@@ -165,7 +165,8 @@ public sealed class Spawning : ISystem
     /// of <see cref="Spawn{T}(Id{T})"/>: what a handler reads before <see cref="Despawn"/> to undo what the spawn's
     /// entry put elsewhere, a building's map object (decision 507). Its own entry along an <c>is</c> chain, not its
     /// base's. Null when no entity alive has that id (one asked this tick is made only at the slot), or it was spawned
-    /// from another section's entry. A read, asked at any time: a pass over every entity with an id, as a removal's.
+    /// from another section's entry. A read, asked at any time: the entity found by <see cref="Find"/>, its lookup
+    /// (decision 141).
     /// </summary>
     public Id<T>? EntryOf<T>(SimId id)
         where T : struct, ISpawnData<T>

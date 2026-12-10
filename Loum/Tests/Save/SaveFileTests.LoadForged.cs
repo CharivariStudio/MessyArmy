@@ -602,7 +602,7 @@ public sealed partial class SaveFileTests
     }
 
     [Fact]
-    public void A_loads_estimate_is_each_unit_at_its_templates_bytes_and_flecs_and_sparse_values_and_events_at_theirs()
+    public void A_loads_estimate_is_each_unit_at_its_templates_bytes_and_flecs_sparse_values_and_events_at_theirs_and_the_lookup_its_slots()
     {
         const int Cubs = 16;
         long unit;
@@ -638,7 +638,8 @@ public sealed partial class SaveFileTests
                 + Unsafe.SizeOf<Odds>()
                 + (Unsafe.SizeOf<SimId>() + Unsafe.SizeOf<Odds>() + SaveLoader.FlecsEntityBytes) // the plain entity
                 + values
-                + events,
+                + events
+                + (99 * Unsafe.SizeOf<Entity>()), // the SimId lookup, a slot for each id the counter gave (decision 509)
             NeededFor(InFolder("a.sav"))
         );
     }
@@ -672,10 +673,11 @@ public sealed partial class SaveFileTests
         using (var sim = Beasts.New(Data, cubs: 64))
             _ = Bytes(sim);
         var needed = NeededFor(InFolder("a.sav"));
+        var units = needed - (64 * Unsafe.SizeOf<Entity>()); // the lookup's 64 slots aside (decision 509)
         var fits = LoadIn(InFolder("a.sav"), needed);
         fits.Sim?.Dispose();
-        Assert.Null(fits.Refusal); // the estimate is the least it loads in
-        Assert.True(SaveFile.RowBytes(HeaderOf("a.sav")) < needed - 1, "The rows' check would refuse it first.");
+        Assert.Null(fits.Refusal); // the estimate, its units and its lookup, is the least it loads in
+        Assert.True(SaveFile.RowBytes(HeaderOf("a.sav")) < units - 1, "The rows' check would refuse it first.");
         Sim? built = null;
 
         RefusedAndFreed(
@@ -683,7 +685,7 @@ public sealed partial class SaveFileTests
             () =>
                 LoadIn(
                     InFolder("a.sav"),
-                    needed - 1,
+                    units - 1,
                     s =>
                     {
                         built = s;
@@ -694,45 +696,53 @@ public sealed partial class SaveFileTests
         Assert.Equal(0, built!.World.Spawned); // !: the load built it
     }
 
-    // The highest SimId of the save SavedWithHighId writes, its one cub's.
-    private const long HighId = 100_000;
+    // ---------- decision 509: the room counts the SimId lookup
 
-    // A save of one cub at id 100,000, whose lookup a load fills takes 800,000 bytes (decision 141), far past what the
-    // cub needs: those bytes.
-    private long SavedWithHighId()
+    // The saved counter of "a.sav" as SavedLowAndHigh writes it, past 100,000 ids given.
+    private const long HighCounter = 100_001;
+
+    // Two saves of the same one cub, id 1: "low.sav" with the counter at 2, and "a.sav" at 100,001, a long game's, many
+    // ids given for one alive, whose lookup takes 800,000 bytes (decision 141) once it spawns, far past what its cub
+    // takes. What a's units take, read off low's room, and its lookup's.
+    private (long Units, long Lookup) SavedLowAndHigh()
     {
-        using (var sim = new Sim(1, Data, SimStart.Empty, threads: 1))
+        foreach (var (next, name) in ((long, string)[])[(2, "low.sav"), (HighCounter, "a.sav")])
         {
+            using var sim = new Sim(1, Data, SimStart.Empty, threads: 1);
             Beasts.AddSystems(sim, Data);
-            sim.World.Spawn<SimId>(sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")), new Entity[1], [new(HighId)]);
+            sim.World.Spawn<SimId>(sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")), new Entity[1], [new(1)]);
             var state = sim.State.Read();
-            state.NextSimId = HighId + 1;
+            state.NextSimId = next;
             sim.State.Write(state);
-            _ = Bytes(sim);
+            _ = Bytes(sim, name);
         }
-        var lookup = HighId * Unsafe.SizeOf<Entity>();
-        Assert.True(NeededFor(InFolder("a.sav")) < lookup - 1, "The room check would refuse it first.");
-        return lookup;
+        var slot = Unsafe.SizeOf<Entity>();
+        return (NeededFor(InFolder("low.sav")) - slot, (HighCounter - 1) * slot);
     }
 
     [Fact]
-    public void Save_info_with_data_says_a_save_whose_highest_SimId_wouldnt_fit_its_lookup_wouldnt_load()
+    public void The_room_counts_a_slot_for_every_id_the_saved_counter_gave_beside_the_units()
     {
-        var lookup = SavedWithHighId();
+        _ = SavedLowAndHigh();
 
-        Assert.Null(SaveInfo.Read(InFolder("a.sav"), Data, lookup).LoadRefusal);
-        Assert.Equal(SaveRefusal.TooLarge, SaveInfo.Read(InFolder("a.sav"), Data, lookup - 1).LoadRefusal);
+        // The same cub at id 1, the counter at 2 or 100,001: the room differs by the slots of the ids given between.
+        Assert.Equal(
+            (HighCounter - 2) * Unsafe.SizeOf<Entity>(),
+            NeededFor(InFolder("a.sav")) - NeededFor(InFolder("low.sav"))
+        );
     }
 
     [Fact]
-    public void A_save_whose_highest_SimId_alone_wouldnt_fit_its_lookup_is_refused_as_too_large_with_no_unit_spawned()
+    public void A_save_whose_units_and_lookup_each_fit_but_not_together_is_refused_as_too_large_with_no_unit_spawned()
     {
-        var lookup = SavedWithHighId();
-        var fits = LoadIn(InFolder("a.sav"), lookup);
+        // Either alone fits in the memory given: 800,000 bytes of lookup, and a cub's few thousand.
+        var (units, lookup) = SavedLowAndHigh();
+        var together = units + lookup;
+        var fits = LoadIn(InFolder("a.sav"), together);
         using (var loaded = fits.Sim)
         {
-            Assert.Null(fits.Refusal); // with room for its lookup, it loads
-            Assert.False(loaded!.Spawning.Find(new SimId(HighId)).IsNone); // !: no refusal, a sim
+            Assert.Null(fits.Refusal); // with room for both, it loads
+            Assert.False(loaded!.Spawning.Find(new SimId(1)).IsNone); // !: no refusal, a sim
         }
         Sim? built = null;
 
@@ -741,7 +751,7 @@ public sealed partial class SaveFileTests
             () =>
                 LoadIn(
                     InFolder("a.sav"),
-                    lookup - 1,
+                    together - 1,
                     s =>
                     {
                         built = s;
@@ -750,6 +760,93 @@ public sealed partial class SaveFileTests
                 )
         );
         Assert.Equal(0, built!.World.Spawned); // !: the load built it
+    }
+
+    // A save whose counter is forged to `counter`: its units' ids are below it, so the load's own check passes it, and the
+    // lookup would grow to it at the first spawn after the load.
+    private string WithCounter(long counter) =>
+        WithSimState(row => BinaryPrimitives.WriteInt64LittleEndian(row.AsSpan(16), counter)); // NextSimId
+
+    [Theory]
+    [InlineData(1L << 30, 1L << 32)] // 8 GB of lookup against 4
+    [InlineData(2_147_483_592L, 1L << 42)] // 17 GB, which fits, but the next id past the most the lookup holds (decision 141)
+    public void A_save_whose_counter_is_forged_past_the_memory_or_the_lookup_is_refused_as_too_large_before_any_unit(
+        long counter,
+        long memory
+    )
+    {
+        var path = WithCounter(counter);
+        Sim? built = null;
+
+        RefusedAndFreed(
+            SaveRefusal.TooLarge,
+            () =>
+                LoadIn(
+                    path,
+                    memory,
+                    s =>
+                    {
+                        built = s;
+                        Beasts.AddSystems(s, Data);
+                    }
+                )
+        );
+        Assert.Equal(0, built!.World.Spawned); // !: the load built it
+    }
+
+    [Theory]
+    [InlineData(1L << 30, 1L << 32)]
+    [InlineData(2_147_483_592L, 1L << 42)]
+    public void Save_info_with_data_says_a_save_whose_counter_is_forged_past_the_memory_or_the_lookup_wouldnt_load(
+        long counter,
+        long memory
+    ) => Assert.Equal(SaveRefusal.TooLarge, SaveInfo.Read(WithCounter(counter), Data, memory).LoadRefusal);
+
+    [Fact]
+    public void A_second_SimState_column_is_refused_as_a_corrupt_header_and_the_sim_freed()
+    {
+        // The sim's row listed in two SimState columns, the second, last, saying a counter past the first's: the room
+        // would read the first's and the load write the second's. Refused, as a second SimId column is.
+        using (var sim = Beasts.New(Data, cubs: 4))
+            _ = Bytes(sim);
+        var header = HeaderOf("a.sav");
+        var state = Column(header, "Loum::Core::SimState");
+        var row = RawBlock(InFolder("a.sav"), state.Blocks[0]);
+        BinaryPrimitives.WriteInt64LittleEndian(row.AsSpan(16), 1L << 40); // NextSimId
+        var columnBlocks = header
+            .Columns.AsValueEnumerable()
+            .Sum(static c => c.Targets.Count + c.Blocks.Count + c.Values.Count);
+        var path = Forged(
+            InFolder("a.sav"),
+            "forged.sav",
+            h =>
+                WithGroup(
+                    h with
+                    {
+                        Columns = [.. h.Columns, state],
+                    },
+                    GroupOf(h, SaveGroupKind.Sim),
+                    g => g with { Columns = [.. g.Columns, h.Columns.Count] }
+                ),
+            blocks =>
+                [
+                    .. blocks.AsValueEnumerable().Take(columnBlocks),
+                    CompressedRows(row),
+                    .. blocks.AsValueEnumerable().Skip(columnBlocks),
+                ]
+        );
+
+        RefusedAndFreed(SaveRefusal.HeaderCorrupt, () => LoadIn(path, 1L << 42));
+    }
+
+    [Fact]
+    public void Save_info_with_data_says_a_save_whose_units_and_lookup_each_fit_but_not_together_wouldnt_load()
+    {
+        var (units, lookup) = SavedLowAndHigh();
+        var together = units + lookup;
+
+        Assert.Null(SaveInfo.Read(InFolder("a.sav"), Data, together).LoadRefusal);
+        Assert.Equal(SaveRefusal.TooLarge, SaveInfo.Read(InFolder("a.sav"), Data, together - 1).LoadRefusal);
     }
 
     [Fact]

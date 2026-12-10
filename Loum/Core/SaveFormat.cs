@@ -1562,10 +1562,11 @@ public sealed class SaveInfo
     /// <summary>
     /// Read with data, why a load of it on that data would be refused before it spawns a unit (decision 383): its bytes
     /// not its end checksum's, another build, other data, more rows than this machine's memory holds, a name or a list
-    /// the data's build doesn't have, more dead references than its cells name, or units whose templates' room doesn't fit
-    /// (decision 419), the templates as the data builds them, before a game's systems touch them; null when none of that
-    /// holds, and when it wasn't read with data. What a load checks after that needs the game's systems (their streams
-    /// and readers) or the units themselves (their rows, columns and values, and the checksum): a load alone says it.
+    /// the data's build doesn't have, more dead references than its cells name, or units whose templates' room, with the
+    /// SimId lookup up to its saved counter, doesn't fit (decisions 419 and 509), the templates as the data builds them,
+    /// before a game's systems touch them; null when none of that holds, and when it wasn't read with data. What a load
+    /// checks after that needs the game's systems (their streams and readers) or the units themselves (their rows,
+    /// columns and values, and the checksum): a load alone says it.
     /// </summary>
     public SaveRefusal? LoadRefusal { get; }
 

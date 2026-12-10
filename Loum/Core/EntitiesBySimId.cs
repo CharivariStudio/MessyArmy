@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -10,12 +11,23 @@ namespace Loum.Core;
 /// only (D2), so no order of it reaches a result.
 /// </summary>
 /// <remarks>
-/// It grows by doubling as ids are given, 8 bytes for every id ever given, a removed id's slot left none. Paging or
-/// compacting it, which decision 141 allows at a save, waits until a run shows the memory matters.
+/// It grows by doubling as ids are given, 8 bytes for every id ever given, a removed id's slot left none, so a load's
+/// room counts it by the ids the saved counter gave (decision 509, <see cref="BytesFor"/>). Paging or compacting it,
+/// which decision 141 allows at a save, waits until a run shows the memory matters.
 /// </remarks>
 internal sealed class EntitiesBySimId
 {
     private Entity[] _entities = [];
+
+    /// <summary>The most ids it holds, an array's most: past them it needs decision 141's paging.</summary>
+    public static long MostIds => Array.MaxLength;
+
+    /// <summary>
+    /// The bytes it takes holding every id up to <paramref name="highest"/>, a slot each whatever is alive: what a load's
+    /// room counts beside the units (decision 509).
+    /// </summary>
+    /// <exception cref="OverflowException">The bytes are past a long.</exception>
+    public static long BytesFor(long highest) => checked(Math.Max(highest, 0) * Unsafe.SizeOf<Entity>());
 
     /// <summary>
     /// The entity written for <paramref name="id"/>; none for an id never given, removed, or 0. Unchecked against the
@@ -30,7 +42,7 @@ internal sealed class EntitiesBySimId
     {
         if (highest <= _entities.Length)
             return;
-        if (highest > Array.MaxLength)
+        if (highest > MostIds)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(highest),
@@ -38,7 +50,7 @@ internal sealed class EntitiesBySimId
                 "The SimId lookup holds an array's most ids: past them it needs decision 141's paging."
             );
         }
-        Array.Resize(ref _entities, (int)Math.Min(Math.Max(_entities.Length * 2L, highest), Array.MaxLength));
+        Array.Resize(ref _entities, (int)Math.Min(Math.Max(_entities.Length * 2L, highest), MostIds));
     }
 
     /// <summary>Writes <paramref name="entity"/> as the entity of <paramref name="id"/>, a spawn's, from 1.</summary>

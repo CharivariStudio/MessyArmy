@@ -140,6 +140,8 @@ readonly partial struct RatesQuery : global::System.IDisposable
         [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private bool __loumNextChunk()
         {
+            __loumLeft = 0;
+            __loumCount = 0;
             var __loumOwner = __loumQuery ?? throw new global::System.InvalidOperationException(
                 "A query's row loop comes from its foreach, never from default.");
             if (__loumLoop == 0)

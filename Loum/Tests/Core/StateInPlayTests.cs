@@ -302,8 +302,8 @@ public sealed class StateInPlayTests
     [Fact]
     public void A_component_its_template_gives_is_never_removed_but_its_value_is_replaced()
     {
-        // Decision 510, on decision 508: the bake stays the truth about what a unit has. Asked of a living unit or of one spawned this
-        // tick alike; a component play added is removed as ever.
+        // Decision 510, on decision 508: the bake stays the truth about what a unit has. Asked of a living unit or of
+        // one spawned this tick alike; a component play added is removed as ever.
         using var sim = New(out var changer, out var reader);
         sim.Step();
         reader.Watched = [3, 9];

@@ -708,14 +708,14 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         }
         return code.ToString();
 
-        // The loop by row and its row (decision 510). The enumerator holds nothing with a method taking its own address
-        // (the query, a class; its loop's number; its variables' ids and targets; references and counts), never the
-        // binding's enumerator, so its chunk's refill, inlined, leaves the JIT free to keep it in registers. It takes
-        // each column's first reference once a chunk, the loop's liveness checked then, steps each per-row reference to
-        // the next row's (RowWalk, ChunkMemory's arithmetic, decision 56) and counts the chunk's rows down: a row costs a
-        // step a column and a count, as a loop over a chunk's spans does. An optional term a chunk lacks starts from no
-        // reference and is stepped like the rest, never read, its Has the one test. A row gives a property per term,
-        // `ref` for a written one, `Has` for an optional one, its entity and each variable's target.
+        // The loop by row and its row (decision 510). The enumerator holds nothing with a method taking its own
+        // address (the query, a class; its loop's number; its variables' ids and targets; references and counts), never
+        // the binding's enumerator, so its chunk's refill, inlined, leaves the JIT free to keep it in registers. It
+        // takes each column's first reference once a chunk, the loop's liveness checked then, steps each per-row
+        // reference to the next row's (RowWalk, ChunkMemory's arithmetic, decision 56) and counts the chunk's rows
+        // down: a row costs a step a column and a count, as a loop over a chunk's spans does. An optional term a chunk
+        // lacks starts from no reference and is stepped like the rest, never read, its Has the one test. A row gives a
+        // property per term, `ref` for a written one, `Has` for an optional one, its entity and each variable's target.
         void Rows()
         {
             const string Walk = "global::Loum.Ecs.RowWalk.";
@@ -853,6 +853,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             Add($"        {Inline}");
             Add("        private bool __loumNextChunk()");
             Add("        {");
+            // No count from the last chunk while this one's references are taken: a throw among them leaves none to read.
+            Add("            __loumLeft = 0;");
+            Add("            __loumCount = 0;");
             Add("            var __loumOwner = __loumQuery ?? throw new global::System.InvalidOperationException(");
             Add("                \"A query's row loop comes from its foreach, never from default.\");");
             Add("            if (__loumLoop == 0)");

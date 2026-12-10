@@ -1,12 +1,12 @@
 using Loum.Authoring;
-using Messy.Game.TraitData;
+using Messy.Game.Traits;
 
 namespace Messy.Game;
 
 /// <summary>
 /// Represent any building entry of the game
 /// </summary>
-[SectionData("buildings")]
+[SectionData("buildings", Spawns = true)]
 public partial struct BuildingEntry
 {
     /// <summary>
@@ -28,6 +28,15 @@ public partial struct BuildingEntry
             check.Error(
                 nameof(Traits),
                 $"`{check.Data.Key(self)}` is constructible but holds no `footprint`: write the tiles it covers under its `traits:`, `footprint: {{ tiles: [ \"##\", \"#.\" ] }}`, each `#` a tile it covers and `.` one it leaves free (decision 503)."
+            );
+        }
+        // Decision 508: a building placed in play is spawned standing at its point, its `Position`, which `placed`
+        // alone bakes.
+        if (building.Traits.Has<ConstructibleData>() && !building.Traits.Has<PlacedData>())
+        {
+            check.Error(
+                nameof(Traits),
+                $"`{check.Data.Key(self)}` is constructible but not `placed`: it would stand nowhere once built. Write `placed: {{}}` in the `traits:` block of `buildings:`, so every building stands on the map (decision 508)."
             );
         }
     }

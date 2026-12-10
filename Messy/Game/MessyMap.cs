@@ -1,5 +1,7 @@
 using Loum.Core;
 using Loum.Values;
+using Messy.Game.Commands;
+using Messy.Game.Systems;
 
 namespace Messy.Game;
 
@@ -24,7 +26,7 @@ namespace Messy.Game;
 /// its mask, and no spawn place under either. A save holds where each stands and which it is, by key (decision 449); what it
 /// blocks is made again at load from the loaded data's shapes.
 /// </remarks>
-public sealed partial class MessyMap
+public sealed partial class MessyMap : IPlacementGround
 {
     /// <summary>
     /// The most obstacle corners a turn's wrap looks at (decision 470): a turn whose triangle holds more is cut as decision
@@ -53,12 +55,13 @@ public sealed partial class MessyMap
     private readonly long[] _counts; // by terrain: how many tiles with no sub-tile blocked are of it, kept as tiles change
     private readonly long[] _openCounts; // by terrain: how many tiles with a sub-tile blocked and one open are of it
     private readonly ulong _full; // a mask blocking every sub-tile
-    private readonly PlacedObject[] _placed; // row by row, then by object
-    private readonly int[] _maskedTiles; // decisions 437 and 465: the tiles a footprint cuts, sorted, each once
-    private readonly ulong[] _masks; // each one's mask, beside it
+    private PlacedObject[] _placed; // row by row, then by object; a building added in play (#280)
+    private int[] _maskedTiles; // decisions 437 and 465: the tiles a footprint cuts, sorted, each once
+    private ulong[] _masks; // each one's mask, beside it
     private readonly ulong[] _masked; // a bit a tile, row by row: whether it has a mask, read on every step of a walk
     private readonly (int X, int Y)[][] _bends; // by map object, its shapes' vertices that bend outward (decision 470)
-    private readonly int _reach; // the furthest any of those lies from its object's point, either way
+    private readonly int[] _reaches; // by map object, the furthest any of those lies from its point, either way
+    private int _reach; // the furthest of those of the kinds placed (`Reach`): a kind never placed widens no turn's look
     private readonly MapPoint[] _corners = new MapPoint[MostCorners]; // scratch: a turn's obstacle corners (decision 470)
     private readonly byte[] _cornerRows; // scratch: the two rows of tiles a scan for them reads at a time
     private Map? _routes; // the routes the walk made of it, set once at setup: whose line test it asks (decision 459)
@@ -99,7 +102,7 @@ public sealed partial class MessyMap
         _tiles = tiles;
         Objects = objects;
         _placed = [.. placed];
-        Array.Sort(_placed, static (a, b) => (a.At.Y, a.At.X, a.Entry).CompareTo((b.At.Y, b.At.X, b.Entry))); // D5: every tie broken
+        Array.Sort(_placed, Order); // D5: every tie broken
         (_maskedTiles, _masks) = Masks(size, objects, _placed);
         _masked = new ulong[(tiles.LongLength + 63) / 64];
         foreach (var tile in _maskedTiles)
@@ -117,19 +120,22 @@ public sealed partial class MessyMap
         }
         _crossable = new bool[terrains.Kinds];
         Count();
-        (_bends, _reach) = Bends(objects);
+        (_bends, _reaches) = Bends(objects);
         _cornerRows = new byte[GridCorners.RowsRoom(size)];
-        _shapeReach = ShapeReach(objects);
+        _shapeReaches = ShapeReaches(objects);
+        foreach (var each in _placed)
+            Reach(each.Entry);
         _closures = CloseAll();
     }
 
     // Each map object's shapes' vertices where a ring bends outward, by its place, and the furthest any lies from the
     // object's point either way (decision 470): what a turn wraps round where it stands. A ring's vertex in line with
-    // its two neighbours bends nothing; a ring read as an outline, its holes none of Messy's.
-    private static ((int X, int Y)[][] Bends, int Reach) Bends(MessyObjects objects)
+    // its two neighbours bends nothing; a ring read as an outline, a map object's holes none of Messy's. A building's outline
+    // (#280) winds a hole the other way from its first ring, its outer one: a hole's corners lie inside it, bending nothing.
+    private static ((int X, int Y)[][] Bends, int[] Reaches) Bends(MessyObjects objects)
     {
         var bends = new (int X, int Y)[objects.Count][];
-        var reach = 0;
+        var reaches = new int[objects.Count];
         var kept = new List<(int X, int Y)>();
         for (var place = 0; place < bends.Length; place++)
         {
@@ -137,24 +143,37 @@ public sealed partial class MessyMap
             var shapes = objects.Shapes(place) ?? Shapes.None;
             for (var shape = 0; shape < shapes.Count; shape++)
             {
+                long outer = 0; // the first ring's sense, a building's outer ring
                 foreach (var ring in shapes[shape])
                 {
                     long area = 0; // twice the ring's signed area: its turning sense
                     for (var i = 0; i < ring.Count; i++)
                         area += Turn((0, 0), ring[i], ring[(i + 1) % ring.Count]);
+                    if (outer == 0)
+                        outer = area;
+                    else if (objects.IsBuilding(place) && Math.Sign(area) != Math.Sign(outer))
+                        continue; // a hole of its outline
                     for (var i = 0; area != 0 && i < ring.Count; i++)
                     {
                         var turn = Turn(ring[(i + ring.Count - 1) % ring.Count], ring[i], ring[(i + 1) % ring.Count]);
                         if (Math.Sign(turn) != Math.Sign(area))
                             continue;
                         kept.Add(ring[i]);
-                        reach = Math.Max(reach, Math.Max(Math.Abs(ring[i].X), Math.Abs(ring[i].Y)));
+                        reaches[place] = Math.Max(reaches[place], Math.Max(Math.Abs(ring[i].X), Math.Abs(ring[i].Y)));
                     }
                 }
             }
             bends[place] = [.. kept];
         }
-        return (bends, reach);
+        return (bends, reaches);
+    }
+
+    // The reaches grown to take in an object of the kind at `place`, placed: a kind never placed, a building no one
+    // built, widens no look round a turn or a closed cell, so a map with no building is searched as before (#280).
+    private void Reach(int place)
+    {
+        _reach = Math.Max(_reach, _reaches[place]);
+        _shapeReach = Math.Max(_shapeReach, _shapeReaches[place]);
     }
 
     // (b - a) × (c - b): the sense a ring turns at b.
@@ -469,6 +488,18 @@ public sealed partial class MessyMap
     internal bool Holds(int left, int top, int width, int height) =>
         left >= 0 && top >= 0 && width >= 1 && height >= 1 && width <= Size - left && height <= Size - top;
 
+    /// <inheritdoc/>
+    bool IPlacementGround.IsReadOnly => ReadOnly;
+
+    /// <inheritdoc/>
+    bool IPlacementGround.Holds(int x, int y) => Holds(x, y, 1, 1);
+
+    /// <inheritdoc/>
+    int IPlacementGround.Terrain(int x, int y) => At(x, y);
+
+    /// <inheritdoc/>
+    ulong IPlacementGround.Mask(int x, int y) => Mask(x, y);
+
     /// <summary>
     /// True when a unit moving by the kind at place <paramref name="kind"/> walks the straight line from
     /// <paramref name="from"/> to <paramref name="to"/>: both points of the map, every tile on the way one its kind
@@ -476,6 +507,238 @@ public sealed partial class MessyMap
     /// way cut by, after an edit: Messy.Cli's alone, which sees it through <c>InternalsVisibleTo</c>.
     /// </summary>
     internal bool Open(int kind, Position from, Position to) => Walking.Straight(this, kind, from, to, out _);
+
+    /// <summary>
+    /// <paramref name="placed"/> put on the map in play, a building (decision 498, #280): it blocks what its kind's
+    /// shapes cover where it stands, its masks joined to those already there, as the map's own objects are from its
+    /// making. Constructing's alone (decision 507), which has <c>Mapping.Edited</c> edit the routes with it, after
+    /// asking <c>Placement.Check</c> whether it may stand there: nothing here refuses a blocked sub-tile. A presenter's
+    /// map takes it through the map's door (decision 506).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">It stands off the map or isn't one of <see cref="Objects"/>.</exception>
+    internal void Add(PlacedObject placed)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(placed.At.X, nameof(placed));
+        ArgumentOutOfRangeException.ThrowIfNegative(placed.At.Y, nameof(placed));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(placed.At.X, Size * TileSize, nameof(placed));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(placed.At.Y, Size * TileSize, nameof(placed));
+        ArgumentOutOfRangeException.ThrowIfNegative(placed.Entry, nameof(placed));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(placed.Entry, Objects.Count, nameof(placed));
+        // D5: in the order the map's own are sorted, every tie broken, after an equal one.
+        var at = 0;
+        while (at < _placed.Length && Order(_placed[at], placed) <= 0)
+            at++;
+        _placed = [.. _placed.AsSpan(0, at), placed, .. _placed.AsSpan(at)];
+        Reach(placed.Entry);
+        if (Objects.Footprint(placed.Entry, placed.At) is { } footprint)
+        {
+            var fresh = new List<(int Tile, ulong Mask)>(); // the tiles it masks that had none, in rising order
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = footprint.From.X + x,
+                        tileY = footprint.From.Y + y;
+                    if (footprint.Cuts(tileX, tileY) && tileX >= 0 && tileY >= 0 && tileX < Size && tileY < Size)
+                        Join((tileY * Size) + tileX, footprint.Masks[x, y], fresh);
+                }
+            }
+            if (fresh.Count > 0)
+                Merge(fresh);
+            // Decision 474: a radius closes the cells near what it blocks, as near a tile its kind can't cross.
+            RecloseAround(footprint);
+        }
+        Count(); // its masks, and a first object, which has the map judged by sub-tile under the Mosaic (BySubTile)
+        Edits++;
+        // Decision 506: a presenter's map takes it, once one opened the door.
+        _door?.Place(new MapObject(new MapPoint(placed.At.X, placed.At.Y), placed.Entry));
+    }
+
+    // The order the placed objects are kept in: by row of milli-tiles, then column, then kind.
+    private static int Order(PlacedObject a, PlacedObject b) =>
+        (a.At.Y, a.At.X, a.Entry).CompareTo((b.At.Y, b.At.X, b.Entry));
+
+    // The tile at `tile`, row by row, given `mask` joined to the one it has, its terrain's counts moved as it goes from
+    // crossed whole to crossed at its open sub-tiles to crossed by nothing (decision 465: a mask of 0 is crossed whole).
+    // A tile with no mask yet goes to `fresh`, merged with the others once (`Merge`), not an array copied a tile.
+    private void Join(int tile, ulong mask, List<(int Tile, ulong Mask)> fresh)
+    {
+        var was = Blocks(tile);
+        var now = was | mask;
+        if (Masked(tile))
+            _masks[Array.BinarySearch(_maskedTiles, tile)] = now;
+        else
+            fresh.Add((tile, now));
+        if (was == now)
+            return;
+        var terrain = _tiles[tile];
+        if (was == 0)
+            _counts[terrain]--;
+        else if (was != _full)
+            _openCounts[terrain]--;
+        if (now != _full)
+            _openCounts[terrain]++; // `now` has a sub-tile blocked, as `was | mask` with `mask` not 0
+    }
+
+    // The tiles `fresh` holds, in rising order, none masked yet, merged into the masked tiles in one pass.
+    private void Merge(List<(int Tile, ulong Mask)> fresh)
+    {
+        var tiles = new int[_maskedTiles.Length + fresh.Count];
+        var masks = new ulong[tiles.Length];
+        int old = 0,
+            added = 0;
+        for (var i = 0; i < tiles.Length; i++)
+        {
+            if (added < fresh.Count && (old == _maskedTiles.Length || fresh[added].Tile < _maskedTiles[old]))
+            {
+                (tiles[i], masks[i]) = fresh[added++];
+                _masked[tiles[i] >> 6] |= 1UL << tiles[i];
+            }
+            else
+            {
+                (tiles[i], masks[i]) = (_maskedTiles[old], _masks[old]);
+                old++;
+            }
+        }
+        (_maskedTiles, _masks) = (tiles, masks);
+    }
+
+    /// <summary>
+    /// <paramref name="placed"/> taken off the map in play, a building (#280, <c>RemoveBuilding</c>): each tile its
+    /// shapes cut gets the mask the objects still standing there give, as the map's own are made, and is no longer cut
+    /// when none cuts it. Masks are joined (<see cref="Add"/>), so they're made again, never taken apart: another
+    /// object's blocked sub-tiles on the same tile stay blocked. Constructing's alone (decision 507), which has
+    /// <c>Mapping.Edited</c> edit the routes with it. A presenter's map takes it through the map's door (decision 506).
+    /// </summary>
+    /// <exception cref="ArgumentException">No such object stands on the map.</exception>
+    internal void Remove(PlacedObject placed)
+    {
+        var at = Array.IndexOf(_placed, placed);
+        if (at < 0)
+        {
+            throw new ArgumentException(
+                $"No object of kind {placed.Entry} stands at {placed.At}: take it from Placed, as it was added.",
+                nameof(placed)
+            );
+        }
+        _placed = [.. _placed.AsSpan(0, at), .. _placed.AsSpan(at + 1)];
+        if (Objects.Footprint(placed.Entry, placed.At) is { } footprint)
+        {
+            var near = StandingNear(footprint);
+            var dropped = new List<int>(); // the tiles no object cuts any more, in rising order
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = footprint.From.X + x,
+                        tileY = footprint.From.Y + y;
+                    if (footprint.Cuts(tileX, tileY) && tileX >= 0 && tileY >= 0 && tileX < Size && tileY < Size)
+                        Unjoin(tileX, tileY, near, dropped);
+                }
+            }
+            if (dropped.Count > 0)
+                Unmerge(dropped);
+            // Decision 474: a radius closes the cells near what it blocked no more, as near a tile its kind can't cross.
+            RecloseAround(footprint);
+        }
+        Count(); // its masks gone, and a last object, which leaves the map judged by tile under the Mosaic (BySubTile)
+        Edits++;
+        // Decision 506: a presenter's map takes it, once one opened the door.
+        _door?.Remove(new MapObject(new MapPoint(placed.At.X, placed.At.Y), placed.Entry));
+    }
+
+    // Closes again the cells near `footprint`, its rectangle grown by the largest radius and a tile: what a body may
+    // no longer, or may again, stand on once it is placed or removed (decision 474).
+    private void RecloseAround(Footprint footprint)
+    {
+        var grown = 1 + (Terrains.Radii().AsValueEnumerable().Append(0).Max() / TileSize);
+        Reclose(
+            footprint.From.X - grown,
+            footprint.From.Y - grown,
+            footprint.From.X + footprint.Masks.Width - 1 + grown,
+            footprint.From.Y + footprint.Masks.Height - 1 + grown
+        );
+    }
+
+    // The footprints of the objects still standing whose shapes may reach a tile of `footprint`'s block: those whose
+    // point lies within the shapes' reach of it, every vertex being no further from its point (`_shapeReach`).
+    private List<Footprint> StandingNear(Footprint footprint)
+    {
+        long left = ((long)footprint.From.X * TileSize) - _shapeReach,
+            top = ((long)footprint.From.Y * TileSize) - _shapeReach,
+            right = ((long)(footprint.From.X + footprint.Masks.Width) * TileSize) + _shapeReach,
+            bottom = ((long)(footprint.From.Y + footprint.Masks.Height) * TileSize) + _shapeReach;
+        // The placed objects are sorted by row of milli-tiles: the first at or past the box's top.
+        int low = 0,
+            high = _placed.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_placed[middle].At.Y < top)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        var near = new List<Footprint>();
+        for (var i = low; i < _placed.Length && _placed[i].At.Y <= bottom; i++)
+        {
+            var at = _placed[i].At;
+            if (at.X >= left && at.X <= right && Objects.Footprint(_placed[i].Entry, at) is { } standing)
+                near.Add(standing);
+        }
+        return near;
+    }
+
+    // The tile (`x`, `y`), which a removed object cut, given the mask `near`'s footprints give it, joined, its
+    // terrain's counts moved between crossed whole, at its open sub-tiles and by nothing as `Join` moves them, the
+    // other way; to `dropped` when none of them cuts it, left for `Unmerge`.
+    private void Unjoin(int x, int y, List<Footprint> near, List<int> dropped)
+    {
+        var tile = (y * Size) + x;
+        var (cut, mask) = (false, 0UL);
+        foreach (var standing in near)
+        {
+            if (!standing.Cuts(x, y))
+                continue;
+            cut = true;
+            mask |= standing.Masks[x - standing.From.X, y - standing.From.Y];
+        }
+        var was = Blocks(tile);
+        if (cut)
+            _masks[Array.BinarySearch(_maskedTiles, tile)] = mask;
+        else
+            dropped.Add(tile);
+        var terrain = _tiles[tile];
+        if (was == 0)
+            _counts[terrain]--;
+        else if (was != _full)
+            _openCounts[terrain]--;
+        if (mask == 0)
+            _counts[terrain]++; // not cut, or cut by a centre alone (decision 465): crossed whole
+        else if (mask != _full)
+            _openCounts[terrain]++;
+    }
+
+    // The tiles `dropped` holds, in rising order, each masked, taken out of the masked tiles in one pass.
+    private void Unmerge(List<int> dropped)
+    {
+        var tiles = new int[_maskedTiles.Length - dropped.Count];
+        var masks = new ulong[tiles.Length];
+        int kept = 0,
+            next = 0;
+        for (var i = 0; i < _maskedTiles.Length; i++)
+        {
+            if (next < dropped.Count && _maskedTiles[i] == dropped[next])
+            {
+                _masked[_maskedTiles[i] >> 6] &= ~(1UL << _maskedTiles[i]);
+                next++;
+                continue;
+            }
+            (tiles[kept], masks[kept]) = (_maskedTiles[i], _masks[i]);
+            kept++;
+        }
+        (_maskedTiles, _masks) = (tiles, masks);
+    }
 
     /// <summary>
     /// The tiles of a rectangle whole on the map given the terrain at place <paramref name="terrain"/>, one of
@@ -588,11 +851,13 @@ public sealed partial class MessyMap
     /// <summary>
     /// What the map's objects are, for its routes (m5b, decision 457): <see cref="SubTiles"/> a side, each map
     /// object's shapes by its place among <see cref="Objects"/>, none for one without, and each route kind's radius,
-    /// its body's (decision 474), what the routes grow the shapes, the tiles it can't cross and the map's edge by.
+    /// its body's (decision 474), what the routes grow the shapes, the tiles it can't cross and the map's edge by. The
+    /// buildings' kinds after the map objects', so a building is placed on the routes as one is (#280), unless
+    /// <paramref name="buildings"/> says not: a map file of the Mosaic library's tests holds its map objects alone.
     /// </summary>
-    internal MapGround Ground()
+    internal MapGround Ground(bool buildings = true)
     {
-        var kinds = new Shapes[Objects.Count];
+        var kinds = new Shapes[buildings ? Objects.Count : Objects.MapObjects];
         for (var place = 0; place < kinds.Length; place++)
             kinds[place] = Objects.Shapes(place) ?? Shapes.None;
         return new MapGround(SubTiles, kinds, Terrains.Radii());

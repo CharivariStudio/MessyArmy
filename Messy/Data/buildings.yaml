@@ -4,6 +4,8 @@ buildings:
     description: text
     icon: texture
     prefab: prefab                # the scene placed in the world (decision 504): the artist's, set in Godot
+  traits:                         # every building's (decision 285)
+    placed: {}                    # it stands on the map, a position its own (decision 508)
   types:
     dungeon:
       look:

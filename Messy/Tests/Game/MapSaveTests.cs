@@ -21,14 +21,14 @@ public sealed class MapSaveTests
     private static GameData Data => GameDataFileTests.Points;
 
     // On the sim's thread: an await would come back on another, which the sim refuses.
-    private static void Write(Sim sim, string path)
+    internal static void Write(Sim sim, string path)
     {
         using var capture = sim.Capture();
         capture.WriteAsync(path).GetAwaiter().GetResult();
     }
 
     // In a folder of its own, deleted after.
-    private static void InFolder(Action<string> use)
+    internal static void InFolder(Action<string> use)
     {
         var folder = Directory.CreateTempSubdirectory("messy-map-save-");
         try
@@ -256,7 +256,7 @@ public sealed class MapSaveTests
             var (load, _) = Loaded(forged, Data, SaveCheck.Strict, Search.Mosaic);
 
             Assert.Equal(
-                (SaveRefusal.SystemRefused, "Messy.Game.Mapping", nameof(MapRefusal.GridShape)),
+                (SaveRefusal.SystemRefused, "Messy.Game.Systems.Mapping", nameof(MapRefusal.GridShape)),
                 (load.Refusal, load.Subject, load.Field)
             );
             Assert.Null(load.Sim);
@@ -325,7 +325,8 @@ public sealed class MapSaveTests
 
             var grid = Assert.Single(info.Tables, static t => t.Name == GridRow);
             Assert.Equal((map.Size, (long)map.Size * map.Size), (grid.Width, grid.Rows));
-            Assert.Equal(map.Placed.Length, Assert.Single(info.Tables, static t => t.Name == PlacedRow).Rows);
+            var placed = Assert.Single(info.Tables, static t => t.Name == PlacedRow);
+            Assert.Equal(map.Placed.Length, placed.Rows);
             var lines = dump.ToString().Split('\n');
             var at = Array.FindIndex(lines, static l => l.StartsWith($"table {GridRow}:", StringComparison.Ordinal));
             Assert.True(at >= 0, "No grid in the dump.");
@@ -338,7 +339,7 @@ public sealed class MapSaveTests
             var said = new StringWriter();
             Assert.Equal(0, SaveCommand.Run(["info", path], said, TextWriter.Null));
             var told = said.ToString().Split('\n', StringSplitOptions.TrimEntries);
-            Assert.Contains($"table {PlacedRow}: {map.Placed.Length} rows, hash {info.Tables[0].Hash:x16}", told);
+            Assert.Contains($"table {PlacedRow}: {map.Placed.Length} rows, hash {placed.Hash:x16}", told);
             Assert.Contains($"table {GridRow}: {map.Size} x {map.Size}, hash {grid.Hash:x16}", told);
         });
     }

@@ -3,6 +3,7 @@ using Loum.TestSupport;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Systems;
 using Messy.Tests.Data;
 
 namespace Messy.Tests.Game;
@@ -810,12 +811,12 @@ public sealed class FootprintTests
         );
 
     [Theory]
-    [InlineData(Search.Mosaic, false, false, 13_409_793_173_460_752_595UL)]
-    [InlineData(Search.Jpsw, false, false, 16_039_886_670_712_569_711UL)]
-    [InlineData(Search.Mosaic, true, false, 8_561_046_267_361_833_085UL)]
-    [InlineData(Search.Jpsw, true, false, 8_078_654_490_942_198_221UL)]
-    [InlineData(Search.Mosaic, true, true, 1_366_052_123_424_374_909UL)]
-    [InlineData(Search.Jpsw, true, true, 11_778_038_599_727_557_054UL)]
+    [InlineData(Search.Mosaic, false, false, 8_925_778_442_418_151_056UL)]
+    [InlineData(Search.Jpsw, false, false, 9_744_453_496_851_692_470UL)]
+    [InlineData(Search.Mosaic, true, false, 5_632_432_210_723_765_125UL)]
+    [InlineData(Search.Jpsw, true, false, 17_693_500_784_379_141_498UL)]
+    [InlineData(Search.Mosaic, true, true, 10_817_202_005_948_800_753UL)]
+    [InlineData(Search.Jpsw, true, true, 8_814_548_719_826_053_145UL)]
     public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, bool wrap, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
@@ -824,7 +825,9 @@ public sealed class FootprintTests
         // when short routes came to be searched in the box round their goal (decision 447), which changed them. With
         // its turns sharp, the walk before decision 468's cuts, still exactly; and with them, as they were written
         // when they came. Each unwrapped, the walk before decision 470's wraps; and wrapped, as written again when a
-        // wrap whose bends would stand a milli-tile into a dirt stripe came to be cut instead (#263).
+        // wrap whose bends would stand a milli-tile into a dirt stripe came to be cut instead (#263). And all written
+        // again when Messy's systems moved to Messy.Game.Systems, their streams reseeded: the start's units stand
+        // elsewhere.
         using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None, wraps: wrap);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();

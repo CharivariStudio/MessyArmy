@@ -36,6 +36,8 @@ public sealed class ClientMapTests
 
         public List<MapObject> Placed { get; } = [];
 
+        public bool ReadOnly { get; init; }
+
         public int Opened { get; private set; }
 
         private MapDoor? _door;
@@ -51,7 +53,8 @@ public sealed class ClientMapTests
                 [("map_objects.trunk", TrunkShapes), ("map_objects.flag", null)],
                 Placed.ToArray(),
                 [("walk", 0), ("walk with large", 400)],
-                0
+                0,
+                ReadOnly
             );
             _door = door;
             Opened++;
@@ -105,10 +108,10 @@ public sealed class ClientMapTests
         public void Run(in Tick tick) { }
     }
 
-    private static (Sim Sim, ShownMap Map, Editing Editing) New()
+    private static (Sim Sim, ShownMap Map, Editing Editing) New(bool readOnly = false)
     {
         var sim = new Sim(1, TestSims.Minimal, SimStart.Empty);
-        var map = new ShownMap();
+        var map = new ShownMap { ReadOnly = readOnly };
         map.Tiles.AsSpan(0, Size).Fill(Rock); // the first row rock
         map.Placed.Add(new MapObject(new MapPoint(2500, 2500), Trunk));
         map.Placed.Add(new MapObject(new MapPoint(6000, 1000), Flag));
@@ -306,6 +309,31 @@ public sealed class ClientMapTests
     }
 
     [Fact]
+    public void A_read_only_map_reaches_the_session_s_copy_and_stays_so_after_its_snapshot()
+    {
+        var (sim, _, _) = New(readOnly: true);
+        using var session = new SimSession(sim);
+
+        Assert.True(session.Snapshot.Map.ReadOnly);
+        Assert.True(session.Map.ReadOnly);
+
+        session.Step(1); // a snapshot that holds no whole map: its flag false, the copy's kept
+
+        Assert.False(session.Snapshot.Map.ReadOnly);
+        Assert.True(session.Map.ReadOnly);
+    }
+
+    [Fact]
+    public void A_map_that_takes_edits_reaches_the_session_s_copy_so()
+    {
+        var (sim, _, _) = New();
+        using var session = new SimSession(sim);
+
+        Assert.False(session.Snapshot.Map.ReadOnly);
+        Assert.False(session.Map.ReadOnly);
+    }
+
+    [Fact]
     public void A_sim_showing_no_map_gives_an_empty_one()
     {
         using var session = new SimSession(new Sim(1, TestSims.Minimal, SimStart.Empty));
@@ -316,6 +344,7 @@ public sealed class ClientMapTests
         Assert.True(session.Snapshot.Map.Changes.IsEmpty);
         Assert.Equal((0, 0, 0L, -1), (session.Map.Width, session.Map.Height, session.Map.Edits, session.Map.Walker));
         Assert.Equal(-1, session.Snapshot.Map.Walker);
+        Assert.False(session.Map.ReadOnly || session.Snapshot.Map.ReadOnly);
         Assert.Equal((0, 0), (session.Snapshot.Map.Height, session.Snapshot.Map.SubTiles));
         Assert.Empty(session.Snapshot.Map.Terrains);
         Assert.Empty(session.Snapshot.Map.Kinds);
@@ -383,7 +412,8 @@ public sealed class ClientMapTests
             [("map_objects.trunk", TrunkShapes)],
             [],
             [("walk", 0)],
-            -1
+            -1,
+            false
         );
         return door;
     }
@@ -401,7 +431,7 @@ public sealed class ClientMapTests
         Assert.Equal(3, door.Edits.Length);
         Assert.Null(door.Broken);
         Assert.Throws<InvalidOperationException>(() =>
-            door.Whole(4, 2, 5, ["terrains.grass"], new byte[8], [], [], [], -1)
+            door.Whole(4, 2, 5, ["terrains.grass"], new byte[8], [], [], [], -1, false)
         );
     }
 
@@ -468,7 +498,7 @@ public sealed class ClientMapTests
         var door = new MapDoor();
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(width, height, subTiles, ["terrains.grass"], new byte[tiles], [], [], [], -1)
+            door.Whole(width, height, subTiles, ["terrains.grass"], new byte[tiles], [], [], [], -1, false)
         );
         Assert.False(door.Opened);
     }
@@ -481,26 +511,37 @@ public sealed class ClientMapTests
         (string, Shapes?)[] kinds = [("map_objects.trunk", TrunkShapes)];
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], [0, 0, 1, 0], [], [], [], -1)
+            door.Whole(2, 2, 5, ["terrains.grass"], [0, 0, 1, 0], [], [], [], -1, false)
         );
-        Assert.Throws<ArgumentNullException>(() => door.Whole(2, 2, 5, [null!], tiles, [], [], [], -1));
+        Assert.Throws<ArgumentNullException>(() => door.Whole(2, 2, 5, [null!], tiles, [], [], [], -1, false));
         Assert.Throws<ArgumentNullException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, [(null!, null)], [], [], -1)
+            door.Whole(2, 2, 5, ["terrains.grass"], tiles, [(null!, null)], [], [], -1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [new MapObject(new MapPoint(2000, 0), 0)], [], -1)
+            door.Whole(
+                2,
+                2,
+                5,
+                ["terrains.grass"],
+                tiles,
+                kinds,
+                [new MapObject(new MapPoint(2000, 0), 0)],
+                [],
+                -1,
+                false
+            )
         );
         Assert.Throws<ArgumentNullException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [(null!, 0)], -1)
+            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [(null!, 0)], -1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", -1)], -1)
+            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", -1)], -1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", 0)], 1)
+            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", 0)], 1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, new string[257], tiles, kinds, [], [("walk", 0)], 0)
+            door.Whole(2, 2, 5, new string[257], tiles, kinds, [], [("walk", 0)], 0, false)
         );
         Assert.False(door.Opened);
     }

@@ -67,6 +67,12 @@ public sealed class ClientMap
     /// </summary>
     public int Walker { get; private set; } = -1;
 
+    /// <summary>
+    /// True when the game's map takes no edit (a map read from a file, <c>run --map</c>, decision 490): the game refuses
+    /// every edit of it. Set by the whole map, never by its changes; false while the game shows no map.
+    /// </summary>
+    public bool ReadOnly { get; private set; }
+
     /// <summary>Tile <c>(x, y)</c>'s terrain: its place in <see cref="Terrains"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public int At(int x, int y) => _tiles[Index(x, y)];
@@ -172,6 +178,7 @@ public sealed class ClientMap
                 _footprints[i] = Footprint(_placed[i]);
             _routeKinds = [.. map.RouteKinds];
             Walker = map.Walker;
+            ReadOnly = map.ReadOnly;
             Mask();
             Edits++;
         }

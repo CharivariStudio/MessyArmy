@@ -1,6 +1,7 @@
 using System.Globalization;
 using Loum.Authoring;
 using Loum.Core;
+using Messy.Game.Traits;
 
 namespace Messy.Game;
 
@@ -27,6 +28,7 @@ public sealed class MessyTerrains
     private readonly byte[] _costs; // a kind of movement's row after another's: moves × Count + terrain; 0 where it can't cross
     private readonly RouteKind[] _kinds;
     private readonly Ref<TerrainEntry>[] _refs; // each terrain as a command names it; none for a test's own
+    private readonly bool[] _buildable; // by place: true where a building may stand (decision 497); none in a table not from the data
 
     /// <summary>
     /// Terrains with what each costs to cross, by kind of movement, and the kinds units move by, each a point: a test's
@@ -74,6 +76,7 @@ public sealed class MessyTerrains
         }
         _kinds = KindsOf(_moves, used);
         _refs = new Ref<TerrainEntry>[_keys.Length];
+        _buildable = new bool[_keys.Length];
     }
 
     // A table made whole: what `OfCosts` makes, no terrain a command or a save can name.
@@ -84,6 +87,7 @@ public sealed class MessyTerrains
         _costs = costs;
         _kinds = kinds;
         _refs = new Ref<TerrainEntry>[keys.Length];
+        _buildable = new bool[keys.Length];
     }
 
     /// <summary>
@@ -248,10 +252,34 @@ public sealed class MessyTerrains
         for (var i = 0; i < ids.Length; i++)
             terrains[i] = (data.Key(ids[i]), data.Entry(ids[i]).Cost.Items.ToArray());
         var made = new MessyTerrains(terrains, Used(data, radii: true));
+        var buildable = BuildableOf(data);
         for (var i = 0; i < ids.Length; i++)
+        {
             made._refs[i] = ids[i].AsRef;
+            made._buildable[i] = buildable[i];
+        }
         return made;
     }
+
+    /// <summary>
+    /// Whether a building may stand on each terrain of <paramref name="data"/> (decision 497), by its place: its
+    /// <c>buildable: true</c>. The one reading of it, the sim's table's and a presenter's rules' (<see cref="PlacementRules"/>).
+    /// </summary>
+    internal static bool[] BuildableOf(GameData data)
+    {
+        var ids = data.Ids<TerrainEntry>();
+        var buildable = new bool[ids.Length];
+        for (var i = 0; i < ids.Length; i++)
+            buildable[i] = data.Entry(ids[i]).Buildable == true;
+        return buildable;
+    }
+
+    /// <summary>
+    /// True when a building may stand on the terrain at <paramref name="place"/> (decision 497): its <c>buildable: true</c>.
+    /// False for a place that's no terrain's, and in a table not made from the data: a test's own, or a map read from a
+    /// file, which takes no edit and so no building (decision 490).
+    /// </summary>
+    internal bool Buildable(int place) => (uint)place < (uint)_buildable.Length && _buildable[place];
 
     /// <summary>How many terrains there are.</summary>
     public int Count => _keys.Length;

@@ -1,6 +1,7 @@
 using Loum.Authoring;
 using Loum.Core;
 using Messy.Game;
+using Messy.Game.Traits;
 using Messy.Tests.Game;
 
 namespace Messy.Tests.Data;
@@ -30,6 +31,7 @@ public sealed class BodyDataTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { goblin: 1, ogre: 1, rat: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             goblin: { is: band, traits: { mobile: { speed: 2.5, body: small } } }
             ogre: { is: band, traits: { mobile: { speed: 1.5, body: large } } }
@@ -112,7 +114,7 @@ public sealed class BodyDataTests
         );
         Assert.StartsWith("`huge` isn't in `bodies`", warning.Message, StringComparison.Ordinal);
         Assert.EndsWith("This field is left out (decision 281).", warning.Message, StringComparison.Ordinal);
-        Assert.Equal(19, warning.Range.Line);
+        Assert.Equal(20, warning.Range.Line);
         var data = load.Data!; // !: loaded, a warning no refusal in a Debug run
         var ogre = data.Ids<UnitEntry>().ToArray().AsValueEnumerable().First(id => data.Key(id) == "ogre");
         Assert.True(data.Entry(ogre).Traits.TryGet<MobileData>(out var mobile) && mobile.Body is null);

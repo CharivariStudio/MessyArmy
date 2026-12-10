@@ -1,6 +1,7 @@
 using Loum.Authoring;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Traits;
 using Messy.Tests.Game;
 
 namespace Messy.Tests.Data;
@@ -27,6 +28,7 @@ public sealed class TerrainDataTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
         """;
@@ -110,8 +112,8 @@ public sealed class TerrainDataTests
             Small
                 .Replace("water: { cost: {} }", "water: { cost: { swim: 2 } }", StringComparison.Ordinal)
                 .Replace(
-                    "units:\n  types:",
-                    "units:\n  traits: { mobile: { speed: 2.5, moves: swim } }\n  types:",
+                    "units:\n  traits: { placed: {} }",
+                    "units:\n  traits: { placed: {}, mobile: { speed: 2.5, moves: swim } }",
                     StringComparison.Ordinal
                 )
                 .Replace("mobile: { speed: 2.5 } } }", "mobile: { speed: 1 } } }", StringComparison.Ordinal)
@@ -134,7 +136,19 @@ public sealed class TerrainDataTests
             error.Message,
             StringComparison.Ordinal
         );
-        Assert.Equal(14, error.Range.Line); // the walker's line
+        Assert.Equal(15, error.Range.Line); // the walker's line
+    }
+
+    // Decision 508: a unit walks from where it stands, which `placed` alone gives: `mobile` without it is refused.
+    [Fact]
+    public void A_mobile_unit_that_isnt_placed_is_an_error_at_its_traits()
+    {
+        var load = Load("traits: { placed: {} }", "traits: {}");
+
+        Assert.Null(load.Data);
+        var error = Assert.Single(Of(load, Severity.Error));
+        Assert.StartsWith("`walker` is `mobile` but not `placed`", error.Message, StringComparison.Ordinal);
+        Assert.Equal(15, error.Range.Line); // the walker's line
     }
 
     [Fact]
@@ -330,14 +344,15 @@ public sealed class TerrainDataTests
         );
     }
 
-    // `data` with a `buildings:` section of `names`, each constructible with a footprint of one tile (decision 503).
+    // `data` with a `buildings:` section of `names`, each constructible with a footprint of one tile (decision 503) and
+    // placed (decision 508).
     private static string WithBuildings(string data, params string[] names) =>
         data
         + "\nbuildings:\n  types:\n"
         + names
             .AsValueEnumerable()
             .Select(static name =>
-                $"    {name}: {{ traits: {{ constructible: {{ points: 10 }}, footprint: {{ tiles: [ \"#\" ] }} }} }}\n"
+                $"    {name}: {{ traits: {{ constructible: {{ points: 10 }}, footprint: {{ tiles: [ \"#\" ] }}, placed: {{}} }} }}\n"
             )
             .JoinToString("");
 
@@ -350,6 +365,28 @@ public sealed class TerrainDataTests
             (true, true, null, null),
             (Buildable(Terrains.Grass), Buildable(Terrains.Dirt), Buildable(Terrains.Water), Buildable(Terrains.Rock))
         );
+    }
+
+    // What the sim's placement check reads (decision 497): a terrain is buildable by its place in the map's table.
+    [Fact]
+    public void The_sims_terrains_say_which_are_buildable_by_their_place()
+    {
+        var terrains = MessyTerrains.Of(Data);
+        bool Buildable(EntryKey<TerrainEntry> terrain) => terrains.Buildable(terrains.Place(terrain));
+
+        Assert.Equal(
+            (true, true, false, false),
+            (Buildable(Terrains.Grass), Buildable(Terrains.Dirt), Buildable(Terrains.Water), Buildable(Terrains.Rock))
+        );
+    }
+
+    // A test's own table names no terrain of the data: none is buildable, nor a place that's no terrain's.
+    [Fact]
+    public void A_table_not_from_the_data_has_no_buildable_terrain()
+    {
+        var terrains = new MessyTerrains([("grass", [("walk", 1)]), ("water", [])], ["walk"]);
+
+        Assert.Equal((false, false, false), (terrains.Buildable(0), terrains.Buildable(1), terrains.Buildable(-1)));
     }
 
     // Decision 497: with no buildable terrain, no constructible building is ever placed; said once, at the first

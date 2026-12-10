@@ -13,7 +13,10 @@ public static class MapRules
     internal const string MapObjectSection = "map_objects";
 
     /// <summary>The data's section of terrains, as a handle prints it: <c>terrains.grass</c>.</summary>
-    internal const string TerrainSection = "terrains";
+    private const string TerrainSection = "terrains";
+
+    /// <summary>A terrain's name as a map's state gives it, and a presenter's handle prints it: <c>terrains.grass</c> for <c>grass</c>.</summary>
+    internal static string TerrainName(string key) => $"{TerrainSection}.{key}";
 
     /// <summary>
     /// Whether the map's generator places the map object named <paramref name="element"/> (<c>map_objects.tree</c>, as

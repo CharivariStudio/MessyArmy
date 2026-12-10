@@ -124,13 +124,18 @@ event Loum::Core::ZoneChanged v1 32 bytes
   Gauge Gauge @16 4
   From Zone @20 4
   To Zone @24 4
-table Messy::Game::PlacedTile v1 of Messy.Game.Mapping 12 bytes
+table Messy::Game::BuildingTile v1 of Messy.Game.Systems.Mapping 12 bytes
+  At.X I32 @0 4
+  At.Y I32 @4 4
+  Building Ref Messy.Game.BuildingEntry @8 4
+table Messy::Game::PlacedTile v1 of Messy.Game.Systems.Mapping 12 bytes
   At.X I32 @0 4
   At.Y I32 @4 4
   Object Ref Messy.Game.MapObjectEntry @8 4
-table Messy::Game::TerrainTile v1 of Messy.Game.Mapping 4 bytes
+table Messy::Game::TerrainTile v1 of Messy.Game.Systems.Mapping 4 bytes
   Terrain Ref Messy.Game.TerrainEntry @0 4
-stream Messy.Game.Mapping
-stream Messy.Game.Walking
+stream Messy.Game.Systems.Mapping
+stream Messy.Game.Systems.Constructing
+stream Messy.Game.Systems.Walking
 reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
 reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged

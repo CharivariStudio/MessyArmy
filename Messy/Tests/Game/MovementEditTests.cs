@@ -3,6 +3,7 @@ using Loum.Core;
 using Loum.TestSupport;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Systems;
 using Messy.Tests.Data;
 
 namespace Messy.Tests.Game;

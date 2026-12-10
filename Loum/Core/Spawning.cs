@@ -145,6 +145,36 @@ public sealed class Spawning : ISystem
         Add(new Request(id.Value, _count, Entity.None, target, 0, 0, 0));
     }
 
+    /// <summary>
+    /// True when the removal of <paramref name="id"/> is asked already this tick: what a handler asks before
+    /// <see cref="Despawn"/>, which refuses a second, when two commands may name the same entity (decision 507). Its
+    /// entity still stands until the slot applies it, so a query still finds it meanwhile.
+    /// </summary>
+    public bool DespawnAsked(SimId id)
+    {
+        foreach (ref readonly var request in _requests.AsSpan(0, _count))
+        {
+            if (request.Id == id.Value && request.IsDespawn)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The entry of <typeparamref name="T"/>'s section the entity of <paramref name="id"/> was spawned from, the mirror
+    /// of <see cref="Spawn{T}(Id{T})"/>: what a handler reads before <see cref="Despawn"/> to undo what the spawn's
+    /// entry put elsewhere, a building's map object (decision 507). Its own entry along an <c>is</c> chain, not its
+    /// base's. Null when no entity alive has that id (one asked this tick is made only at the slot), or it was spawned
+    /// from another section's entry. A read, asked at any time: the entity found by <see cref="Find"/>, its lookup
+    /// (decision 141).
+    /// </summary>
+    public Id<T>? EntryOf<T>(SimId id)
+        where T : struct, ISpawnData<T>
+    {
+        var entity = Find(id);
+        return entity.IsNone ? null : _content.EntryOf<T>(_world, entity);
+    }
+
     /// <summary>The system's slot: what the tick's commands asked, applied, after which nothing asks until the next tick.</summary>
     void ISystem.Run(in Tick tick)
     {

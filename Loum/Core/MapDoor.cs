@@ -60,6 +60,7 @@ public sealed class MapDoor
     /// <param name="placed">Each object placed on the map: its point, in milli-tiles, and its kind's place.</param>
     /// <param name="routeKinds">Each route kind the map's routes are searched for, by its place: its name as a designer reads it, and its body's radius in milli-tiles, 0 for a point.</param>
     /// <param name="walker">The place of the route kind a walker with no body takes, what a view shows with no unit picked; -1 for none.</param>
+    /// <param name="readOnly">True when the map takes no edit, as one read from a file (decision 490): the game refuses every edit of it.</param>
     /// <exception cref="ArgumentNullException">A list, a key or a name is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Map.MaxSide"/>, the sub-tiles aren't a side of <see cref="TileMasks.Sides"/>, there are more than 256 terrains, the tiles aren't one a tile or one names no terrain, an object stands off the map or is of no kind, a radius is negative, or <paramref name="walker"/> is no route kind's.</exception>
     /// <exception cref="InvalidOperationException">The door was opened already.</exception>
@@ -72,7 +73,8 @@ public sealed class MapDoor
         IReadOnlyList<(string Name, Shapes? Shapes)> kinds,
         ReadOnlySpan<MapObject> placed,
         IReadOnlyList<(string Name, int Radius)> routeKinds,
-        int walker
+        int walker,
+        bool readOnly
     )
     {
         if (Opened)
@@ -133,7 +135,8 @@ public sealed class MapDoor
             shapes,
             placed.ToArray(),
             named,
-            walker
+            walker,
+            readOnly
         );
         Opened = true;
     }
@@ -277,7 +280,8 @@ internal sealed record MapWhole(
     Shapes?[] Shapes,
     MapObject[] Placed,
     (string Name, int Radius)[] RouteKinds,
-    int Walker
+    int Walker,
+    bool ReadOnly
 );
 
 public sealed partial class Sim

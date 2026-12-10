@@ -1,7 +1,7 @@
 using Loum.Authoring;
-using Messy.Game.BlockData;
+using Messy.Game.Blocks;
 
-namespace Messy.Game.TraitData;
+namespace Messy.Game.Traits;
 
 /// <summary>
 /// This enables an entity to be constructible

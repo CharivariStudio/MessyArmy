@@ -8062,6 +8062,10 @@ back into C# everywhere.
   Built in m5e (#135, part A): `MessyMap.ReadOnly`, and `TerrainRefusal.ReadOnlyMap` (3), the reason a `SetTerrain` on
   such a map is rejected; `MessySystems.Add(sim, data, search, map)` adds the walk on it with no save table of the map
   (decision 449's), the data's turn cuts its own.
+  Built in #280: a building is neither placed nor removed on such a map, each rejected `ReadOnlyMap`.
+  `Placement.Check` refuses it first, with no tile, through `IPlacementGround.IsReadOnly`, on the sim's map and on the
+  client map alike (`ClientMap.ReadOnly`, sent with the whole map's state), so a presenter's ghost shows it too
+  (decision 506); `RemoveBuilding` and `SetTerrain` keep their own check.
 - **Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
   stream from the run's seed draws every pair up front, goals on unmasked tiles every kind crosses and the unit reaches,
   at least 16 tiles away (the bench's rule); the start's mobile units take them in turn, each its next on arrival, so
@@ -8142,6 +8146,9 @@ back into C# everywhere.
   walkers rerouted or stopped as for a `SetTerrain`; builders work from a tile next to it, as a blocking map object is
   harvested from a neighbouring tile. Set aside: blocking once built (routes closing at a tick nobody chose, builders
   inside moved out) and blocking from its first progress (a plan state not needed yet).
+  Built in #280: `Constructing` places the footprint as a map object of the building's kind; `run --place` says each
+  placement as `--edit` says its edit, its walkers rerouted and units moved off, and CI's checksum runs place a
+  warehouse across the walker's way, so the builds compare a placement too.
 - **A building's resources are taken from camp storage when building starts** (decided 2026-12-07, decision 499;
   #277). `constructible.requires.resources` are taken from camp storage before the site's first progress, as a
   `producer` takes its own, with no carrying; the site waits, placed, until there's enough, and they're refunded if it's

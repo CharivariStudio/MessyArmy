@@ -359,8 +359,13 @@ game knows from its code (`mobile`, `builder`), or a named trait written in the 
       include: [ hunger ]              # a named trait, here a need (below)
 ```
 
-`mobile` is the first trait the game runs (movement): a unit with it has a place on the map and
-walks where the player sends it, by the cheapest route, round what it can't cross. It goes on
+`placed` says the entity stands on the map: it has a place there, wherever the game puts it. It has
+no fields, `placed: {}`, and it's written once in the `traits:` block of `units:` and of
+`buildings:`, so every unit and every building has it; you don't write it on an entry. A trait
+the game knows can need it: a unit that walks stands somewhere first.
+
+`mobile` is the first trait the game runs (movement): a unit with it walks where the player sends
+it, by the cheapest route, round what it can't cross, from where it stands (`placed`). It goes on
 units only.
 
 - `speed` is in tiles per second on a terrain costing 1; on a terrain costing more, it's divided

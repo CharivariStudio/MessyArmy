@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.TestSupport;
 using Messy.Game;
+using Messy.Game.Systems;
 
 namespace Messy.Tests.Game;
 
@@ -241,6 +242,7 @@ public sealed class MovementSearchTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { runner: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             runner: { is: band, traits: { mobile: { speed: 60 } } }
         """;

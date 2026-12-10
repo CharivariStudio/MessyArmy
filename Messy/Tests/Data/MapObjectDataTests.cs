@@ -37,6 +37,7 @@ public sealed class MapObjectDataTests
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1 }, traits: {} } } }
         units:
+          traits: { placed: {} }   # it stands on the map (decision 508), as the data's units do
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
         """;

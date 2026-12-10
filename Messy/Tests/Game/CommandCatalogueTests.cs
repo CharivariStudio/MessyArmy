@@ -1,5 +1,6 @@
 using Loum.Core;
 using Messy.Game;
+using Messy.Game.Commands;
 
 namespace Messy.Tests.Game;
 
@@ -12,16 +13,10 @@ public sealed class CommandCatalogueTests
     [Fact]
     public void Each_of_messys_commands_is_in_the_catalogue_with_its_fields()
     {
-        var commands = new List<string>();
-        foreach (var command in LoumCommands.Catalogue.Commands)
-        {
-            var fields = new List<string>();
-            foreach (var field in command.Fields)
-                fields.Add(field.Name);
-            commands.Add($"{command.Name}({string.Join(", ", fields)})");
-        }
+        var commands = Commands();
 
-        Assert.Equal(["move_unit(unit, to)", "set_terrain(x, y, width, height, terrain)"], commands);
+        Assert.Contains("move_unit(unit, to)", commands);
+        Assert.Contains("set_terrain(x, y, width, height, terrain)", commands);
     }
 
     [Fact]
@@ -34,6 +29,39 @@ public sealed class CommandCatalogueTests
         Assert.Equal(nameof(MoveRefusal.NotMobile), move.Reason((int)MoveRefusal.NotMobile));
         Assert.Equal(nameof(TerrainRefusal.NoSuchTerrain), terrain.Reason((int)TerrainRefusal.NoSuchTerrain));
         Assert.Null(terrain.Reason(99));
+    }
+
+    [Fact]
+    public void The_building_commands_are_in_the_catalogue_with_their_fields_and_refusals()
+    {
+        Assert.Equal(
+            [
+                "move_unit(unit, to)",
+                "place_building(building, x, y)",
+                "remove_building(building)",
+                "set_terrain(x, y, width, height, terrain)",
+            ],
+            Commands()
+        );
+        Assert.Equal(nameof(PlaceRefusal.Blocked), Info("place_building").Reason((int)PlaceRefusal.Blocked));
+        Assert.Equal(
+            nameof(RemoveRefusal.NoSuchBuilding),
+            Info("remove_building").Reason((int)RemoveRefusal.NoSuchBuilding)
+        );
+    }
+
+    // Each command as `name(field, ...)`, in the catalogue's order.
+    private static List<string> Commands()
+    {
+        var commands = new List<string>();
+        foreach (var command in LoumCommands.Catalogue.Commands)
+        {
+            var fields = new List<string>();
+            foreach (var field in command.Fields)
+                fields.Add(field.Name);
+            commands.Add($"{command.Name}({string.Join(", ", fields)})");
+        }
+        return commands;
     }
 
     private static CommandInfo Info(string name)

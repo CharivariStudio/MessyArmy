@@ -1,6 +1,13 @@
+using System.Globalization;
+using System.Text;
+using Loum.Authoring;
+using Loum.Core;
 using Loum.Presentation;
 using Messy.Content;
 using Messy.Game;
+using Messy.Game.Commands;
+using Messy.Presenter;
+using Messy.Tests.Data;
 
 namespace Messy.Tests.Presenter;
 
@@ -12,7 +19,7 @@ namespace Messy.Tests.Presenter;
 /// </summary>
 public sealed class ClientMapTests
 {
-    private static (SimSession Session, MessyMap Map) New(ulong seed = 1)
+    internal static (SimSession Session, MessyMap Map) New(ulong seed = 1)
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
         return (new SimSession(game.Sim), game.Map);
@@ -23,11 +30,14 @@ public sealed class ClientMapTests
     {
         Assert.Equal((map.Size, map.Size, map.SubTiles), (copy.Width, copy.Height, copy.SubTiles));
         Assert.Equal(
-            map.Terrains.Keys.AsValueEnumerable().Select(static key => $"terrains.{key}").ToArray(),
+            map.Terrains.Keys.AsValueEnumerable().Select(static key => MapRules.TerrainName(key)).ToArray(),
             copy.Terrains
         );
+        // A map object's kind is named by its section; a building's key carries its own (`buildings.warehouse`).
         Assert.Equal(
-            map.Objects.Keys.AsValueEnumerable().Select(static key => $"map_objects.{key}").ToArray(),
+            map.Objects.Keys.AsValueEnumerable()
+                .Select((key, kind) => map.Objects.IsBuilding(kind) ? key : $"map_objects.{key}")
+                .ToArray(),
             copy.Kinds
         );
         for (var kind = 0; kind < map.Objects.Count; kind++)
@@ -40,12 +50,15 @@ public sealed class ClientMapTests
                 (masks[(y * map.Size) + x], copied[(y * map.Size) + x]) = (map.Mask(x, y), copy.Mask(x, y));
         }
         Assert.Equal(masks, copied);
+        // As a set: the sim keeps its objects sorted (row, column, kind), the client appends one placed in play, and a
+        // presenter draws each where it stands whatever their order.
         Assert.Equal(
             map.Placed.ToArray()
                 .AsValueEnumerable()
                 .Select(static p => new MapPlacement(p.At.X, p.At.Y, p.Entry))
+                .OrderBy(static p => (p.Y, p.X, p.Kind))
                 .ToArray(),
-            copy.Placed.ToArray()
+            copy.Placed.ToArray().AsValueEnumerable().OrderBy(static p => (p.Y, p.X, p.Kind)).ToArray()
         );
         var kinds = ValueEnumerable
             .Range(0, map.Terrains.Kinds)
@@ -74,6 +87,248 @@ public sealed class ClientMapTests
         // A handle of another section names none of them: refused, not taken for one keyed alike.
         Assert.Throws<ArgumentException>(() => session.Map.TerrainOf(MapObjects.Tree));
         Assert.Throws<ArgumentException>(() => session.Map.KindOf(Terrains.Grass));
+    }
+
+    // Decision 506, amended: a building's ghost runs the sim's own rule over the session's copy of the map, through
+    // ClientGround and the data's rules, and answers as the sim does over its map: every building on every tile, after
+    // two placements, a removal and a terrain edit, each tile's status among it.
+    [Fact]
+    public void The_session_s_map_answers_a_placement_as_the_sim_s_on_every_tile()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var data = BakedContent.Data;
+        var (x, y) = FreeForWarehouse(map);
+        session.Send(PlaceBuilding.Of(data, Buildings.Warehouse, x, y));
+        session.Step(1);
+        var first = Assert.Single(map.Placed.ToArray(), p => map.Objects.IsBuilding(p.Entry));
+        var (x2, y2) = FreeForWarehouse(map);
+        session.Send(PlaceBuilding.Of(data, Buildings.Warehouse, x2, y2));
+        session.Send(SetTerrain.Of(data, Terrains.Water, x2 + 4, y2, 3, 3));
+        session.Step(1);
+        Assert.Equal(2, map.Placed.ToArray().AsValueEnumerable().Count(p => map.Objects.IsBuilding(p.Entry)));
+        Assert.Equal(map.Terrains.Place(Terrains.Water), map.At(x2 + 4, y2));
+        map.Remove(first); // the map's own door call, which RemoveBuilding's handler makes: its entity and routes left be
+        session.Step(1);
+
+        var ours = new PlacementRules(map.Objects.Buildings, map.Terrains);
+        var theirs = PlacementRules.Of(data);
+        var ground = new ClientGround(session.Map, theirs);
+        var (expected, answer) = (new PlaceAnswer(ours), new PlaceAnswer(theirs));
+        var seen = new HashSet<TileStatus>();
+        for (var number = 0; number < map.Objects.Buildings.Index.Count; number++)
+        {
+            var building = map.Objects.Buildings.Index.RefOf(number);
+            for (var tile = 0; tile < map.Size * map.Size; tile++)
+            {
+                var (tx, ty) = (tile % map.Size, tile / map.Size);
+                Placement.Check(map, ours, building, tx, ty, expected);
+                Placement.Check(ground, theirs, building, tx, ty, answer);
+                Assert.True(expected.Refusal == answer.Refusal, $"{building} at ({tx}, {ty})");
+                Assert.Equal(expected.Tiles.ToArray(), answer.Tiles.ToArray());
+                foreach (var each in expected.Tiles)
+                    seen.Add(each.Status);
+            }
+        }
+        Assert.Equal(
+            [TileStatus.Free, TileStatus.OffMap, TileStatus.NotBuildable, TileStatus.Blocked],
+            seen.AsValueEnumerable().Order().ToArray()
+        );
+    }
+
+    // A map numbering its terrains its own way, one read from a file (decision 487), is read right: each of the
+    // session's terrains is the data's of its name, and one the data doesn't name (`cost_3`) is none, never buildable.
+    [Fact]
+    public void A_map_numbering_its_own_terrains_is_read_by_name()
+    {
+        var data = GameDataFileTests.Points;
+        // Its tiles show grass (1), then dirt (2), rock (0) and cost_3 (3) first, where the data keys them dirt, grass,
+        // rock, water.
+        static int Cost(int x, int y) =>
+            (x, y) switch
+            {
+                (1, 0) => 2,
+                (2, 0) => 0,
+                (3, 0) => 3,
+                _ => 1,
+            };
+        using var session = FileSession(data, Cost);
+        var rules = PlacementRules.Of(data);
+        var ground = new ClientGround(session.Map, rules);
+        var named = MessyTerrains.Of(data);
+
+        Assert.Equal(["terrains.grass", "terrains.dirt", "terrains.rock", "terrains.cost_3"], session.Map.Terrains);
+        Assert.Equal(named.Place(Terrains.Grass), ground.Terrain(0, 0));
+        Assert.Equal(named.Place(Terrains.Dirt), ground.Terrain(1, 0));
+        Assert.Equal(named.Place(Terrains.Rock), ground.Terrain(2, 0));
+        Assert.Equal(-1, ground.Terrain(3, 0));
+        // Its map refuses every placement read-only (decision 490), so the rules are asked of each matched terrain.
+        bool[] buildable = [true, true, false, false];
+        for (var x = 0; x < 4; x++)
+        {
+            Assert.True(ground.Holds(x, 0));
+            Assert.Equal(buildable[x], rules.Buildable(ground.Terrain(x, 0)));
+        }
+        Assert.False(ground.Holds(16, 0) || ground.Holds(0, -1));
+    }
+
+    // A map read from a file takes no edit (decision 490): the session's copy says so; a seed's map takes edits.
+    [Fact]
+    public void A_map_read_from_a_file_reaches_the_session_read_only()
+    {
+        using var file = FileSession(GameDataFileTests.Points, static (_, _) => 1);
+        var (seeded, _) = New();
+        using var generated = seeded;
+
+        Assert.True(file.Map.ReadOnly);
+        Assert.False(generated.Map.ReadOnly);
+    }
+
+    // What the ghost sees on a `--map` game: its free grass refused read-only, no tile shown, as the sim rejects it.
+    [Fact]
+    public void On_a_map_read_from_a_file_the_session_s_map_refuses_a_placement_read_only()
+    {
+        var data = GameDataFileTests.Points;
+        using var session = FileSession(data, static (_, _) => 1);
+        var rules = PlacementRules.Of(data);
+        var answer = new PlaceAnswer(rules);
+
+        Placement.Check(new ClientGround(session.Map, rules), rules, data.Id(Buildings.Warehouse).AsRef, 5, 5, answer);
+
+        Assert.Equal((PlaceRefusal.ReadOnlyMap, 0), (answer.Refusal, answer.Tiles.Length));
+    }
+
+    // A session on a 16 by 16 map read from a file in the Mosaic library's test format, one movement and no object, each
+    // tile of the cost `cost` gives it, the game started with two factions on `data`. The session owns the sim.
+    internal static SimSession FileSession(GameData data, Func<int, int, int> cost)
+    {
+        var text = new StringBuilder("mosaic-map 1\nsize 16 16\nsub_tiles 5\nmovements 1\n");
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++)
+                text.Append(CultureInfo.InvariantCulture, $"{cost(x, y)} ");
+            text.Append('\n');
+        }
+        text.Append("bodies 1\n0 0\nobject_kinds 0\nmasks 0\nobjects 0\n");
+        var map = MessyMapFile.Of(data, MosaicMapFile.Read(new StringReader(text.ToString())));
+        HashSet<Id<FactionEntry>> picks = [data.Id(Factions.Goblin), data.Id(Factions.Orc)];
+        var sim = new Sim(1, data, MessyStart.Of(data, picks));
+        try
+        {
+            MessySystems.Add(sim, data, Search.Mosaic, map);
+        }
+        catch
+        {
+            sim.Dispose();
+            throw;
+        }
+        return new SimSession(sim); // owns the sim from here, failing or not
+    }
+
+    // The ghost asks each frame: after its table of terrains is made, a check over the session's map allocates nothing.
+    [Fact]
+    public void A_check_over_the_session_s_map_allocates_nothing()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var rules = PlacementRules.Of(BakedContent.Data);
+        var ground = new ClientGround(session.Map, rules);
+        var answer = new PlaceAnswer(rules);
+        var warehouse = BakedContent.Data.Id(Buildings.Warehouse).AsRef;
+        var (x, y) = FreeForWarehouse(map);
+        Placement.Check(ground, rules, warehouse, x, y, answer); // warmed: its table made
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Placement.Check(ground, rules, warehouse, x, y, answer);
+        Placement.Check(ground, rules, warehouse, 0, 0, answer);
+        var after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(0, after - before);
+        Assert.NotEqual(0, answer.Tiles.Length); // it answered
+    }
+
+    // The first tile, row by row, a warehouse may stand on, on `map`: the seed's map has one.
+    internal static (int X, int Y) FreeForWarehouse(MessyMap map)
+    {
+        var buildings = map.Objects.Buildings;
+        var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);
+        var answer = new PlaceAnswer(buildings.MostTiles);
+        var rules = new PlacementRules(buildings, map.Terrains);
+        for (var tile = 0; tile < map.Size * map.Size; tile++)
+        {
+            Placement.Check(map, rules, warehouse, tile % map.Size, tile / map.Size, answer);
+            if (answer.Refusal is null)
+                return (tile % map.Size, tile / map.Size);
+        }
+        throw new InvalidOperationException("The seed's map has no place for a warehouse.");
+    }
+
+    [Fact]
+    public void A_building_added_to_the_sims_map_reaches_the_sessions_map_by_its_own_key()
+    {
+        // The map's own door call (#280): Constructing adds it from PlaceBuilding's handler; a test adds it between two
+        // ticks, which the door takes the same way.
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
+
+        map.Add(new PlacedObject(point, kind));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Placed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Equal("buildings.warehouse", session.Map.Kinds[kind]);
+        AssertMirrors(map, session.Map);
+    }
+
+    // A placement sent as a player sends it: Constructing runs it on its tick, and the session's map takes its building
+    // as it takes a map object, by its own key (decisions 506 and 507).
+    [Fact]
+    public void A_building_placed_by_its_command_reaches_the_sessions_map()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
+
+        session.Send(PlaceBuilding.Of(BakedContent.Data, Buildings.Warehouse, x, y));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Placed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.Contains(new MapPlacement(point.X, point.Y, kind), session.Map.Placed.ToArray());
+        AssertMirrors(map, session.Map);
+    }
+
+    // A building taken off the sim's map (#280, RemoveBuilding's handler calls it) leaves the session's map the same way,
+    // a change of its own, the building gone from what it shows.
+    [Fact]
+    public void A_building_removed_from_the_sims_map_leaves_the_sessions_map()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var (x, y) = FreeForWarehouse(map);
+        var point = MessyMap.Centre(x, y);
+        var kind = map.Objects.BuildingKind(map.Objects.Buildings.Index.NumberOf(Buildings.Warehouse));
+        map.Add(new PlacedObject(point, kind));
+        session.Step(1);
+
+        map.Remove(new PlacedObject(point, kind));
+        session.Step(1);
+
+        Assert.Equal(
+            [new MapChange(MapChangeKind.Removed, point.X, point.Y, 0, 0, kind)],
+            session.Snapshot.Map.Changes.ToArray()
+        );
+        Assert.DoesNotContain(new MapPlacement(point.X, point.Y, kind), session.Map.Placed.ToArray());
+        AssertMirrors(map, session.Map);
     }
 
     [Fact]

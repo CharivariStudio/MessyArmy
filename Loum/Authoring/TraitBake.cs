@@ -20,6 +20,13 @@ public sealed class TraitBake
     private Entity _key;
     private bool _open;
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
+
+    // Decision 508: by prefab (or type's companion), which trait owns each component it holds, by its key for a keyed
+    // trait's pair. A child type's starts as a copy of its base's, so along an `is` chain the same trait may set a
+    // component again and another trait may not. Looked up only (D2); kept while the sim is built, never in a tick.
+    private readonly Dictionary<Entity, Dictionary<(Type Component, Entity Key), string>> _owners = [];
+    private Dictionary<(Type Component, Entity Key), string> _setBy = []; // the target's, one of `_owners`
+    private string _trait = ""; // the key of the trait whose Bake runs
     private List<(Entity Key, Limits Limits, int Held)>? _typeStats; // set while writing to a type's companion
 
     internal TraitBake(World world, GameData data)
@@ -41,7 +48,9 @@ public sealed class TraitBake
     /// or <c>[SharedState]</c> from the prefab.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// Used outside its <c>Bake</c> call, or <typeparamref name="T"/> is a tag, or isn't registered.
+    /// Used outside its <c>Bake</c> call, or <typeparamref name="T"/> is a tag, or isn't registered, or another trait
+    /// owns <typeparamref name="T"/> (its pair with this key, for a keyed trait) on this prefab or along its <c>is</c>
+    /// chain (decision 508).
     /// </exception>
     public void Set<T>(in T value)
         where T : unmanaged
@@ -66,6 +75,15 @@ public sealed class TraitBake
                 $"{typeof(T).Name} is a [Tag], with no value: a Bake sets components holding data."
             );
         }
+
+        // Decision 508: one trait bakes a component on a prefab. Another's would overwrite it, the last baked winning.
+        if (_setBy.TryGetValue((typeof(T), _key), out var other) && other != _trait)
+        {
+            throw new InvalidOperationException(
+                $"`{other}` and `{_trait}` both bake {typeof(T).Name} on one prefab or along its `is` chain, and the last baked would win: one trait owns a component (decision 508), so bake it in one of them alone."
+            );
+        }
+        _setBy[(typeof(T), _key)] = _trait;
 
         if (_key.IsNone)
             _world.Set(_prefab, value);
@@ -128,6 +146,7 @@ public sealed class TraitBake
         where T : struct, ITraitData<T>
     {
         _key = key;
+        _trait = T.Shape.Key;
         _open = true;
         try
         {
@@ -139,11 +158,26 @@ public sealed class TraitBake
         }
     }
 
-    /// <summary>Makes <paramref name="prefab"/> the one the next <see cref="Run{T}"/> calls write to.</summary>
-    internal void Target(Entity prefab)
+    /// <summary>
+    /// Makes <paramref name="prefab"/> the one the next <see cref="Run{T}"/> calls write to. The first time, its owners
+    /// of components (decision 508) start as its <paramref name="base"/>'s, which was targeted before it; targeted
+    /// again, it keeps its own.
+    /// </summary>
+    internal void Target(Entity prefab, Entity @base = default)
     {
         _prefab = prefab;
         _typeStats = null;
+        _setBy = OwnersOf(prefab, @base);
+    }
+
+    // The owners of `target`'s components, made the first time it's targeted: a copy of `base`'s, or none.
+    private Dictionary<(Type Component, Entity Key), string> OwnersOf(Entity target, Entity @base)
+    {
+        if (_owners.TryGetValue(target, out var owners))
+            return owners;
+        owners = !@base.IsNone && _owners.TryGetValue(@base, out var inherited) ? new(inherited) : [];
+        _owners[target] = owners;
+        return owners;
     }
 
     /// <summary>
@@ -155,5 +189,6 @@ public sealed class TraitBake
     {
         _prefab = companion;
         _typeStats = stats;
+        _setBy = OwnersOf(companion, Entity.None); // a companion's own, apart from its type's prefab
     }
 }

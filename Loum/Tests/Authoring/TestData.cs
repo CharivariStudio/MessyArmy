@@ -101,6 +101,18 @@ public partial struct MobileData
         bake.Set(new Speed { MilliTilesPerTick = mobile.Speed });
 }
 
+// Decision 508's test: a second trait baking `mobile`'s component, which no data may give an entry with `mobile`
+// on the same prefab or along its `is` chain.
+[TraitData("pace", On = [typeof(UnitEntry)])]
+public partial struct PaceData
+{
+    [Count(Min = 1)]
+    public long Speed;
+
+    private static void Bake(in PaceData pace, TraitBake bake) =>
+        bake.Set(new Speed { MilliTilesPerTick = pace.Speed });
+}
+
 // Read and checked, with no Bake yet: not in the sim, and reported as new (decision 108).
 [TraitData("drafts", On = [typeof(UnitEntry)])]
 public partial struct DraftData

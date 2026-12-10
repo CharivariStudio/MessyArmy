@@ -1654,11 +1654,7 @@ internal sealed partial class SimContent
     /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one.</exception>
     public IReadOnlyList<TraitLine> TraitsOf(World world, Entity entity)
     {
-        if (
-            !world.IsAlive(entity)
-            || !world.Has<OwnPrefab>(entity)
-            || !_entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out var entry)
-        )
+        if (!TryEntryOf(world, entity, out var entry))
         {
             throw new ArgumentException(
                 "The entity is neither an entry's prefab nor spawned from one in this sim: take a unit from a query or an event.",
@@ -2081,12 +2077,14 @@ internal sealed partial class SimContent
         _bases[prefab] = @base;
         _entries[prefab] = (section, index);
         world.Set(prefab, new OwnPrefab(prefab));
+        // Decision 508: targeted whatever its level gives, so its owners of components start as its base's and a child
+        // further down the chain finds them through it.
+        bake.Target(prefab, @base);
         // Decision 294: the traits, and keys, its own level gives, each whole, its chain's fields
         // merged in; those it doesn't give stay its base's through IsA, so a shared state set on
         // the base still reaches it (decision 42). Then its own modifiers (decision 153).
         if (_data.TraitsOf(section, index) is { } traits)
         {
-            bake.Target(prefab);
             var held = _data.HeldOf(section, index) ?? traits;
             foreach (var trait in _data.TraitShapes)
                 trait.Bake(held, bake, _keys.TryGetValue(trait.Type, out var keys) ? keys : [], only: traits);
@@ -2216,6 +2214,33 @@ internal sealed partial class SimContent
                 return $"{_tables[section].Shape.Key}.{_tables[section].Keys[index]}";
         }
         return null;
+    }
+
+    /// <summary>
+    /// The entry <paramref name="entity"/> was spawned from, as the data names it, <c>buildings.warehouse</c>; null for
+    /// one spawned from no entry's prefab, or not alive: what a test asks of a unit (<c>SimUnits.TemplateOf</c>).
+    /// </summary>
+    internal string? EntryNameOf(World world, Entity entity) =>
+        TryEntryOf(world, entity, out var entry)
+            ? $"{_tables[entry.Section].Shape.Key}.{_tables[entry.Section].Keys[entry.Index]}"
+            : null;
+
+    /// <summary>
+    /// The entry of <typeparamref name="T"/>'s section <paramref name="entity"/> was spawned from, its prefab's own (each
+    /// level of an <c>is</c> chain names itself): null for one not alive, from no entry's prefab, or from another
+    /// section's entry (<see cref="Spawning.EntryOf{T}"/>).
+    /// </summary>
+    internal Id<T>? EntryOf<T>(World world, Entity entity)
+        where T : struct, ISectionData<T> =>
+        TryEntryOf(world, entity, out var entry) && entry.Section == typeof(T) ? _data.Ids<T>()[entry.Index] : null;
+
+    // The entry `entity` was spawned from, or is the prefab of: false for one not alive or from no entry's prefab.
+    private bool TryEntryOf(World world, Entity entity, out (Type Section, int Index) entry)
+    {
+        entry = default;
+        return world.IsAlive(entity)
+            && world.Has<OwnPrefab>(entity)
+            && _entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out entry);
     }
 
     /// <summary>The companion of an entry with one (decision 244).</summary>

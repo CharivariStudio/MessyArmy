@@ -6,6 +6,7 @@ using Loum.Core;
 using Loum.Ecs;
 using Loum.Values;
 using Messy.Game;
+using Messy.Game.Commands;
 
 namespace Messy.Cli;
 
@@ -47,12 +48,15 @@ internal readonly partial struct WalkersQuery;
 /// sent before tick <c>--at</c>, with each walker whose way it cuts said as it asks on, and each that stops for want
 /// of a route; in a dev build <c>--dev</c> or <c>--watch</c> also has each edit checked against a fresh build of the
 /// map's routes, a difference printed as a warning (decision 430).
+/// With <c>--place</c> (#280, decision 498), a building placed on a tile by a <see cref="PlaceBuilding"/> sent
+/// before tick <c>--at</c>, said placed or rejected with its reason, then each walker rerouted and each unit moved off,
+/// as an edit's.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--place <building> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -190,6 +194,24 @@ internal static class RunCommand
                 return 1;
             }
         }
+        // #280: the building `--place` names, one of the data's; its tick one the run reaches, as an edit's.
+        var placeAt = options.Place?.At ?? first + 1;
+        if (options.Place is { } placing)
+        {
+            // Any building of the data's: one that isn't constructible is the sim's to reject, NoSuchBuilding, as the
+            // console's place_building is.
+            if (!data.TryFind<BuildingEntry>(placing.Building, out _))
+            {
+                var known = data.Ids<BuildingEntry>().AsValueEnumerable().Select(data.Key).JoinToString(", ");
+                output.WriteLine($"`{placing.Building}` isn't a building of the data: {known}.");
+                return 1;
+            }
+            if (placeAt <= first || placeAt > last)
+            {
+                output.WriteLine($"--at {placeAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                return 1;
+            }
+        }
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Watch ran the factory
         {
@@ -285,6 +307,9 @@ internal static class RunCommand
             // Decision 432: the edit, sent the same way; a terrain a reload took from the data is said by its refusal.
             if (options.Edit is { } edit && sim.Tick == editAt - 1)
                 walkers!.Editing(sim.Send(Player, edit.Command(run.Data)), edit); // !: with --edit
+            // #280: the building, sent the same way, after the edit: a building the data lost on a reload is rejected.
+            if (options.Place is { } place && sim.Tick == placeAt - 1)
+                walkers!.Placing(sim.Send(Player, place.Command(run.Data)), place); // !: with --place
             // Decision 491: each unit free of an order takes its next, sent as `--move`'s is.
             if (run.Orders is { } orders)
             {
@@ -459,7 +484,7 @@ internal static class RunCommand
             old.Dispose();
         }
 
-        // Decision 406: the census, and the walkers' watcher with --move or --edit, watching the sim. And decision
+        // Decision 406: the census, and the walkers' watcher with --move, --edit or --place, watching the sim. And decision
         // 430: with --dev or --watch, each edit of the sim's map checked against a fresh build.
         private (Census, Walkers?) Watched(Sim sim, MessyMap map, GameData data)
         {
@@ -470,7 +495,7 @@ internal static class RunCommand
             Census? census = null;
             sim.Watch(setup => census = new Census(setup, data, Stats(data), _units, _shown, _options, _last, _output));
             Walkers? walkers = null;
-            if (_options.Move is not null || _options.Edit is not null)
+            if (_options.Move is not null || _options.Edit is not null || _options.Place is not null)
                 sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output, map));
             if (_options.Orders is { } count)
             {
@@ -527,6 +552,7 @@ internal static class RunCommand
                 {
                     MessyMapSave.GridRow => "tile(s) given the first terrain by key",
                     MessyMapSave.PlacedRow => "map object(s) removed",
+                    MessyMapSave.BuildingRow => "building(s) removed from the map",
                     _ => $"row(s) of {note.Of} without it",
                 };
                 output.WriteLine(
@@ -799,10 +825,14 @@ internal static class RunCommand
             return "With --orders, the orders are drawn once for the sim the run starts: leave out --watch.";
         if (options.Orders is not null && options.Edit is not null)
             return "With --orders, every pair is walked on the map as it starts, which an edit would change: leave out --edit.";
+        if (options.Orders is not null && options.Place is not null)
+            return "With --orders, every pair is walked on the map as it starts, which a building would change: leave out --place.";
         if (options.Map is null)
             return null;
         if (options.Edit is not null)
             return "With --map, the map is read from its file and takes no edit (decision 490): leave out --edit.";
+        if (options.Place is not null)
+            return "With --map, the map is read from its file and takes no building (decision 490): leave out --place.";
         if (options.SaveAt is not null)
             return "With --map, no save is taken: it would name terrains and shapes a load can't find (decision 490). Leave out --save-at.";
         if (options.Load is not null)
@@ -942,7 +972,8 @@ internal static class RunCommand
         TerrainEdit? Edit = null,
         string? Map = null,
         int? Orders = null,
-        string? OrdersOut = null
+        string? OrdersOut = null,
+        BuildingPlace? Place = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -951,14 +982,15 @@ internal static class RunCommand
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
             var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: null, Events: false);
-            // Each `--at`, by which of `--move` and `--edit` it follows; one before either is the first's to come.
+            // Each `--at`, by which of `--move`, `--edit` and `--place` it follows; one before any is the first's to come.
             long? at = null,
                 moveAt = null,
-                editAt = null;
-            var last = ""; // the last of `--move` and `--edit` read
+                editAt = null,
+                placeAt = null;
+            var last = ""; // the last of `--move`, `--edit` and `--place` read
             for (var i = 1; i < args.Count; i += 2)
             {
-                // Decisions 374 and 432: the tick the order or the edit runs on; with one of them only, checked below.
+                // Decisions 374 and 432, #280: the tick the order, the edit or the building runs on; checked below.
                 if (args[i] == "--at")
                 {
                     if (i + 1 >= args.Count || Count(args[i + 1], 1) is not { } tick)
@@ -967,6 +999,7 @@ internal static class RunCommand
                     var taken =
                         last == "--move" ? moveAt
                         : last == "--edit" ? editAt
+                        : last == "--place" ? placeAt
                         : at;
                     if (taken is not null)
                         return null;
@@ -974,6 +1007,8 @@ internal static class RunCommand
                         moveAt = tick;
                     else if (last == "--edit")
                         editAt = tick;
+                    else if (last == "--place")
+                        placeAt = tick;
                     else
                         at = tick;
                     continue;
@@ -1076,6 +1111,24 @@ internal static class RunCommand
                     i++; // two values follow
                     continue;
                 }
+                // #280: a building placed on a tile, `--at` a tick or the first.
+                if (args[i] == "--place")
+                {
+                    if (
+                        i + 2 >= args.Count
+                        || IsOption(args[i + 1])
+                        || args[i + 1].Length == 0
+                        || BuildingPlace.Tile(args[i + 2]) is not { } tile
+                    )
+                    {
+                        return null;
+                    }
+                    options = options with { Place = new BuildingPlace(args[i + 1], tile.X, tile.Y, null) };
+                    (placeAt, at) = (placeAt ?? at, null);
+                    last = args[i];
+                    i++; // two values follow
+                    continue;
+                }
                 // Decision 357: the Explorer, on its port when one follows, else Flecs' own.
                 if (args[i] == "--explorer")
                 {
@@ -1158,21 +1211,24 @@ internal static class RunCommand
 
             if (options.SaveAt > options.Ticks)
                 return null; // a tick the run doesn't reach
-            if (options.Dev && options.Load is null && options.Edit is null)
-                return null; // --dev says how a save is loaded and has an edit checked: nothing without either
+            if (options.Dev && options.Load is null && options.Edit is null && options.Place is null)
+                return null; // --dev says how a save is loaded and has an edit checked: nothing without one
             if (options.OrdersOut is not null && options.Orders is null)
                 return null; // a file for no orders
-            // A tick for no order and no edit: one left over, or one kept for a word that never came.
+            // A tick for no order, edit or building: one left over, or one kept for a word that never came.
             var stray =
                 at is not null
                 || (moveAt is not null && options.Move is null)
-                || (editAt is not null && options.Edit is null);
+                || (editAt is not null && options.Edit is null)
+                || (placeAt is not null && options.Place is null);
             if (stray)
                 return null;
             if (options.Move is not null)
                 options = options with { Move = options.Move with { At = moveAt } };
             if (options.Edit is not null)
                 options = options with { Edit = options.Edit with { At = editAt } };
+            if (options.Place is not null)
+                options = options with { Place = options.Place with { At = placeAt } };
             return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
         }
 
@@ -1315,11 +1371,43 @@ internal static class RunCommand
     }
 
     /// <summary>
-    /// With <c>--move</c> (decision 374) or <c>--edit</c> (decision 432), each walker's position every few ticks,
-    /// after the census's row, and as it happens: each arrival, each rejected order, the edit and whether it changed
-    /// the map, each walker that stands and asks its way on again, its way cut, and each that stops for want of a
-    /// route; and each unit the edit moved off a tile it can no longer cross, or left on one, its kind crossing no
-    /// tile of the map any more (decision 442). A watcher, read only, as the census is (decision 406): it tells each
+    /// What <c>--place</c> asks (#280, decision 498): the building's key, the tile it stands on, the centre of its
+    /// footprint, and the tick, null for the run's first.
+    /// </summary>
+    internal sealed record BuildingPlace(string Building, int X, int Y, long? At)
+    {
+        /// <summary>A tile written <c>30,30</c>, whole tiles: null when it isn't one.</summary>
+        internal static (int X, int Y)? Tile(string text)
+        {
+            var parts = text.Split(',');
+            if (
+                parts.Length != 2
+                || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var x)
+                || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var y)
+            )
+            {
+                return null;
+            }
+            return (x, y);
+        }
+
+        /// <summary>
+        /// The command, its building the entry of <paramref name="data"/> keyed as asked; one pointing at nothing when
+        /// the data has it no more, a reload having taken it, which the sim then rejects.
+        /// </summary>
+        internal PlaceBuilding Command(GameData data) =>
+            new(data.TryFind<BuildingEntry>(Building, out var id) ? id.AsRef : default, X, Y);
+
+        /// <summary>As the command line wrote it: <c>warehouse 30,30</c>.</summary>
+        public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Building} {X},{Y}");
+    }
+
+    /// <summary>
+    /// With <c>--move</c> (decision 374), <c>--edit</c> (decision 432) or <c>--place</c> (#280), each walker's
+    /// position every few ticks, after the census's row, and as it happens: each arrival, each rejected order, the edit
+    /// and whether it changed the map, the building placed or why not, each walker that stands and asks its way on
+    /// again, its way cut, and each that stops for want of a route; and each unit the edit or the building moved off a
+    /// tile it can no longer cross, or left on one, its kind crossing no tile of the map any more (decision 442). A watcher, read only, as the census is (decision 406): it tells each
     /// from what the units' walks hold from one tick to the next, and from the map, nothing of the sim saying it
     /// outright.
     /// </summary>
@@ -1333,8 +1421,9 @@ internal static class RunCommand
         // only (D2).
         private readonly Dictionary<SimId, (Position Goal, Position Next, Position Then, long Due)> _walking = [];
 
-        // Where each unit on a tile of the edit's rectangle stood when the edit was sent; looked up only (D2).
-        private readonly Dictionary<SimId, Position> _onEdit = [];
+        // Where each unit on or by the tiles of the edit or the building stood when it was sent, and what may have closed
+        // its tile: `edit`, `building`, or `edit or the building` for a unit by both; looked up only (D2).
+        private readonly Dictionary<SimId, (Position Stood, string By)> _noted = [];
 
         // What this tick says of each unit, in the order said: printed by unit, then that order.
         private readonly List<(SimId Unit, int Order, string Line)> _said = [];
@@ -1342,6 +1431,7 @@ internal static class RunCommand
         private readonly long _last;
         private readonly TextWriter _output;
         private (long Sequence, TerrainEdit Edit, long Edits)? _editing; // sent, for this tick
+        private (long Sequence, BuildingPlace Place)? _placing; // sent, for this tick
         private SimId? _ordered; // the unit an order was sent for this tick
 
         public Walkers(WatchSetup setup, Options options, long last, TextWriter output, MessyMap map)
@@ -1373,7 +1463,29 @@ internal static class RunCommand
         public void Editing(in CommandStamp stamp, TerrainEdit edit)
         {
             _editing = (stamp.Sequence, edit, _map.Edits);
-            _onEdit.Clear();
+            Note(edit.X, edit.Y, edit.Width, edit.Height, "edit");
+        }
+
+        /// <summary>
+        /// Says the building just sent as <paramref name="stamp"/> is placed on the next tick (#280): that tick's
+        /// watching says it placed, or why it was rejected, and where each unit standing on its footprint now went
+        /// (decision 442), noted now as an edit's. Sent after an edit of the same tick, as <c>run</c> sends them.
+        /// </summary>
+        public void Placing(in CommandStamp stamp, BuildingPlace place)
+        {
+            _placing = (stamp.Sequence, place);
+            var buildings = _map.Objects.Buildings;
+            var number = buildings.Index.NumberOf(place.Building);
+            if (number < 0)
+                return; // no building of the data's: the sim rejects it, and no unit moves
+            var (dx, dy, width, height) = buildings.Bounds(number);
+            if (width > 0)
+                Note(place.X + dx, place.Y + dy, width, height, "building");
+        }
+
+        // Notes each unit on a tile of the rectangle, or a tile round it, where it stands, `by` what closed it.
+        private void Note(int left, int top, int width, int height, string by)
+        {
             foreach (var chunk in _walkers)
             {
                 var ids = chunk.SimId;
@@ -1386,12 +1498,15 @@ internal static class RunCommand
                     var inside =
                         positions[i].X >= 0
                         && positions[i].Y >= 0
-                        && x >= edit.X - 1
-                        && y >= edit.Y - 1
-                        && x - edit.X < edit.Width + 1
-                        && y - edit.Y < edit.Height + 1;
-                    if (inside)
-                        _onEdit[ids[i]] = positions[i];
+                        && x >= left - 1
+                        && y >= top - 1
+                        && x - left < width + 1
+                        && y - top < height + 1;
+                    if (!inside)
+                        continue;
+                    // By both, sent for the same tick: which closed its tile isn't told apart, so both are said.
+                    var noted = _noted.TryGetValue(ids[i], out var before) && before.By != by;
+                    _noted[ids[i]] = (positions[i], noted ? "edit or the building" : by);
                 }
             }
         }
@@ -1404,10 +1519,12 @@ internal static class RunCommand
 
         public void Watch(in Tick tick)
         {
-            var refused = false;
+            bool refused = false,
+                placeRefused = false;
             foreach (var rejected in _rejected.Read())
             {
-                // A reason is its command kind's own: the edit's is told from an order's by its sequence.
+                // A reason is its command kind's own: the edit's and the building's are told from an order's by their
+                // sequence.
                 if (_editing is { } sent && sent.Sequence == rejected.Sequence)
                 {
                     refused = true;
@@ -1419,6 +1536,17 @@ internal static class RunCommand
                     );
                     continue;
                 }
+                if (_placing is { } asked && asked.Sequence == rejected.Sequence)
+                {
+                    placeRefused = true;
+                    _output.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  tick {tick.Number}  place {asked.Place} rejected: {(PlaceRefusal)rejected.Reason}"
+                        )
+                    );
+                    continue;
+                }
                 _output.WriteLine(
                     string.Create(
                         CultureInfo.InvariantCulture,
@@ -1426,11 +1554,11 @@ internal static class RunCommand
                     )
                 );
             }
-            // Decision 442: the units on the edit's tiles looked at only when it changed some.
-            var edited = _editing is { } made && !refused && _map.Edits != made.Edits;
+            // A building placed is always one edit of the map: the edit changed tiles when the map's edits grew by more.
+            var placed = _placing is not null && !placeRefused;
+            var changed = _editing is { } made && !refused && _map.Edits - made.Edits > (placed ? 1 : 0);
             if (_editing is { } edit && !refused)
             {
-                var changed = _map.Edits != edit.Edits;
                 _output.WriteLine(
                     string.Create(
                         CultureInfo.InvariantCulture,
@@ -1438,7 +1566,16 @@ internal static class RunCommand
                     )
                 );
             }
+            if (_placing is { } building && placed)
+            {
+                _output.WriteLine(
+                    string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  place {building.Place}")
+                );
+            }
+            // Decision 442: the units on the tiles of the edit or the building looked at only when either changed some.
+            var edited = changed || placed;
             _editing = null;
+            _placing = null;
             var row = tick.Number % _every == 0 || tick.Number == _last; // as the census's rows
             _said.Clear();
             foreach (var chunk in _walkers)
@@ -1461,8 +1598,8 @@ internal static class RunCommand
                         );
                     }
                     var moved = false;
-                    if (edited && _onEdit.TryGetValue(ids[i], out var stood))
-                        moved = MovedOff(ids[i], stood, at, mobiles[i].Kind);
+                    if (edited && _noted.TryGetValue(ids[i], out var stood))
+                        moved = MovedOff(ids[i], stood.Stood, stood.By, at, mobiles[i].Kind);
                     // A unit moved off says no more of a way cut: it asks its way on from where it was put.
                     if (
                         _walking.TryGetValue(ids[i], out var before)
@@ -1479,7 +1616,7 @@ internal static class RunCommand
                 }
             }
             _ordered = null;
-            _onEdit.Clear();
+            _noted.Clear();
             // D5: the report reads alike in any row order, a unit's lines in the order said.
             _said.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
             foreach (var (id, _, line) in _said)
@@ -1523,11 +1660,11 @@ internal static class RunCommand
                 Say(unit, $"rerouted at {Tiles(at)}: its way to {Tiles(walk.Goal)} is cut");
         }
 
-        // What became of a unit that stood on a tile of the edit's rectangle, or one round it, at `stood`, when it was
-        // sent: moved off it when the edit closed it to its kind, or left its body no room there (decision 474), said
-        // with where it went; or still on it, its kind crossing no tile of the map any more, which the walk's own rule
+        // What became of a unit that stood on a tile of the rectangle of the edit or the building, `by`, or one round it,
+        // at `stood`, when it was sent: moved off it when that closed it to its kind, or left its body no room there
+        // (decision 474), said with where it went; or still on it, its kind crossing no tile of the map any more, which the walk's own rule
         // says (MessyMap.Reachable, decision 442). True when it was moved.
-        private bool MovedOff(SimId unit, Position stood, Position at, int kind)
+        private bool MovedOff(SimId unit, Position stood, string by, Position at, int kind)
         {
             var room = _map.Terrains.Radius(kind) == 0 || _map.LineClear(kind, stood, stood);
             if (_map.Cost(kind, stood) != 0 && room)
@@ -1542,8 +1679,8 @@ internal static class RunCommand
             Say(
                 unit,
                 _map.Cost(kind, stood) == 0
-                    ? $"moved from {Tiles(stood)} to {Tiles(at)}, its tile closed by the edit"
-                    : $"moved from {Tiles(stood)} to {Tiles(at)}, the edit leaving its body no room there"
+                    ? $"moved from {Tiles(stood)} to {Tiles(at)}, its tile closed by the {by}"
+                    : $"moved from {Tiles(stood)} to {Tiles(at)}, the {by} leaving its body no room there"
             );
             return true;
         }

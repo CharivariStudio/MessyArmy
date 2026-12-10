@@ -32,7 +32,8 @@ public sealed class StateInPlayTests
         AddAsleep, // a [Tag] none of them gives
         RemovePace,
         RemoveAsleep,
-        RemoveNest, // a [State] the cub's template gives
+        RemoveNest, // refused: a [State] the cub's template gives
+        AddNest, // the template's Nest, its value replaced with Value eggs
         Spawn, // a cub, its id the next
         Despawn,
         AddBanner, // refused: a [SharedState]
@@ -83,6 +84,9 @@ public sealed class StateInPlayTests
                     case How.RemoveNest:
                         _spawning.Remove<Nest>(id);
                         break;
+                    case How.AddNest:
+                        _spawning.Add(id, new Nest { Eggs = command.Value.Value });
+                        break;
                     case How.Spawn:
                         Spawned.Add(_spawning.Spawn(_cub));
                         break;
@@ -119,6 +123,9 @@ public sealed class StateInPlayTests
 
         public List<(long Id, int? Santé, bool Asleep)> Seen { get; } = [];
 
+        // Each watched unit's eggs, before the game's Nesting lays any this tick.
+        public List<(long Id, int? Eggs)> Nests { get; } = [];
+
         public long[] Watched { get; set; } = [];
 
         public void Run(in Tick tick)
@@ -129,6 +136,7 @@ public sealed class StateInPlayTests
                 Seen.Add(
                     (id, _world.Has<Pace>(entity) ? _world.Get<Pace>(entity).Santé : null, _world.Has<Asleep>(entity))
                 );
+                Nests.Add((id, _world.Has<Nest>(entity) ? _world.Get<Nest>(entity).Eggs : null));
             }
         }
     }
@@ -160,7 +168,7 @@ public sealed class StateInPlayTests
         sim.Step();
         sim.Send(0, new Change(3, How.AddPace, 5));
         sim.Send(0, new Change(5, How.AddAsleep));
-        sim.Send(1, new Change(4, How.RemoveNest));
+        sim.Send(1, new Change(4, How.AddNest, 9)); // its template's nest, another value
         sim.Send(1, new Change(2, How.AddPace, 8));
         sim.Step();
         for (var i = 0; i < 6; i++)
@@ -219,16 +227,17 @@ public sealed class StateInPlayTests
         using var sim = New(out var changer, out var reader);
         sim.Step();
         reader.Watched = [3, 4, 5];
+        int Eggs(long id) => sim.World.Get<Nest>(Of(sim.World, id)).Eggs;
+        var (three, five) = (Eggs(3), Eggs(5)); // as the first tick left them
 
         sim.Send(0, new Change(3, How.AddPace, 5));
         sim.Send(0, new Change(5, How.AddAsleep));
-        sim.Send(1, new Change(4, How.RemoveNest)); // what its template gave
+        sim.Send(1, new Change(4, How.AddNest, 9)); // what its template gave, another value
         sim.Step();
 
         Assert.Empty(changer.Refused);
         Assert.Equal([(3L, 5, false), (4L, null, false), (5L, null, true)], reader.Seen); // the first pass saw them
-        Assert.False(sim.World.Has<Nest>(Of(sim.World, 4)));
-        Assert.True(sim.World.Has<Nest>(Of(sim.World, 3))); // the others keep theirs
+        Assert.Equal([(3L, three), (4L, 9), (5L, five)], reader.Nests); // the others keep theirs
         Assert.Equal(9, sim.State.Read().NextSimId); // a change takes no id
     }
 
@@ -276,13 +285,41 @@ public sealed class StateInPlayTests
         sim.Send(0, new Change(0, How.Spawn)); // 9
         sim.Send(0, new Change(9, How.AddPace, 4));
         sim.Send(0, new Change(9, How.AddAsleep));
-        sim.Send(0, new Change(9, How.RemoveNest));
+        sim.Send(0, new Change(9, How.AddNest, 6));
         sim.Step();
 
         Assert.Empty(changer.Refused);
         Assert.Equal([new SimId(9)], changer.Spawned);
         Assert.Equal([(9L, 4, true)], reader.Seen);
-        Assert.False(sim.World.Has<Nest>(Of(sim.World, 9)));
+        Assert.Equal([(9L, 6)], reader.Nests);
+    }
+
+    [Fact]
+    public void A_component_its_template_gives_is_never_removed_but_its_value_is_replaced()
+    {
+        // Decision 508: the bake stays the truth about what a unit has. Asked of a living unit or of one spawned this
+        // tick alike; a component play added is removed as ever.
+        using var sim = New(out var changer, out var reader);
+        sim.Step();
+        reader.Watched = [3, 9];
+
+        sim.Send(0, new Change(3, How.RemoveNest));
+        sim.Send(0, new Change(0, How.Spawn)); // 9
+        sim.Send(0, new Change(9, How.RemoveNest));
+        sim.Send(0, new Change(3, How.AddNest, 4)); // replaced: allowed
+        sim.Send(0, new Change(3, How.AddPace, 2));
+        sim.Send(0, new Change(3, How.RemovePace)); // what play added: removed
+        sim.Step();
+
+        Assert.Equal(
+            [
+                "Nest is given by the template of 3: what the bake gives a unit is never taken off (decision 508), its value replaced with Add; only what play added is removed (decision 510).",
+                "Nest is given by the template of 9: what the bake gives a unit is never taken off (decision 508), its value replaced with Add; only what play added is removed (decision 510).",
+            ],
+            changer.Refused
+        );
+        Assert.Equal([(3L, 4), (9L, 1)], reader.Nests);
+        Assert.Empty(Holders(sim));
     }
 
     [Fact]
@@ -419,7 +456,9 @@ public sealed class StateInPlayTests
         Assert.True(four.SplitPasses > 0);
         Assert.Equal([(3L, 5, false), (5L, null, true), (9L, 2, true)], Holders(one));
         Assert.Equal(Holders(one), Holders(four));
-        Assert.False(one.World.Has<Nest>(Of(one.World, 4)));
+        var nest = one.World.Get<Nest>(Of(one.World, 4)); // its template's, given 9 eggs, then laying
+        Assert.True(nest.Eggs >= 9, $"{nest.Eggs} eggs");
+        Assert.Equal(nest, four.World.Get<Nest>(Of(four.World, 4)));
         Assert.Equal(one.Checksum(), four.Checksum());
     }
 
@@ -458,7 +497,7 @@ public sealed class StateInPlayTests
                 ?? throw new InvalidOperationException("The save was refused.");
 
             Assert.Equal(Holders(played), Holders(loaded));
-            Assert.False(loaded.World.Has<Nest>(Of(loaded.World, 4)));
+            Assert.Equal(played.World.Get<Nest>(Of(played.World, 4)), loaded.World.Get<Nest>(Of(loaded.World, 4)));
 
             foreach (var sim in (Sim[])[played, loaded])
             {

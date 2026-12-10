@@ -8610,9 +8610,10 @@ back into C# everywhere.
     - **What's refused besides:** only a [State] is added with a value and only a [Tag] without; a [Fixed], a
       [Derived], a shared or a sparse component is neither added nor removed; nor is any of Loum's own (`SimId`,
       `GaugeZone`): its systems give and take them, and a `GaugeZone` held with no gauge would make the next save throw
-      (decision 398). What a template gives is replaced or taken off as what play gave is: Flecs doesn't hand a
-      removed per-unit component back from the prefab (checked: an `Override` component, a tag alike), and a save holds
-      a group's losses as its gains (#94).
+      (decision 398). What a template gives is never taken off, the bake being the truth about what a unit has
+      (decision 508, the user's answer on PR #321): `Remove` refuses it, asked of a living unit (its `OwnPrefab`) or of
+      one spawned that tick (its request's prefab), and `Add` replaces its value as it replaces what play gave. Only
+      what play added is removed.
     - **Cost:** a change scans no request while no removal is asked this tick (`DespawnAsked` keeps their count), its
       id alive found in one read (decision 141); ticks of adds and removes allocate no managed byte once their tables
       exist (`AllocationTests`).

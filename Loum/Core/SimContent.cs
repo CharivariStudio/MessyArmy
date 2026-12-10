@@ -2275,15 +2275,16 @@ internal sealed partial class SimContent
     /// <summary>
     /// Spawns <paramref name="start"/>'s instances, checked by <see cref="Check"/>, in its order
     /// (decision 73), each with its <see cref="SimId"/>, counted on from <paramref name="next"/>
-    /// (decisions 139 and 140).
+    /// (decisions 139 and 140), and writes each in <paramref name="bySimId"/> (decision 141).
     /// </summary>
     /// <returns>The next <see cref="SimId"/> to give.</returns>
-    public long Spawn(World world, SimStart start, long next)
+    public long Spawn(World world, SimStart start, long next, EntitiesBySimId bySimId)
     {
-        // The new entities aren't kept: one buffer, reused batch after batch, however many units.
+        // One buffer, reused batch after batch, however many units: the lookup keeps each batch's entities.
         var size = Math.Min(SpawnBatch, MaxCount(start));
         var buffer = new Entity[size];
         var ids = new SimId[size];
+        bySimId.Reserve(next - 1 + TotalCount(start)); // room for the whole start at once, not doubled batch by batch
         foreach (var spawn in start.Spawns)
         {
             for (var left = spawn.Count; left > 0; left -= SpawnBatch)
@@ -2292,6 +2293,7 @@ internal sealed partial class SimContent
                 for (var i = 0; i < count; i++)
                     ids[i] = new SimId(next + i);
                 world.Spawn(_prefabs[spawn.Section][spawn.Index], buffer.AsSpan(0, count), ids.AsSpan(0, count));
+                bySimId.Add(ids.AsSpan(0, count), buffer.AsSpan(0, count));
                 next += count;
             }
         }
@@ -2306,6 +2308,14 @@ internal sealed partial class SimContent
         foreach (var spawn in start.Spawns)
             max = Math.Max(max, spawn.Count);
         return max;
+    }
+
+    private static long TotalCount(SimStart start)
+    {
+        var total = 0L;
+        foreach (var spawn in start.Spawns)
+            total += spawn.Count;
+        return total;
     }
 
     /// <summary>The companion holding an entry's state in play (decisions 228 and 244).</summary>

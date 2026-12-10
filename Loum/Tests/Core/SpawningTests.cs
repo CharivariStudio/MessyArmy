@@ -202,6 +202,20 @@ public sealed class SpawningTests
         return Entity.None;
     }
 
+    // Every living entity with its SimId, from one pass over the SimId columns: what a lookup must find.
+    private static List<(SimId Id, Entity Entity)> Living(Sim sim)
+    {
+        var living = new List<(SimId, Entity)>();
+        using var query = sim.World.Query().With<SimId>(Access.Read).BuildTransient();
+        foreach (var chunk in query)
+        {
+            var ids = chunk.ReadField<SimId>(0);
+            for (var i = 0; i < ids.Length; i++)
+                living.Add((ids[i], chunk.Entities[i]));
+        }
+        return living;
+    }
+
     // Every living SimId, in order.
     private static long[] Ids(Sim sim)
     {
@@ -464,6 +478,141 @@ public sealed class SpawningTests
         sim.Send(0, new SpawnBeast(-1));
         sim.Step();
         Assert.Equal(10, Ids(sim)[^1]); // the counter the doors moved
+    }
+
+    // ---------- decision 141: an entity found by its SimId
+
+    [Fact]
+    public void Each_living_id_finds_its_entity_after_the_start_and_spawns_and_removals_over_several_ticks()
+    {
+        using var sim = Played(threads: 1);
+
+        var living = Living(sim);
+
+        Assert.Equal(10, living.Count); // 1, 3 to 8, 10 to 12: 2 and 9 removed
+        foreach (var (id, entity) in living)
+            Assert.Equal(entity, sim.Spawning.Find(id));
+    }
+
+    [Fact]
+    public void A_removed_id_an_id_never_given_and_0_find_none()
+    {
+        using var sim = Played(threads: 1);
+        var next = sim.State.Read().NextSimId;
+
+        Assert.Equal(13, next);
+        foreach (var id in (long[])[2, 9, next, next + 1, 1_000, 0, -1])
+        {
+            Assert.True(sim.Spawning.Find(new SimId(id)).IsNone, $"{id} found an entity");
+            Assert.True(sim.Spawning.SlotOf(new SimId(id)).IsNone, $"{id}'s slot holds one"); // not only Find's check
+        }
+    }
+
+    [Fact]
+    public void A_start_of_more_than_one_spawn_batch_finds_each_unit_by_its_id()
+    {
+        using var sim = new Sim(
+            1,
+            Data,
+            Beasts.Start(Data, cubs: 5_000).Spawn(Data.Find<BeastEntry>("pup"), 3),
+            threads: 1
+        );
+
+        var living = Living(sim);
+
+        Assert.Equal(5_003, living.Count); // past SimContent's batch of 4,096
+        foreach (var (id, entity) in living)
+            Assert.Equal(entity, sim.Spawning.Find(id));
+        Assert.True(sim.Spawning.Find(new SimId(5_004)).IsNone);
+    }
+
+    [Fact]
+    public void A_spawn_removed_on_the_tick_its_asked_finds_none_and_its_id_goes_to_nothing_after()
+    {
+        using var sim = New(out var spawner);
+
+        sim.Send(0, new SpawnBeast(2));
+        sim.Send(0, new DespawnBeast(9));
+        sim.Step();
+        sim.Send(0, new SpawnBeast(2));
+        sim.Step();
+
+        Assert.Empty(spawner.Refused);
+        Assert.True(sim.Spawning.Find(new SimId(9)).IsNone);
+        Assert.True(sim.Spawning.SlotOf(new SimId(9)).IsNone); // made then removed at the slot: no stale slot
+        Assert.Equal(Of(sim.World, 10), sim.Spawning.Find(new SimId(10))); // the next spawn's id is the next one
+        Assert.False(sim.Spawning.Find(new SimId(10)).IsNone);
+    }
+
+    [Fact]
+    public void An_entity_removed_outside_the_spawning_system_finds_none()
+    {
+        using var sim = New(out _);
+        sim.Step();
+
+        sim.World.Delete(Of(sim.World, 3)); // a test's door, past the lookup: its slot still holds the handle
+
+        Assert.False(sim.Spawning.SlotOf(new SimId(3)).IsNone);
+        Assert.True(sim.Spawning.Find(new SimId(3)).IsNone);
+    }
+
+    [Fact]
+    public void After_a_load_each_id_finds_the_loaded_worlds_entity_and_a_removed_one_none()
+    {
+        var folder = Directory.CreateTempSubdirectory("loum-spawning-");
+        try
+        {
+            using var played = Played(threads: 1);
+            var path = Path.Combine(folder.FullName, "a.sav");
+            Save(played, path);
+
+            using var loaded =
+                Sim.Load(path, Data, SaveCheck.Strict, AddSystems, threads: 1).Sim
+                ?? throw new InvalidOperationException("The save was refused.");
+
+            var living = Living(loaded);
+            Assert.Equal(Ids(played), Ids(loaded));
+            foreach (var (id, entity) in living)
+                Assert.Equal(entity, loaded.Spawning.Find(id));
+            // The loaded world's handles, not the saved one's: a removal and a spawn in play shifted the saved ones.
+            Assert.Contains(living, unit => unit.Entity != played.Spawning.Find(unit.Id));
+            Assert.True(loaded.Spawning.Find(new SimId(2)).IsNone);
+            Assert.True(loaded.Spawning.Find(new SimId(9)).IsNone);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_despawn_after_a_load_removes_its_entity_and_ends_as_the_run_that_never_saved()
+    {
+        var folder = Directory.CreateTempSubdirectory("loum-spawning-");
+        try
+        {
+            using var played = Played(threads: 1);
+            var path = Path.Combine(folder.FullName, "a.sav");
+            Save(played, path);
+            using var loaded =
+                Sim.Load(path, Data, SaveCheck.Strict, AddSystems, threads: 1).Sim
+                ?? throw new InvalidOperationException("The save was refused.");
+
+            foreach (var sim in (Sim[])[played, loaded])
+            {
+                sim.Send(0, new DespawnBeast(4)); // one of the start's
+                sim.Send(0, new DespawnBeast(11)); // one spawned in play
+                Steps(sim, 3);
+            }
+
+            Assert.Equal([1L, 3, 5, 6, 7, 8, 10, 12], Ids(loaded));
+            Assert.Equal(Ids(played), Ids(loaded));
+            Assert.Equal(played.Checksum(), loaded.Checksum());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     // On the sim's thread, which an await would leave.

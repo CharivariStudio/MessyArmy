@@ -155,15 +155,16 @@ public sealed partial class Sim : IDisposable
             _world.SealComponents();
             _simState = new SimStateCell(_world);
             _content = SimContent.Build(_world, data, bits, companions);
+            var bySimId = new EntitiesBySimId(); // decision 141: the start's written as it spawns, then Spawning's
             _simState.Write(
                 new SimState
                 {
                     Seed = seed,
-                    NextSimId = _content.Spawn(_world, start, FirstSimId),
+                    NextSimId = _content.Spawn(_world, start, FirstSimId, bySimId),
                     Spawned = _world.Spawned,
                 }
             );
-            _spawning = new Spawning(_world, _content, _simState);
+            _spawning = new Spawning(_world, _content, _simState, bySimId);
             var zoneChanges = _events.AddSorted<ZoneChanged, ZoneChangedBySimId>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
             _events.AddSorted<EffectApplied, EffectAppliedBySimId>();

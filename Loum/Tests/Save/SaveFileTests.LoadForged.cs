@@ -694,6 +694,64 @@ public sealed partial class SaveFileTests
         Assert.Equal(0, built!.World.Spawned); // !: the load built it
     }
 
+    // The highest SimId of the save SavedWithHighId writes, its one cub's.
+    private const long HighId = 100_000;
+
+    // A save of one cub at id 100,000, whose lookup a load fills takes 800,000 bytes (decision 141), far past what the
+    // cub needs: those bytes.
+    private long SavedWithHighId()
+    {
+        using (var sim = new Sim(1, Data, SimStart.Empty, threads: 1))
+        {
+            Beasts.AddSystems(sim, Data);
+            sim.World.Spawn<SimId>(sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")), new Entity[1], [new(HighId)]);
+            var state = sim.State.Read();
+            state.NextSimId = HighId + 1;
+            sim.State.Write(state);
+            _ = Bytes(sim);
+        }
+        var lookup = HighId * Unsafe.SizeOf<Entity>();
+        Assert.True(NeededFor(InFolder("a.sav")) < lookup - 1, "The room check would refuse it first.");
+        return lookup;
+    }
+
+    [Fact]
+    public void Save_info_with_data_says_a_save_whose_highest_SimId_wouldnt_fit_its_lookup_wouldnt_load()
+    {
+        var lookup = SavedWithHighId();
+
+        Assert.Null(SaveInfo.Read(InFolder("a.sav"), Data, lookup).LoadRefusal);
+        Assert.Equal(SaveRefusal.TooLarge, SaveInfo.Read(InFolder("a.sav"), Data, lookup - 1).LoadRefusal);
+    }
+
+    [Fact]
+    public void A_save_whose_highest_SimId_alone_wouldnt_fit_its_lookup_is_refused_as_too_large_with_no_unit_spawned()
+    {
+        var lookup = SavedWithHighId();
+        var fits = LoadIn(InFolder("a.sav"), lookup);
+        using (var loaded = fits.Sim)
+        {
+            Assert.Null(fits.Refusal); // with room for its lookup, it loads
+            Assert.False(loaded!.Spawning.Find(new SimId(HighId)).IsNone); // !: no refusal, a sim
+        }
+        Sim? built = null;
+
+        RefusedAndFreed(
+            SaveRefusal.TooLarge,
+            () =>
+                LoadIn(
+                    InFolder("a.sav"),
+                    lookup - 1,
+                    s =>
+                    {
+                        built = s;
+                        Beasts.AddSystems(s, Data);
+                    }
+                )
+        );
+        Assert.Equal(0, built!.World.Spawned); // !: the load built it
+    }
+
     [Fact]
     public void Dead_references_the_cells_can_hold_but_the_memory_cant_are_refused_as_too_large_and_the_sim_freed()
     {

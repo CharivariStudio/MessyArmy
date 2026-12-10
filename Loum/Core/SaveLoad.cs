@@ -528,6 +528,7 @@ public sealed partial class Sim
             {
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             }
+            _spawning.Fill(loader.HighestSimId); // decision 141: what the loaded units' SimIds say, before any repair reads it
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
             _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
             if (builds is not null)
@@ -776,7 +777,10 @@ internal sealed partial class SaveLoader
     public long HighestSimId => _unitIds.Length == 0 ? 0 : _unitIds[^1].Value;
 
     /// <summary>What the load checks before any unit is made, the game's systems aside: null, or why not.</summary>
-    public SaveRefusal? BeforeUnits() => Names() ?? Layouts() ?? Room() ?? Tables(out _);
+    public SaveRefusal? BeforeUnits() => Names() ?? Layouts() ?? Room() ?? IdsRoom() ?? Tables(out _);
+
+    // The SimId column read for the lookup's guard alone (decision 141), as Spawn reads it before any unit is made.
+    private SaveRefusal? IdsRoom() => Ids(out var ids, out _) ?? LookupRoom(ids);
 
     /// <summary>Writes the file over the sim: null, or why not, the sim then half written, to dispose.</summary>
     public SaveRefusal? Load() =>
@@ -1370,6 +1374,8 @@ internal sealed partial class SaveLoader
     {
         if (Ids(out var ids, out var idColumn) is { } unread)
             return unread;
+        if (LookupRoom(ids) is { } tooLarge)
+            return tooLarge;
         _rows = new Entity[_header.Groups.Count][];
         _fitted = new bool[_header.Groups.Count];
         _goneRows = new int[_header.Groups.Count];
@@ -1527,6 +1533,17 @@ internal sealed partial class SaveLoader
             at += count;
         }
         return null;
+    }
+
+    // The SimId lookup a load fills (decision 141) takes 8 bytes an id up to the highest a unit holds, whatever the units
+    // are: a save whose highest id alone wouldn't fit in the memory is refused before any unit is made, as decision 419
+    // refuses one whose units don't. A guard against a forged id, not Room's count, which leaves the lookup out.
+    private SaveRefusal? LookupRoom(SimId[] ids)
+    {
+        var highest = 0L;
+        foreach (var id in ids)
+            highest = Math.Max(highest, id.Value);
+        return highest > _memory / Unsafe.SizeOf<Entity>() ? SaveRefusal.TooLarge : null;
     }
 
     // What a row is, as a capture tells it (decision 392).

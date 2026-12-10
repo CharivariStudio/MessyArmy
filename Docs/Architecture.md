@@ -851,6 +851,19 @@ back into C# everywhere.
   ever spawned, its 32-bit ceiling) was set aside, and so were a `Dictionary` now (no caller,
   five times the memory, a destroy rule guessed) and a scan of the `SimId` columns (O(n) a
   lookup).
+  Built in #313, for the Spawning system's removals (decision 507), which scanned: `EntitiesBySimId` in `Loum.Core`, an
+  `Entity[]` by `SimId - 1`, the system's, `[NotSimState]`. It's written as the start spawns (`SimContent.Spawn`, the
+  start's room taken at once), as the system's slot spawns and removes (a removed id's slot none, a spawn removed on its
+  tick too), and by a load once its units are spawned, from a pass over the `SimId` columns (`Spawning.Fill`), so a unit
+  a Dev load dropped (decision 396) has none. It grows by doubling, the slot's room taken before any entity of its
+  tick is made; an id past the most an array holds is refused, paging's to come then. `Spawning.Find` reads it, then
+  checks with a native call (two for a dead entity) that the entity is alive and holds that id still, so an entity
+  removed another way (a test's `World.Delete`) can't answer from a stale slot; `Despawn` and the tests' doors find
+  their entity through it. No public read yet: no game system needs the entity. A load's room (decision 419) doesn't
+  count the lookup, whose bytes follow the highest id, not the units: a save whose highest id alone wouldn't fit in the
+  memory is refused `TooLarge` before any unit is made, `save info` saying so too, a guard against a forged id. Measured by hand
+  (`SpawningBenchmarks`, a removal between two ticks, its unit halfway through the tables; Ryzen 9 7950X, Release):
+  94 µs at 1M units before, 0.31 µs after; 0.57 µs and 0.42 µs at 1k.
 - **A value with limits is a `Bounded`, which keeps itself in range** (decided 2026-11-02,
   decision 142). `Loum.Values` holds one type for every stat with limits (needs now; health,
   morale later): `Bounded`, whose `Value` has no public setter and changes only through

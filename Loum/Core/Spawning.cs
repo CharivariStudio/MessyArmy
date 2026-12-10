@@ -20,6 +20,10 @@ namespace Loum.Core;
 /// applied on the tick it's asked.
 /// </para>
 /// <para>
+/// It keeps every entity by its id (decision 141, <see cref="EntitiesBySimId"/>), written as the start spawns, as its
+/// slot spawns and removes, and by a load: so a removal finds its entity in one read, never a pass over every one.
+/// </para>
+/// <para>
 /// Only a command's handler asks, until a system first spawns mid-tick: a second slot, after the passes, then takes
 /// those requests (decision 507). A system's pass asking, or anything between two ticks, is refused.
 /// </para>
@@ -29,7 +33,11 @@ public sealed class Spawning : ISystem
     private readonly World _world;
     private readonly SimContent _content;
     private readonly SimStateCell _state;
-    private readonly Query _ids; // every entity with a SimId of its own: what a despawn looks its id up in
+
+    [NotSimState(
+        "derived from the entities' SimIds (decision 141): kept in step with every spawn and removal, filled again by a load"
+    )]
+    private readonly EntitiesBySimId _bySimId;
 
     [NotSimState("scratch: the tick's requests, applied at the slot, none between two ticks")]
     private Request[] _requests = new Request[8];
@@ -46,12 +54,13 @@ public sealed class Spawning : ISystem
     [NotSimState("the part of the tick the sim is in, set by the sim: what may ask")]
     private SpawnPhase _phase;
 
-    internal Spawning(World world, SimContent content, SimStateCell state)
+    /// <summary>The sim's, the start spawned already and written in <paramref name="bySimId"/>.</summary>
+    internal Spawning(World world, SimContent content, SimStateCell state, EntitiesBySimId bySimId)
     {
         _world = world;
         _content = content;
         _state = state;
-        _ids = world.Query().With<SimId>(Access.Read, Source.Self).Build();
+        _bySimId = bySimId;
     }
 
     /// <summary>
@@ -246,19 +255,33 @@ public sealed class Spawning : ISystem
         _requests[_count++] = request;
     }
 
-    // The living entity whose own SimId is `id`, or none: a pass over every one, only when a removal is asked.
-    private Entity Find(SimId id)
+    /// <summary>
+    /// The living entity whose own SimId is <paramref name="id"/>, or none: one read of the lookup (decision 141), then
+    /// a native call checking the entity is alive and holds that id still (a second when it's dead), so an entity
+    /// removed some other way, as a test's <c>World.Delete</c>, can't answer from a stale slot.
+    /// </summary>
+    internal Entity Find(SimId id)
     {
-        foreach (var chunk in _ids)
-        {
-            var ids = chunk.Field<SimId>(0);
-            for (var i = 0; i < ids.Length; i++)
-            {
-                if (ids[i] == id)
-                    return chunk.Entities[i]; // B2: the entity's id, no pointer into the chunk
-            }
-        }
-        return Entity.None;
+        var entity = _bySimId.EntityOf(id);
+        return !entity.IsNone && _world.TryLookup<SimId>(entity, out var held, out _) && held == id
+            ? entity
+            : Entity.None;
+    }
+
+    /// <summary>The lookup's slot of <paramref name="id"/> as written, unchecked: for tests that see a removal clear it, which <see cref="Find"/>'s check hides.</summary>
+    internal Entity SlotOf(SimId id) => _bySimId.EntityOf(id);
+
+    /// <summary>
+    /// Fills the lookup from every entity's SimId, ids up to <paramref name="highest"/>: a load's, once its units are
+    /// spawned (decision 141), in one pass over the SimId columns. A unit a Dev load dropped with its template
+    /// (decision 396) is never spawned, so its id has none.
+    /// </summary>
+    internal void Fill(long highest)
+    {
+        _bySimId.Reserve(highest);
+        using var ids = _world.Query().With<SimId>(Access.Read, Source.Self).BuildTransient(); // once a load: not cached
+        foreach (var chunk in ids)
+            _bySimId.Add(chunk.ReadField<SimId>(0), chunk.Entities); // B2: copied, the entities' ids, nothing kept
     }
 
     // The requests, in id order, a spawn before the removal asked of it: the order each was asked breaks the tie (D5).
@@ -270,6 +293,7 @@ public sealed class Spawning : ISystem
         requests.Sort(static (a, b) => a.Id != b.Id ? a.Id.CompareTo(b.Id) : a.Order.CompareTo(b.Order));
         try
         {
+            _bySimId.Reserve(requests[^1].Id); // the highest id asked: room before any entity is made, so none lacks a slot
             var made = Entity.None; // the last spawn's: what a removal of an id asked this tick removes
             foreach (ref readonly var request in requests)
             {
@@ -277,12 +301,14 @@ public sealed class Spawning : ISystem
                 {
                     var id = new SimId(request.Id);
                     _world.Spawn(request.Prefab, new Span<Entity>(ref made), new ReadOnlySpan<SimId>(in id));
+                    _bySimId.Add(id, made);
                     if (request.Size > 0)
                         _world.SetBytes(made, request.Component, 0, _values.AsSpan(request.Offset, request.Size));
                 }
                 else
                 {
                     _world.Delete(request.Target.IsNone ? made : request.Target);
+                    _bySimId.Remove(new SimId(request.Id));
                 }
             }
         }

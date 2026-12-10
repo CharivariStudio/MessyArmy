@@ -8502,6 +8502,24 @@ back into C# everywhere.
     - the section itself giving `Position`, a bake of its own: only traits bake, and `Position` is Messy's type,
       not Loum's;
     - the last bake winning: an order no one chose, and a clash no one sees.
+- **A load's room counts the SimId lookup** (decided 2026-12-10, decision 509; #316, found in #313's review; amends
+  decision 419, on decision 141). #313 finds an entity by its `SimId` through decision 141's dense array, 8 bytes for
+  every id up to the highest, whatever is alive: ids are never reused (decision 139). Decision 419's room counted the
+  units alone, and #313's guard the lookup alone, so a file whose units and lookup each fit but together don't passed
+  both and ran the machine out of memory: a forged one, or a long game's, many ids given for few alive.
+  - **The room adds the lookup's bytes,** the highest id times a slot's size, to what the units take, and the sum past
+    the machine's memory is `TooLarge`, before any unit spawns; `save info` says the same. The highest id is known
+    then from what the file holds (the sim's saved counter bounds it, or the `SimId` column once read), and #313's
+    guard of the lookup alone becomes this one check.
+  - **Set aside:**
+    - #313's guard alone: the gap above stays;
+    - the lookup in pages (decision 141 allows it; EnTT's paged sparse set): its bytes would follow the living, but
+      it's more code and a read more a lookup, for a cost no game shows yet. It can come later, the room counting
+      pages then;
+    - ids reused with a generation (EnTT's and Flecs' own): the smallest lookup, but it reverses decision 139, changes
+      the save format and every id's compare; pages on top of it gain little for one lookup;
+    - Flecs' ids as `SimId`s through a fork of Flecs: one index less, 8 bytes and a read, for a fork of Flecs' entity
+      index to keep across its updates, and determinism resting on it (decisions 139 and 141).
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

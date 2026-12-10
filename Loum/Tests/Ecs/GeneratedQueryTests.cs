@@ -58,7 +58,7 @@ public class GeneratedQueryTests
         var unit = world.Spawn(goblin);
         var rates = RatesQuery.Build(world);
 
-        foreach (var chunk in rates)
+        foreach (var chunk in rates.Chunks)
         {
             foreach (ref var rate in chunk.StatQ)
                 rate.Value += 4;
@@ -84,7 +84,7 @@ public class GeneratedQueryTests
         var needs = NeedsQuery.Build(world);
 
         var seen = new Dictionary<Entity, long>();
-        foreach (var chunk in needs)
+        foreach (var chunk in needs.Chunks)
         {
             foreach (ref var value in chunk.Hunger)
                 value.Value += chunk.HungerLimits.Max; // written in place
@@ -108,7 +108,7 @@ public class GeneratedQueryTests
         var query = FoodQuery.Build(world, food: food);
 
         var values = new List<long>();
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
             values.AddRange(chunk.Hunger.AsValueEnumerable().Select(h => h.Value).ToArray());
 
         Assert.Equal([7], values);
@@ -127,7 +127,7 @@ public class GeneratedQueryTests
 
         var withFacing = 0;
         var without = 0;
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             if (chunk.HasFacing)
             {
@@ -155,7 +155,7 @@ public class GeneratedQueryTests
 
         Assert.Equal(1, SleepersQuery.Build(world).Count());
         Assert.Equal(1, AwakeQuery.Build(world).Count());
-        foreach (var chunk in SleepersQuery.Build(world))
+        foreach (var chunk in SleepersQuery.Build(world).Chunks)
             Assert.Equal(asleep, chunk.Entities[0]);
     }
 
@@ -170,7 +170,7 @@ public class GeneratedQueryTests
         world.Set(unit, drink, new Hunger { Value = 4 });
 
         var rows = 0;
-        foreach (var chunk in MealQuery.Build(world, food, drink))
+        foreach (var chunk in MealQuery.Build(world, food, drink).Chunks)
         {
             Assert.Equal((3L, 4L), (chunk.Food[0].Value, chunk.Drink[0].Value));
             rows += chunk.Count;
@@ -190,7 +190,7 @@ public class GeneratedQueryTests
         world.Spawn(goblin);
 
         var (with, without) = (0, 0);
-        foreach (var chunk in MoraleQuery.Build(world))
+        foreach (var chunk in MoraleQuery.Build(world).Chunks)
         {
             if (!chunk.HasFactionMorale)
             {
@@ -219,7 +219,7 @@ public class GeneratedQueryTests
         var query = FedNotWateredQuery.Build(world, food, drink);
 
         Assert.Equal(1, query.Count());
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
             Assert.Equal(fed, chunk.Entities[0]);
     }
 
@@ -235,7 +235,7 @@ public class GeneratedQueryTests
         world.Set(world.CreateEntity(), hunger, new Hunger()); // no limits
 
         var (with, without) = (0, 0);
-        foreach (var chunk in MaybeLimitedQuery.Build(world))
+        foreach (var chunk in MaybeLimitedQuery.Build(world).Chunks)
         {
             Assert.Equal(hunger, chunk.Need);
             if (chunk.HasHungerLimits)
@@ -258,13 +258,227 @@ public class GeneratedQueryTests
         world.Spawn(goblin);
 
         var rows = 0;
-        foreach (var chunk in FoodWithLimitsQuery.Build(world, food)) // one parameter for both
+        foreach (var chunk in FoodWithLimitsQuery.Build(world, food).Chunks) // one parameter for both
         {
             Assert.Equal((1L, 3L), (chunk.Hunger[0].Value, chunk.HungerLimits.Max));
             rows += chunk.Count;
         }
 
         Assert.Equal(1, rows);
+    }
+
+    // ---------- decision 510: the loop by row
+
+    [Fact]
+    public void A_rows_terms_are_its_entitys_a_written_one_in_place_and_a_shared_one_its_prefabs()
+    {
+        using var world = NewWorld();
+        var hunger = world.CreateEntity();
+        var thirst = world.CreateEntity();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, hunger, new HungerLimits { Max = 1_000 });
+        world.Set(goblin, thirst, new HungerLimits { Max = 2_000 });
+        world.Set(goblin, hunger, new Hunger { Value = 10 });
+        world.Set(goblin, thirst, new Hunger { Value = 20 });
+        var goblins = new Entity[3];
+        world.Spawn(goblin, goblins);
+        var needs = NeedsQuery.Build(world);
+
+        var seen = new List<(Entity Unit, Entity Need)>();
+        foreach (var row in needs)
+        {
+            row.Hunger.Value += row.HungerLimits.Max; // written in place
+            seen.Add((row.Entity, row.Need));
+        }
+
+        Assert.Equal(6, seen.Count); // each unit once per value of $need
+        foreach (var unit in goblins)
+        {
+            Assert.Contains((unit, hunger), seen);
+            Assert.Contains((unit, thirst), seen);
+            Assert.Equal(1_010, world.Get<Hunger>(unit, hunger).Value);
+            Assert.Equal(2_020, world.Get<Hunger>(unit, thirst).Value);
+        }
+    }
+
+    [Fact]
+    public void Rows_come_in_the_chunks_order_each_entity_once_past_tables_of_every_size()
+    {
+        using var world = NewWorld();
+        for (var i = 0; i < 5; i++)
+            world.Set(world.CreateEntity(), new Speed { MilliTilesPerTick = i });
+        var turned = world.CreateEntity();
+        world.Set(turned, new Speed { MilliTilesPerTick = 9 });
+        world.Set(turned, new Facing(1, 0));
+        // A table left empty: the native loop never hands it over (Flecs' cached loops skip empty tables), so the
+        // generated loop's skip of a chunk with no row is a guard this can't reach; only a ChunkSet's part has none.
+        var gone = world.CreateEntity();
+        world.Set(gone, new Speed());
+        world.Set(gone, new Accented());
+        world.Delete(gone);
+        for (var i = 0; i < 3; i++)
+        {
+            var asleep = world.CreateEntity();
+            world.Set(asleep, new Speed { MilliTilesPerTick = 10 + i });
+            world.Add<Asleep>(asleep);
+        }
+        var query = MovingQuery.Build(world);
+
+        var byChunk = new List<(Entity, long)>();
+        foreach (var chunk in query.Chunks)
+        {
+            for (var i = 0; i < chunk.Count; i++)
+                byChunk.Add((chunk.Entities[i], chunk.Speed[i].MilliTilesPerTick));
+        }
+        var byRow = new List<(Entity, long)>();
+        foreach (var row in query)
+            byRow.Add((row.Entity, row.Speed.MilliTilesPerTick));
+
+        Assert.Equal(9, byRow.Count);
+        Assert.Equal(byChunk, byRow);
+        Assert.Equal(query.Count(), byRow.Count);
+    }
+
+    [Fact]
+    public void A_rows_optional_term_says_whether_it_has_it_and_a_read_without_it_is_refused()
+    {
+        using var world = NewWorld();
+        var plain = world.CreateEntity();
+        world.Set(plain, new Speed { MilliTilesPerTick = 1 });
+        var turned = world.CreateEntity();
+        world.Set(turned, new Speed { MilliTilesPerTick = 2 });
+        world.Set(turned, new Facing(0, 1));
+
+        var facings = new List<Facing>();
+        var refused = "";
+        foreach (var row in MovingQuery.Build(world))
+        {
+            if (row.HasFacing)
+            {
+                facings.Add(row.Facing);
+                continue;
+            }
+            Assert.Equal(plain, row.Entity);
+            try
+            {
+                _ = row.Facing;
+            }
+            catch (InvalidOperationException error)
+            {
+                refused = error.Message;
+            }
+        }
+
+        Assert.Equal([new Facing(0, 1)], facings);
+        Assert.Equal("This row has no Facing: read it when HasFacing says it has.", refused);
+    }
+
+    [Fact]
+    public void An_optional_shared_term_is_its_prefabs_one_value_on_each_of_its_rows()
+    {
+        using var world = NewWorld();
+        world.Set(world.CreateEntity(), new Speed()); // no prefab, no morale
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, new Speed());
+        world.Set(goblin, new FactionMorale { Bonus = 5 });
+        world.Spawn(goblin, new Entity[2]);
+
+        var (with, without) = (0, 0);
+        foreach (var row in MoraleQuery.Build(world))
+        {
+            if (!row.HasFactionMorale)
+            {
+                without++;
+                continue;
+            }
+            Assert.Equal(5, row.FactionMorale.Bonus);
+            with++;
+        }
+
+        Assert.Equal((2, 1), (with, without));
+    }
+
+    [Fact]
+    public void A_rows_fixed_targets_and_filters_are_its_querys()
+    {
+        using var world = NewWorld();
+        var food = world.CreateEntity();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, food, new HungerLimits { Max = 3 });
+        world.Set(goblin, food, new Hunger { Value = 1 });
+        world.Spawn(goblin);
+        var awake = world.CreateEntity();
+        world.Set(awake, new Speed());
+        var asleep = world.CreateEntity();
+        world.Set(asleep, new Speed());
+        world.Add<Asleep>(asleep);
+
+        var fed = new List<(long, long)>();
+        foreach (var row in FoodWithLimitsQuery.Build(world, food))
+            fed.Add((row.Hunger.Value, row.HungerLimits.Max));
+        var sleepers = new List<Entity>();
+        foreach (var row in SleepersQuery.Build(world))
+            sleepers.Add(row.Entity);
+
+        Assert.Equal([(1L, 3L)], fed);
+        Assert.Equal([asleep], sleepers);
+    }
+
+    [Fact]
+    public void A_row_loop_left_early_ends_its_native_loop()
+    {
+        using var world = NewWorld();
+        for (var i = 0; i < 3; i++)
+            world.Set(world.CreateEntity(), new Speed { MilliTilesPerTick = 1 });
+        var query = MovingQuery.Build(world);
+
+        foreach (var row in query)
+        {
+            _ = row.Entity;
+            break; // two rows left unread
+        }
+        var speeds = 0L;
+        foreach (var row in query) // a second loop of the same query: the first ended
+            speeds += row.Speed.MilliTilesPerTick;
+
+        Assert.Equal(3, speeds);
+        query.Dispose(); // refused during its own loop: none runs
+    }
+
+    [Fact]
+    public void A_rows_current_outside_its_loop_is_refused()
+    {
+        // By hand, as only a test may (LOUM2002): before the first MoveNext, past the last, and on a copy of an ended loop.
+        using var world = NewWorld();
+        world.Set(world.CreateEntity(), new Speed());
+        var query = MovingQuery.Build(world);
+
+        var loop = query.GetEnumerator();
+        var before = Refusal(loop);
+        Assert.True(loop.MoveNext());
+        var copy = loop;
+        _ = loop.Current.Entity;
+        Assert.False(loop.MoveNext());
+        var past = Refusal(loop);
+        loop.Dispose();
+        var ended = Refusal(copy); // its row was in range, its loop gone
+
+        const string Expected =
+            "A query's row exists only after MoveNext, inside its loop: iterate the query with foreach.";
+        Assert.Equal([Expected, Expected, Expected], [before, past, ended]);
+    }
+
+    private static string Refusal(MovingQuery.Enumerator loop)
+    {
+        try
+        {
+            _ = loop.Current;
+            return "";
+        }
+        catch (InvalidOperationException error)
+        {
+            return error.Message;
+        }
     }
 
     [Fact]
@@ -274,11 +488,19 @@ public class GeneratedQueryTests
         Assert.Contains("comes from its foreach", enumerator.Message);
         var chunk = Assert.Throws<InvalidOperationException>(DefaultChunk);
         Assert.Contains("comes from a query's loop", chunk.Message);
+        var chunks = Assert.Throws<InvalidOperationException>(DefaultChunkLoop);
+        Assert.Equal("A query's chunk loop comes from query.Chunks, never from default.", chunks.Message);
     }
 
     private static void DefaultEnumerator() => default(Query.Enumerator).MoveNext();
 
     private static void DefaultChunk() => _ = default(Query.Chunk).Count;
+
+    private static void DefaultChunkLoop()
+    {
+        foreach (var chunk in default(MovingQuery.ChunkLoop))
+            _ = chunk.Count;
+    }
 
     [Fact]
     public void A_query_that_was_never_built_says_so()

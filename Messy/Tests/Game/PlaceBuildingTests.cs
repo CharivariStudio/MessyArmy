@@ -629,7 +629,7 @@ public sealed class PlaceBuildingTests
         public (SimId Id, Position At)[] All()
         {
             var all = new List<(SimId, Position)>();
-            foreach (var chunk in _standing)
+            foreach (var chunk in _standing.Chunks)
             {
                 for (var i = 0; i < chunk.Count; i++)
                     all.Add((chunk.SimId[i], chunk.Position[i]));

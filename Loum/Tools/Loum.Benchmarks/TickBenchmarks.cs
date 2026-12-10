@@ -3,9 +3,9 @@ using BenchmarkDotNet.Attributes;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// One tick of a system over every unit: through a generated query (the way systems run), and one
-/// entity at a time through Get and Set (the way they shouldn't), to show the gap. Each must report
-/// 0 bytes allocated.
+/// One tick of a system over every unit: through a generated query (the way systems run), by chunk and
+/// by row (decision 510), and one entity at a time through Get and Set (the way they shouldn't), to
+/// show the gaps. Each must report 0 bytes allocated.
 /// </summary>
 [MemoryDiagnoser]
 public class TickBenchmarks
@@ -37,7 +37,7 @@ public class TickBenchmarks
     [Benchmark(Baseline = true)]
     public void Needs()
     {
-        foreach (var chunk in _needs)
+        foreach (var chunk in _needs.Chunks)
         {
             ref readonly var limits = ref chunk.NeedLimits;
             foreach (ref var need in chunk.NeedValue)
@@ -49,13 +49,29 @@ public class TickBenchmarks
     [Benchmark]
     public void Move()
     {
-        foreach (var chunk in _move)
+        foreach (var chunk in _move.Chunks)
         {
             var speeds = chunk.Speed;
             var positions = chunk.Position;
             for (var i = 0; i < positions.Length; i++)
                 positions[i].X += speeds[i].MilliTilesPerTick;
         }
+    }
+
+    /// <summary>As <see cref="Needs"/>, row by row (decision 510): each row's need and its prefab's limits by reference.</summary>
+    [Benchmark]
+    public void NeedsByRow()
+    {
+        foreach (var row in _needs)
+            row.NeedValue.Value = Math.Min(row.NeedValue.Value + row.NeedLimits.PerTick, row.NeedLimits.Max);
+    }
+
+    /// <summary>As <see cref="Move"/>, row by row (decision 510).</summary>
+    [Benchmark]
+    public void MoveByRow()
+    {
+        foreach (var row in _move)
+            row.Position.X += row.Speed.MilliTilesPerTick;
     }
 
     /// <summary>The hunger of every unit, read and written one unit at a time: two native calls each.</summary>

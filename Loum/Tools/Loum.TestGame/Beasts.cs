@@ -268,23 +268,18 @@ public sealed class Nesting : ISystem
                 _hatches.Publish(new Hatched(change.Entity, change.Gauge, change.To, _place));
         }
         // Decisions 409 and 418: a draw per row is keyed by the nest's SimId, the tick and its purpose, so it's the same
-        // in any row order.
-        foreach (var chunk in _nests)
+        // in any row order. Row by row (decision 510): the nest written in place through its reference.
+        foreach (var row in _nests)
         {
-            var ids = chunk.SimId;
-            var nests = chunk.Nest;
-            for (var row = 0; row < nests.Length; row++)
+            ref var nest = ref row.Nest;
+            if (!nest.Mate.IsNone)
             {
-                var mate = nests[row].Mate;
-                if (!mate.IsNone)
-                {
-                    nests[row].Warm = _world.IsAlive(mate);
-                    if (!nests[row].Warm)
-                        continue; // widowed: no egg
-                }
-                if (_random.For(ids[row], tick, Lay).Chance(10))
-                    nests[row].Eggs++;
+                nest.Warm = _world.IsAlive(nest.Mate);
+                if (!nest.Warm)
+                    continue; // widowed: no egg
             }
+            if (_random.For(row.SimId, tick, Lay).Chance(10))
+                nest.Eggs++;
         }
     }
 }

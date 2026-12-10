@@ -8595,6 +8595,42 @@ back into C# everywhere.
     - one command per job (`AssignBuilder`): a command for the presenter to pick, for refusals one enum can hold;
     - an assigned unit going back to its spot after a move: a job kept while it's elsewhere, and a rule for when it
       resumes.
+  - **Built in #320, its first part** (added and removed in play, and the row enumerator; named traits as components,
+    `Grants` and the storage rule are its second):
+    - **Asking:** `Spawning.Add(id, value)` gives an entity a [State], `Add<T>(id)` a [Tag] and `Remove<T>(id)` takes
+      either off, asked by a command's handler as a spawn is, and refused elsewhere with the same messages, which name
+      decision 510 now. The requests join the spawns and removals: sorted by id, then by the order they were asked, so
+      a spawn's changes, asked once its id was given, reach the entity just made, and of the changes asked of one id
+      the last asked is what it holds. A change takes no id.
+    - **Settled from decision 507's rules and the jobs bullet:** an add of a component the entity holds replaces its
+      value, and a remove of one it doesn't hold does nothing, so a move takes a job off a unit that may have none,
+      which a handler can't read. A change of an id whose removal is asked already this tick is refused, as a second
+      removal is, `DespawnAsked` answering first; one asked before the removal is applied, then the entity removed. A
+      change of an id neither alive nor asked for is refused, as a removal is.
+    - **What's refused besides:** only a [State] is added with a value and only a [Tag] without; a [Fixed], a
+      [Derived], a shared or a sparse component is neither added nor removed; nor is any of Loum's own (`SimId`,
+      `GaugeZone`): its systems give and take them, and a `GaugeZone` held with no gauge would make the next save throw
+      (decision 398). What a template gives is replaced or taken off as what play gave is: Flecs doesn't hand a
+      removed per-unit component back from the prefab (checked: an `Override` component, a tag alike), and a save holds
+      a group's losses as its gains (#94).
+    - **Cost:** a change scans no request while no removal is asked this tick (`DespawnAsked` keeps their count), its
+      id alive found in one read (decision 141); ticks of adds and removes allocate no managed byte once their tables
+      exist (`AllocationTests`).
+    - **Saved:** nothing new: a unit whose table play changed is a group of its own, spawned in that table by a load
+      (#94). `StateInPlayTests` plays adds, removes, a template's component taken off and a spawn changed on its tick:
+      the same checksum at 1 and 4 threads, the continuation across both loads, and who holds what after a load.
+    - **The row enumerator:** `foreach (var b in query)` gives rows now: a generated `Row`, `[LoopScoped(Row = true)]`,
+      with the row's `Entity`, a property per term (`ref` for a `Write`, `ref readonly` for a `Read` and for a prefab's
+      shared value, a `BoundedRef` or a `Bounded` for a stat, its modifiers applied), `Has<Name>` for an optional term,
+      a read without it refused, and each variable's target. The loop keeps each chunk's columns, read once a chunk,
+      and a row takes a reference into each at its place, so reading a row is no call; its `Current` checks the native
+      loop still runs (`Query.Enumerator.Running`, hidden), as a chunk checks on every read. The chunk API is
+      `query.Chunks` (a `ChunkLoop`, its `ChunkEnumerator`, the `Chunk` unchanged): every chunk loop of Loum's, Messy's
+      and the tests' moved to it as it was, so no result moved. `Row` and `Entity` join the names a term can't take
+      (LOUM1108). LOUM2001 and LOUM2002 hold for a row as for a chunk; LOUM2004 takes a row loop's body as the row's
+      loop, so a key made there may be drawn from in any loop inside it, where a chunk loop's row is the outermost
+      loop inside it. The test game's `Nesting` reads its nests row by row. Set aside: `foreach (var chunk in query)`
+      kept and rows as `query.Rows`, against the decision's code, which loops over the query for its rows.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

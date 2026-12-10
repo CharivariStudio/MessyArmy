@@ -168,7 +168,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         byUnit.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
         var edited = _mapping.EditedOn(tick); // decision 507: what the map's system edited this tick, read once its commands ran
         var opened = _mapping.OpenedOn(tick);
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
             var positions = chunk.Position;
@@ -368,7 +368,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     // this very tick is searched as it's taken.
     private void AskAgain(long now)
     {
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
             var walks = chunk.Walk;
@@ -1237,7 +1237,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     {
         ArgumentNullException.ThrowIfNull(repairs);
         var moved = new long[_map.Terrains.Kinds];
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var positions = chunk.Position;
             var walks = chunk.Walk;
@@ -1441,7 +1441,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     // scanned them all. No unit index exists (decision 374's note).
     private void MarkStill(ReadOnlySpan<(long Unit, int Order)> byUnit)
     {
-        foreach (var chunk in _still)
+        foreach (var chunk in _still.Chunks)
         {
             foreach (var id in chunk.SimId)
             {

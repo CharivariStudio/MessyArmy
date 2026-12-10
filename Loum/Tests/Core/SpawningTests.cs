@@ -399,7 +399,10 @@ public sealed class SpawningTests
 
         var error = Assert.Throws<InvalidOperationException>(sim.Step);
 
-        Assert.StartsWith("A system's pass can't spawn or remove an entity yet (decision 507)", error.Message);
+        Assert.StartsWith(
+            "A system's pass can't spawn, remove or change an entity yet (decisions 507 and 510)",
+            error.Message
+        );
     }
 
     [Fact]
@@ -418,7 +421,10 @@ public sealed class SpawningTests
         );
         var despawn = Assert.Throws<InvalidOperationException>(() => spawning!.Despawn(new SimId(1))); // !: as above
 
-        Assert.StartsWith("Nothing spawns or removes an entity between two ticks (decision 507)", error.Message);
+        Assert.StartsWith(
+            "Nothing spawns, removes or changes an entity between two ticks (decisions 507 and 510)",
+            error.Message
+        );
         Assert.Equal(error.Message, despawn.Message);
     }
 

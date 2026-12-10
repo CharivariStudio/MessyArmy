@@ -106,7 +106,7 @@ public class AllocationTests
 
         public void Run(in Loum.Core.Tick tick)
         {
-            foreach (var chunk in _needs)
+            foreach (var chunk in _needs.Chunks)
             {
                 foreach (ref var hunger in chunk.Hunger)
                     hunger.Value += setup.Random.Next(3);
@@ -1351,7 +1351,7 @@ public class AllocationTests
         {
             Changes += _changes.Read().Length;
             Sorted += _sorted.ReadSorted().Length; // its copy grown on the first tick with changes, not every tick
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 foreach (var id in chunk.SimId)
                     Sum += id.Value;
@@ -1529,7 +1529,7 @@ public class AllocationTests
 
         public void Run(in Loum.Core.Tick tick)
         {
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 var ids = chunk.SimId;
                 for (var row = 0; row < ids.Length; row++)
@@ -1577,12 +1577,29 @@ public class AllocationTests
 
         AllocationGuard.AssertNone(() =>
         {
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 foreach (ref var value in chunk.Hunger)
                     value.Value = Math.Min(value.Value + 1, chunk.HungerLimits.Max);
             }
         });
+    }
+
+    [Fact]
+    public void A_generated_query_loop_by_row_allocates_nothing()
+    {
+        // Decision 510: each row's terms by reference into its chunk's columns, read once a chunk, with a variable's
+        // target, a written term and a shared one.
+        using var world = NewWorld(out _, out _);
+        var needs = NeedsQuery.Build(world);
+
+        AllocationGuard.AssertNone(() =>
+        {
+            foreach (var row in needs)
+                row.Hunger.Value = Math.Min(row.Hunger.Value + 1, row.HungerLimits.Max);
+        });
+        foreach (var row in needs)
+            Assert.NotEqual(0, row.Hunger.Value); // the loop wrote: it wasn't optimised away
     }
 
     [Fact]
@@ -1645,9 +1662,9 @@ public class AllocationTests
         AllocationGuard.AssertNone(
             () =>
             {
-                foreach (var outer in moving)
+                foreach (var outer in moving.Chunks)
                 {
-                    foreach (var inner in needs)
+                    foreach (var inner in needs.Chunks)
                         _ = outer.Count + inner.Count;
                 }
             },
@@ -1764,8 +1781,64 @@ public class AllocationTests
         var walker = data.Find<Loum.Tests.Authoring.UnitEntry>("walker");
         var sim = new Loum.Core.Sim(9, data, Loum.Core.SimStart.Empty.Spawn(walker, 1_000), threads: 1);
         sim.Add(setup => new Hatching(setup, walker));
+        sim.Add(static setup => new Turning(setup));
         sim.Step();
         return sim;
+    }
+
+    // A unit given a Facing and Asleep each tick its command comes, and another's taken off (decision 510).
+    private readonly record struct Turn(long Give, long Take);
+
+    private sealed class Turning : Loum.Core.ISystem, Loum.Core.ICommandHandler<Turn>
+    {
+        private readonly Loum.Core.Spawning _spawning;
+
+        public Turning(Loum.Core.SystemSetup setup)
+        {
+            _spawning = setup.Spawning();
+            setup.Handle(this);
+        }
+
+        public void Handle(in Loum.Core.Tick tick, in Loum.Core.Command<Turn> command)
+        {
+            var (give, take) = (new Loum.Core.SimId(command.Value.Give), new Loum.Core.SimId(command.Value.Take));
+            _spawning.Add(give, new Facing(1, 0));
+            _spawning.Add<Asleep>(give);
+            _spawning.Remove<Facing>(take);
+            _spawning.Remove<Asleep>(take);
+        }
+
+        public void Run(in Loum.Core.Tick tick) { }
+    }
+
+    [Fact]
+    public void Ticks_with_adds_and_removes_allocate_no_managed_byte_once_their_tables_are_made()
+    {
+        // Each tick a unit gains a [State] and a [Tag] and the one before loses them: four requests, the system's
+        // buffers holding them from the start. The first ticks make Flecs' tables, the world's, not the system's.
+        using var sim = Walkers();
+        var next = 1L;
+        for (var i = 0; i < 3; i++)
+        {
+            sim.Send(0, new Turn(next + 1, next));
+            next++;
+            sim.Step();
+        }
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                sim.Send(0, new Turn(next + 1, next));
+                next++;
+                sim.Step();
+            },
+            times: 200
+        );
+
+        Assert.Equal(0, managedBytes);
+        var holder = sim.Spawning.Find(new Loum.Core.SimId(next));
+        Assert.True(sim.World.Has<Asleep>(holder) && sim.World.Get<Facing>(holder) == new Facing(1, 0));
+        Assert.False(sim.World.Has<Asleep>(sim.Spawning.Find(new Loum.Core.SimId(next - 1))));
     }
 
     [Fact]

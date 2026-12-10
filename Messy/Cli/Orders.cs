@@ -56,7 +56,7 @@ internal sealed class Orders : IWatcher
         _csv = csv;
         _last = last;
         var found = new List<(SimId Unit, Position At, int Kind)>();
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var ids = chunk.SimId;
             var positions = chunk.Position;
@@ -266,7 +266,7 @@ internal sealed class Orders : IWatcher
                     End(slot, tick.Number, $"rejected: {(MoveRefusal)rejected.Reason}");
             }
         }
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var ids = chunk.SimId;
             var positions = chunk.Position;

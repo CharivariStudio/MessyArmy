@@ -54,9 +54,14 @@ public class QueriesGeneratorTests
             // Names that would clash with the generated code's own: theirs are __loum..., so these work.
             [Read<NeedValue>("$query", Name = "class"), Read<NeedLimits>("$query"), Read<Speed>("builder")]
             public readonly partial struct OddNamesQuery;
+
+            // Decision 510: an optional written term, its row's `ref` read only when its Has says so.
+            [Read<Speed>, Write<NeedValue>(Optional = true)]
+            public readonly partial struct OptionalWriteQuery;
             """,
     ];
 
+    // Each term's chunk and row (decision 510): the row's property per term, `ref` for a written one, Has for an optional.
     [Fact]
     public Task Each_term_gives_its_chunk_what_its_kind_says() =>
         Verify(Generate.Run(new QueriesGenerator(), Accepted));
@@ -65,7 +70,7 @@ public class QueriesGeneratorTests
     public void The_generated_queries_compile()
     {
         var (files, problems) = Generate.CompileWithOutput(new QueriesGenerator(), Accepted);
-        Assert.Equal(6, files);
+        Assert.Equal(7, files);
         Assert.Empty(problems);
     }
 
@@ -104,6 +109,8 @@ public class QueriesGeneratorTests
                 [Read<NeedValue>("Food"), Read<NeedLimits>("food")] public readonly partial struct TargetsByCase;
                 [Read<Speed>(Name = "Chunk")] public readonly partial struct NamedChunk;
                 [Read<Speed>(Name = "ToString")] public readonly partial struct NamedToString;
+                [Read<Speed>(Name = "Row")] public readonly partial struct NamedRow;
+                [Read<Speed>(Name = "Entity")] public readonly partial struct NamedEntity;
                 [Read<Speed>, Read<NeedValue>("$a"), Read<NeedValue>("$a", Name = "A2"), Read<NeedValue>("$b", Name = "B1"),
                  Read<NeedValue>("$b", Name = "B2"), Read<NeedValue>("$c", Name = "C1"), Read<NeedValue>("$c", Name = "C2"),
                  Read<NeedValue>("$d", Name = "D1"), Read<NeedValue>("$d", Name = "D2"), Read<NeedValue>("$e", Name = "E1"),

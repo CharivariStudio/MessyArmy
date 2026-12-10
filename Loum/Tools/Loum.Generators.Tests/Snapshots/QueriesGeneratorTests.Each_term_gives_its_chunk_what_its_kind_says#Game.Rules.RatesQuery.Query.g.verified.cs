@@ -32,15 +32,35 @@ readonly partial struct RatesQuery : global::System.IDisposable
     /// <summary>Frees the query now; its world frees it anyway.</summary>
     public void Dispose() => __loumQuery?.Dispose();
 
-    /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
+    /// <summary>The loop by row (decision 510): each entity matched in turn, once per value of the variables, with a property per term.</summary>
     public Enumerator GetEnumerator() => new(__loumBuilt.GetEnumerator());
 
-    /// <summary>The native loop underneath: it ends in Dispose, which foreach calls even on break.</summary>
-    public ref struct Enumerator
+    /// <summary>The loop by chunk: one per table (and per value of the variables), for a pass that needs a term's span at once.</summary>
+    public ChunkLoop Chunks => new(__loumBuilt);
+
+    /// <summary>The query's chunks, for <c>foreach</c>.</summary>
+    public readonly ref struct ChunkLoop
+    {
+        private readonly global::Loum.Ecs.Query? __loumQuery;
+
+        internal ChunkLoop(global::Loum.Ecs.Query __loumQuery)
+        {
+            this.__loumQuery = __loumQuery;
+        }
+
+        /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
+        public ChunkEnumerator GetEnumerator() => new(__loumBuilt.GetEnumerator());
+
+        private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
+            "A query's chunk loop comes from query.Chunks, never from default.");
+    }
+
+    /// <summary>The native loop underneath, by chunk: it ends in Dispose, which foreach calls even on break.</summary>
+    public ref struct ChunkEnumerator
     {
         private global::Loum.Ecs.Query.Enumerator __loumInner;
 
-        internal Enumerator(global::Loum.Ecs.Query.Enumerator __loumInner)
+        internal ChunkEnumerator(global::Loum.Ecs.Query.Enumerator __loumInner)
         {
             this.__loumInner = __loumInner;
         }
@@ -77,5 +97,82 @@ readonly partial struct RatesQuery : global::System.IDisposable
 
         /// <summary>NeedRate: one per row, read only.</summary>
         public global::System.ReadOnlySpan<global::Game.Rules.NeedRate> FoodRate => __loumChunk.ReadField<global::Game.Rules.NeedRate>(1);
+    }
+
+    /// <summary>The native loop underneath, by row: it ends in Dispose, which foreach calls even on break.</summary>
+    public ref struct Enumerator
+    {
+        private global::Loum.Ecs.Query.Enumerator __loumInner;
+        private global::System.ReadOnlySpan<global::Loum.Ecs.Entity> __loumEntities;
+        private global::System.Span<global::Game.Rules.NeedRate> __loumTerm0;
+        private global::System.ReadOnlySpan<global::Game.Rules.NeedRate> __loumTerm1;
+        private int __loumRow;
+        private int __loumCount;
+
+        internal Enumerator(global::Loum.Ecs.Query.Enumerator __loumInner)
+        {
+            this.__loumInner = __loumInner;
+        }
+
+        /// <summary>The current row: only after MoveNext, until the loop moves on.</summary>
+        public readonly Row Current
+        {
+            get
+            {
+                if ((uint)__loumRow >= (uint)__loumCount || !__loumInner.Running)
+                    throw new global::System.InvalidOperationException(
+                        "A query's row exists only after MoveNext, inside its loop: iterate the query with foreach.");
+                return new(__loumRow, __loumEntities, __loumTerm0, __loumTerm1);
+            }
+        }
+
+        /// <summary>Moves to the next row, and past a chunk's last to the next chunk's first, its columns read once.</summary>
+        public bool MoveNext()
+        {
+            if (++__loumRow < __loumCount)
+                return true;
+            while (__loumInner.MoveNext())
+            {
+                var __loumChunk = __loumInner.Current;
+                __loumCount = __loumChunk.Count;
+                if (__loumCount == 0)
+                    continue;
+                __loumRow = 0;
+                __loumEntities = __loumChunk.Entities;
+                __loumTerm0 = __loumChunk.Field<global::Game.Rules.NeedRate>(0);
+                __loumTerm1 = __loumChunk.ReadField<global::Game.Rules.NeedRate>(1);
+                return true;
+            }
+            __loumCount = 0;
+            return false;
+        }
+
+        /// <summary>Ends the native loop.</summary>
+        public void Dispose() => __loumInner.Dispose();
+    }
+
+    /// <summary>One row: an entity the query matched, a property per term, valid until the loop moves on.</summary>
+    [global::Loum.Ecs.LoopScoped(Row = true)]
+    public readonly ref struct Row
+    {
+        private readonly global::Loum.Ecs.Entity __loumEntity;
+        private readonly ref global::Game.Rules.NeedRate __loumTerm0;
+        private readonly ref readonly global::Game.Rules.NeedRate __loumTerm1;
+
+        internal Row(int __loumRow, global::System.ReadOnlySpan<global::Loum.Ecs.Entity> __loumEntities, global::System.Span<global::Game.Rules.NeedRate> __loumTerm0, global::System.ReadOnlySpan<global::Game.Rules.NeedRate> __loumTerm1)
+        {
+            this.__loumEntity = __loumEntities[__loumRow];
+            this.__loumTerm0 = ref __loumTerm0[__loumRow];
+            this.__loumTerm1 = ref __loumTerm1[__loumRow];
+        }
+
+        /// <summary>The row's entity.</summary>
+        public global::Loum.Ecs.Entity Entity => __loumEntity;
+
+        /// <summary>NeedRate: this row's, written in place.</summary>
+        public ref global::Game.Rules.NeedRate NeedRate => ref __loumTerm0;
+
+        /// <summary>NeedRate: this row's, read only.</summary>
+        public ref readonly global::Game.Rules.NeedRate FoodRate => ref __loumTerm1;
     }
 }

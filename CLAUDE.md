@@ -441,11 +441,15 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.
-- An entity spawned or removed in play goes through the sim's Spawning system (decision 507, #307,
+- An entity spawned, removed or changed in play goes through the sim's Spawning system (decision 507, #307,
   `Loum/Core/Spawning.cs`): a command's handler asks `setup.Spawning()` (`Spawn(entry)`, `Spawn(entry, value)`,
-  `Despawn(id)`), the `SimId` given at once, the entity made or removed at its slot right after the commands, in id
-  order; a system's pass asking is refused until a second slot exists. The tests' `SimUnits.Spawn` and `Delete` go
-  through it, applied at once between two ticks.
+  `Despawn(id)`; a unit's state added in play, decision 510, #320: `Add(id, value)` for a [State], `Add<T>(id)` for a
+  [Tag], `Remove<T>(id)`), the `SimId` given at once, the entity made, removed or changed at its slot right after the
+  commands, in id order, one id's requests in the order asked; a system's pass asking is refused until a second slot
+  exists. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once between two ticks.
+- A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
+  its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`); by chunk, for a pass that needs a
+  term's span at once, `foreach (var chunk in query.Chunks)`.
 
 - `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
   includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.

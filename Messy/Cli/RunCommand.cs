@@ -1442,7 +1442,7 @@ internal static class RunCommand
             _every = options.Every;
             _last = last;
             _output = output;
-            foreach (var chunk in _walkers)
+            foreach (var chunk in _walkers.Chunks)
             {
                 foreach (var id in chunk.SimId)
                 {
@@ -1486,7 +1486,7 @@ internal static class RunCommand
         // Notes each unit on a tile of the rectangle, or a tile round it, where it stands, `by` what closed it.
         private void Note(int left, int top, int width, int height, string by)
         {
-            foreach (var chunk in _walkers)
+            foreach (var chunk in _walkers.Chunks)
             {
                 var ids = chunk.SimId;
                 var positions = chunk.Position;
@@ -1578,7 +1578,7 @@ internal static class RunCommand
             _placing = null;
             var row = tick.Number % _every == 0 || tick.Number == _last; // as the census's rows
             _said.Clear();
-            foreach (var chunk in _walkers)
+            foreach (var chunk in _walkers.Chunks)
             {
                 var ids = chunk.SimId;
                 var positions = chunk.Position;
@@ -1780,7 +1780,7 @@ internal static class RunCommand
                 var query = AverageQuery.Build(setup.View, gauge: setup.GaugeOf(id));
                 var path = data.Key(id); // `happiness.value`
                 var zones = Zones(data, id);
-                foreach (var chunk in query)
+                foreach (var chunk in query.Chunks)
                 {
                     foreach (var template in chunk.Entities)
                     {
@@ -1801,7 +1801,7 @@ internal static class RunCommand
                     .OrderBy(static a => a.Item1, StringComparer.Ordinal),
             ];
             // The start's units are spawned before any tick: the one `--unit` names is found now.
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 var ids = chunk.SimId;
                 for (var i = 0; i < ids.Length; i++)
@@ -1823,7 +1823,7 @@ internal static class RunCommand
         private static long Count(UnitsQuery units)
         {
             var count = 0L;
-            foreach (var chunk in units)
+            foreach (var chunk in units.Chunks)
                 count += chunk.Count;
             return count;
         }
@@ -1836,7 +1836,7 @@ internal static class RunCommand
             foreach (var id in data.Gauges)
             {
                 using var query = AverageQuery.Build(setup.View, gauge: setup.GaugeOf(id));
-                foreach (var chunk in query)
+                foreach (var chunk in query.Chunks)
                 {
                     var averages = chunk.TemplateAverage;
                     for (var i = 0; i < averages.Length; i++)
@@ -1976,7 +1976,7 @@ internal static class RunCommand
         public void WriteRow(long elapsed)
         {
             var units = 0;
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
                 units += chunk.Count;
             var row = new StringBuilder()
                 .Append(elapsed.ToString(CultureInfo.InvariantCulture).PadLeft(Width))
@@ -1996,7 +1996,7 @@ internal static class RunCommand
         // A template's average with one decimal and its zone, `8.5 furious`; `no units` with none (decision 239).
         private static string Cell(string[] zones, Entity template, AverageQuery query)
         {
-            foreach (var chunk in query)
+            foreach (var chunk in query.Chunks)
             {
                 var entities = chunk.Entities;
                 for (var i = 0; i < entities.Length; i++)
@@ -2018,7 +2018,7 @@ internal static class RunCommand
         {
             long sum = 0,
                 count = 0;
-            foreach (var chunk in query)
+            foreach (var chunk in query.Chunks)
             {
                 foreach (var need in chunk.Bounded)
                     sum += need.Value;
@@ -2039,7 +2039,7 @@ internal static class RunCommand
         {
             var counts = new int[zones.Length];
             var none = 0;
-            foreach (var chunk in query)
+            foreach (var chunk in query.Chunks)
             {
                 foreach (var zone in chunk.GaugeZone)
                 {

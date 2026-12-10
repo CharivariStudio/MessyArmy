@@ -330,7 +330,7 @@ public sealed partial class SaveFileTests
 
         public void Run(in Tick tick)
         {
-            foreach (var chunk in _nests)
+            foreach (var chunk in _nests.Chunks)
                 chunk.Nest[0].Eggs++;
         }
     }
@@ -420,7 +420,7 @@ public sealed partial class SaveFileTests
 
         public void Run(in Tick tick)
         {
-            foreach (var chunk in _nests)
+            foreach (var chunk in _nests.Chunks)
             {
                 var nests = chunk.Nest;
                 for (var row = 0; row < nests.Length; row++)
@@ -440,7 +440,7 @@ public sealed partial class SaveFileTests
         {
             if (++_ran % 10 != 0)
                 return;
-            foreach (var chunk in _nests)
+            foreach (var chunk in _nests.Chunks)
             {
                 foreach (ref var nest in chunk.Nest)
                     nest.Eggs++;

@@ -33,7 +33,7 @@ public class SimTests
 
         public void Run(in Tick tick)
         {
-            foreach (var chunk in _needs)
+            foreach (var chunk in _needs.Chunks)
             {
                 foreach (ref var hunger in chunk.Hunger)
                     hunger.Value += _random.Next(10);

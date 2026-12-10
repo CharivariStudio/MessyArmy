@@ -181,7 +181,7 @@ public sealed class StatsTests
         sim.Step();
         var query = VitalsQuery.Build(sim.World);
 
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             foreach (var stat in chunk.Bounded)
                 stat.Change(+1_000_000); // far past Max
@@ -189,7 +189,7 @@ public sealed class StatsTests
 
         var read = ReadVitalsQuery.Build(sim.World);
         var seen = 0;
-        foreach (var chunk in read)
+        foreach (var chunk in read.Chunks)
         {
             for (var i = 0; i < chunk.Bounded.Length; i++)
             {
@@ -209,7 +209,7 @@ public sealed class StatsTests
         sim.Step();
         var query = VitalsQuery.Build(sim.World);
 
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             var stat = chunk.Bounded[0];
             stat.Change(long.MinValue); // saturates, then the floor
@@ -227,7 +227,7 @@ public sealed class StatsTests
         var query = MaybeNumberedQuery.Build(sim.World);
 
         var (numbered, unnumbered) = (0, 0);
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             if (chunk.HasSimId)
                 numbered += chunk.Count;
@@ -551,7 +551,7 @@ public sealed class StatsTests
         public void Run(in Tick tick)
         {
             Total = 0;
-            foreach (var chunk in _query)
+            foreach (var chunk in _query.Chunks)
             {
                 foreach (var stat in chunk.Bounded)
                     Total += stat.Value;

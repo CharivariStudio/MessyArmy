@@ -555,6 +555,14 @@ public sealed class Query : IDisposable
             _query
             ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
 
+        /// <summary>
+        /// Whether this enumerator's loop runs still: what a generated row loop's <c>Current</c> checks before it gives
+        /// a row (decision 510), since the loop keeps its chunk's columns. The row's own reads aren't checked again:
+        /// LOUM2001 keeps a row in its loop. For generated code.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public readonly bool Running => _loop != 0 && _query is { _looping: true } query && query._loop == _loop;
+
         /// <summary>The current chunk: only after <see cref="MoveNext"/>, until the loop moves on.</summary>
         public readonly Chunk Current =>
             _loop != 0

@@ -57,7 +57,7 @@ public sealed class WatchTests
 
         public void Watch(in Tick tick)
         {
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 foreach (var id in chunk.SimId)
                 {

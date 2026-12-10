@@ -5,19 +5,21 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// The Spawning system (decision 507): what anything that wants an entity in play asks, and what removes one. A system
-/// takes it from its setup (<see cref="SystemSetup.Spawning"/>) and asks in a command's handler: the <see cref="SimId"/>
-/// is given at once, from the sim's counter, in asking order, so the handler can say "42 placed" on its tick; the
-/// entity is made, or removed, at the system's own slot in the tick, right after the commands and before any other
-/// system, so nothing appears or vanishes in the middle of a query. Every sim has it, every game's systems sharing it.
+/// The Spawning system (decision 507): what anything that wants an entity in play asks, and what removes one, or adds a
+/// component to one or removes one from it (decision 510). A system takes it from its setup
+/// (<see cref="SystemSetup.Spawning"/>) and asks in a command's handler: a spawn's <see cref="SimId"/> is given at once,
+/// from the sim's counter, in asking order, so the handler can say "42 placed" on its tick; the entity is made, removed
+/// or changed at the system's own slot in the tick, right after the commands and before any other system, so nothing
+/// appears, vanishes or changes table in the middle of a query. Every sim has it, every game's systems sharing it.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The requests are applied in id order, each spawn from its entry's prefab (decision 77) with its id, as the start
-/// spawns, each despawn removed. The stats system sees the new entities by <see cref="World.Spawned"/> moving
-/// (decision 146), as it sees the start's: their stats are computed on their first tick. A spawned entity is saved
-/// like any other, by its template's table, and spawned again by a load; a request never waits across a save, being
-/// applied on the tick it's asked.
+/// The requests are applied in id order, those of one id in the order they were asked: each spawn from its entry's
+/// prefab (decision 77) with its id, as the start spawns, each despawn removed, each component added, set or taken
+/// off. The stats system sees the new entities by <see cref="World.Spawned"/> moving (decision 146), as it sees the
+/// start's: their stats are computed on their first tick. A spawned entity is saved like any other, by its template's
+/// table, and spawned again by a load, with what it gained and lost in play (decision 397's note on #94); a request
+/// never waits across a save, being applied on the tick it's asked.
 /// </para>
 /// <para>
 /// It keeps every entity by its id (decision 141, <see cref="EntitiesBySimId"/>), written as the start spawns, as its
@@ -45,11 +47,14 @@ public sealed class Spawning : ISystem
     [NotSimState("scratch: how many of _requests are asked")]
     private int _count;
 
-    [NotSimState("scratch: the starting values the tick's spawns were given, as bytes")]
+    [NotSimState("scratch: the starting values the tick's spawns and adds were given, as bytes")]
     private byte[] _values = new byte[64];
 
     [NotSimState("scratch: how many bytes of _values are used")]
     private int _used;
+
+    [NotSimState("scratch: how many of _requests are removals, so a tick with none asks DespawnAsked with no scan")]
+    private int _despawns;
 
     [NotSimState("the part of the tick the sim is in, set by the sim: what may ask")]
     private SpawnPhase _phase;
@@ -73,7 +78,7 @@ public sealed class Spawning : ISystem
         where T : struct, ISpawnData<T>
     {
         var prefab = Prefab(entry);
-        return Ask(prefab, Entity.None, 0, []);
+        return Ask(prefab, 0, []);
     }
 
     /// <summary>
@@ -107,7 +112,7 @@ public sealed class Spawning : ISystem
                 $"This `{T.Shape.Key}` entry's prefab gives no {typeof(TValue).Name}: a spawn starts an entity with its own value of what its prefab gives, never adds one (decision 140)."
             );
         }
-        return Ask(prefab, Entity.None, _world.Id<TValue>(), MemoryMarshal.AsBytes(new ReadOnlySpan<TValue>(in value)));
+        return Ask(prefab, _world.Id<TValue>(), MemoryMarshal.AsBytes(new ReadOnlySpan<TValue>(in value)));
     }
 
     /// <summary>
@@ -118,31 +123,79 @@ public sealed class Spawning : ISystem
     public void Despawn(SimId id)
     {
         CheckAsking();
-        var target = Entity.None;
-        var asked = false;
-        foreach (ref readonly var request in _requests.AsSpan(0, _count))
+        if (Target(id) is not { } target)
         {
-            if (request.Id != id.Value)
-                continue;
-            if (request.IsDespawn)
-            {
-                throw new InvalidOperationException(
-                    $"The removal of {id.Value} is asked already this tick: ask once (decision 507)."
-                );
-            }
-            asked = true;
+            throw new InvalidOperationException(
+                $"No entity alive or asked for has id {id.Value}: only one is removed (decision 507)."
+            );
         }
-        if (!asked)
+        if (DespawnAsked(id))
         {
-            target = Find(id);
-            if (target.IsNone)
-            {
-                throw new InvalidOperationException(
-                    $"No entity alive or asked for has id {id.Value}: only one is removed (decision 507)."
-                );
-            }
+            throw new InvalidOperationException(
+                $"The removal of {id.Value} is asked already this tick: ask once (decision 507)."
+            );
         }
-        Add(new Request(id.Value, _count, Entity.None, target, 0, 0, 0));
+        Queue(new Request(id.Value, _count, RequestKind.Despawn, Entity.None, target, 0, 0, 0));
+    }
+
+    /// <summary>
+    /// Asks for the entity of <paramref name="id"/> to hold <paramref name="value"/> of a [State] at the system's slot in
+    /// this tick (decision 510): added when it holds none, its own value replaced when it does, whether play gave it or its
+    /// template, so the last asked is what it holds. A unit's state gained in play, a builder's job: saved as any
+    /// component, a load giving it back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing may ask now (only a command's handler asks, decision 507); <typeparamref name="T"/> isn't a [State], or is Loum's own; no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
+    public void Add<T>(SimId id, in T value)
+        where T : unmanaged
+    {
+        CheckAsking();
+        if (_world.KindOf<T>() != ComponentKind.State)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [State]: Add(id, value) gives an entity a [State] (decision 510), a [Tag] is added with Add<T>(id)."
+            );
+        }
+        var target = ChangeTarget<T>(id);
+        Push(id, RequestKind.Add, target, _world.Id<T>(), MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)));
+    }
+
+    /// <summary>
+    /// Asks for the entity of <paramref name="id"/> to hold the [Tag] <typeparamref name="T"/> at the system's slot in this
+    /// tick (decision 510): added when it lacks it, nothing done when it holds it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [Tag].</exception>
+    public void Add<T>(SimId id)
+        where T : unmanaged
+    {
+        CheckAsking();
+        if (_world.KindOf<T>() != ComponentKind.Tag)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [Tag]: Add<T>(id) gives an entity a [Tag] (decision 510), a [State] is added with its value, Add(id, value)."
+            );
+        }
+        var target = ChangeTarget<T>(id);
+        Push(id, RequestKind.Add, target, _world.Id<T>(), []);
+    }
+
+    /// <summary>
+    /// Asks for the entity of <paramref name="id"/> to lose the [State] or [Tag] <typeparamref name="T"/> at the system's
+    /// slot in this tick (decision 510): taken off when it holds it, whether play gave it or its template, nothing done
+    /// when it doesn't, so a handler takes a job off a unit that may have none, as a move does (decision 510's jobs).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [State] or a [Tag].</exception>
+    public void Remove<T>(SimId id)
+        where T : unmanaged
+    {
+        CheckAsking();
+        if (_world.KindOf<T>() is not (ComponentKind.State or ComponentKind.Tag))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [State] or a [Tag]: only those are added and removed in play (decision 510)."
+            );
+        }
+        var target = ChangeTarget<T>(id);
+        Push(id, RequestKind.Remove, target, _world.Id<T>(), []);
     }
 
     /// <summary>
@@ -152,9 +205,11 @@ public sealed class Spawning : ISystem
     /// </summary>
     public bool DespawnAsked(SimId id)
     {
+        if (_despawns == 0)
+            return false; // the common case, a tick of adds and removes: no scan
         foreach (ref readonly var request in _requests.AsSpan(0, _count))
         {
-            if (request.Id == id.Value && request.IsDespawn)
+            if (request.Id == id.Value && request.Kind == RequestKind.Despawn)
                 return true;
         }
         return false;
@@ -195,8 +250,7 @@ public sealed class Spawning : ISystem
     internal void Close()
     {
         _phase = SpawnPhase.Between;
-        _count = 0; // a tick that threw leaves no request for a later one
-        _used = 0;
+        Clear(); // a tick that threw leaves no request for a later one
     }
 
     /// <summary>
@@ -217,8 +271,7 @@ public sealed class Spawning : ISystem
         finally
         {
             _phase = phase;
-            _count = 0;
-            _used = 0;
+            Clear();
         }
     }
 
@@ -235,8 +288,7 @@ public sealed class Spawning : ISystem
         finally
         {
             _phase = phase;
-            _count = 0;
-            _used = 0;
+            Clear();
         }
     }
 
@@ -256,33 +308,95 @@ public sealed class Spawning : ISystem
                 return;
             case SpawnPhase.Passes:
                 throw new InvalidOperationException(
-                    "A system's pass can't spawn or remove an entity yet (decision 507): ask in a command's handler. A second slot, after the passes, comes with the first system that spawns mid-tick."
+                    "A system's pass can't spawn, remove or change an entity yet (decisions 507 and 510): ask in a command's handler. A second slot, after the passes, comes with the first system that spawns mid-tick."
                 );
             default:
                 throw new InvalidOperationException(
-                    "Nothing spawns or removes an entity between two ticks (decision 507): send a command, whose handler asks on its tick."
+                    "Nothing spawns, removes or changes an entity between two ticks (decisions 507 and 510): send a command, whose handler asks on its tick."
                 );
         }
     }
 
-    private SimId Ask(Entity prefab, Entity target, ulong component, ReadOnlySpan<byte> value)
+    // A spawn of `prefab`, starting with `value` of `component` when it's given: its id, the sim's next.
+    private SimId Ask(Entity prefab, ulong component, ReadOnlySpan<byte> value)
     {
         var state = _state.Read();
-        var id = state.NextSimId++;
+        var id = new SimId(state.NextSimId++);
         _state.Write(state);
+        Push(id, RequestKind.Spawn, prefab, component, value);
+        return id;
+    }
+
+    // The entity a component of `T` is added to or removed from as `id`: the living one, or none for one whose spawn is
+    // asked this tick, made at the slot before any other request of its id. Refused for Loum's own components, which its
+    // systems give and take, for an id neither alive nor asked for, and for one whose removal is asked: a change asked
+    // after it would reach nothing, and one asked before it is applied first (decision 510).
+    private Entity ChangeTarget<T>(SimId id)
+        where T : unmanaged
+    {
+        if (typeof(T).Assembly == typeof(Spawning).Assembly)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is Loum's own: its systems give it and take it off, never a game's handler (decision 510)."
+            );
+        }
+        if (Target(id) is not { } target)
+        {
+            throw new InvalidOperationException(
+                $"No entity alive or asked for has id {id.Value}: a component is added to or removed from one (decision 510)."
+            );
+        }
+        if (DespawnAsked(id))
+        {
+            throw new InvalidOperationException(
+                $"The removal of {id.Value} is asked already this tick: nothing is added to it nor removed from it after (decision 510). Ask DespawnAsked first."
+            );
+        }
+        return target;
+    }
+
+    // The entity of `id`: the living one, none for one whose spawn is asked this tick, or null for neither. A spawn's
+    // id is new, so no living entity holds it: the requests are scanned only when none is found.
+    private Entity? Target(SimId id)
+    {
+        var alive = Find(id);
+        if (!alive.IsNone)
+            return alive;
+        foreach (ref readonly var request in _requests.AsSpan(0, _count))
+        {
+            if (request.Id == id.Value && request.Kind == RequestKind.Spawn)
+                return Entity.None;
+        }
+        return null;
+    }
+
+    // A request for `id`, with `value`'s bytes kept for the slot: a spawn of `on`, its prefab, or a change of `on`, the
+    // living entity or none for one asked this tick.
+    private void Push(SimId id, RequestKind kind, Entity on, ulong component, ReadOnlySpan<byte> value)
+    {
         if (_used + value.Length > _values.Length)
             Array.Resize(ref _values, Math.Max(_values.Length * 2, _used + value.Length));
         value.CopyTo(_values.AsSpan(_used));
-        Add(new Request(id, _count, prefab, target, component, _used, value.Length));
+        var (prefab, target) = kind == RequestKind.Spawn ? (on, Entity.None) : (Entity.None, on);
+        Queue(new Request(id.Value, _count, kind, prefab, target, component, _used, value.Length));
         _used += value.Length;
-        return new SimId(id);
     }
 
-    private void Add(in Request request)
+    private void Queue(in Request request)
     {
         if (_count == _requests.Length)
             Array.Resize(ref _requests, _requests.Length * 2);
         _requests[_count++] = request;
+        if (request.Kind == RequestKind.Despawn)
+            _despawns++;
+    }
+
+    // No request left: after the slot, and when a tick ends however it ends.
+    private void Clear()
+    {
+        _count = 0;
+        _used = 0;
+        _despawns = 0;
     }
 
     /// <summary>
@@ -314,7 +428,8 @@ public sealed class Spawning : ISystem
             _bySimId.Add(chunk.ReadField<SimId>(0), chunk.Entities); // B2: copied, the entities' ids, nothing kept
     }
 
-    // The requests, in id order, a spawn before the removal asked of it: the order each was asked breaks the tie (D5).
+    // The requests, in id order, those of one id in the order they were asked (D5): its spawn, asked when its id was
+    // given, before any other, so a change or a removal of an id asked this tick reaches the entity just made.
     private void Apply()
     {
         if (_count == 0)
@@ -324,45 +439,67 @@ public sealed class Spawning : ISystem
         try
         {
             _bySimId.Reserve(requests[^1].Id); // the highest id asked: room before any entity is made, so none lacks a slot
-            var made = Entity.None; // the last spawn's: what a removal of an id asked this tick removes
+            var made = Entity.None; // the last spawn's: what a later request of an id asked this tick reaches
             foreach (ref readonly var request in requests)
             {
-                if (!request.IsDespawn)
+                var entity = request.Target.IsNone ? made : request.Target;
+                var value = _values.AsSpan(request.Offset, request.Size);
+                switch (request.Kind)
                 {
-                    var id = new SimId(request.Id);
-                    _world.Spawn(request.Prefab, new Span<Entity>(ref made), new ReadOnlySpan<SimId>(in id));
-                    _bySimId.Add(id, made);
-                    if (request.Size > 0)
-                        _world.SetBytes(made, request.Component, 0, _values.AsSpan(request.Offset, request.Size));
-                }
-                else
-                {
-                    _world.Delete(request.Target.IsNone ? made : request.Target);
-                    _bySimId.Remove(new SimId(request.Id));
+                    case RequestKind.Spawn:
+                        var id = new SimId(request.Id);
+                        _world.Spawn(request.Prefab, new Span<Entity>(ref made), new ReadOnlySpan<SimId>(in id));
+                        _bySimId.Add(id, made);
+                        if (request.Size > 0)
+                            _world.SetBytes(made, request.Component, 0, value);
+                        break;
+                    case RequestKind.Despawn:
+                        _world.Delete(entity);
+                        _bySimId.Remove(new SimId(request.Id));
+                        break;
+                    case RequestKind.Add when request.Size > 0:
+                        _world.SetBytes(entity, request.Component, 0, value); // added, or its value replaced
+                        break;
+                    case RequestKind.Add:
+                        _world.AddId(entity, request.Component); // a tag: nothing done when it's held
+                        break;
+                    case RequestKind.Remove:
+                        _world.RemoveId(entity, request.Component); // nothing done when it isn't held
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            $"A request of kind {request.Kind} has no way to be applied: give it its case in Apply."
+                        );
                 }
             }
         }
         finally
         {
-            _count = 0;
-            _used = 0;
+            Clear();
         }
     }
 
-    // One request: a spawn of `Prefab` as `Id`, its starting value `Size` bytes at `Offset` of `Component`; or the
-    // removal of `Target`, none for an id asked this tick. `Order` is the asking's, which breaks an id's tie.
+    // One request of `Id`: a spawn of `Prefab`, its starting value `Size` bytes at `Offset` of `Component`; the removal
+    // of `Target`; or `Component` added to `Target`, with its value when it holds data, or removed from it; `Target` none
+    // for an id asked this tick. `Order` is the asking's, which breaks an id's tie.
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct Request(
         long Id,
         int Order,
+        RequestKind Kind,
         Entity Prefab,
         Entity Target,
         ulong Component,
         int Offset,
         int Size
-    )
+    );
+
+    private enum RequestKind : byte
     {
-        public bool IsDespawn => Prefab.IsNone;
+        Spawn,
+        Despawn,
+        Add,
+        Remove,
     }
 
     private enum SpawnPhase

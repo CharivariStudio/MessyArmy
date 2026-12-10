@@ -8548,6 +8548,53 @@ back into C# everywhere.
     one the lookup can't hold as an id (decision 141's limit, `EntitiesBySimId.MostIds`); and a second `SimState`
     column, which the room would read first and the load write last, is `HeaderCorrupt`, as a second `SimId` column
     is. `save info` runs the same `Room`; `LastNeeded` is the sum.
+- **Components and named traits are one model: added in play, one storage rule, read row by row** (decided
+  2026-12-10, decision 510; #319, found in #282, on decisions 140, 199 to 216, 301 and 305). #282 needs a builder's
+  job on the unit, which site and which spot, and game code could neither add state to a living unit (a spawn "never
+  adds one", decision 140) nor name a named trait in a query (its bit is Loum's alone). What game code writes:
+  ```csharp
+  [State, Grants("building")]
+  public record struct BuildJob(SimId To, Position Spot);
+
+  [Read<SimId>, Read<Position>, Read<Builder>, Read<BuildJob>]
+  internal readonly partial struct BuilderQuery;
+
+  foreach (var b in _builders)
+      if (b.Position == b.BuildJob.Spot)
+          Add(b.BuildJob.To, b.Builder.Rate);
+  ```
+  - **Added and removed in play:** `Spawning.Add(id, value)`, `Add<T>(id)` for a tag and `Remove<T>(id)`, asked by a
+    command's handler and applied at the Spawning slot right after the commands, in id order as its spawns are, so no
+    query is mid-iteration when a unit changes table.
+  - **A row enumerator per query:** `foreach (var b in query)`, a generated `ref struct` giving a property per term
+    (`ref` for a `Write`, a per-row `Has` for an `Optional`), allocation-free and the same whatever a component's
+    storage. The chunk API stays for a pass that needs spans (the decay's SIMD).
+  - **A named trait is a component** the bake generates (`Messy.Content.Traits.Builder`), its stats as typed
+    properties read as `Bounded.Value` is, modifiers applied: `Read<Builder>` and `b.Builder.Rate` in place of
+    `Read<Bounded>("rate")`.
+  - **`Grants("trait")` on a component:** holding it grants that named trait, its modifiers and `when: { has: … }`
+    with it; removing it takes the trait away. The code's state and the designer's trait can't drift apart.
+  - **One storage rule, for components and named traits alike:** a table by default; bits when something that flips
+    many units at once can change it (a zone, a `while`, a data effect), as decision 305 measured; an override after
+    measuring (`[State(Storage = Storage.Bits)]`, `[assembly: TraitStorage("…", …)]`). A designer never writes
+    storage. Conditions keep their word-wide evaluation for a trait held as bits; a trait held as a table and read by
+    a `when:` keeps its bit in step.
+  - **Jobs:** one command for every job, `AssignJob(Unit, To)`, the target saying which (a site: build; later a
+    warehouse: haul), each job's system taking the targets it knows, and `Unassign(Unit)`. A player's `MoveUnit` on
+    an assigned unit removes its job: the last order wins (decision 413).
+  - **Order:** #282 builds the first two, add and remove in play and the row enumerator, its rate read through
+    `Read<Bounded>("rate")`; the named traits as components, `Grants` and the storage rule are Loum's trait-model
+    rework, an issue of its own: everything reading trait bits today (conditions, zones, effects, saves, the masked
+    passes) changes with it.
+  - **Set aside:**
+    - a pair `(Assigned, job)`: three new Loum features for one job, `Exclusive` on a data component among them;
+    - a `Job` component on every unit with a `Kind`: every job's pass reading every unit;
+    - named traits always bits, with a `Holds` term: a second way to name things in a query;
+    - storage chosen per query (`ReadBit`): a trait can't be stored both ways without two copies in step;
+    - storage inferred from the queries: built after the world is sealed, and code's grants unseen;
+    - one command per job (`AssignBuilder`): a command for the presenter to pick, for refusals one enum can hold;
+    - an assigned unit going back to its spot after a move: a job kept while it's elsewhere, and a rule for when it
+      resumes.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

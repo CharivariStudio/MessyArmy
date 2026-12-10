@@ -851,6 +851,18 @@ back into C# everywhere.
   ever spawned, its 32-bit ceiling) was set aside, and so were a `Dictionary` now (no caller,
   five times the memory, a destroy rule guessed) and a scan of the `SimId` columns (O(n) a
   lookup).
+  Built in #313, for the Spawning system's removals (decision 507), which scanned: `EntitiesBySimId` in `Loum.Core`, an
+  `Entity[]` by `SimId - 1`, the system's, `[NotSimState]`. It's written as the start spawns (`SimContent.Spawn`, the
+  start's room taken at once), as the system's slot spawns and removes (a removed id's slot none, a spawn removed on its
+  tick too), and by a load once its units are spawned, from a pass over the `SimId` columns (`Spawning.Fill`), so a unit
+  a Dev load dropped (decision 396) has none. It grows by doubling, the slot's room taken before any entity of its
+  tick is made; an id past the most an array holds is refused, paging's to come then. `Spawning.Find` reads it, then
+  checks with a native call (two for a dead entity) that the entity is alive and holds that id still, so an entity
+  removed another way (a test's `World.Delete`) can't answer from a stale slot; `Despawn` and the tests' doors find
+  their entity through it. No public read yet: no game system needs the entity. A load's room counts the lookup beside
+  the units (decision 509), a slot for every id the saved counter gave, not the living. Measured by hand
+  (`SpawningBenchmarks`, a removal between two ticks, its unit halfway through the tables; Ryzen 9 7950X, Release):
+  94 µs at 1M units before, 0.31 µs after; 0.57 µs and 0.42 µs at 1k.
 - **A value with limits is a `Bounded`, which keeps itself in range** (decided 2026-11-02,
   decision 142). `Loum.Values` holds one type for every stat with limits (needs now; health,
   morale later): `Bounded`, whose `Value` has no public setter and changes only through
@@ -4684,7 +4696,8 @@ back into C# everywhere.
   reads the whole file, the build, the data and the rows against the machine (`Sim.Unloadable`, which the load calls
   too); then, on a sim built from the data with nothing spawned and none of the game's systems, the loader's own first
   steps: every name and list the file says, the dead count within its cells, and the units' room from each template
-  (decision 419). What a load checks after that needs the game's systems (their streams and readers, `UnmatchedSystem`)
+  with the SimId lookup's slots (decisions 419 and 509). What a load checks after that needs the game's systems (their
+  streams and readers, `UnmatchedSystem`)
   or the units themselves (rows, columns and sparse values, `HeaderCorrupt` and `BlockCorrupt`, and the checksum,
   `ValuesMismatch`), so only a load says it.
 - **Builds are compared twice: against checked-in values on test data, and against each other on
@@ -8520,6 +8533,14 @@ back into C# everywhere.
       the save format and every id's compare; pages on top of it gain little for one lookup;
     - Flecs' ids as `SimId`s through a fork of Flecs: one index less, 8 bytes and a read, for a fork of Flecs' entity
       index to keep across its updates, and determinism resting on it (decisions 139 and 141).
+  - Built in #313: `SaveLoader.Room` reads the saved counter, `SimState`'s `NextSimId` off the sim's one row by the
+    file's own field list (matched by name, as a load across a build matches it; none when the file holds no such
+    field), and adds `EntitiesBySimId.BytesFor` its ids given to what the units take. The counter bounds every id a unit
+    holds, the load refusing a file where it doesn't before filling the lookup, and the first spawn after the load takes
+    it as its id. So a forged counter is refused `TooLarge` here, never at that spawn: one whose slots don't fit, and
+    one the lookup can't hold as an id (decision 141's limit, `EntitiesBySimId.MostIds`); and a second `SimState`
+    column, which the room would read first and the load write last, is `HeaderCorrupt`, as a second `SimId` column
+    is. `save info` runs the same `Room`; `LastNeeded` is the sum.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

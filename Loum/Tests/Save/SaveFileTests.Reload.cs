@@ -297,6 +297,25 @@ public sealed partial class SaveFileTests
     }
 
     [Fact]
+    public void A_reload_that_removes_a_templates_units_finds_none_by_their_ids_and_each_unit_kept_by_its()
+    {
+        using var sim = CubsAndPups(Data, 3);
+        Steps(sim, 20);
+        var edited = Edited(("    pup:", "    cubling:"));
+
+        var load = Reloaded(sim, edited);
+
+        using var loaded = load.Sim!; // !: Reloaded checked
+        for (var id = 1L; id <= 8; id++)
+            Assert.Equal(Cub(loaded, id), loaded.Spawning.Find(new SimId(id))); // the cubs, the loaded world's
+        for (var id = 9L; id <= 11; id++)
+        {
+            Assert.True(loaded.Spawning.Find(new SimId(id)).IsNone, $"the pup {id} found an entity");
+            Assert.True(loaded.Spawning.SlotOf(new SimId(id)).IsNone, $"the pup {id}'s slot holds one");
+        }
+    }
+
+    [Fact]
     public void A_value_naming_a_unit_a_reload_removed_reads_as_a_dead_reference()
     {
         using var sim = CubsAndPups(Data, 2);

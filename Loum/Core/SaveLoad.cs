@@ -320,11 +320,11 @@ public sealed partial class Sim
     /// What <c>save info</c> with data checks (decision 383): what a load checks before it builds anything
     /// (<see cref="Unloadable"/>), then, on a sim built from <paramref name="data"/> with nothing spawned and none of the
     /// game's systems, what it checks before spawning a unit: every name and list the file says is the build's, its
-    /// dead count within its cells (decision 400), and the room its units will take from each template against
-    /// <paramref name="room"/> bytes (decision 419), the templates as the data builds them, before any system of the
-    /// game's touches them. Null when all of it passes. What a load checks after that needs the
-    /// game's systems (their streams and readers) or the units themselves (their rows, columns and values, and the
-    /// checksum), so a load alone says it.
+    /// dead count within its cells (decision 400), and the room its units will take from each template with the SimId
+    /// lookup up to its saved counter against <paramref name="room"/> bytes (decisions 419 and 509), the templates as the
+    /// data builds them, before any system of the game's touches them. Null when all of it passes. What a load checks
+    /// after that needs the game's systems (their streams and readers) or the units themselves (their rows, columns and
+    /// values, and the checksum), so a load alone says it.
     /// </summary>
     internal static SaveRefusal? BeforeUnits(SaveFile file, GameData data, long room)
     {
@@ -528,6 +528,7 @@ public sealed partial class Sim
             {
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             }
+            _spawning.Fill(loader.HighestSimId); // decision 141: what the loaded units' SimIds say, before any repair reads it
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
             _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
             if (builds is not null)
@@ -933,19 +934,26 @@ internal sealed partial class SaveLoader
     /// </remarks>
     internal const long FlecsEntityBytes = 35;
 
-    /// <summary>What this thread's last load estimated it would add to its sim, in bytes: a test sets a load's memory by it, a benchmark compares it with the load.</summary>
+    /// <summary>What this thread's last load estimated it would add to its sim, in bytes, its units and its SimId lookup (decision 509): a test sets a load's memory by it, a benchmark compares it with the load.</summary>
     // S1: diagnostics, not sim state: a test or a benchmark reads it after a load, the sim never does.
     [field: ThreadStatic]
     internal static long LastNeeded { get; private set; }
 
     // Decision 419: what the sim will hold once loaded, against the memory it must fit in, before anything the file says
-    // is built: the sim holds the build's own entities alone so far.
+    // is built: the sim holds the build's own entities alone so far. Decision 509: the units' bytes and the SimId
+    // lookup's, a slot for every id the saved counter has given: it bounds every id a unit holds (a load refuses a file
+    // where it doesn't, before filling the lookup), and the first spawn after the load takes it as its id. So a counter
+    // the lookup can't hold as an id (decision 141) is refused here, never at that spawn.
     private SaveRefusal? Room()
     {
         LastNeeded = 0; // none, until it's summed
+        if (SavedCounter(out var next) is { } unread)
+            return unread;
+        if (next > EntitiesBySimId.MostIds)
+            return SaveRefusal.TooLarge;
         try
         {
-            LastNeeded = Needed();
+            LastNeeded = checked(Needed() + EntitiesBySimId.BytesFor(next - 1));
             return LastNeeded > _memory ? SaveRefusal.TooLarge : null;
         }
         catch (OverflowException)
@@ -954,16 +962,55 @@ internal sealed partial class SaveLoader
         }
     }
 
+    // The sim's saved counter, SimState's NextSimId (decision 139), read off its one row by the file's own field list, as
+    // a load across a build matches the field by name; 0 when the file holds none, as a build's state without the field.
+    // A second SimState column is refused, as Ids refuses a second SimId one: the load would write the last, this the
+    // first.
+    private SaveRefusal? SavedCounter(out long next)
+    {
+        next = 0;
+        var name = SavedLayout.NameOf(typeof(SimState));
+        var place = -1;
+        for (var c = 0; c < _header.Columns.Count; c++)
+        {
+            if (_header.Components[_header.Columns[c].Component].Name != name)
+                continue;
+            if (place >= 0)
+                return SaveRefusal.HeaderCorrupt;
+            place = c;
+        }
+        if (place < 0)
+            return null;
+        var column = _header.Columns[place];
+        var layout = _header.Components[column.Component];
+        if (column.Sparse || column.Target != 0 || column.Rows != 1 || column.Blocks.Count != 1)
+            return SaveRefusal.HeaderCorrupt; // the sim's one row
+        var keys = _header.Keys;
+        var field = layout // by the name a load across a build writes it by (FieldName), its text's if it has one
+            .Fields.AsValueEnumerable()
+            .FirstOrDefault(f => FieldName(f, keys) == nameof(SimState.NextSimId));
+        if (field is null)
+            return null;
+        if (field.Width != sizeof(long) || field.Offset < 0 || field.Offset > layout.Size - sizeof(long))
+            return SaveRefusal.HeaderCorrupt;
+        if (_file.ReadBlock(column.Blocks[0], out var row) is { } unread)
+            return unread;
+        if (row.Length != layout.Size)
+            return SaveRefusal.HeaderCorrupt;
+        next = BinaryPrimitives.ReadInt64LittleEndian(row.AsSpan(field.Offset));
+        return null;
+    }
+
     /// <summary>
-    /// What the load will add to the sim (decision 419), in bytes: each unit at its template's <see cref="UnitBytes"/>
-    /// less the [State] columns its group lost, and each plain entity at nothing, both with every column their group lists
-    /// that the template doesn't hold, and <see cref="FlecsEntityBytes"/>; a unit of a group spawned from its template then
-    /// moved (#94: its pairs or columns name a unit) at its template's bytes too, both tables holding it for a moment;
-    /// each dead reference, and each entity of the build gone a tolerant load reads as one (decision 424), at
-    /// <see cref="FlecsEntityBytes"/>; sparse values and events at their rows' own bytes. A group
-    /// <c>Spawn</c> refuses counts nothing, as the build's own entities, built already. A changed group whose shaped spawn
-    /// the native side refuses is spawned then moved, yet counted once: a pair at the chain's limit, or a template with
-    /// children, which no build of ours has.
+    /// What the load will add to the sim (decision 419), in bytes, the SimId lookup aside, which the room adds (decision
+    /// 509): each unit at its template's <see cref="UnitBytes"/> less the [State] columns its group lost, and each plain
+    /// entity at nothing, both with every column their group lists that the template doesn't hold, and
+    /// <see cref="FlecsEntityBytes"/>; a unit of a group spawned from its template then moved (#94: its pairs or columns
+    /// name a unit) at its template's bytes too, both tables holding it for a moment; each dead reference, and each entity
+    /// of the build gone a tolerant load reads as one (decision 424), at <see cref="FlecsEntityBytes"/>; sparse values and
+    /// events at their rows' own bytes. A group <c>Spawn</c> refuses counts nothing, as the build's own entities, built
+    /// already. A changed group whose shaped spawn the native side refuses is spawned then moved, yet counted once: a pair
+    /// at the chain's limit, or a template with children, which no build of ours has.
     /// </summary>
     /// <exception cref="OverflowException">The sum is past a long.</exception>
     internal long Needed()

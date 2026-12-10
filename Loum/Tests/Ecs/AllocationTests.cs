@@ -1743,4 +1743,58 @@ public class AllocationTests
         );
         Assert.Equal(0, managedBytes);
     }
+
+    // 1,000 walkers, a stat decaying, and the system spawning one and removing one by id for each Hatch.
+    private static Loum.Core.Sim Walkers()
+    {
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                walker:
+                  is: orc
+                  traits:
+                    vitals:
+                      stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+            """
+        );
+        var walker = data.Find<Loum.Tests.Authoring.UnitEntry>("walker");
+        var sim = new Loum.Core.Sim(9, data, Loum.Core.SimStart.Empty.Spawn(walker, 1_000), threads: 1);
+        sim.Add(setup => new Hatching(setup, walker));
+        sim.Step();
+        return sim;
+    }
+
+    [Fact]
+    public void Ticks_with_spawns_and_removals_by_id_allocate_no_managed_byte_once_the_lookup_has_room()
+    {
+        // Decision 141: the start fills the lookup to its 1,000 ids exactly; the warm-up's spawns double it, so the
+        // ticks counted write and clear its slots without growing it, and each removal finds its unit in it.
+        using var sim = Walkers();
+
+        var oldest = 1L;
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                sim.Send(0, new Hatch(oldest++));
+                sim.Send(0, new Hatch(oldest++)); // two spawns and two removals a tick, ids 1,001 to 1,402
+                sim.Step();
+            },
+            times: 200
+        );
+
+        Assert.Equal(0, managedBytes);
+        Assert.Equal(1_403, sim.State.Read().NextSimId); // every tick spawned: past the start's room
+    }
+
+    [Fact]
+    public void Finding_an_entity_by_its_id_allocates_nothing()
+    {
+        using var sim = Walkers();
+
+        AllocationGuard.AssertNone(() => _ = sim.Spawning.Find(new Loum.Core.SimId(1_000)), times: 1_000);
+    }
 }

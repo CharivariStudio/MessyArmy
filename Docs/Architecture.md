@@ -4437,7 +4437,7 @@ back into C# everywhere.
   Messy's first command, so the command queue, the envelope and the command log a replay reads
   come with it; replays wait for it. How a sent unit's walk combines with its own goals (its work,
   a need to eat) is the movement slice's to settle.
-  Built in m1 (`Loum/Core/Commands.cs`, `Messy/Game/Movement.cs`): `sim.Send(player, command)`, between two ticks on
+  Built in m1 (`Loum/Core/Commands.cs`, `Messy/Game/Commands/MoveUnit.cs`): `sim.Send(player, command)`, between two ticks on
   the sim's thread, stamps it for the next tick with the player's next sequence number, from 1, and returns its
   `CommandStamp`. The system handling a kind says so in its constructor, `setup.Handle<MoveUnit>(this)`, and is handed
   each of its tick's commands before any system runs, in (player, sequence) order among every kind's; a handler that
@@ -5616,7 +5616,7 @@ back into C# everywhere.
   `rock`), `map: { size: 64 }` saying how big, and the kernel replaces it. A random map can't be named in a test, so a test
   sets an exact grid through an internal door, which is no word of the data. Set aside: written by hand in the data
   (exact and readable, and it would have stayed for tests) and the generator first (movement waiting for a map design).
-  Built in m1 (`Messy/Game/MessyMap.cs`): `map: { size: 64 }`, 1 to 32768 tiles a side. The `Mapping` system makes it
+  Built in m1 (`Messy/Game/Models/MessyMap.cs`): `map: { size: 64 }`, 1 to 32768 tiles a side. The `Mapping` system makes it
   in its constructor from its own stream, the one named by its type, as every system's: each tile in turn 60 % grass,
   25 % dirt, 8 % water and 7 % rock. From the same stream it then places the start's mobile units, Messy's rule: the
   2 × N walkable tiles nearest the centre, by distance then row then column, shuffled, the units in `SimId` order

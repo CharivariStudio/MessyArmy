@@ -84,6 +84,7 @@ internal sealed class MessyLooks : global::Loum.GodotKit.LookService
     [
         new("traits", "berserk"),
         new("traits", "bored"),
+        new("traits", "builder"),
         new("traits", "cheerful"),
         new("traits", "clean"),
         new("traits", "cold"),

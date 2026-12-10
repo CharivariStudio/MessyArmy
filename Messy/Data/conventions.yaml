@@ -13,7 +13,7 @@
 #   whole: a required field no level of its chain writes is an error. Modifiers add up.
 #     units:
 #       look_schema: { ... }
-#       traits: { builder: { rate: 20 } }     # every unit
+#       traits: { placed: {}, include: [ builder ] }     # every unit
 #       types:
 #         goblin: { look: { ... }, is: goblin, traits: { ... } }
 #   Named traits (`traits:`) have entries under `types:` too, and no section block (decision 291).

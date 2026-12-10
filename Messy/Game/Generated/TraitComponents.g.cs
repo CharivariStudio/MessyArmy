@@ -13,6 +13,10 @@ public readonly partial struct Berserk;
 [global::Loum.Ecs.TraitComponent("bored")]
 public readonly partial struct Bored;
 
+/// <summary><c>traits.builder</c> as a component: <c>Read&lt;Builder&gt;</c> matches what holds it, <c>b.Builder.Rate</c> its stat.</summary>
+[global::Loum.Ecs.TraitComponent("builder", "rate")]
+public readonly partial struct Builder;
+
 /// <summary><c>traits.cheerful</c> as a component: <c>With&lt;Cheerful&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("cheerful")]
 public readonly partial struct Cheerful;

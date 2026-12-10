@@ -29,7 +29,7 @@ families:                         # keys match Messy.Core.Enums.FamilyType
         color: "#B4A064"            # TODO: placeholder
       traits:
         modifiers:
-          - { stat: builder.rate, flat: 1 }                  # +1 point per second
+          - { stat: builder.rate, flat: 20 }                 # +20 points per second
 
     mage:
       look:
@@ -137,10 +137,9 @@ units:
 
   traits:                         # every unit's (decision 285); what a unit writes itself wins, field by field (decision 292)
     placed: {}                                  # it stands on the map, a position its own (decision 508)
-    builder: { rate: 20 }                       # construction points per second
     slots: { equipment: 3 }
     harvester: { rate: 20 }                     # harvest points per second; TODO: value
-    include: [happiness, hygiene, joy, combatant]   # every unit's needs and attack; a unit tunes only what differs, field by field (decision 292)
+    include: [happiness, hygiene, joy, combatant, builder]   # every unit's needs, attack and building rate; a unit tunes only what differs, field by field (decision 292)
 
   types:
     skeleton:

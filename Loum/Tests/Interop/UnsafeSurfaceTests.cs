@@ -46,6 +46,7 @@ public class UnsafeSurfaceTests
         "NativeMemory",
         "CollectionsMarshal",
         "GCHandle",
+        "RowWalk", // decision 510: ChunkMemory's row steps, generated code's alone (obj/, unscanned)
     ];
     private static readonly string[] UncheckedMembers = ["LoadUnsafe", "StoreUnsafe", "AllocateUninitializedArray"];
 
@@ -83,6 +84,7 @@ public class UnsafeSurfaceTests
                             var a = &x;
                             System.Runtime.CompilerServices.Unsafe.As<int, long>(ref x);
                             _ = System.Runtime.CompilerServices.Unsafe.SizeOf<int>();
+                            _ = Loum.Ecs.RowWalk.Next(ref x);
                             _ = System.Runtime.Intrinsics.Vector128.LoadUnsafe(ref x);
                     #if DEBUG
                     #elif !TRACE
@@ -107,6 +109,7 @@ public class UnsafeSurfaceTests
             ": fixed",
             ": &x",
             ": Unsafe.As",
+            ": RowWalk.Next",
             ": LoadUnsafe",
             ": AllocateUninitializedArray",
         ];

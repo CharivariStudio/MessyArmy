@@ -182,8 +182,8 @@ public sealed class Spawning : ISystem
     /// Asks for the entity of <paramref name="id"/> to lose the [State] or [Tag] <typeparamref name="T"/> that play gave
     /// it, at the system's slot in this tick (decision 510): taken off when it holds it, nothing done when it doesn't, so
     /// a handler takes a job off a unit that may have none, as a move does (decision 510's jobs). What its template gives
-    /// it is never taken off, the bake being the truth about what a unit has (decision 508): its value is replaced with
-    /// <see cref="Add{T}(SimId, in T)"/>.
+    /// it is never taken off, the bake being the truth about what a unit has (decision 510, on decision 508): its value
+    /// is replaced with <see cref="Add{T}(SimId, in T)"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [State] or a [Tag]; or the entity's template gives <typeparamref name="T"/>.</exception>
     public void Remove<T>(SimId id)
@@ -201,7 +201,7 @@ public sealed class Spawning : ISystem
         if (!prefab.IsNone && _world.Has<T>(prefab))
         {
             throw new InvalidOperationException(
-                $"{typeof(T).Name} is given by the template of {id.Value}: what the bake gives a unit is never taken off (decision 508), its value replaced with Add; only what play added is removed (decision 510)."
+                $"{typeof(T).Name} is given by the template of {id.Value}: what the bake gives a unit is never taken off, only what play added (decision 510, on decision 508); a [State] the bake gives has its value replaced with Add."
             );
         }
         Push(id, RequestKind.Remove, target, _world.Id<T>(), []);
@@ -384,7 +384,7 @@ public sealed class Spawning : ISystem
     private Entity PrefabOf(SimId id, Entity alive)
     {
         if (!alive.IsNone)
-            return _world.Has<OwnPrefab>(alive) ? _world.Get<OwnPrefab>(alive).Prefab : Entity.None;
+            return _world.TryLookup<OwnPrefab>(alive, out var own, out _) ? own.Prefab : Entity.None; // one native call
         foreach (ref readonly var request in _requests.AsSpan(0, _count))
         {
             if (request.Id == id.Value && request.Kind == RequestKind.Spawn)

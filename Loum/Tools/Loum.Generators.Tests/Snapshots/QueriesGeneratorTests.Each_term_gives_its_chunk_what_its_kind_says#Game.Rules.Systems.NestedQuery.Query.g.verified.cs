@@ -154,13 +154,16 @@ partial class Systems
                     var __loumRows = __loumChunk.Count;
                     if (__loumRows == 0)
                         continue;
-                    __loumLeft = __loumRows;
-                    __loumCount = __loumRows;
                     __loumEntities = ref __loumChunk.FirstEntity();
                     __loumTerm0 = ref __loumChunk.ReadFirst<global::Game.Rules.Speed>(0);
+                    __loumLeft = __loumRows;
+                    __loumCount = __loumRows;
                     return true;
                 }
                 __loumLeft = 0;
+                __loumCount = 0;
+                __loumEntities = ref global::Loum.Ecs.RowWalk.Nothing<global::Loum.Ecs.Entity>();
+                __loumTerm0 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Speed>();
                 return false;
             }
 

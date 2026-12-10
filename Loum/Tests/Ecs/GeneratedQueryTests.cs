@@ -38,6 +38,9 @@ public readonly partial struct FoodWithLimitsQuery;
 [Write<StatQ>]
 internal readonly partial struct RatesQuery; // the engine's: only it marks a [Derived] (LOUM1006)
 
+[Read<Speed>, Write<Facing>(Optional = true)]
+public readonly partial struct TurningQuery;
+
 /// <summary>Generated queries on real worlds: each term gives the chunk what its kind says.</summary>
 public class GeneratedQueryTests
 {
@@ -378,6 +381,38 @@ public class GeneratedQueryTests
 
         Assert.Equal([new Facing(0, 1)], facings);
         Assert.Equal("This row has no Facing: read it when HasFacing says it has.", refused);
+    }
+
+    [Fact]
+    public void A_rows_optional_written_term_is_written_in_place_on_the_rows_that_have_it()
+    {
+        // Decision 510: in a chunk with it, its reference taken and stepped row by row; in one without, none read.
+        using var world = NewWorld();
+        for (var i = 0; i < 3; i++)
+            world.Set(world.CreateEntity(), new Speed { MilliTilesPerTick = i });
+        var turned = new Entity[4];
+        for (var i = 0; i < turned.Length; i++)
+        {
+            turned[i] = world.CreateEntity();
+            world.Set(turned[i], new Speed { MilliTilesPerTick = 10 + i });
+            world.Set(turned[i], new Facing(i, 0));
+        }
+
+        var (with, without) = (0, 0);
+        foreach (var row in TurningQuery.Build(world))
+        {
+            if (!row.HasFacing)
+            {
+                without++;
+                continue;
+            }
+            row.Facing = new Facing(row.Facing.X + row.Speed.MilliTilesPerTick, 1);
+            with++;
+        }
+
+        Assert.Equal((4, 3), (with, without));
+        for (var i = 0; i < turned.Length; i++)
+            Assert.Equal(new Facing(i + 10 + i, 1), world.Get<Facing>(turned[i]));
     }
 
     [Fact]

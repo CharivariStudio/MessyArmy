@@ -197,8 +197,6 @@ readonly partial struct StatsQuery : global::System.IDisposable
                 var __loumRows = __loumChunk.Count;
                 if (__loumRows == 0)
                     continue;
-                __loumLeft = __loumRows;
-                __loumCount = __loumRows;
                 __loumEntities = ref __loumChunk.FirstEntity();
                 __loumTerm0_0 = ref __loumChunk.StatFirst(0);
                 __loumTerm0_1 = ref __loumChunk.ReadStatFirst(0, 1);
@@ -217,9 +215,25 @@ readonly partial struct StatsQuery : global::System.IDisposable
                 else
                     __loumTerm3 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Morale>();
                 __loumValue_need = __loumChunk.Var(__loumVar_need);
+                __loumLeft = __loumRows;
+                __loumCount = __loumRows;
                 return true;
             }
             __loumLeft = 0;
+            __loumCount = 0;
+            __loumEntities = ref global::Loum.Ecs.RowWalk.Nothing<global::Loum.Ecs.Entity>();
+            __loumTerm0_0 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_1 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_2 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_3 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_4 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_0 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_1 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_2 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_3 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_4 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm2 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Speed>();
+            __loumTerm3 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Morale>();
             return false;
         }
 

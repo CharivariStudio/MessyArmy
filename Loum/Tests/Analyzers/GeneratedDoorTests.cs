@@ -57,11 +57,17 @@ public sealed class GeneratedDoorTests
     [InlineData("its next chunk", "_ = raw.NextRows(1);", "Query.NextRows")]
     [InlineData("its chunk", "_ = raw.RowsChunk(1).Count;", "Query.RowsChunk")]
     [InlineData("its end", "raw.EndRows(1);", "Query.EndRows")]
+    [InlineData("a stat's row written", "_ = RowWalk.Stat(ref value, 0, 1, 0, 0).Value;", "RowWalk.Stat")]
+    [InlineData("a column's first row", "_ = chunk.First<Hunger>(0);", "Chunk.First")]
+    [InlineData("a column's first row read", "_ = chunk.ReadFirst<Hunger>(0);", "Chunk.ReadFirst")]
+    [InlineData("the first row's entity", "_ = chunk.FirstEntity();", "Chunk.FirstEntity")]
+    [InlineData("a stat's first row", "_ = chunk.StatFirst(0);", "Chunk.StatFirst")]
+    [InlineData("a stat part's first row", "_ = chunk.ReadStatFirst(0, 1);", "Chunk.ReadStatFirst")]
     public void A_row_loops_door_used_by_hand_is_refused(string what, string line, string door)
     {
         var errors = Analyze(
             $$"""
-                public void Walk(Query raw, ref Hunger hunger)
+                public void Walk(Query raw, ref Hunger hunger, Query.Chunk chunk, ref int value)
                 {
                     {{line}}
                 }

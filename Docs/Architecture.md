@@ -8618,8 +8618,9 @@ back into C# everywhere.
       id alive found in one read (decision 141); ticks of adds and removes allocate no managed byte once their tables
       exist (`AllocationTests`).
     - **Saved:** nothing new: a unit whose table play changed is a group of its own, spawned in that table by a load
-      (#94). `StateInPlayTests` plays adds, removes, a template's component taken off and a spawn changed on its tick:
-      the same checksum at 1 and 4 threads, the continuation across both loads, and who holds what after a load.
+      (#94). `StateInPlayTests` plays adds, removes, a template's component's value replaced (its removal refused) and
+      a spawn changed on its tick: the same checksum at 1 and 4 threads, the continuation across both loads, and who
+      holds what after a load.
     - **The row enumerator:** `foreach (var b in query)` gives rows now: a generated `Row`, `[LoopScoped(Row = true)]`,
       with the row's `Entity`, a property per term (`ref` for a `Write`, `ref readonly` for a `Read` and for a prefab's
       shared value, a `BoundedRef` or a `Bounded` for a stat, its modifiers applied), `Has<Name>` for an optional term,
@@ -8632,18 +8633,22 @@ back into C# everywhere.
       against the decision's code, which loops over the query for its rows.
     - **A row costs what a chunk's row does** (the user's answer on PR #321, option A of three: the step in
       ChunkMemory, decision 56's file; set aside, an exception to CSharpRules A3 for generated code, and rows kept on
-      spans, 2.2 to 3.7 times a chunk loop measured). The generated enumerator holds the query and its loop's number
-      alone, never a struct of the binding, so no call its refill makes takes its address and the JIT keeps its state
-      in registers; a first version holding `Query.Enumerator` kept it on the stack, a load and a store of each
-      reference a row. Once a chunk, its refill, inlined, takes the chunk (`Query.BeginRows`, `NextRows`, which checks
-      the loop still runs, `RowsChunk`, `EndRows`) and each column's first reference (`Chunk.First`, `ReadFirst`,
-      `Shared`, `StatFirst` and `ReadStatFirst` for a stat's five columns, `FirstEntity`); per row it counts down and
-      steps each per-row reference to the next (`RowWalk.Next`, `NextRead`, ChunkMemory's `Unsafe.Add`), a shared
-      value's staying; a row's entity is read on demand from the chunk's first and its index (`RowWalk.At`), so a loop
-      that doesn't read it pays nothing; an optional term a chunk lacks holds no reference (`RowWalk.Nothing`), its
-      `Has` false. Every door is `[EditorBrowsable(Never)]` and refused by hand (LOUM2006, tested). Liveness is checked
-      once a chunk, as a span is valid for its chunk: a copy of an ended loop is refused at its next chunk, the row
-      within a chunk unchecked (LOUM2002 refuses a copy at compile time). `DOTNET_JitDisasm`: the `Needs` row loop is
+      spans, 2.2 to 3.7 times a chunk loop measured). The generated enumerator holds nothing with a method taking its
+      own address: the query (a class), its loop's number, its variables' ids and targets, references and counts, never
+      the binding's enumerator, so its inlined refill leaves the JIT free to keep it in registers; a first version
+      holding `Query.Enumerator` was kept on the stack, a load and a store of each reference a row. Once a chunk, its
+      refill takes the chunk (`Query.BeginRows`, `NextRows`, which checks the loop still runs, `RowsChunk`; `Dispose`
+      calls `EndRows`) and each column's first reference (`Chunk.First`, `ReadFirst`, `Shared`, `StatFirst` and
+      `ReadStatFirst` for a stat's five columns, `FirstEntity`), its count set once they're all taken; per row it counts
+      down and steps each per-row reference to the next (`RowWalk.Next`, `NextRead`, ChunkMemory's `Unsafe.Add`), a
+      shared value's staying; a row's entity is read on demand from the chunk's first and its index (`RowWalk.At`), so
+      a loop that doesn't read it pays nothing. An optional term a chunk lacks starts from a null reference
+      (`RowWalk.Nothing`) and is stepped like the rest, never read, its `Has` the one test. Past the last chunk the
+      count is 0 and every reference null. Every door is `[EditorBrowsable(Never)]` and refused by hand (LOUM2006,
+      tested), and `RowWalk` is one of the types `UnsafeSurfaceTests` refuses in a source of Loum or Messy, generated
+      code under `obj/` its one user. Liveness is checked once a chunk, as a span is valid for its chunk: a copy of an
+      ended loop is refused at its next chunk, the row within a chunk unchecked (LOUM2002 refuses a copy at compile
+      time). `DOTNET_JitDisasm`: the `Needs` row loop is
       the chunk loop's instructions, `dec r13d; add r15,8; mov rdi,[r15]; add rdi,[r14+8]; mov rax,[r14]; cmp; jg;
       mov [r15],rdi`, top-tested where the chunk loop's is bottom-tested; `Move`'s two pointer steps and the add, where
       the chunk loop indexes its second span with a null check a row. Timed, `Move`'s rows beat its chunk loop

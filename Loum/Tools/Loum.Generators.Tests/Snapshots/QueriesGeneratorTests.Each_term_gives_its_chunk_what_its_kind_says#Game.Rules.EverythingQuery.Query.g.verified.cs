@@ -178,8 +178,6 @@ readonly partial struct EverythingQuery : global::System.IDisposable
                 var __loumRows = __loumChunk.Count;
                 if (__loumRows == 0)
                     continue;
-                __loumLeft = __loumRows;
-                __loumCount = __loumRows;
                 __loumEntities = ref __loumChunk.FirstEntity();
                 __loumTerm0 = ref __loumChunk.ReadFirst<global::Game.Rules.Speed>(0);
                 __loumTerm1Has = __loumChunk.IsSet(1);
@@ -192,9 +190,16 @@ readonly partial struct EverythingQuery : global::System.IDisposable
                     __loumTerm2 = ref __loumChunk.ReadFirst<global::Game.Rules.NeedValue>(2);
                 else
                     __loumTerm2 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.NeedValue>();
+                __loumLeft = __loumRows;
+                __loumCount = __loumRows;
                 return true;
             }
             __loumLeft = 0;
+            __loumCount = 0;
+            __loumEntities = ref global::Loum.Ecs.RowWalk.Nothing<global::Loum.Ecs.Entity>();
+            __loumTerm0 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Speed>();
+            __loumTerm1 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Morale>();
+            __loumTerm2 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.NeedValue>();
             return false;
         }
 

@@ -822,6 +822,7 @@ public sealed class Query : IDisposable
         /// generated code.
         /// </summary>
         /// <exception cref="InvalidOperationException">As <see cref="ReadStat"/>'s, or the chunk has no row.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> isn't 0 to 4.</exception>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public ref readonly int ReadStatFirst(int first, int part)
         {

@@ -33,7 +33,7 @@ public static class RowWalk
     public static ref readonly T At<T>(ref readonly T first, int index)
         where T : unmanaged => ref ChunkMemory.At(in first, index);
 
-    /// <summary>No reference: an optional term's in a chunk that lacks it, never read. For generated code.</summary>
+    /// <summary>A null reference: where an optional term a chunk lacks starts, stepped and never read. For generated code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ref T Nothing<T>()

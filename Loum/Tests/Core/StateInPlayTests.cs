@@ -225,19 +225,24 @@ public sealed class StateInPlayTests
     public void Adds_and_removes_asked_on_a_tick_are_applied_at_the_slot_before_any_systems_pass()
     {
         using var sim = New(out var changer, out var reader);
+        sim.Send(0, new Change(1, How.AddPace, 7)); // what play gives, taken off on the next tick
         sim.Step();
-        reader.Watched = [3, 4, 5];
+        reader.Watched = [1, 3, 4, 5];
         int Eggs(long id) => sim.World.Get<Nest>(Of(sim.World, id)).Eggs;
-        var (three, five) = (Eggs(3), Eggs(5)); // as the first tick left them
+        var (one, three, five) = (Eggs(1), Eggs(3), Eggs(5)); // as the first tick left them
 
         sim.Send(0, new Change(3, How.AddPace, 5));
         sim.Send(0, new Change(5, How.AddAsleep));
         sim.Send(1, new Change(4, How.AddNest, 9)); // what its template gave, another value
+        sim.Send(1, new Change(1, How.RemovePace));
         sim.Step();
 
         Assert.Empty(changer.Refused);
-        Assert.Equal([(3L, 5, false), (4L, null, false), (5L, null, true)], reader.Seen); // the first pass saw them
-        Assert.Equal([(3L, three), (4L, 9), (5L, five)], reader.Nests); // the others keep theirs
+        Assert.Equal(
+            [(1L, null, false), (3L, 5, false), (4L, null, false), (5L, null, true)],
+            reader.Seen // the first pass saw them
+        );
+        Assert.Equal([(1L, one), (3L, three), (4L, 9), (5L, five)], reader.Nests); // the others keep theirs
         Assert.Equal(9, sim.State.Read().NextSimId); // a change takes no id
     }
 
@@ -297,7 +302,7 @@ public sealed class StateInPlayTests
     [Fact]
     public void A_component_its_template_gives_is_never_removed_but_its_value_is_replaced()
     {
-        // Decision 508: the bake stays the truth about what a unit has. Asked of a living unit or of one spawned this
+        // Decision 510, on decision 508: the bake stays the truth about what a unit has. Asked of a living unit or of one spawned this
         // tick alike; a component play added is removed as ever.
         using var sim = New(out var changer, out var reader);
         sim.Step();
@@ -313,8 +318,8 @@ public sealed class StateInPlayTests
 
         Assert.Equal(
             [
-                "Nest is given by the template of 3: what the bake gives a unit is never taken off (decision 508), its value replaced with Add; only what play added is removed (decision 510).",
-                "Nest is given by the template of 9: what the bake gives a unit is never taken off (decision 508), its value replaced with Add; only what play added is removed (decision 510).",
+                "Nest is given by the template of 3: what the bake gives a unit is never taken off, only what play added (decision 510, on decision 508); a [State] the bake gives has its value replaced with Add.",
+                "Nest is given by the template of 9: what the bake gives a unit is never taken off, only what play added (decision 510, on decision 508); a [State] the bake gives has its value replaced with Add.",
             ],
             changer.Refused
         );

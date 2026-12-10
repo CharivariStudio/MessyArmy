@@ -307,9 +307,12 @@ public class GeneratedQueryTests
         using var world = NewWorld();
         for (var i = 0; i < 5; i++)
             world.Set(world.CreateEntity(), new Speed { MilliTilesPerTick = i });
-        var turned = world.CreateEntity();
-        world.Set(turned, new Speed { MilliTilesPerTick = 9 });
-        world.Set(turned, new Facing(1, 0));
+        for (var i = 0; i < 4; i++)
+        {
+            var turned = world.CreateEntity(); // an optional term with rows of its own, stepped row by row
+            world.Set(turned, new Speed { MilliTilesPerTick = 20 + i });
+            world.Set(turned, new Facing(i, -i));
+        }
         // A table left empty: the native loop never hands it over (Flecs' cached loops skip empty tables), so the
         // generated loop's skip of a chunk with no row is a guard this can't reach; only a ChunkSet's part has none.
         var gone = world.CreateEntity();
@@ -324,17 +327,21 @@ public class GeneratedQueryTests
         }
         var query = MovingQuery.Build(world);
 
-        var byChunk = new List<(Entity, long)>();
+        var byChunk = new List<(Entity, long, Facing?)>();
         foreach (var chunk in query.Chunks)
         {
             for (var i = 0; i < chunk.Count; i++)
-                byChunk.Add((chunk.Entities[i], chunk.Speed[i].MilliTilesPerTick));
+            {
+                byChunk.Add(
+                    (chunk.Entities[i], chunk.Speed[i].MilliTilesPerTick, chunk.HasFacing ? chunk.Facing[i] : null)
+                );
+            }
         }
-        var byRow = new List<(Entity, long)>();
+        var byRow = new List<(Entity, long, Facing?)>();
         foreach (var row in query)
-            byRow.Add((row.Entity, row.Speed.MilliTilesPerTick));
+            byRow.Add((row.Entity, row.Speed.MilliTilesPerTick, row.HasFacing ? row.Facing : null));
 
-        Assert.Equal(9, byRow.Count);
+        Assert.Equal(12, byRow.Count);
         Assert.Equal(byChunk, byRow);
         Assert.Equal(query.Count(), byRow.Count);
     }
@@ -446,39 +453,33 @@ public class GeneratedQueryTests
     }
 
     [Fact]
-    public void A_rows_current_outside_its_loop_is_refused()
+    public void A_copy_of_a_row_loop_is_refused_its_next_chunk_once_its_loop_has_ended()
     {
-        // By hand, as only a test may (LOUM2002): before the first MoveNext, past the last, and on a copy of an ended loop.
+        // By hand, as only a test may (LOUM2002): a row loop checks its loop runs once a chunk, when it takes the next
+        // chunk's references, as a chunk loop does on every move; a row within a chunk isn't checked again (decision 510).
         using var world = NewWorld();
         world.Set(world.CreateEntity(), new Speed());
+        var turned = world.CreateEntity(); // a second table: a second chunk
+        world.Set(turned, new Speed());
+        world.Set(turned, new Facing(1, 0));
         var query = MovingQuery.Build(world);
 
         var loop = query.GetEnumerator();
-        var before = Refusal(loop);
         Assert.True(loop.MoveNext());
         var copy = loop;
-        _ = loop.Current.Entity;
-        Assert.False(loop.MoveNext());
-        var past = Refusal(loop);
         loop.Dispose();
-        var ended = Refusal(copy); // its row was in range, its loop gone
-
-        const string Expected =
-            "A query's row exists only after MoveNext, inside its loop: iterate the query with foreach.";
-        Assert.Equal([Expected, Expected, Expected], [before, past, ended]);
-    }
-
-    private static string Refusal(MovingQuery.Enumerator loop)
-    {
+        var refused = "";
         try
         {
-            _ = loop.Current;
-            return "";
+            _ = copy.MoveNext(); // its chunk's last row: the next chunk's, which its ended loop can't give
         }
         catch (InvalidOperationException error)
         {
-            return error.Message;
+            refused = error.Message;
         }
+
+        Assert.StartsWith("This enumerator's loop has ended", refused);
+        query.Dispose(); // no loop of it runs
     }
 
     [Fact]
@@ -490,7 +491,11 @@ public class GeneratedQueryTests
         Assert.Contains("comes from a query's loop", chunk.Message);
         var chunks = Assert.Throws<InvalidOperationException>(DefaultChunkLoop);
         Assert.Equal("A query's chunk loop comes from query.Chunks, never from default.", chunks.Message);
+        var rows = Assert.Throws<InvalidOperationException>(DefaultRowLoop);
+        Assert.Equal("A query's row loop comes from its foreach, never from default.", rows.Message);
     }
+
+    private static void DefaultRowLoop() => default(MovingQuery.Enumerator).MoveNext();
 
     private static void DefaultEnumerator() => default(Query.Enumerator).MoveNext();
 

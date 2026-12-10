@@ -8623,15 +8623,36 @@ back into C# everywhere.
     - **The row enumerator:** `foreach (var b in query)` gives rows now: a generated `Row`, `[LoopScoped(Row = true)]`,
       with the row's `Entity`, a property per term (`ref` for a `Write`, `ref readonly` for a `Read` and for a prefab's
       shared value, a `BoundedRef` or a `Bounded` for a stat, its modifiers applied), `Has<Name>` for an optional term,
-      a read without it refused, and each variable's target. The loop keeps each chunk's columns, read once a chunk,
-      and a row takes a reference into each at its place, so reading a row is no call; its `Current` checks the native
-      loop still runs (`Query.Enumerator.Running`, hidden), as a chunk checks on every read. The chunk API is
-      `query.Chunks` (a `ChunkLoop`, its `ChunkEnumerator`, the `Chunk` unchanged): every chunk loop of Loum's, Messy's
-      and the tests' moved to it as it was, so no result moved. `Row` and `Entity` join the names a term can't take
-      (LOUM1108). LOUM2001 and LOUM2002 hold for a row as for a chunk; LOUM2004 takes a row loop's body as the row's
-      loop, so a key made there may be drawn from in any loop inside it, where a chunk loop's row is the outermost
-      loop inside it. The test game's `Nesting` reads its nests row by row. Set aside: `foreach (var chunk in query)`
-      kept and rows as `query.Rows`, against the decision's code, which loops over the query for its rows.
+      a read without it refused, and each variable's target. The chunk API is `query.Chunks` (a `ChunkLoop`, its
+      `ChunkEnumerator`, the `Chunk` unchanged): every chunk loop of Loum's, Messy's and the tests' moved to it as it
+      was, so no result moved. `Row` and `Entity` join the names a term can't take (LOUM1108). LOUM2001 and LOUM2002
+      hold for a row as for a chunk; LOUM2004 takes a row loop's body as the row's loop, so a key made there may be
+      drawn from in any loop inside it, where a chunk loop's row is the outermost loop inside it. The test game's
+      `Nesting` reads its nests row by row. Set aside: `foreach (var chunk in query)` kept and rows as `query.Rows`,
+      against the decision's code, which loops over the query for its rows.
+    - **A row costs what a chunk's row does** (the user's answer on PR #321, option A of three: the step in
+      ChunkMemory, decision 56's file; set aside, an exception to CSharpRules A3 for generated code, and rows kept on
+      spans, 2.2 to 3.7 times a chunk loop measured). The generated enumerator holds the query and its loop's number
+      alone, never a struct of the binding, so no call its refill makes takes its address and the JIT keeps its state
+      in registers; a first version holding `Query.Enumerator` kept it on the stack, a load and a store of each
+      reference a row. Once a chunk, its refill, inlined, takes the chunk (`Query.BeginRows`, `NextRows`, which checks
+      the loop still runs, `RowsChunk`, `EndRows`) and each column's first reference (`Chunk.First`, `ReadFirst`,
+      `Shared`, `StatFirst` and `ReadStatFirst` for a stat's five columns, `FirstEntity`); per row it counts down and
+      steps each per-row reference to the next (`RowWalk.Next`, `NextRead`, ChunkMemory's `Unsafe.Add`), a shared
+      value's staying; a row's entity is read on demand from the chunk's first and its index (`RowWalk.At`), so a loop
+      that doesn't read it pays nothing; an optional term a chunk lacks holds no reference (`RowWalk.Nothing`), its
+      `Has` false. Every door is `[EditorBrowsable(Never)]` and refused by hand (LOUM2006, tested). Liveness is checked
+      once a chunk, as a span is valid for its chunk: a copy of an ended loop is refused at its next chunk, the row
+      within a chunk unchecked (LOUM2002 refuses a copy at compile time). `DOTNET_JitDisasm`: the `Needs` row loop is
+      the chunk loop's instructions, `dec r13d; add r15,8; mov rdi,[r15]; add rdi,[r14+8]; mov rax,[r14]; cmp; jg;
+      mov [r15],rdi`, top-tested where the chunk loop's is bottom-tested; `Move`'s two pointer steps and the add, where
+      the chunk loop indexes its second span with a null check a row. Timed, `Move`'s rows beat its chunk loop
+      (0.30 to 0.38 ms against 0.44 at 1M) and `Needs`' rows equal it, but for where the JIT lays out one block: in one
+      build `Math.Min`'s taken branch, out of line, straddles a 64-byte line (1.47 ms against 1.11); the same loop with
+      a check before it, which moves the code, takes 1.11 to the nanosecond. Master's chunk loop loses the same third
+      (1.48) when its own body straddles one. The JIT doesn't align a loop holding a call, and a row loop holds its
+      chunk's refill, so its placement isn't padded as a chunk loop's inner loop is: a layout effect of this CPU's
+      64-byte op cache windows, neither loop's work.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
@@ -10562,6 +10583,11 @@ with the other two, and a failure says which of the three moved.
   clang compiles). Generating the imports from the headers was set aside: a generator writes C's
   pointers back. The native-hardening tests, which pass NULL and wrong lengths on purpose, use a
   raw mirror of the ABI in the test project, checked against the headers the same way.
+  Built in #320 (decision 510, the user's option A on PR #321): ChunkMemory holds a generated row loop's step too,
+  `Next` and `NextRead` (a reference one value on), `At` (one a row's index on) and `Nothing` (no reference, for an
+  optional term a chunk lacks), its bound not checked there but the generated loop's count of its chunk's rows, its
+  first references taken after the chunk's checks. Generated code reaches them through `Loum.Ecs.RowWalk`, a door
+  LOUM2006 refuses by hand, so the reinterpreting API stays in this one file.
 - **No dispose during a loop** (decided 2026-10-31, decision 55). Freeing a query or its world
   ends the native loop and frees the memory the current chunk points into, so a span taken
   before the `Dispose` would be used after free. `World.Dispose` and `Query.Dispose` throw while

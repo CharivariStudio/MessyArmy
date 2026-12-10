@@ -66,12 +66,36 @@ public class TickBenchmarks
             row.NeedValue.Value = Math.Min(row.NeedValue.Value + row.NeedLimits.PerTick, row.NeedLimits.Max);
     }
 
+    /// <summary>As <see cref="NeedsByRow"/>, each row's references bound once: what a pass reading a term often writes.</summary>
+    [Benchmark]
+    public void NeedsByRowBound()
+    {
+        foreach (var row in _needs)
+        {
+            ref var need = ref row.NeedValue;
+            var limits = row.NeedLimits;
+            need.Value = Math.Min(need.Value + limits.PerTick, limits.Max);
+        }
+    }
+
     /// <summary>As <see cref="Move"/>, row by row (decision 510).</summary>
     [Benchmark]
     public void MoveByRow()
     {
         foreach (var row in _move)
             row.Position.X += row.Speed.MilliTilesPerTick;
+    }
+
+    /// <summary>As <see cref="MoveByRow"/>, each row's references bound once.</summary>
+    [Benchmark]
+    public void MoveByRowBound()
+    {
+        foreach (var row in _move)
+        {
+            ref var position = ref row.Position;
+            var speed = row.Speed;
+            position.X += speed.MilliTilesPerTick;
+        }
     }
 
     /// <summary>The hunger of every unit, read and written one unit at a time: two native calls each.</summary>

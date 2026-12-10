@@ -45,6 +45,34 @@ public sealed class GeneratedDoorTests
         Assert.Contains("QueryRegistration.Start", errors[0], StringComparison.Ordinal);
     }
 
+    // Decision 510: a row loop's doors, the step into ChunkMemory's arithmetic and the query's loop by chunk, are the
+    // generated row loop's alone: by hand, a step past a chunk's last row reads what isn't a column.
+    [Theory]
+    [InlineData("the step", "ref var next = ref RowWalk.Next(ref hunger);", "RowWalk.Next")]
+    [InlineData("the step of a column read", "_ = RowWalk.NextRead(in hunger);", "RowWalk.NextRead")]
+    [InlineData("a place in a column", "_ = RowWalk.At(in hunger, 3);", "RowWalk.At")]
+    [InlineData("no reference", "_ = RowWalk.Nothing<Hunger>();", "RowWalk.Nothing")]
+    [InlineData("a stat's row", "_ = RowWalk.ReadStat(1, 0, 2, 0, 0);", "RowWalk.ReadStat")]
+    [InlineData("a loop's start", "_ = raw.BeginRows();", "Query.BeginRows")]
+    [InlineData("its next chunk", "_ = raw.NextRows(1);", "Query.NextRows")]
+    [InlineData("its chunk", "_ = raw.RowsChunk(1).Count;", "Query.RowsChunk")]
+    [InlineData("its end", "raw.EndRows(1);", "Query.EndRows")]
+    public void A_row_loops_door_used_by_hand_is_refused(string what, string line, string door)
+    {
+        var errors = Analyze(
+            $$"""
+                public void Walk(Query raw, ref Hunger hunger)
+                {
+                    {{line}}
+                }
+            }
+            """
+        );
+
+        Assert.True(errors.Length == 1, $"{what}: {string.Join("; ", errors)}");
+        Assert.Contains(door, errors[0], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_generated_query_and_a_generated_file_use_the_doors_freely()
     {

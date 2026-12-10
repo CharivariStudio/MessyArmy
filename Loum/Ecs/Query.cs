@@ -491,6 +491,28 @@ public sealed class Query : IDisposable
     // acting on a later loop of the same query.
     internal int Begin() => Begin(null);
 
+    // Decision 510: a generated row loop holds this query and its loop's number, never a struct of the binding, so no
+    // call it makes once a chunk takes its own address and the JIT keeps its references in registers. These are its
+    // doors: the loop's start, its next chunk (the loop's liveness checked, once a chunk), the chunk itself and its end.
+
+    /// <summary>Starts a loop for a generated row loop (decision 510): its number. For generated code.</summary>
+    /// <exception cref="InvalidOperationException">It's a query of the whole world and a watcher of its Sim is made or watches (decision 417).</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public int BeginRows() => Begin(null);
+
+    /// <summary>Moves loop <paramref name="loop"/> to its next chunk; false past the last. For generated code.</summary>
+    /// <exception cref="InvalidOperationException">The loop has ended: a copy of a row loop's enumerator, used after its loop (decision 57).</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool NextRows(int loop) => Next(loop);
+
+    /// <summary>Loop <paramref name="loop"/>'s current chunk, read while the loop runs. For generated code.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Chunk RowsChunk(int loop) => new(this, loop);
+
+    /// <summary>Ends loop <paramref name="loop"/>, if it's still the running one. For generated code.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void EndRows(int loop) => End(loop);
+
     // Starts a loop, over one group's tables when `group` is given.
     private int Begin(Entity? group)
     {
@@ -554,14 +576,6 @@ public sealed class Query : IDisposable
         private readonly Query Owner =>
             _query
             ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
-
-        /// <summary>
-        /// Whether this enumerator's loop runs still: what a generated row loop's <c>Current</c> checks before it gives
-        /// a row (decision 510), since the loop keeps its chunk's columns. The row's own reads aren't checked again:
-        /// LOUM2001 keeps a row in its loop. For generated code.
-        /// </summary>
-        [EditorBrowsable(EditorBrowsableState.Never)]
-        public readonly bool Running => _loop != 0 && _query is { _looping: true } query && query._loop == _loop;
 
         /// <summary>The current chunk: only after <see cref="MoveNext"/>, until the loop moves on.</summary>
         public readonly Chunk Current =>
@@ -765,6 +779,75 @@ public sealed class Query : IDisposable
                 Ints<StatFlat>(first + 3),
                 Ints<StatPercent>(first + 4)
             );
+
+        // Decision 510: a generated row loop's first references into this chunk, taken once a chunk after the checks a
+        // span's are, then stepped a row at a time (RowWalk, ChunkMemory.Next) for the chunk's Count rows.
+
+        /// <summary>Term <paramref name="term"/>'s first row, written in place: a row loop's start in its column. For generated code.</summary>
+        /// <exception cref="InvalidOperationException">As <see cref="Field{T}"/>'s, or the term has no row in this chunk.</exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ref T First<T>(int term)
+            where T : unmanaged
+        {
+            RefuseIfReadOnly();
+            return ref FirstOf(Column<T>(term));
+        }
+
+        /// <summary>Term <paramref name="term"/>'s first row, read only. For generated code.</summary>
+        /// <exception cref="InvalidOperationException">As <see cref="ReadField{T}"/>'s, or the term has no row in this chunk.</exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ref readonly T ReadFirst<T>(int term)
+            where T : unmanaged => ref FirstOf(Column<T>(term));
+
+        /// <summary>The first row's entity. For generated code.</summary>
+        /// <exception cref="InvalidOperationException">The chunk has no row.</exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ref readonly Entity FirstEntity() => ref FirstOf(Rows<Entity>(Data.Entities));
+
+        /// <summary>
+        /// The first row's stored value of the stat whose five terms start at <paramref name="first"/>, written in place.
+        /// For generated code.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">As <see cref="Stat"/>'s, or the chunk has no row.</exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ref int StatFirst(int first)
+        {
+            RefuseIfReadOnly();
+            return ref FirstOf(Ints<StatValue>(first));
+        }
+
+        /// <summary>
+        /// The first row of part <paramref name="part"/> of the stat whose five terms start at <paramref name="first"/>,
+        /// read only: 0 its stored value, 1 its effective Min, 2 its Max, 3 and 4 its value modifiers' sums. For
+        /// generated code.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">As <see cref="ReadStat"/>'s, or the chunk has no row.</exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ref readonly int ReadStatFirst(int first, int part)
+        {
+            var column = part switch
+            {
+                0 => Ints<StatValue>(first),
+                1 => Ints<StatMin>(first + 1),
+                2 => Ints<StatMax>(first + 2),
+                3 => Ints<StatFlat>(first + 3),
+                4 => Ints<StatPercent>(first + 4),
+                _ => throw new ArgumentOutOfRangeException(nameof(part), "A stat has five parts, 0 to 4."),
+            };
+            return ref FirstOf(column);
+        }
+
+        private static ref T FirstOf<T>(Span<T> column)
+            where T : unmanaged
+        {
+            if (column.IsEmpty)
+            {
+                throw new InvalidOperationException(
+                    "A chunk with no row has no first row: a row loop starts only in a chunk with rows (decision 510)."
+                );
+            }
+            return ref column[0];
+        }
 
         /// <summary>
         /// Term <paramref name="term"/>'s words (decision 203), <see cref="WordsComponent.Words"/> a

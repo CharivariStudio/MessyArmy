@@ -143,11 +143,11 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   fields, closures, refs to shared values; analyzer LOUM2001: inside a chunk's or a row's loop,
   nothing that points into memory is stored outside it or returned, and outside memory-holding
   variables are read-only; LOUM2002: queries iterated by foreach only; runtime: a chunk refuses to
-  be read after its loop, a row's enumerator to give one; review: a method that keeps a span it
+  be read after its loop, a row loop its next chunk; review: a method that keeps a span it
   was given)* The one exception is `Loum/Ecs/ChunkSet.cs` (decisions 183 and 185): it keeps a
   pass's native chunks while their loops stay open, so workers read parts of them, and forgets
-  them when it ends the loops. A query's loop by row keeps its chunk's columns for the chunk's
-  rows: generated code, the loop itself, ending with it.
+  them when it ends the loops. A query's loop by row keeps its chunk's first references for the
+  chunk's rows: generated code, the loop itself, ending with it.
 - **B3.** Every import and C# twin of a native struct matches its header: NativeSignatureTests
   reads the headers through the pinned clang and checks each function's parameters and each
   struct's offsets. The constants aren't typed in C# at all: the `LoumStatus` enum and every

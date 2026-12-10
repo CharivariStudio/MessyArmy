@@ -266,8 +266,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   whole, the map's grid a row a line by key, decision 449); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
   passes what a load checks before spawning a unit, `checks before spawning units: passed` or the refusal (exit 1): the
   file's end checksum, the build, the data, its size, its names and lists, and its units' room from each template
-  (decisions 376, 383, 408 and 419); what needs the game's systems or the units (their columns, the checksum, the
-  map's route tables) only a load says. An entry's traits, its named traits as a tree and its `is` chain, each line with
+  with a slot of the SimId lookup for every id given (decisions 376, 383, 408, 419 and 509); what needs the game's
+  systems or the units (their columns, the checksum, the map's route tables) only a load says.
+  An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   Messy's maps for the Mosaic library's tests (#217, decision 478): `dotnet run --project Messy/Cli -- mosaic-maps
   Messy/Data <folder>` writes `seed1.map` to `seed6.map`, the maps `run --seed 1` to `6` start on, and the routes

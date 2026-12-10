@@ -4696,7 +4696,8 @@ back into C# everywhere.
   reads the whole file, the build, the data and the rows against the machine (`Sim.Unloadable`, which the load calls
   too); then, on a sim built from the data with nothing spawned and none of the game's systems, the loader's own first
   steps: every name and list the file says, the dead count within its cells, and the units' room from each template
-  (decision 419). What a load checks after that needs the game's systems (their streams and readers, `UnmatchedSystem`)
+  with the SimId lookup's slots (decisions 419 and 509). What a load checks after that needs the game's systems (their
+  streams and readers, `UnmatchedSystem`)
   or the units themselves (rows, columns and sparse values, `HeaderCorrupt` and `BlockCorrupt`, and the checksum,
   `ValuesMismatch`), so only a load says it.
 - **Builds are compared twice: against checked-in values on test data, and against each other on

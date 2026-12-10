@@ -7356,7 +7356,7 @@ back into C# everywhere.
   ties broken by row then column, and asks the way on from there. If it sees none, it stands where it is for good,
   its goal let go, so it never asks again in a loop. Chosen over standing at once (a unit stopped where one step would
   free it).
-  Built in m5b (#132), `Movement.cs`: `Pull` asks the line to the cell's centre, which it took as open before, and when
+  Built in m5b (#132), `Walking.cs`: `Pull` asks the line to the cell's centre, which it took as open before, and when
   it isn't, `Aside` looks at the cells round the unit's own, by the points just past its edges and corners a least
   cell's side apart, and keeps the nearest crossed centre a clear line reaches, each centre's line asked once (a whole
   tile beside sub-tiles is come on at several points, a refused line kept); none, and `Take` stands the unit, its
@@ -7370,7 +7370,7 @@ back into C# everywhere.
   changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
   note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
   alone (a unit left inside a trunk).
-  Built in m5b (#132), `Movement.cs`: a tolerant load's repair moves a unit where `Reachable` doesn't leave it, standing
+  Built in m5b (#132), `Walking.cs`: a tolerant load's repair moves a unit where `Reachable` doesn't leave it, standing
   there, but a walker on a step it goes on with, the step's rest still clear of every shape, its ends among it
   (`OnItsStep`): it walked to its point on that line, its cell's centre hidden or not. A walk's goal goes where an
   order onto it goes (`Reroute`), on a point a terrain or a shape closed or a shape cut off from its cell's centre,
@@ -7432,7 +7432,7 @@ back into C# everywhere.
   no route and stood. A goal on open ground that a wall seals off stays where it is and the walker stands, as an order
   there is refused `Unreachable`. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
   left standing where an order sent the same way would be moved).
-  Built in m5b (#132), `Movement.cs`: on any load across another build or other data, `Repair` asks each unit once
+  Built in m5b (#132), `Walking.cs`: on any load across another build or other data, `Repair` asks each unit once
   where it goes (where it is on a step it goes on with, `OnItsStep`, else `MessyMap.Reachable`), and `Reroute` moves
   each walk's goal by `Reachable`, the goal's move counting no unit moved; their comments say so. "No route now
   reaches" is `Reachable`'s, decision 440's: a goal on a point its kind no longer crosses, or one a shape cuts off from

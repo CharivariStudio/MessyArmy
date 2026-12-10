@@ -8146,6 +8146,9 @@ back into C# everywhere.
   walkers rerouted or stopped as for a `SetTerrain`; builders work from a tile next to it, as a blocking map object is
   harvested from a neighbouring tile. Set aside: blocking once built (routes closing at a tick nobody chose, builders
   inside moved out) and blocking from its first progress (a plan state not needed yet).
+  Built in #280: `Constructing` places the footprint as a map object of the building's kind; `run --place` says each
+  placement as `--edit` says its edit, its walkers rerouted and units moved off, and CI's checksum runs place a
+  warehouse across the walker's way, so the builds compare a placement too.
 - **A building's resources are taken from camp storage when building starts** (decided 2026-12-07, decision 499;
   #277). `constructible.requires.resources` are taken from camp storage before the site's first progress, as a
   `producer` takes its own, with no carrying; the site waits, placed, until there's enough, and they're refunded if it's

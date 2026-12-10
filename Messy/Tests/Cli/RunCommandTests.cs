@@ -1,5 +1,6 @@
 using Messy.Cli;
 using Messy.Game;
+using Messy.Game.Commands;
 using Messy.Tests.Data;
 using Messy.Tests.Game;
 
@@ -1854,6 +1855,16 @@ public sealed class RunCommandTests
         Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[1]);
     }
 
+    [Fact]
+    public void An_edit_that_changes_tiles_and_a_building_on_one_tick_are_each_said_as_changing_the_map()
+    {
+        // Grass turned to dirt, the building beside it: two edits of the map, the edit's its own.
+        var said = SaidOfAPlace(static (x, y) => (x + 4, y), static (_, _, _, _) => { }, edit: "dirt");
+        var (x, y) = FirstTile();
+
+        Assert.Equal([$"  tick 1  edit {x - 4},{y} 1x1 dirt", $"  tick 1  place warehouse {x + 4},{y}"], said);
+    }
+
     // What the walkers' watcher of `run` says, on open grass, of an edit sent before tick 1 + `before` and the
     // ticks after it, `edit` given unit 1's tile and the sim: its lines.
     private static string[] SaidOfAnEdit(
@@ -2039,6 +2050,229 @@ public sealed class RunCommandTests
         Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
     }
 
+    [Fact]
+    public void Place_prints_the_tick_its_building_stands()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "warehouse", "42,26", "--at", "3");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 3  place warehouse 42,26", lines);
+        Assert.DoesNotContain(lines, static l => l.Contains("rejected", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_place_off_the_map_is_printed_rejected_with_its_reason()
+    {
+        // The warehouse is three tiles wide: on column 0, its west column is off the map.
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "warehouse", "0,30");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  place warehouse 0,30 rejected: OffMap", lines);
+    }
+
+    [Fact]
+    public void A_place_of_a_building_the_data_doesnt_have_is_refused_naming_those_it_has()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "castle", "30,30");
+        var known = GameDataFileTests
+            .Data.Ids<BuildingEntry>()
+            .AsValueEnumerable()
+            .Select(GameDataFileTests.Data.Key)
+            .JoinToString(", ");
+
+        Assert.Equal(1, code);
+        Assert.Contains($"`castle` isn't a building of the data: {known}.", lines);
+    }
+
+    [Fact]
+    public void A_place_at_a_tick_the_run_doesnt_reach_is_refused()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "warehouse", "30,30", "--at", "6");
+
+        Assert.Equal(1, code);
+        Assert.Contains("--at 6 isn't a tick this run reaches: 1 to 5.", lines);
+    }
+
+    // A save after a placement: `save dump` lists the building, where it stands and which by key (#280).
+    [Fact]
+    public void A_building_placed_in_a_run_is_listed_by_save_dump()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-place-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+            string[] args = ["--ticks", "5", "--place", "warehouse", "42,26", "--at", "2", "--save-at", "3", path];
+            var (code, _) = Run([GameDataFileTests.Folder, .. args]);
+            using var dump = new StringWriter();
+
+            Assert.Equal(0, code);
+            Assert.Equal(0, Loum.Core.SaveCommand.Run(["dump", path], dump, TextWriter.Null));
+            var lines = dump.ToString().ReplaceLineEndings("\n").Split('\n');
+            var at = Array.FindIndex(
+                lines,
+                static l => l.StartsWith("table Messy::Game::BuildingTile: 1 rows", StringComparison.Ordinal)
+            );
+            Assert.True(at >= 0, "No building in the dump.");
+            Assert.Equal("  0: At.X=42500 At.Y=26500 Building=buildings.warehouse", lines[at + 1]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_unit_a_building_is_placed_on_is_printed_moved_off_it()
+    {
+        // Decision 442: unit 1, standing, a warehouse placed on its tile: moved off, said so, by the building, and so is
+        // each unit standing on another tile the warehouse covers, three of them, each its line.
+        var said = SaidOfAPlace(static (x, y) => (x, y), static (_, _, _, _) => { });
+        var (x, y) = FirstTile();
+
+        Assert.Equal(5, said.Length);
+        Assert.Equal($"  tick 1  place warehouse {x},{y}", said[0]);
+        Assert.Matches(
+            $"^  tick 1  unit 1  moved from {x}\\.500,{y}\\.500 to [0-9.]+,[0-9.]+, its tile closed by the building$",
+            said[1]
+        );
+        Assert.All(
+            said[2..],
+            static line =>
+                Assert.Matches(
+                    "^  tick 1  unit [0-9]+  moved from [0-9.]+,[0-9.]+ to [0-9.]+,[0-9.]+, its tile closed by the building$",
+                    line
+                )
+        );
+    }
+
+    [Fact]
+    public void A_walker_whose_way_a_building_cuts_is_printed_rerouted_then_arrived()
+    {
+        // Unit 1 sent twelve tiles east, a warehouse placed across its line ahead of it: its way cut, it asks on and
+        // goes round.
+        var said = SaidOfAPlace(
+            static (x, y) => (x + 8, y),
+            static (sim, unit, x, y) =>
+            {
+                sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 12, y)));
+                MovementTests.Steps(sim, MovementTests.Delay + 10);
+            }
+        );
+
+        Assert.Equal(3, said.Length);
+        Assert.Matches("^  tick [0-9]+  place warehouse [0-9]+,[0-9]+$", said[0]);
+        Assert.Matches(
+            "^  tick [0-9]+  unit 1  rerouted at [0-9.]+,[0-9.]+: its way to [0-9.]+,[0-9.]+ is cut$",
+            said[1]
+        );
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[2]);
+    }
+
+    [Fact]
+    public void A_building_rejected_is_printed_with_its_reason_and_moves_no_unit()
+    {
+        // On unit 1's tile, the map read-only (decision 490): nothing placed, and no unit its footprint would cover moved.
+        var said = SaidOfAPlace(static (x, y) => (x, y), static (_, _, _, _) => { }, readOnly: true);
+        var (x, y) = FirstTile();
+
+        Assert.Equal([$"  tick 1  place warehouse {x},{y} rejected: ReadOnlyMap"], said);
+    }
+
+    [Fact]
+    public void An_edit_and_a_building_on_one_tick_are_each_said_and_the_edit_still_says_it_changed_nothing()
+    {
+        // The edit to the terrain its tiles have, the building beside it: the map's one edit is the building's.
+        var said = SaidOfAPlace(static (x, y) => (x + 4, y), static (_, _, _, _) => { }, edit: "grass");
+        var (x, y) = FirstTile();
+
+        Assert.Equal(
+            [
+                $"  tick 1  edit {x - 4},{y} 1x1 grass: its tiles were that already",
+                $"  tick 1  place warehouse {x + 4},{y}",
+            ],
+            said
+        );
+    }
+
+    // What the walkers' watcher of `run` says, on open grass whose map knows the data's buildings, read-only when
+    // `readOnly` says, of a warehouse sent on the tile `place` gives unit 1's, after `before` was given the sim, unit 1
+    // and its tile, and the ticks after it: its lines. With `edit`, the tile four west of unit 1's turned to that
+    // terrain, sent just before the building, as `run` sends both on one tick.
+    private static string[] SaidOfAPlace(
+        Func<int, int, (int X, int Y)> place,
+        Action<Loum.Core.Sim, Loum.Core.SimId, int, int> before,
+        string? edit = null,
+        bool readOnly = false
+    )
+    {
+        var grid = MovementTests.Grid(64);
+        var objects = MessyObjects.Of(GameDataFileTests.Points);
+        var map = new MessyMap(grid.Terrains, 64, [.. grid.Tiles], objects, []) { ReadOnly = readOnly };
+        using var sim = MovementTests.New(map: map);
+        var output = new StringWriter { NewLine = "\n" };
+        var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--place", "warehouse", "0,0"])!; // !: one it reads
+        RunCommand.Walkers? walkers = null;
+        sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
+        var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
+        int x = at.X / 1000,
+            y = at.Y / 1000;
+        before(sim, unit, x, y);
+        if (edit is not null)
+        {
+            var terrain = new RunCommand.TerrainEdit(x - 4, y, 1, 1, edit, null);
+            walkers!.Editing(sim.Send(0, terrain.Command(GameDataFileTests.Data)), terrain); // !: Watch ran the factory
+        }
+        var (px, py) = place(x, y);
+        walkers!.Placing( // !: Watch ran the factory
+            sim.Send(0, PlaceBuilding.Of(GameDataFileTests.Points, Messy.Content.Buildings.Warehouse, px, py)),
+            new RunCommand.BuildingPlace("warehouse", px, py, null)
+        );
+        MovementTests.Steps(sim, 300);
+        return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    [Fact]
+    public void Place_is_read_as_a_buildings_key_and_a_tile()
+    {
+        var options = RunCommand.Options.Parse(["folder", "--place", "warehouse", "30,31"])!; // !: a command line it reads
+
+        Assert.Equal(new RunCommand.BuildingPlace("warehouse", 30, 31, null), options.Place);
+        Assert.Equal("warehouse 30,31", options.Place!.ToString()); // !: just read
+        var data = GameDataFileTests.Data;
+        Assert.Equal(PlaceBuilding.Of(data, Messy.Content.Buildings.Warehouse, 30, 31), options.Place.Command(data));
+        // A key the data hasn't, which only a reload can leave: a building that is none, for the sim to reject.
+        Assert.True((options.Place with { Building = "castle" }).Command(data).Building.IsNone);
+    }
+
+    [Fact]
+    public void At_goes_with_the_place_it_follows_as_with_a_move_or_an_edit()
+    {
+        string[] place = ["--place", "warehouse", "1,1"];
+        string[] edit = ["--edit", "1,1,2,2", "rock"];
+        var each = RunCommand.Options.Parse(["folder", .. place, "--at", "5", .. edit, "--at", "9"])!; // !: read
+        var before = RunCommand.Options.Parse(["folder", "--at", "7", .. place, .. edit])!;
+        var one = RunCommand.Options.Parse(["folder", .. edit, .. place, "--at", "9"])!;
+
+        Assert.Equal((5L, 9L), (each.Place!.At, each.Edit!.At)); // !: read
+        Assert.Equal((7L, null), (before.Place!.At, before.Edit!.At));
+        Assert.Equal((9L, null), (one.Place!.At, one.Edit!.At));
+    }
+
+    [Theory]
+    [InlineData("--place", "warehouse")] // no tile
+    [InlineData("--place", "warehouse", "1")]
+    [InlineData("--place", "warehouse", "1,1,1")]
+    [InlineData("--place", "warehouse", "1.5,1")] // whole tiles
+    [InlineData("--place", "warehouse", "-1,1")]
+    [InlineData("--place", "warehouse", "x,1")]
+    [InlineData("--place", "--events", "1,1")] // an option where the building goes
+    [InlineData("--place", "warehouse", "1,1", "--at", "0")]
+    [InlineData("--place", "warehouse", "1,1", "--at", "2", "--at", "3")] // two ticks for one building
+    public void A_place_that_isnt_one_is_refused_with_the_usage(params string[] words)
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
+    }
+
 #if LOUM_NAMES
     [Fact]
     public void Dev_has_an_edit_checked_against_a_fresh_build_and_says_nothing_while_it_matches()
@@ -2051,6 +2285,7 @@ public sealed class RunCommandTests
         Assert.Contains("  tick 1  edit 10,12 4x3 rock", lines);
         Assert.DoesNotContain(lines, static l => l.Contains("warning", StringComparison.Ordinal));
         Assert.Null(RunCommand.Options.Parse(["folder", "--dev"])); // still nothing alone: no save, no edit
+        Assert.NotNull(RunCommand.Options.Parse(["folder", "--dev", "--place", "warehouse", "1,1"])); // a building checked as an edit
     }
 
     [Fact]
@@ -2130,10 +2365,13 @@ public sealed class RunCommandTests
 #if LOUM_NAMES
     [Theory]
     [InlineData("--edit", "1,1,2,2", "rock")]
+    [InlineData("--place", "warehouse", "1,1")]
     [InlineData("--save-at", "10", "a.sav")]
     [InlineData("--load", "a.sav")]
     [InlineData("--watch")]
-    public void A_run_on_a_map_file_refuses_an_edit_a_save_a_load_and_a_reload_saying_why(params string[] words)
+    public void A_run_on_a_map_file_refuses_an_edit_a_building_a_save_a_load_and_a_reload_saying_why(
+        params string[] words
+    )
     {
         var (code, lines) = Run([GameDataFileTests.Folder, .. words, "--map", "none.map"]);
 
@@ -2325,7 +2563,8 @@ public sealed class RunCommandTests
     [InlineData("--move", "1", "40,30.5")]
     [InlineData("--watch")]
     [InlineData("--edit", "1,1,2,2", "rock")]
-    public void A_run_with_orders_refuses_another_order_a_reload_or_an_edit_saying_why(params string[] words)
+    [InlineData("--place", "warehouse", "1,1")]
+    public void A_run_with_orders_refuses_another_order_a_reload_an_edit_or_a_building_saying_why(params string[] words)
     {
         var (code, lines) = Run([GameDataFileTests.Folder, "--orders", "4", .. words]);
 

@@ -178,7 +178,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unchanged, the language server and the bake without it, decision 505).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -222,13 +222,16 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   its kind crosses no tile left (decision 442); an
   order no route answers any more is rejected `Unreachable` the tick it runs; a walker whose later legs alone change
   takes another way on and nothing is said, no route being kept; a way on asked before an edit is asked again of the
-  edited map, due on its tick (decision 450); a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
+  edited map, due on its tick (decision 450); `--place`, a building placed with its footprint's centre on that tile by a `PlaceBuilding` sent before tick `--at`
+  (#280, decision 498), said `place warehouse 30,30` the tick it stands or `rejected:` with its reason (`OffMap`,
+  `NotBuildable`, `Blocked`, `NoSuchBuilding`), then each walker rerouted round it and each unit it moved off, as an
+  edit's; a key the data hasn't is refused before the run; a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
   stands and which by key in a table of its own (`BuildingTile`, #280; its entity by its template's table), so
   a save taken after an edit, `--save-at`, loads back onto the edited map, a hot reload (`--watch`) keeps the edit, and
   a save of format 4, from before, gets the seed's map; a data edit of `map.size` doesn't change a loaded map;
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
-  split (a run whose passes then never split fails), and every one of them a `--move` and an `--edit` across its way,
+  split (a run whose passes then never split fails), and every one of them a `--move`, an `--edit` across its way and a `--place` across its way on (#280),
   so the builds are compared through an edit of the map too (decision 432), one Debug run with `--path-workers 3`
   among them, and one under `--search jpsw`, on `points`' copy, compared apart, Linux's against Windows' (its
   checksums aren't the Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
@@ -242,14 +245,14 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C;
   `--load a.sav` across a data edit loads tolerantly, what it matched by name printed a line a note, and `--dev`, dev
   builds only, loads as a hot reload does (decision 396): a unit whose template is gone is dropped, with a warning naming
-  the template and how many, where a plain load refuses the save; and `--dev`, with a save or with `--edit`, has each
+  the template and how many, where a plain load refuses the save; and `--dev`, with a save, `--edit` or `--place`, has each
   edit of the map checked against a fresh build of its routes on a path worker (decision 430), a difference printed as
   a warning naming the tick, the kind and the storage tile, as `--watch` does too;
   `--map`, dev builds only (decisions 487 to 490), plays a map read from a file in the Mosaic library's test format
   (`tests/maps/SOURCE.md` in `Loum/Native/extern/mosaic`, what `mosaic-maps` writes) in place of the seed's generator:
   each set of costs a terrain, the data's key where one has those costs, else made up (`cost_3`); the data's kinds of
   movement and bodies; object kind k the data's map object at place k with the file's shapes, the file's masks having to
-  be what those shapes give (`Footprints.Of`); a file it can't play refused saying its line; read-only, so `--edit`,
+  be what those shapes give (`Footprints.Of`); a file it can't play refused saying its line; read-only, so `--edit`, `--place`,
   `--save-at`, `--load` and `--watch` are refused with it and every `SetTerrain`, `PlaceBuilding` and `RemoveBuilding`
   rejected `ReadOnlyMap`; map files are never committed;
   `--orders`, dev builds only (decision 491), that many move orders drawn before the first tick from the seed, the same
@@ -265,7 +268,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). A save, from its file
   alone: `dotnet run --project Messy/Cli -- save info a.sav` (decisions 383 and 401: its builds, content hash, data version,
   mods, seed, tick, checksum, length, its map's route tables' hashes, and each saved table, the map's grid by its side and a hash, from the header) and `save dump a.sav` (decision 377: every value as text, each name
-  whole, the map's grid a row a line by key, decision 449); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
+  whole, the map's grid a row a line by key, decision 449, and its buildings a row each, where each stands and which by
+  key, #280); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
   passes what a load checks before spawning a unit, `checks before spawning units: passed` or the refusal (exit 1): the
   file's end checksum, the build, the data, its size, its names and lists, and its units' room from each template
   with a slot of the SimId lookup for every id given (decisions 376, 383, 408, 419 and 509); what needs the game's

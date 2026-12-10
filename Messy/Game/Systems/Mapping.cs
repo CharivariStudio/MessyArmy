@@ -8,10 +8,11 @@ namespace Messy.Game.Systems;
 /// its routes: the routes of each kind of movement, made from the map at setup under the search the sim is run with
 /// (decision 433), and every edit of the map, which changes the map, then its routes, in one place
 /// (<see cref="Edited"/>), and is listed among the rectangles the tick's edits changed, for the walk to read. It handles
-/// <see cref="SetTerrain"/> (decision 432). It saves the map's grid and the map objects placed on it as two tables
-/// (decision 449, <see cref="MessyMapSave"/>), so a load makes the map the save holds, read before the system is made,
-/// edits in play among it, with no unit yet to place, builds its routes from that map, then writes the save over the
-/// rest; a save holding no grid, one of format 4, gets the generator's map from its seed. It does nothing in a tick.
+/// <see cref="SetTerrain"/> (decision 432). It saves the map's grid, the map objects placed on it and the buildings
+/// standing on it as three tables (decision 449, #280, <see cref="MessyMapSave"/>), so a load makes the map the save
+/// holds, read before the system is made, edits in play among it, with no unit yet to place, builds its routes from that
+/// map, then writes the save over the rest; a save holding no grid, one of format 4, gets the generator's map from its
+/// seed. It does nothing in a tick.
 /// </summary>
 internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
 {

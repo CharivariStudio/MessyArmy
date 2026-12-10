@@ -47,6 +47,73 @@ public static partial class SaveKit
     }
 
     /// <summary>
+    /// The save at <paramref name="from"/> as an earlier build would have written it before its game declared the table
+    /// of <paramref name="row"/> rows, by the row's name in a save: that table and its blocks left out, each assembly of
+    /// its build at another version, written to <paramref name="to"/>. So a game's test loads what a save from before a
+    /// new table holds, its system making that table's part as a new sim does (decision 449).
+    /// </summary>
+    /// <exception cref="ArgumentNullException">A path or the row is null.</exception>
+    /// <exception cref="InvalidOperationException">The file isn't a save this build reads, or holds no such table.</exception>
+    public static void TableDropped(string from, string to, string row)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(row);
+        if (SaveFile.ReadHead(from, out var read) is { } refusal)
+            throw new InvalidOperationException($"{from} isn't a save this build reads: {refusal}.");
+        var header = read!; // !: no refusal, a header
+        var table =
+            header.Tables.AsValueEnumerable().FirstOrDefault(t => t.Layout.Name == row)
+            ?? throw new InvalidOperationException($"{from} holds no table of {row}.");
+        var bytes = File.ReadAllBytes(from);
+        var start = RowsStart(header, bytes.Length);
+        var blocks = bytes.AsSpan((int)start, (int)(bytes.Length - SaveFormat.HashSize - start)).ToArray();
+        // A table's blocks are written one after the other, and the tables' after every other block: only a later
+        // table's blocks move, back by the dropped ones' size.
+        long first = blocks.Length,
+            end = 0;
+        foreach (var block in table.Blocks)
+        {
+            first = Math.Min(first, block.Offset);
+            end = Math.Max(end, block.Offset + block.Size);
+        }
+        var removed = Math.Max(0, end - first);
+        byte[] kept = table.Blocks.Count == 0 ? blocks : [.. blocks.AsSpan(0, (int)first), .. blocks.AsSpan((int)end)];
+        var dropped = header with
+        {
+            Tables =
+            [
+                .. header
+                    .Tables.AsValueEnumerable()
+                    .Where(t => t.Layout.Name != row)
+                    .Select(t =>
+                        t with
+                        {
+                            Blocks =
+                            [
+                                .. t
+                                    .Blocks.AsValueEnumerable()
+                                    .Select(b => b.Offset >= end ? b with { Offset = b.Offset - removed } : b),
+                            ],
+                        }
+                    ),
+            ],
+            Builds =
+            [
+                .. header.Builds.AsValueEnumerable().Select(static b => b with { Version = b.Version + "-older" }),
+            ],
+        };
+        dropped = dropped with { FileLength = SaveFormat.Head(dropped).Length + kept.Length + SaveFormat.HashSize };
+        var head = SaveFormat.Head(dropped);
+        var chain = new ChainHash();
+        chain.Add(head);
+        chain.Add(kept);
+        var hash = new byte[SaveFormat.HashSize];
+        BinaryPrimitives.WriteUInt64LittleEndian(hash, chain.Finish());
+        File.WriteAllBytes(to, [.. head, .. kept, .. hash]);
+    }
+
+    /// <summary>
     /// The save at <paramref name="from"/> with its table of <paramref name="row"/> rows, by the row's name in a save,
     /// said to be <paramref name="width"/> rows a line, written to <paramref name="to"/>: a forged file whose blocks
     /// are whole, for a game's test of what its system refuses (decision 449, <see cref="SystemSetup.RefuseLoad"/>).

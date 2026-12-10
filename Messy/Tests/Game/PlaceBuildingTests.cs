@@ -172,23 +172,73 @@ public sealed class PlaceBuildingTests
         Assert.Empty(look.Rejected);
     }
 
-    // Decision 442: a unit standing where the building goes is moved off it, as off a tile an edit closed.
-    [Fact]
-    public void A_unit_standing_where_a_building_is_placed_is_moved_off_it()
+    // Decision 442: each unit standing where the building goes is moved off it, as off a tile an edit closed: under
+    // the Mosaic onto a free sub-tile, under JPSW, which closes the footprint's tiles whole, off its tiles.
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void Each_unit_standing_where_a_building_is_placed_is_moved_off_it(Search search)
     {
-        using var sim = MovementTests.New(out var map, map: Map(Points, 64));
+        using var sim = MovementTests.New(out var map, map: Map(Points, 64), search: search);
         var look = MovementTests.Look.On(sim);
         var (_, _, x, y) = First(look);
         var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
+        var standing = look.Units().AsValueEnumerable().Count(unit => OnWarehouse(unit.At, x, y));
 
         sim.Send(0, Warehouse(x, y));
         sim.Step();
 
-        var (_, at, _) = look.Units()[0];
         Assert.Empty(look.Rejected);
-        Assert.True(map.Cost(byFoot, at) != 0, $"Left on a blocked point at {at}.");
+        Assert.True(
+            standing > 1,
+            $"{standing} unit(s) on the warehouse's tiles, fewer than two: the test wouldn't show each moved off."
+        );
+        foreach (var (unit, at, _) in look.Units())
+        {
+            Assert.True(map.Cost(byFoot, at) != 0, $"Unit {unit.Value} left on a blocked point at {at}.");
+            Assert.False(OnWarehouse(at, x, y), $"Unit {unit.Value} left on the warehouse at {at}.");
+        }
+    }
+
+    // True when `at` is on a tile of a warehouse standing on tile (x, y): the three columns round x, rows y and y + 1.
+    private static bool OnWarehouse(Position at, int x, int y)
+    {
         var (tx, ty) = (at.X / 1000, at.Y / 1000);
-        Assert.False(tx >= x - 1 && tx <= x + 1 && ty >= y && ty <= y + 1, $"Left on the warehouse at ({tx}, {ty}).");
+        return tx >= x - 1 && tx <= x + 1 && ty >= y && ty <= y + 1;
+    }
+
+    // Decision 474: an orc beside the warehouse's site, its tile left free but its radius over the footprint, is moved
+    // to where its body has room, as an edit's rock moves it; and a goblin standing on the site, the same.
+    [Fact]
+    public void A_body_the_building_leaves_no_room_is_moved_where_its_radius_clears_it()
+    {
+        var data = BodyTests.Bodied;
+        var tiles = new byte[32 * 32];
+        Array.Fill(tiles, (byte)BodyTests.Terrains.Place(Terrains.Grass));
+        var map = new MessyMap(BodyTests.Terrains, 32, tiles, MessyObjects.Of(data), []);
+        using var sim = BodyTests.New(map);
+        var units = BodyTests.Units.On(sim);
+        var (goblin, orc) = (units.First(BodyTests.Small).Id, units.First(BodyTests.Large).Id);
+        // The warehouse on tile (12, 10) covers columns 11 to 13: the orc 200 west of its edge, x = 11,000.
+        var besideIt = new Position(10_800, 10_500);
+        sim.Send(0, new MoveUnit(orc, besideIt));
+        sim.Send(0, new MoveUnit(goblin, MessyMap.Centre(12, 10)));
+        BodyTests.Walked(sim, units, [goblin, orc], 1_000);
+        Assert.Equal(besideIt, units.All().AsValueEnumerable().First(u => u.Id == orc).At);
+        Assert.Equal(MessyMap.Centre(12, 10), units.All().AsValueEnumerable().First(u => u.Id == goblin).At);
+
+        sim.Send(0, PlaceBuilding.Of(data, Buildings.Warehouse, 12, 10));
+        sim.Step();
+
+        Assert.Single(map.Placed.ToArray(), static placed => placed.At == MessyMap.Centre(12, 10));
+        foreach (var (id, radius) in new[] { (orc, BodyTests.LargeRadius), (goblin, BodyTests.SmallRadius) })
+        {
+            var (_, at, _, kind) = units.All().AsValueEnumerable().First(u => u.Id == id);
+            var (clearOfTiles, clearOfShapes) = BodyTests.Clearance(map, kind, at.X, at.Y);
+            Assert.True(clearOfShapes >= radius - 1, $"Unit {id.Value} at {at}, {clearOfShapes} off the warehouse.");
+            Assert.True(clearOfTiles >= radius - 1, $"Unit {id.Value} at {at}, {clearOfTiles} off a closed tile.");
+        }
+        Assert.NotEqual(besideIt, units.All().AsValueEnumerable().First(u => u.Id == orc).At);
     }
 
     // The same sim whatever its threads: a placement is a command, run in its turn on the sim's thread.
@@ -676,6 +726,89 @@ public sealed class PlaceBuildingTests
         Assert.Equal(2L, map.Edits);
     }
 
+    // The points data with a pen whose centre tile is free (decision 500) and a well of one tile, both constructible.
+    private static readonly GameData PenAndWell = GameDataFileTests.EditedPoints(
+        "buildings.yaml",
+        static text =>
+        {
+            const string Types = "  types:\n";
+            Assert.Contains(Types, text, StringComparison.Ordinal);
+            return text.Replace(
+                Types,
+                Types
+                    + "    pen:\n      look: { name: \"Pen\", description: \"\" }\n      traits:\n        footprint: { tiles: [ \"###\", \"#.#\", \"###\" ] }\n"
+                    + "        constructible: { points: 10 }\n"
+                    + "    well:\n      look: { name: \"Well\", description: \"\" }\n      traits:\n        footprint: { tiles: [ \"#\" ] }\n"
+                    + "        constructible: { points: 10 }\n",
+                StringComparison.Ordinal
+            );
+        }
+    );
+
+    // Two buildings share a point where one stands on the other's free centre tile (decision 500): a removal takes off
+    // its own building's map object, found by its entity's entry (Spawning's EntryOf), and frees its own tiles, the
+    // other's object, tiles and entity left as they were, whichever of the two is removed.
+    [Theory]
+    [InlineData("well", "pen")]
+    [InlineData("pen", "well")]
+    public void A_removal_takes_off_its_own_building_where_two_share_a_point(string removed, string kept)
+    {
+        var data = PenAndWell;
+        var map = Map(data, 64);
+        using var sim = OnMap(data, map); // the map the sim plays on, edited in place
+        var standing = Standing.On(sim);
+        var look = MovementTests.Look.On(sim);
+        var (_, _, x, y) = First(look);
+        sim.Send(0, new PlaceBuilding(data.Find<BuildingEntry>("pen").AsRef, x + 8, y));
+        sim.Step();
+        sim.Send(0, new PlaceBuilding(data.Find<BuildingEntry>("well").AsRef, x + 8, y)); // on the pen's free tile
+        sim.Step();
+        var both = standing.All(); // in id order, the order placed
+        Assert.Equal(2, both.Length);
+        Assert.Equal(both[0].At, both[1].At);
+        var ids = new Dictionary<string, SimId> { ["pen"] = both[0].Id, ["well"] = both[1].Id };
+        var only = Map(data, 64); // the map holding the kept building alone
+        var kind = only.Objects.BuildingKind(
+            only.Objects.Buildings.Index.NumberOf(data.Find<BuildingEntry>(kept).AsRef)
+        );
+        only.Add(new PlacedObject(both[0].At, kind));
+
+        sim.Send(0, new RemoveBuilding(ids[removed]));
+        sim.Step();
+
+        Assert.Empty(look.Rejected);
+        Assert.Equal(ids[kept], Assert.Single(standing.All()).Id);
+        Assert.Equal(new PlacedObject(both[0].At, kind), Assert.Single(map.Placed.ToArray()));
+        Assert.Equal(only.Masks(), map.Masks());
+    }
+
+    // A placement then its removal leaves each kind's route tables as they were, the hash a save holds (decision 428):
+    // as plain a check as the Dev one, for every build.
+    [Fact]
+    public void A_placement_then_its_removal_leaves_the_route_tables_hash_as_before()
+    {
+        using var sim = MovementTests.New(out var map, map: Map(Points, 64));
+        var routes = SimColumns.Maps(sim)[0];
+        var (_, _, x, y) = First(MovementTests.Look.On(sim));
+        ulong[] Hashes()
+        {
+            var hashes = new ulong[map.Terrains.Kinds];
+            for (var kind = 0; kind < hashes.Length; kind++)
+                hashes[kind] = routes.TablesHash(kind);
+            return hashes;
+        }
+        var before = Hashes();
+
+        sim.Send(0, Warehouse(x + 6, y));
+        sim.Step();
+        var placed = Hashes();
+        sim.Send(0, new RemoveBuilding(Assert.Single(Standing.On(sim).All()).Id));
+        sim.Step();
+
+        Assert.NotEqual(before, placed);
+        Assert.Equal(before, Hashes());
+    }
+
     // Where a removed building stood is crossed again: a walker sent across its tiles walks over them, under either
     // search. Its straight line is judged by the map's costs (decision 420): that the routes were edited too is
     // The_routes_a_removal_edits_are_those_a_fresh_build_gives'.
@@ -815,6 +948,61 @@ public sealed class PlaceBuildingTests
         }
 
         Assert.Equal(Run(1), Run(4));
+    }
+
+    // A save from before buildings were saved, its grid's and map objects' tables and none of buildings, as a build
+    // before #280 wrote it: loaded tolerantly, the buildings' table said new, the map as saved, and no building on it.
+    [Fact]
+    public void A_save_from_before_buildings_were_saved_loads_with_none_its_table_said_new()
+    {
+        var data = GameDataFileTests.Data;
+        HashSet<Id<FactionEntry>> picks = [data.Id(Factions.Goblin), data.Id(Factions.Orc)];
+        using var sim = new Sim(1, data, MessyStart.Of(data, picks));
+        var map = MessySystems.Add(sim, data);
+        sim.Step();
+        MapSaveTests.InFolder(folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            var older = Path.Combine(folder, "older.sav");
+            MapSaveTests.Write(sim, path);
+            SaveKit.TableDropped(path, older, MessyMapSave.BuildingRow);
+            Assert.DoesNotContain(SaveInfo.Read(older).Tables, static t => t.Name == MessyMapSave.BuildingRow);
+            MessyMap? reloaded = null;
+
+            var load = Sim.Load(
+                older,
+                data,
+                SaveCheck.Tolerant,
+                loaded => reloaded = MessySystems.Add(loaded, data),
+                threads: 1
+            );
+            using var loadedSim =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+
+            Assert.Contains(new LoadNote(LoadChange.New, LoadItem.Table, MessyMapSave.BuildingRow), load.Report);
+            Assert.Equal(map.Placed.ToArray(), reloaded!.Placed.ToArray()); // !: the load ran the factory
+            Assert.Equal(map.Masks(), reloaded.Masks());
+            Assert.Empty(Standing.On(loadedSim).All());
+
+            // The buildings' table has no row, so no block to drop: the map objects' has, the grid's after them, which
+            // TableDropped moves back. A save without it loads, its blocks where the reader looks, with no object.
+            var objectless = Path.Combine(folder, "objectless.sav");
+            SaveKit.TableDropped(path, objectless, MessyMapSave.PlacedRow);
+            Assert.NotEmpty(map.Placed.ToArray());
+            MessyMap? bare = null;
+            var without = Sim.Load(
+                objectless,
+                data,
+                SaveCheck.Tolerant,
+                loaded => bare = MessySystems.Add(loaded, data),
+                threads: 1
+            );
+            using var withoutSim =
+                without.Sim ?? throw new InvalidOperationException($"Refused: {without.Refusal} {without.Subject}");
+            Assert.Contains(new LoadNote(LoadChange.New, LoadItem.Table, MessyMapSave.PlacedRow), without.Report);
+            Assert.Empty(bare!.Placed.ToArray()); // !: the load ran the factory
+            Assert.Equal(map.Tiles.ToArray(), bare.Tiles.ToArray()); // the grid read from its moved blocks
+        });
     }
 
     // A save after a removal holds no building, and loads strictly: the map as it was rid of it, and no entity standing.

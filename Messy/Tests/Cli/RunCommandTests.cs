@@ -1780,6 +1780,60 @@ public sealed class RunCommandTests
         Assert.Contains("  tick 4  order 2 rejected: Unreachable", ordered);
     }
 
+    // CI's checksum runs (.forgejo/workflows/ci.yml, decision 384), their order, edit and placement as written there,
+    // without their threads and checksums:
+    // the edit made, the warehouse placed across the walker's way, which it is rerouted round, and it arrives. Nothing
+    // else would fail if a change of the data or the seed left those runs comparing no placement. Keep them in step.
+    [Theory]
+    [InlineData("mosaic")]
+    [InlineData("jpsw")]
+    public void Cis_checksum_runs_edit_the_map_and_place_a_warehouse_across_the_walkers_way(string search)
+    {
+        InFolder(folder =>
+        {
+            var data = search == "jpsw" ? Points(folder) : GameDataFileTests.Folder;
+            var (code, lines) = Run([
+                data,
+                "--ticks",
+                "1200",
+                "--every",
+                "1200",
+                "--move",
+                "1",
+                "45,32.5",
+                "--at",
+                "2",
+                "--edit",
+                "38,22,1,22",
+                "rock",
+                "--at",
+                "20",
+                "--place",
+                "warehouse",
+                "43,29",
+                "--at",
+                "250",
+                "--search",
+                search,
+            ]);
+
+            Assert.Equal(0, code);
+            Assert.Contains("  tick 20  edit 38,22 1x22 rock", lines);
+            Assert.Contains("  tick 250  place warehouse 43,29", lines);
+            // The reroute the warehouse's: after it's placed, none before.
+            var placed = Array.IndexOf(lines, "  tick 250  place warehouse 43,29");
+            Assert.Single(
+                lines[(placed + 1)..],
+                static l => l.Contains("  unit 1  rerouted at ", StringComparison.Ordinal)
+            );
+            Assert.DoesNotContain(
+                lines[..placed],
+                static l => l.Contains("  unit 1  rerouted at ", StringComparison.Ordinal)
+            );
+            Assert.Single(lines, static l => l.EndsWith("  unit 1  arrived", StringComparison.Ordinal));
+        });
+    }
+
     // What the walkers' watcher of `run` says of unit 1 on open grass, sent twelve tiles east, with `wall` put up
     // while it walks, over 300 ticks: its lines, the rows of positions left out.
     private static string[] SaidOfAWalk(Func<int, int, SetTerrain> wall, string terrain)

@@ -32,19 +32,19 @@ public readonly record struct PlaceBuilding(Ref<BuildingEntry> Building, int X, 
 /// </summary>
 public enum PlaceRefusal
 {
-    /// <summary>The placement goes outside the map</summary>
+    /// <summary>A tile the building would cover is off the map.</summary>
     OffMap = 1,
 
-    /// <summary>The tile is not buildable</summary>
+    /// <summary>A tile the building would cover isn't <c>buildable</c>.</summary>
     NotBuildable = 2,
 
     /// <summary>
-    /// A tile it covers is already blocked, by a map object or another building
+    /// A tile the building would cover has a sub-tile blocked, by a map object or another building.
     /// </summary>
     Blocked = 3,
 
     /// <summary>
-    /// The building isn't existing in the data
+    /// The value names no constructible building of the data: none at all, or one without <c>constructible</c>.
     /// </summary>
     NoSuchBuilding = 4,
 

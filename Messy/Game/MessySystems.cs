@@ -14,10 +14,10 @@ public static class MessySystems
     /// Adds Messy's systems to <paramref name="sim"/>: the map, generated from the sim's seed on a stream of its own,
     /// with the start's units placed on it, and its routes for each kind of movement, searched by the Mosaic (decision
     /// 434), the two edited together by <see cref="SetTerrain"/> (decision 507); then the building sites, which run
-    /// <see cref="Messy.Game.Commands.PlaceBuilding"/>, a building put on the map and its routes and spawned
-    /// (<see cref="Constructing"/>); then the walk, which runs <see cref="MoveUnit"/> on those routes. Returns the map,
-    /// for tests and tools: a presenter
-    /// sees it through its session (decision 506).
+    /// <see cref="Messy.Game.Commands.PlaceBuilding"/>, a building put on the map and its routes and spawned, and
+    /// <see cref="Messy.Game.Commands.RemoveBuilding"/>, one taken off them and despawned (<see cref="Constructing"/>);
+    /// then the walk, which runs <see cref="MoveUnit"/> on those routes. Returns the map, for tests and tools: a
+    /// presenter sees it through its session (decision 506).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or lacks a terrain the generator gives tiles, or the map has fewer walkable tiles than mobile units.</exception>

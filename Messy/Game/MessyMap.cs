@@ -546,13 +546,7 @@ public sealed partial class MessyMap : IPlacementGround
             if (fresh.Count > 0)
                 Merge(fresh);
             // Decision 474: a radius closes the cells near what it blocks, as near a tile its kind can't cross.
-            var grown = 1 + (Terrains.Radii().AsValueEnumerable().Append(0).Max() / TileSize);
-            Reclose(
-                footprint.From.X - grown,
-                footprint.From.Y - grown,
-                footprint.From.X + footprint.Masks.Width - 1 + grown,
-                footprint.From.Y + footprint.Masks.Height - 1 + grown
-            );
+            RecloseAround(footprint);
         }
         Count(); // its masks, and a first object, which has the map judged by sub-tile under the Mosaic (BySubTile)
         Edits++;
@@ -645,18 +639,25 @@ public sealed partial class MessyMap : IPlacementGround
             if (dropped.Count > 0)
                 Unmerge(dropped);
             // Decision 474: a radius closes the cells near what it blocked no more, as near a tile its kind can't cross.
-            var grown = 1 + (Terrains.Radii().AsValueEnumerable().Append(0).Max() / TileSize);
-            Reclose(
-                footprint.From.X - grown,
-                footprint.From.Y - grown,
-                footprint.From.X + footprint.Masks.Width - 1 + grown,
-                footprint.From.Y + footprint.Masks.Height - 1 + grown
-            );
+            RecloseAround(footprint);
         }
         Count(); // its masks gone, and a last object, which leaves the map judged by tile under the Mosaic (BySubTile)
         Edits++;
         // Decision 506: a presenter's map takes it, once one opened the door.
         _door?.Remove(new MapObject(new MapPoint(placed.At.X, placed.At.Y), placed.Entry));
+    }
+
+    // Closes again the cells near `footprint`, its rectangle grown by the largest radius and a tile: what a body may
+    // no longer, or may again, stand on once it is placed or removed (decision 474).
+    private void RecloseAround(Footprint footprint)
+    {
+        var grown = 1 + (Terrains.Radii().AsValueEnumerable().Append(0).Max() / TileSize);
+        Reclose(
+            footprint.From.X - grown,
+            footprint.From.Y - grown,
+            footprint.From.X + footprint.Masks.Width - 1 + grown,
+            footprint.From.Y + footprint.Masks.Height - 1 + grown
+        );
     }
 
     // The footprints of the objects still standing whose shapes may reach a tile of `footprint`'s block: those whose

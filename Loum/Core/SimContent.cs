@@ -2225,6 +2225,15 @@ internal sealed partial class SimContent
             ? $"{_tables[entry.Section].Shape.Key}.{_tables[entry.Section].Keys[entry.Index]}"
             : null;
 
+    /// <summary>
+    /// The entry of <typeparamref name="T"/>'s section <paramref name="entity"/> was spawned from, its prefab's own (each
+    /// level of an <c>is</c> chain names itself): null for one not alive, from no entry's prefab, or from another
+    /// section's entry (<see cref="Spawning.EntryOf{T}"/>).
+    /// </summary>
+    internal Id<T>? EntryOf<T>(World world, Entity entity)
+        where T : struct, ISectionData<T> =>
+        TryEntryOf(world, entity, out var entry) && entry.Section == typeof(T) ? _data.Ids<T>()[entry.Index] : null;
+
     // The entry `entity` was spawned from, or is the prefab of: false for one not alive or from no entry's prefab.
     private bool TryEntryOf(World world, Entity entity, out (Type Section, int Index) entry)
     {

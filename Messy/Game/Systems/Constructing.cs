@@ -5,7 +5,10 @@ using Messy.Game.Tables;
 
 namespace Messy.Game.Systems;
 
-/// <summary>Every entity that stands but doesn't walk: a building's, which RemoveBuilding looks its id up among.</summary>
+/// <summary>
+/// Every entity that stands without <c>mobile</c>'s <see cref="Mobile"/>: where RemoveBuilding reads a building's
+/// point, once Spawning's <c>EntryOf</c> said the id is a building's. A unit never is one, so the pass skips the walkers.
+/// </summary>
 [Read<SimId>, Read<Position>, Without<Mobile>]
 internal readonly partial struct StandingQuery;
 
@@ -13,9 +16,9 @@ internal readonly partial struct StandingQuery;
 /// Building sites placed in play (decisions 497, 498 and 507): it handles <see cref="PlaceBuilding"/>, a building
 /// holding <c>constructible</c>, checked by <see cref="Placement"/> against <c>footprint</c>'s tiles, put on the
 /// map through <see cref="Mapping"/>, and spawned as its entity at its point, its <c>placed</c> <see cref="Position"/>;
-/// and <see cref="RemoveBuilding"/>, one taken off the map, its tiles freed, and its entity despawned (#280), found by its
-/// id among the entities that stand without <c>mobile</c>'s <see cref="Mobile"/>.
-/// Construction's progress, <c>constructible</c>'s points, comes with #282.
+/// and <see cref="RemoveBuilding"/>, its mirror (#280): the entity's own building, which Spawning gives back from its
+/// id, and its point, read among the entities that stand without <c>mobile</c>'s <see cref="Mobile"/>, find the map
+/// object its placement added, taken off the map, its tiles freed, and the entity despawned. Construction's progress, <c>constructible</c>'s points, comes with #282.
 /// </summary>
 internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, ICommandHandler<RemoveBuilding>
 {
@@ -78,8 +81,15 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
         }
         var id = command.Value.Building;
         // An id whose removal is asked already this tick still stands until the Spawning slot: refused before its point
-        // finds a building placed there since, on the same tick.
-        if (_spawning.DespawnAsked(id) || StandingAt(id) is not { } at || BuildingAt(map, at) is not { } building)
+        // finds a building of its key placed there since, on the same tick. Its map object is the one at its point of
+        // its own building: two buildings may share a point, one's free centre tile under the other (decision 500), but
+        // never of one key, whose covered tiles would overlap.
+        if (
+            _spawning.DespawnAsked(id)
+            || NumberOf(id) is not { } number
+            || StandingAt(id) is not { } at
+            || PlacedAt(map, at, map.Objects.BuildingKind(number)) is not { } placed
+        )
         {
             _rejections.Reject(command.Stamp, (int)RemoveRefusal.NoSuchBuilding);
             return;
@@ -89,9 +99,9 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
         // the rectangle the placement edited, its centre tile the one its point is the centre of, clipped to the map for
         // a building a dev load kept across data that changed its tiles (decision 396).
         _spawning.Despawn(id);
-        map.Remove(building.Placed);
+        map.Remove(placed);
         var (x, y) = (at.X / MessyMap.TileSize, at.Y / MessyMap.TileSize);
-        var (dx, dy, width, height) = _buildings.Bounds(building.Number);
+        var (dx, dy, width, height) = _buildings.Bounds(number);
         int left = Math.Max(0, x + dx),
             top = Math.Max(0, y + dy),
             right = Math.Min(map.Size, x + dx + width),
@@ -100,8 +110,15 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
             _mapping.Edited(tick, left, top, right - left, bottom - top);
     }
 
-    // Where the entity `id` stands, if it stands and doesn't walk; null when no such entity is alive, a walker's id among
-    // them. A building placed this tick isn't one yet: its entity is spawned after the commands.
+    // The number of the building the entity `id` was spawned from, Spawning's mirror of its spawn; null when no entity
+    // alive has that id, or it isn't a building's.
+    private int? NumberOf(SimId id) =>
+        _spawning.EntryOf<BuildingEntry>(id) is { } entry
+        && _buildings.Index.NumberOf(entry.AsRef) is >= 0 and var number
+            ? number
+            : null;
+
+    // Where the entity `id` stands, if it stands and doesn't walk; null when no such entity is alive.
     private Position? StandingAt(SimId id)
     {
         foreach (var chunk in _standing)
@@ -116,14 +133,14 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
         return null;
     }
 
-    // The building placed on `map` at `at`, its map object and its number; null when none stands exactly there, or it
-    // was taken off already, by an earlier removal this tick among them.
-    private static (PlacedObject Placed, int Number)? BuildingAt(MessyMap map, Position at)
+    // The object of kind `kind` placed on `map` at `at`; null when none stands exactly there, or it was taken off
+    // already, by an earlier removal this tick among them.
+    private static PlacedObject? PlacedAt(MessyMap map, Position at, int kind)
     {
         foreach (var placed in map.Placed)
         {
-            if (placed.At == at && map.Objects.IsBuilding(placed.Entry))
-                return (placed, map.Objects.BuildingNumber(placed.Entry));
+            if (placed.At == at && placed.Entry == kind)
+                return placed;
         }
         return null;
     }

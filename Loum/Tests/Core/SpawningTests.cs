@@ -62,6 +62,12 @@ public sealed class SpawningTests
         // What DespawnAsked said of each despawn's id, before it was asked.
         public List<bool> Asked { get; } = [];
 
+        // What EntryOf said of each despawn's id, before it was asked.
+        public List<Id<BeastEntry>?> Entries { get; } = [];
+
+        // Its Spawning, for a test's read between two ticks.
+        public Spawning Spawning => _spawning;
+
         public List<(long Id, int Eggs)> Nests { get; } = [];
 
         public void Handle(in Tick tick, in Command<SpawnBeast> command)
@@ -81,6 +87,7 @@ public sealed class SpawningTests
         public void Handle(in Tick tick, in Command<DespawnBeast> command)
         {
             Asked.Add(_spawning.DespawnAsked(new SimId(command.Value.Id)));
+            Entries.Add(_spawning.EntryOf<BeastEntry>(new SimId(command.Value.Id)));
             try
             {
                 _spawning.Despawn(new SimId(command.Value.Id));
@@ -335,6 +342,32 @@ public sealed class SpawningTests
         );
         Assert.Equal([1L, 2, 3, 5, 6, 7, 8], Ids(sim));
         Assert.Equal([false, false, true, false], spawner.Asked); // the second of the tick told it's asked, the next tick's not
+    }
+
+    // EntryOf is Spawn's mirror (#280): an entity's own entry, a cub's the cub though its prefab's base is the wolves'
+    // clan; none for an id no entity alive has, one never given, one removed, or one asked this tick, made at the slot.
+    [Fact]
+    public void An_entitys_entry_is_the_one_it_was_spawned_from_and_none_for_an_id_no_entity_alive_has()
+    {
+        using var sim = New(out var spawner);
+        var (cub, pup) = (Data.Find<BeastEntry>("cub"), Data.Find<BeastEntry>("pup"));
+        sim.Step();
+        sim.Send(0, new SpawnBeast(-1, Pup: true)); // 9
+        sim.Step();
+
+        sim.Send(0, new SpawnBeast(-1)); // 10, asked this tick
+        sim.Send(0, new DespawnBeast(10));
+        sim.Send(0, new DespawnBeast(4));
+        sim.Send(0, new DespawnBeast(4)); // asked already: still alive until the slot, refused
+        sim.Step();
+
+        Assert.Same(cub, spawner.Spawning.EntryOf<BeastEntry>(new SimId(1))); // the start's
+        Assert.Same(pup, spawner.Spawning.EntryOf<BeastEntry>(new SimId(9)));
+        Assert.Equal([null, cub, cub], spawner.Entries); // 10 not made yet when asked; 4 alive, its removal asked or not
+        Assert.Single(spawner.Refused);
+        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(new SimId(4))); // removed
+        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(new SimId(42))); // never given
+        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(default));
     }
 
     [Fact]

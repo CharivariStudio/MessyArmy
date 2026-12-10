@@ -293,9 +293,14 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   Every key in the data is snake_case (decision 131). Messy's declarations of the data are in `Messy/Game/Data/`, a file each,
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
-  `Docs/DesignerGuide.md` is the designers' guide to writing the data. Messy's systems are in `Messy/Game/Systems/`, a file
-  each, namespace `Messy.Game.Systems` (`Mapping`, `Constructing`, `Walking`), added in order by `MessySystems`
-  (`Messy/Game/MessySystems.cs`); their components, commands and queries stay in `Movement.cs`. A system draws from a
+  `Docs/DesignerGuide.md` is the designers' guide to writing the data. The rest of `Messy/Game/` is sorted by kind of
+  code (#314), a type a file, with its refusal enum or small helpers: `Components/` (`Position`, `Walk`, `Mobile`),
+  `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`), `Queries/`, `Systems/` (`Mapping`,
+  `Constructing`, `Walking`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
+  `Tables/` and `Models/` (the sim's state outside the components: `MessyMap`'s files, `MessyTerrains`,
+  `MessyObjects`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
+  its namespace (`Messy.Game`, `Messy.Game.Commands`, `Messy.Game.Systems`, `Messy.Game.Tables`), since saves name
+  types by their full names. A system draws from a
   random stream seeded by its full type name (decision 62), so renaming one or moving its namespace changes every seed's
   game: `SystemNamesTests` lists the names, to change on purpose with the pinned checksums and routes it moves.
 - Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over

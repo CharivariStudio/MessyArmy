@@ -119,6 +119,11 @@ resharper_heap_view_can_avoid_closure_highlighting = none
 [addons/**.cs]
 resharper_check_namespace_highlighting = none
 
+# Messy.Game's folders sort its files by kind of code (#314), but its types keep the namespaces saves and random streams
+# name them by (decision 62), so a namespace can't follow its folder there either.
+[Messy/Game/**.cs]
+resharper_check_namespace_highlighting = none
+
 # Vendored third-party code (the FmodGodot addon, its own licence): kept as its authors wrote it, so our analyzers and
 # nullable rules treat it as generated code and leave it alone.
 [addons/FmodGodot/**.cs]

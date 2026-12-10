@@ -4437,7 +4437,7 @@ back into C# everywhere.
   Messy's first command, so the command queue, the envelope and the command log a replay reads
   come with it; replays wait for it. How a sent unit's walk combines with its own goals (its work,
   a need to eat) is the movement slice's to settle.
-  Built in m1 (`Loum/Core/Commands.cs`, `Messy/Game/Movement.cs`): `sim.Send(player, command)`, between two ticks on
+  Built in m1 (`Loum/Core/Commands.cs`, `Messy/Game/Commands/MoveUnit.cs`): `sim.Send(player, command)`, between two ticks on
   the sim's thread, stamps it for the next tick with the player's next sequence number, from 1, and returns its
   `CommandStamp`. The system handling a kind says so in its constructor, `setup.Handle<MoveUnit>(this)`, and is handed
   each of its tick's commands before any system runs, in (player, sequence) order among every kind's; a handler that
@@ -5616,7 +5616,7 @@ back into C# everywhere.
   `rock`), `map: { size: 64 }` saying how big, and the kernel replaces it. A random map can't be named in a test, so a test
   sets an exact grid through an internal door, which is no word of the data. Set aside: written by hand in the data
   (exact and readable, and it would have stayed for tests) and the generator first (movement waiting for a map design).
-  Built in m1 (`Messy/Game/MessyMap.cs`): `map: { size: 64 }`, 1 to 32768 tiles a side. The `Mapping` system makes it
+  Built in m1 (`Messy/Game/Models/MessyMap.cs`): `map: { size: 64 }`, 1 to 32768 tiles a side. The `Mapping` system makes it
   in its constructor from its own stream, the one named by its type, as every system's: each tile in turn 60 % grass,
   25 % dirt, 8 % water and 7 % rock. From the same stream it then places the start's mobile units, Messy's rule: the
   2 × N walkable tiles nearest the centre, by distance then row then column, shuffled, the units in `SimId` order
@@ -7356,7 +7356,7 @@ back into C# everywhere.
   ties broken by row then column, and asks the way on from there. If it sees none, it stands where it is for good,
   its goal let go, so it never asks again in a loop. Chosen over standing at once (a unit stopped where one step would
   free it).
-  Built in m5b (#132), `Movement.cs`: `Pull` asks the line to the cell's centre, which it took as open before, and when
+  Built in m5b (#132), `Walking.cs`: `Pull` asks the line to the cell's centre, which it took as open before, and when
   it isn't, `Aside` looks at the cells round the unit's own, by the points just past its edges and corners a least
   cell's side apart, and keeps the nearest crossed centre a clear line reaches, each centre's line asked once (a whole
   tile beside sub-tiles is come on at several points, a refused line kept); none, and `Take` stands the unit, its
@@ -7370,7 +7370,7 @@ back into C# everywhere.
   changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
   note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
   alone (a unit left inside a trunk).
-  Built in m5b (#132), `Movement.cs`: a tolerant load's repair moves a unit where `Reachable` doesn't leave it, standing
+  Built in m5b (#132), `Walking.cs`: a tolerant load's repair moves a unit where `Reachable` doesn't leave it, standing
   there, but a walker on a step it goes on with, the step's rest still clear of every shape, its ends among it
   (`OnItsStep`): it walked to its point on that line, its cell's centre hidden or not. A walk's goal goes where an
   order onto it goes (`Reroute`), on a point a terrain or a shape closed or a shape cut off from its cell's centre,
@@ -7432,7 +7432,7 @@ back into C# everywhere.
   no route and stood. A goal on open ground that a wall seals off stays where it is and the walker stands, as an order
   there is refused `Unreachable`. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
   left standing where an order sent the same way would be moved).
-  Built in m5b (#132), `Movement.cs`: on any load across another build or other data, `Repair` asks each unit once
+  Built in m5b (#132), `Walking.cs`: on any load across another build or other data, `Repair` asks each unit once
   where it goes (where it is on a step it goes on with, `OnItsStep`, else `MessyMap.Reachable`), and `Reroute` moves
   each walk's goal by `Reachable`, the goal's move counting no unit moved; their comments say so. "No route now
   reaches" is `Reachable`'s, decision 440's: a goal on a point its kind no longer crosses, or one a shape cuts off from

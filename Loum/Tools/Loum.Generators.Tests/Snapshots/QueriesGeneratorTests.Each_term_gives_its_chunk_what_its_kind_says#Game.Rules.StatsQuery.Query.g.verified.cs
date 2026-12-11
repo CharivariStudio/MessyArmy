@@ -37,16 +37,38 @@ readonly partial struct StatsQuery : global::System.IDisposable
     /// <summary>Frees the query now; its world frees it anyway.</summary>
     public void Dispose() => __loumQuery?.Dispose();
 
-    /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
-    public Enumerator GetEnumerator() => new(__loumBuilt.GetEnumerator(), __loumVar_need);
+    /// <summary>The loop by row (decision 510): each entity matched in turn, once per value of the variables, with a property per term.</summary>
+    public Enumerator GetEnumerator() => new(__loumBuilt, __loumVar_need);
 
-    /// <summary>The native loop underneath: it ends in Dispose, which foreach calls even on break.</summary>
-    public ref struct Enumerator
+    /// <summary>The loop by chunk: one per table (and per value of the variables), for a pass that needs a term's span at once.</summary>
+    public ChunkLoop Chunks => new(__loumBuilt, __loumVar_need);
+
+    /// <summary>The query's chunks, for <c>foreach</c>.</summary>
+    public readonly ref struct ChunkLoop
+    {
+        private readonly global::Loum.Ecs.Query? __loumQuery;
+        private readonly global::Loum.Ecs.QueryVar __loumVar_need;
+
+        internal ChunkLoop(global::Loum.Ecs.Query __loumQuery, global::Loum.Ecs.QueryVar __loumVar_need)
+        {
+            this.__loumQuery = __loumQuery;
+            this.__loumVar_need = __loumVar_need;
+        }
+
+        /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
+        public ChunkEnumerator GetEnumerator() => new(__loumBuilt.GetEnumerator(), __loumVar_need);
+
+        private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
+            "A query's chunk loop comes from query.Chunks, never from default.");
+    }
+
+    /// <summary>The native loop underneath, by chunk: it ends in Dispose, which foreach calls even on break.</summary>
+    public ref struct ChunkEnumerator
     {
         private global::Loum.Ecs.Query.Enumerator __loumInner;
         private readonly global::Loum.Ecs.QueryVar __loumVar_need;
 
-        internal Enumerator(global::Loum.Ecs.Query.Enumerator __loumInner, global::Loum.Ecs.QueryVar __loumVar_need)
+        internal ChunkEnumerator(global::Loum.Ecs.Query.Enumerator __loumInner, global::Loum.Ecs.QueryVar __loumVar_need)
         {
             this.__loumInner = __loumInner;
             this.__loumVar_need = __loumVar_need;
@@ -99,5 +121,188 @@ readonly partial struct StatsQuery : global::System.IDisposable
 
         /// <summary>The target $need matched in this chunk.</summary>
         public global::Loum.Ecs.Entity Need => __loumChunk.Var(__loumVar_need);
+    }
+
+    /// <summary>The native loop underneath, by row: it ends in Dispose, which foreach calls even on break.</summary>
+    public ref struct Enumerator
+    {
+        private readonly global::Loum.Ecs.Query? __loumQuery;
+        private readonly global::Loum.Ecs.QueryVar __loumVar_need;
+        private int __loumLoop;
+        private ref readonly global::Loum.Ecs.Entity __loumEntities;
+        private ref int __loumTerm0_0;
+        private ref readonly int __loumTerm0_1;
+        private ref readonly int __loumTerm0_2;
+        private ref readonly int __loumTerm0_3;
+        private ref readonly int __loumTerm0_4;
+        private ref readonly int __loumTerm1_0;
+        private ref readonly int __loumTerm1_1;
+        private ref readonly int __loumTerm1_2;
+        private ref readonly int __loumTerm1_3;
+        private ref readonly int __loumTerm1_4;
+        private ref readonly global::Game.Rules.Speed __loumTerm2;
+        private ref readonly global::Game.Rules.Morale __loumTerm3;
+        private bool __loumTerm3Has;
+        private global::Loum.Ecs.Entity __loumValue_need;
+        private int __loumLeft;
+        private int __loumCount;
+
+        internal Enumerator(global::Loum.Ecs.Query __loumQuery, global::Loum.Ecs.QueryVar __loumVar_need)
+        {
+            this.__loumQuery = __loumQuery;
+            this.__loumVar_need = __loumVar_need;
+        }
+
+        /// <summary>The current row: only after MoveNext returned true, until the loop moves on.</summary>
+        public readonly Row Current
+        {
+            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            get => new(in __loumEntities, __loumCount - __loumLeft, global::Loum.Ecs.RowWalk.Stat(ref __loumTerm0_0, __loumTerm0_1, __loumTerm0_2, __loumTerm0_3, __loumTerm0_4), global::Loum.Ecs.RowWalk.ReadStat(__loumTerm1_0, __loumTerm1_1, __loumTerm1_2, __loumTerm1_3, __loumTerm1_4), in __loumTerm2, in __loumTerm3, __loumTerm3Has, __loumValue_need);
+        }
+
+        /// <summary>Moves to the next row: each column's reference a row on, or past a chunk's last row, the next chunk's first.</summary>
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (__loumLeft > 1)
+            {
+                __loumLeft--;
+                __loumTerm0_0 = ref global::Loum.Ecs.RowWalk.Next(ref __loumTerm0_0);
+                __loumTerm0_1 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm0_1);
+                __loumTerm0_2 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm0_2);
+                __loumTerm0_3 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm0_3);
+                __loumTerm0_4 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm0_4);
+                __loumTerm1_0 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm1_0);
+                __loumTerm1_1 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm1_1);
+                __loumTerm1_2 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm1_2);
+                __loumTerm1_3 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm1_3);
+                __loumTerm1_4 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm1_4);
+                __loumTerm2 = ref global::Loum.Ecs.RowWalk.NextRead(in __loumTerm2);
+                return true;
+            }
+            return __loumNextChunk();
+        }
+
+        // The next chunk with rows: each column's first reference, taken once, the loop's liveness checked by NextRows.
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private bool __loumNextChunk()
+        {
+            __loumLeft = 0;
+            __loumCount = 0;
+            var __loumOwner = __loumQuery ?? throw new global::System.InvalidOperationException(
+                "A query's row loop comes from its foreach, never from default.");
+            if (__loumLoop == 0)
+                __loumLoop = __loumOwner.BeginRows();
+            while (__loumOwner.NextRows(__loumLoop))
+            {
+                var __loumChunk = __loumOwner.RowsChunk(__loumLoop);
+                var __loumRows = __loumChunk.Count;
+                if (__loumRows == 0)
+                    continue;
+                __loumEntities = ref __loumChunk.FirstEntity();
+                __loumTerm0_0 = ref __loumChunk.StatFirst(0);
+                __loumTerm0_1 = ref __loumChunk.ReadStatFirst(0, 1);
+                __loumTerm0_2 = ref __loumChunk.ReadStatFirst(0, 2);
+                __loumTerm0_3 = ref __loumChunk.ReadStatFirst(0, 3);
+                __loumTerm0_4 = ref __loumChunk.ReadStatFirst(0, 4);
+                __loumTerm1_0 = ref __loumChunk.ReadStatFirst(5, 0);
+                __loumTerm1_1 = ref __loumChunk.ReadStatFirst(5, 1);
+                __loumTerm1_2 = ref __loumChunk.ReadStatFirst(5, 2);
+                __loumTerm1_3 = ref __loumChunk.ReadStatFirst(5, 3);
+                __loumTerm1_4 = ref __loumChunk.ReadStatFirst(5, 4);
+                __loumTerm2 = ref __loumChunk.ReadFirst<global::Game.Rules.Speed>(10);
+                __loumTerm3Has = __loumChunk.IsSet(11);
+                if (__loumTerm3Has)
+                    __loumTerm3 = ref __loumChunk.Shared<global::Game.Rules.Morale>(11);
+                else
+                    __loumTerm3 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Morale>();
+                __loumValue_need = __loumChunk.Var(__loumVar_need);
+                __loumLeft = __loumRows;
+                __loumCount = __loumRows;
+                return true;
+            }
+            __loumLeft = 0;
+            __loumCount = 0;
+            __loumEntities = ref global::Loum.Ecs.RowWalk.Nothing<global::Loum.Ecs.Entity>();
+            __loumTerm0_0 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_1 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_2 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_3 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm0_4 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_0 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_1 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_2 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_3 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm1_4 = ref global::Loum.Ecs.RowWalk.Nothing<int>();
+            __loumTerm2 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Speed>();
+            __loumTerm3 = ref global::Loum.Ecs.RowWalk.Nothing<global::Game.Rules.Morale>();
+            return false;
+        }
+
+        /// <summary>Ends the native loop.</summary>
+        public void Dispose()
+        {
+            if (__loumLoop == 0)
+                return;
+            __loumQuery?.EndRows(__loumLoop);
+            __loumLoop = 0;
+        }
+    }
+
+    /// <summary>One row: an entity the query matched, a property per term, valid until the loop moves on.</summary>
+    [global::Loum.Ecs.LoopScoped(Row = true)]
+    public readonly ref struct Row
+    {
+        private readonly ref readonly global::Loum.Ecs.Entity __loumEntities;
+        private readonly int __loumIndex;
+        private readonly global::Loum.Ecs.BoundedRef __loumTerm0;
+        private readonly global::Loum.Values.Bounded __loumTerm1;
+        private readonly ref readonly global::Game.Rules.Speed __loumTerm2;
+        private readonly ref readonly global::Game.Rules.Morale __loumTerm3;
+        private readonly bool __loumTerm3Has;
+        private readonly global::Loum.Ecs.Entity __loumValue_need;
+
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal Row(ref readonly global::Loum.Ecs.Entity __loumEntities, int __loumIndex, global::Loum.Ecs.BoundedRef __loumTerm0, global::Loum.Values.Bounded __loumTerm1, ref readonly global::Game.Rules.Speed __loumTerm2, ref readonly global::Game.Rules.Morale __loumTerm3, bool __loumTerm3Has, global::Loum.Ecs.Entity __loumValue_need)
+        {
+            this.__loumEntities = ref __loumEntities;
+            this.__loumIndex = __loumIndex;
+            this.__loumTerm0 = __loumTerm0;
+            this.__loumTerm1 = __loumTerm1;
+            this.__loumTerm2 = ref __loumTerm2;
+            this.__loumTerm3 = ref __loumTerm3;
+            this.__loumTerm3Has = __loumTerm3Has;
+            this.__loumValue_need = __loumValue_need;
+        }
+
+        /// <summary>The row's entity.</summary>
+        public global::Loum.Ecs.Entity Entity => global::Loum.Ecs.RowWalk.At(in __loumEntities, __loumIndex);
+
+        /// <summary>Bounded: this row's stat, changed in place within its limits.</summary>
+        public global::Loum.Ecs.BoundedRef Bounded => __loumTerm0;
+
+        /// <summary>Bounded: this row's stat as read, its modifiers applied.</summary>
+        public global::Loum.Values.Bounded Food => __loumTerm1;
+
+        /// <summary>Speed: this row's, read only.</summary>
+        public ref readonly global::Game.Rules.Speed Speed => ref __loumTerm2;
+
+        /// <summary>Whether this row has Morale.</summary>
+        public bool HasMorale => __loumTerm3Has;
+
+        /// <summary>Morale: its prefab's one value, read only. Only when HasMorale.</summary>
+        public ref readonly global::Game.Rules.Morale Morale
+        {
+            get
+            {
+                if (!__loumTerm3Has)
+                    throw new global::System.InvalidOperationException(
+                        "This row has no Morale: read it when HasMorale says it has.");
+                return ref __loumTerm3;
+            }
+        }
+
+        /// <summary>The target $need matched for this row.</summary>
+        public global::Loum.Ecs.Entity Need => __loumValue_need;
     }
 }

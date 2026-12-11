@@ -113,7 +113,7 @@ internal sealed class Constructing : ISystem, ICommandHandler<PlaceBuilding>, IC
     // Where the entity `id` stands, if it stands and doesn't walk; null when no such entity is alive.
     private Position? StandingAt(SimId id)
     {
-        foreach (var chunk in _standing)
+        foreach (var chunk in _standing.Chunks)
         {
             var ids = chunk.SimId;
             for (var i = 0; i < ids.Length; i++)

@@ -76,21 +76,21 @@ public class ChunkEscapeTests
         "a span kept in a local declared before the loop",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) saved = chunk.Hunger;
+            foreach (var chunk in needs.Chunks) saved = chunk.Hunger;
             """
     )]
     [InlineData(
         "the chunk itself kept",
         """
             NeedsQuery.Chunk saved = default;
-            foreach (var chunk in needs) saved = chunk;
+            foreach (var chunk in needs.Chunks) saved = chunk;
             """
     )]
     [InlineData(
         "through a local of the loop",
         """
             ReadOnlySpan<Entity> saved = default;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 var entities = chunk.Entities;
                 saved = entities.Slice(0, 1);
@@ -101,7 +101,7 @@ public class ChunkEscapeTests
         "through a method that hands the span back",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) saved = Helpers.Pass(chunk.Hunger);
+            foreach (var chunk in needs.Chunks) saved = Helpers.Pass(chunk.Hunger);
             """
     )]
     [InlineData(
@@ -115,21 +115,21 @@ public class ChunkEscapeTests
         "a pattern variable",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) if (chunk is var c) saved = c.Hunger;
+            foreach (var chunk in needs.Chunks) if (chunk is var c) saved = c.Hunger;
             """
     )]
     [InlineData(
         "a property pattern's variable",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) if (chunk.Hunger is { IsEmpty: false } values) saved = values;
+            foreach (var chunk in needs.Chunks) if (chunk.Hunger is { IsEmpty: false } values) saved = values;
             """
     )]
     [InlineData(
         "a list pattern's variable",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) if (chunk.Hunger is [_, ..] values) saved = values;
+            foreach (var chunk in needs.Chunks) if (chunk.Hunger is [_, ..] values) saved = values;
             """
     )]
     [InlineData(
@@ -137,14 +137,14 @@ public class ChunkEscapeTests
         """
             Span<Hunger> saved = default;
             var k = 0;
-            foreach (var chunk in needs) saved = k switch { 0 => chunk.Hunger, _ => default };
+            foreach (var chunk in needs.Chunks) saved = k switch { 0 => chunk.Hunger, _ => default };
             """
     )]
     [InlineData(
         "an out var, then assigned",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
                 if (Helpers.Try(chunk.Hunger, out var taken)) saved = taken;
             """
     )]
@@ -152,42 +152,42 @@ public class ChunkEscapeTests
         "an out argument declared before the loop",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) Helpers.Put(chunk.Hunger, out saved);
+            foreach (var chunk in needs.Chunks) Helpers.Put(chunk.Hunger, out saved);
             """
     )]
     [InlineData(
         "a deconstruction",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs) (saved, _) = chunk;
+            foreach (var chunk in needs.Chunks) (saved, _) = chunk;
             """
     )]
     [InlineData(
         "a deconstructing foreach",
         """
             Span<Hunger> saved = default;
-            foreach (var (hunger, _) in needs) saved = hunger;
+            foreach (var (hunger, _) in needs.Chunks) saved = hunger;
             """
     )]
     [InlineData(
         "a property of an outer ref struct",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder.Property = chunk.Hunger;
+            foreach (var chunk in needs.Chunks) holder.Property = chunk.Hunger;
             """
     )]
     [InlineData(
         "a field of an outer ref struct",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder.Values = chunk.Hunger;
+            foreach (var chunk in needs.Chunks) holder.Values = chunk.Hunger;
             """
     )]
     [InlineData(
         "through a field of a loop local",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 var holder = new Holder();
                 holder.Values = chunk.Hunger;
@@ -199,7 +199,7 @@ public class ChunkEscapeTests
         "written through a ref local",
         """
             Span<Hunger> saved = default;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 ref var slot = ref saved;
                 slot = chunk.Hunger;
@@ -209,112 +209,112 @@ public class ChunkEscapeTests
     [InlineData(
         "a span parameter",
         """
-            foreach (var chunk in needs) parameter = chunk.Hunger;
+            foreach (var chunk in needs.Chunks) parameter = chunk.Hunger;
             """
     )]
     [InlineData(
         "a mutating method of an outer ref struct",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder.Set(chunk.Hunger);
+            foreach (var chunk in needs.Chunks) holder.Set(chunk.Hunger);
             """
     )]
     [InlineData(
         "a user-defined compound operator",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder += chunk.Hunger;
+            foreach (var chunk in needs.Chunks) holder += chunk.Hunger;
             """
     )]
     [InlineData(
         "a C# 14 instance compound operator",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder -= chunk.Hunger;
+            foreach (var chunk in needs.Chunks) holder -= chunk.Hunger;
             """
     )]
     [InlineData(
         "a C# 14 extension block on a ref receiver",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder.Put(chunk.Hunger);
+            foreach (var chunk in needs.Chunks) holder.Put(chunk.Hunger);
             """
     )]
     [InlineData(
         "a mutating indexer getter on an outer ref struct",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) { var x = holder[chunk.Hunger]; }
+            foreach (var chunk in needs.Chunks) { var x = holder[chunk.Hunger]; }
             """
     )]
     [InlineData(
         "an indexer setter given a span",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, true] = 1;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, true] = 1;
             """
     )]
     [InlineData(
         "an indexer setter given a span, compound",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, true] += 1;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, true] += 1;
             """
     )]
     [InlineData(
         "an indexer setter given a span, incremented",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, true]++;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, true]++;
             """
     )]
     [InlineData(
         "an indexer setter given a span, deconstructed into",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) (holder[chunk.Hunger, true], _) = (1, 2);
+            foreach (var chunk in needs.Chunks) (holder[chunk.Hunger, true], _) = (1, 2);
             """
     )]
     [InlineData(
         "a compound on a storing getter (the getter runs first)",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, 'a'] += 1;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, 'a'] += 1;
             """
     )]
     [InlineData(
         "an increment on a storing getter",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, 'a']++;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, 'a']++;
             """
     )]
     [InlineData(
         "a storing getter read inside a tuple literal",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) { var t = (holder[chunk.Hunger], 1); }
+            foreach (var chunk in needs.Chunks) { var t = (holder[chunk.Hunger], 1); }
             """
     )]
     [InlineData(
         "a span-typed property deconstructed into, reported once",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) (holder.Property, _) = chunk;
+            foreach (var chunk in needs.Chunks) (holder.Property, _) = chunk;
             """
     )]
     [InlineData(
         "a ref indexer given a span, written through",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) holder[chunk.Hunger, 0] = 1;
+            foreach (var chunk in needs.Chunks) holder[chunk.Hunger, 0] = 1;
             """
     )]
     [InlineData(
         "a mutating getter on an outer ref struct",
         """
             var holder = new Holder();
-            foreach (var chunk in needs) { var x = holder.Sneaky; }
+            foreach (var chunk in needs.Chunks) { var x = holder.Sneaky; }
             """
     )]
     [InlineData(
@@ -322,21 +322,21 @@ public class ChunkEscapeTests
         """
             var pool = new Hunger[8];
             Span<Hunger> buffer = default;
-            foreach (var chunk in needs) buffer = pool.AsSpan(0, chunk.Count);
+            foreach (var chunk in needs.Chunks) buffer = pool.AsSpan(0, chunk.Count);
             """
     )]
     [InlineData(
         "a ZLinq query built over the chunk's span",
         """
             var saved = ZLinq.ValueEnumerable.AsValueEnumerable(Span<Hunger>.Empty);
-            foreach (var chunk in needs) saved = ZLinq.ValueEnumerable.AsValueEnumerable(chunk.Hunger);
+            foreach (var chunk in needs.Chunks) saved = ZLinq.ValueEnumerable.AsValueEnumerable(chunk.Hunger);
             """
     )]
     [InlineData(
         "a stat's view (decision 150)",
         """
             Loum.Ecs.BoundedSpan saved = default;
-            foreach (var chunk in default(Loum.Tests.Core.VitalsQuery)) saved = chunk.Bounded;
+            foreach (var chunk in default(Loum.Tests.Core.VitalsQuery).Chunks) saved = chunk.Bounded;
             """
     )]
     public void Storing_memory_outside_a_chunks_loop_is_an_error(string what, string body)
@@ -364,7 +364,7 @@ public class ChunkEscapeTests
                     Hunger* kept = null;
                     var box = new Box();
                     Hunger** slot = &kept;
-                    foreach (var chunk in needs) { {{statement}} }
+                    foreach (var chunk in needs.Chunks) { {{statement}} }
                 }
                 """
             )
@@ -385,12 +385,12 @@ public class ChunkEscapeTests
 
                 public void Keep(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) _kept = chunk.Hunger;
+                    foreach (var chunk in needs.Chunks) _kept = chunk.Hunger;
                 }
 
                 public void KeepThroughMethod(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) Store(chunk.Hunger);
+                    foreach (var chunk in needs.Chunks) Store(chunk.Hunger);
                 }
 
                 private void Store(Span<Hunger> values) => _kept = values;
@@ -406,7 +406,7 @@ public class ChunkEscapeTests
         """
             Span<Hunger> a = default, b = default;
             var flag = true;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 ref var either = ref flag ? ref a : ref b;
                 either = chunk.Hunger;
@@ -417,7 +417,7 @@ public class ChunkEscapeTests
         """
             Holder a = default, b = default;
             var flag = true;
-            foreach (var chunk in needs)
+            foreach (var chunk in needs.Chunks)
             {
                 ref var either = ref flag ? ref a : ref b;
                 either.Set(chunk.Hunger);
@@ -443,7 +443,7 @@ public class ChunkEscapeTests
 
                 public void Count(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) _rows += chunk.Count;
+                    foreach (var chunk in needs.Chunks) _rows += chunk.Count;
                 }
             }
             """
@@ -461,19 +461,19 @@ public class ChunkEscapeTests
             {
                 static Span<Hunger> First(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) return chunk.Hunger;
+                    foreach (var chunk in needs.Chunks) return chunk.Hunger;
                     return default;
                 }
 
                 static ref Hunger FirstValue(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) return ref chunk.Hunger[0];
+                    foreach (var chunk in needs.Chunks) return ref chunk.Hunger[0];
                     throw new InvalidOperationException();
                 }
 
                 static Span<Hunger> Matched(NeedsQuery needs)
                 {
-                    foreach (var chunk in needs) if (chunk.Hunger is var values) return values;
+                    foreach (var chunk in needs.Chunks) if (chunk.Hunger is var values) return values;
                     return default;
                 }
             }
@@ -490,7 +490,7 @@ public class ChunkEscapeTests
             Method(
                 """
                 Span<Hunger> saved = default;
-                foreach (var chunk in needs)
+                foreach (var chunk in needs.Chunks)
                 foreach (var inner in raw)
                     saved = inner.Field<Hunger>(0);
                 """
@@ -524,6 +524,85 @@ public class ChunkEscapeTests
         Assert.Equal(["LOUM2002", "LOUM2002"], errors.AsValueEnumerable().Select(error => error[..8]).ToArray());
     }
 
+    // Decision 510: a row points into its chunk's columns, so it and its references stay in its loop as a chunk's do.
+    [Theory]
+    [InlineData(
+        "the row itself kept",
+        """
+            NeedsQuery.Row saved = default;
+            foreach (var row in needs) saved = row;
+            """
+    )]
+    [InlineData(
+        "a reference to its written term kept",
+        """
+            var spare = new Hunger();
+            ref var kept = ref spare;
+            foreach (var row in needs) kept = ref row.Hunger;
+            """
+    )]
+    [InlineData(
+        "its shared term's reference kept",
+        """
+            var spare = new HungerLimits();
+            ref readonly var kept = ref spare;
+            foreach (var row in needs) kept = ref row.HungerLimits;
+            """
+    )]
+    public void Storing_a_row_or_its_references_outside_its_loop_is_an_error(string what, string body)
+    {
+        var errors = Analyze(Method(body));
+
+        Assert.True(errors.Length == 1, $"{what}: {errors.Length} errors. {string.Join("; ", errors)}");
+        Assert.StartsWith("LOUM2001", errors[0], StringComparison.Ordinal);
+        Assert.Contains("'row'", errors[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Iterating_a_querys_rows_by_hand_is_an_error()
+    {
+        var errors = Analyze(
+            Method(
+                """
+                var loop = needs.GetEnumerator();
+                try
+                {
+                    while (loop.MoveNext()) _ = loop.Current.Entity;
+                }
+                finally
+                {
+                    loop.Dispose();
+                }
+                """
+            )
+        );
+
+        Assert.Equal(["LOUM2002", "LOUM2002"], errors.AsValueEnumerable().Select(error => error[..8]).ToArray());
+    }
+
+    [Fact]
+    public void Working_inside_a_row_loop_or_copying_out_is_fine()
+    {
+        var errors = Analyze(
+            Method(
+                """
+                var total = 0L;
+                Hunger last = default;
+                foreach (var row in needs)
+                {
+                    row.Hunger.Value += row.HungerLimits.Max;   // written in place
+                    ref var hunger = ref row.Hunger;            // a ref local of the loop
+                    hunger.Value++;
+                    last = row.Hunger;                          // a copy, not Flecs' memory
+                    total += last.Value + row.Entity.GetHashCode();
+                }
+                """
+            )
+        );
+
+        Assert.Empty(errors);
+    }
+
     [Fact]
     public void A_ref_to_a_shared_value_is_already_held_by_the_compiler()
     {
@@ -536,7 +615,7 @@ public class ChunkEscapeTests
                 {
                     static ref readonly HungerLimits Limits(NeedsQuery needs)
                     {
-                        foreach (var chunk in needs) return ref chunk.HungerLimits;
+                        foreach (var chunk in needs.Chunks) return ref chunk.HungerLimits;
                         throw new InvalidOperationException();
                     }
 
@@ -544,7 +623,7 @@ public class ChunkEscapeTests
                     {
                         var spare = new HungerLimits();
                         ref readonly var limits = ref spare;
-                        foreach (var chunk in needs) limits = ref chunk.HungerLimits;
+                        foreach (var chunk in needs.Chunks) limits = ref chunk.HungerLimits;
                     }
                 }
                 """
@@ -567,7 +646,7 @@ public class ChunkEscapeTests
                     var outer = new Holder { List = new() };
                     var rows = 0;
                     var total = 0L;
-                    foreach (var chunk in needs)
+                    foreach (var chunk in needs.Chunks)
                     {
                         var values = chunk.Hunger;                  // a local of the loop
                         foreach (ref var value in values) value.Value++;

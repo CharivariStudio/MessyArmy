@@ -19,7 +19,7 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
     /// <inheritdoc/>
     public bool Walker(SimId unit, out int kind, out MapPoint at, out MapPoint waypoint, out MapPoint goal)
     {
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
             for (var row = 0; row < units.Length; row++)
@@ -63,7 +63,7 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
     public bool Route(SimId unit, List<Position> waypoints)
     {
         ArgumentNullException.ThrowIfNull(waypoints);
-        foreach (var chunk in _walkers)
+        foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
             for (var row = 0; row < units.Length; row++)

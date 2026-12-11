@@ -137,15 +137,17 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 
 - **B1.** Every native call's status is checked (`Status.Check`, or compared and handled); none is
   ignored except with a comment saying why. *(review)*
-- **B2.** A chunk, its spans and any pointer from native memory live only inside their loop:
-  `ref struct`s, never stored, never kept in a variable declared before the loop nor returned,
-  never handed to a method that keeps them. *(compiler: fields, closures, refs to shared values;
-  analyzer LOUM2001: inside a chunk's loop, nothing that points into memory is stored outside it
-  or returned, and outside memory-holding variables are read-only; LOUM2002: queries iterated by
-  foreach only; runtime: a chunk refuses to be read after its loop; review: a method that keeps a
-  span it was given)* The one exception is `Loum/Ecs/ChunkSet.cs` (decisions 183 and 185): it
-  keeps a pass's native chunks while their loops stay open, so workers read parts of them, and
-  forgets them when it ends the loops.
+- **B2.** A chunk or a row (decision 510), its spans, its references and any pointer from native
+  memory live only inside their loop: `ref struct`s, never stored, never kept in a variable
+  declared before the loop nor returned, never handed to a method that keeps them. *(compiler:
+  fields, closures, refs to shared values; analyzer LOUM2001: inside a chunk's or a row's loop,
+  nothing that points into memory is stored outside it or returned, and outside memory-holding
+  variables are read-only; LOUM2002: queries iterated by foreach only; runtime: a chunk refuses to
+  be read after its loop, a row loop its next chunk; review: a method that keeps a span it
+  was given)* The one exception is `Loum/Ecs/ChunkSet.cs` (decisions 183 and 185): it keeps a
+  pass's native chunks while their loops stay open, so workers read parts of them, and forgets
+  them when it ends the loops. A query's loop by row keeps its chunk's first references for the
+  chunk's rows: generated code, the loop itself, ending with it.
 - **B3.** Every import and C# twin of a native struct matches its header: NativeSignatureTests
   reads the headers through the pinned clang and checks each function's parameters and each
   struct's offsets. The constants aren't typed in C# at all: the `LoumStatus` enum and every

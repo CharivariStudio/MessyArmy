@@ -368,18 +368,38 @@ public sealed class ModifiersTests
         sim.Step();
         var seen = new List<(int Value, int Base, int Read)>();
 
-        foreach (var chunk in VitalsQuery.Build(sim.World))
+        foreach (var chunk in VitalsQuery.Build(sim.World).Chunks)
         {
             foreach (var stat in chunk.Bounded)
                 seen.Add((stat.Value, stat.Base, 0));
         }
-        foreach (var chunk in ReadVitalsQuery.Build(sim.World))
+        foreach (var chunk in ReadVitalsQuery.Build(sim.World).Chunks)
         {
             for (var i = 0; i < chunk.Bounded.Length; i++)
                 seen.Add((chunk.Bounded[i].Value, chunk.Bounded[i].Base, 1));
         }
 
         Assert.Equal([(5_995, 4_995, 0), (5_995, 4_995, 1)], seen);
+    }
+
+    [Fact]
+    public void A_game_query_reads_the_value_as_read_and_the_base_row_by_row_and_changes_it_in_place()
+    {
+        // Decision 510: a row's stat is its chunk's, a BoundedRef when written, a Bounded when read.
+        var data = Load(sage: "modifiers: [ { stat: calm.value, flat: 10 } ]");
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));
+        sim.Step();
+        var seen = new List<(int Value, int Base, int Read)>();
+
+        foreach (var row in VitalsQuery.Build(sim.World))
+        {
+            seen.Add((row.Bounded.Value, row.Bounded.Base, 0));
+            row.Bounded.Change(-995); // the stored value, the modifier read on top of it still
+        }
+        foreach (var row in ReadVitalsQuery.Build(sim.World))
+            seen.Add((row.Bounded.Value, row.Bounded.Base, 1));
+
+        Assert.Equal([(5_995, 4_995, 0), (5_000, 4_000, 1)], seen);
     }
 
     [Theory]

@@ -28,7 +28,7 @@ public sealed class MessyStartTests
 
         public void Run(in Tick tick)
         {
-            foreach (var chunk in _needs)
+            foreach (var chunk in _needs.Chunks)
             {
                 Units.AddRange(chunk.Entities);
                 foreach (var id in chunk.SimId)

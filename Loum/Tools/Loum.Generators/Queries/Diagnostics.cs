@@ -75,8 +75,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor SameName = new(
         "LOUM1108",
-        "A query's chunk members have different names",
-        "{0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target",
+        "A query's chunk and row members have different names",
+        "{0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

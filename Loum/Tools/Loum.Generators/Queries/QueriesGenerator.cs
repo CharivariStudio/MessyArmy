@@ -14,9 +14,10 @@ namespace Loum.Generators.Queries;
 /// <summary>
 /// Writes each query declared as a <c>readonly partial struct</c> with [Read], [Write], [With] and
 /// [Without] terms (decisions 46 to 48): <c>Build(world, fixed targets)</c>, which makes the terms
-/// in declaration order through <c>Loum.Ecs.QueryRegistration</c>, a typed loop and a typed chunk
-/// whose properties follow each component's mark (decision 42). A declaration that breaks a rule is
-/// an error on it, and nothing is generated for it.
+/// in declaration order through <c>Loum.Ecs.QueryRegistration</c>; its loop by row, <c>foreach (var b in query)</c>,
+/// whose typed row gives a property per term (decision 510); and its loop by chunk, <c>query.Chunks</c>, whose typed
+/// chunk's properties follow each component's mark (decision 42). A declaration that breaks a rule is an error on it,
+/// and nothing is generated for it.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class QueriesGenerator : IIncrementalGenerator
@@ -275,9 +276,20 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 problems.Add(new Problem(Diagnostics.UnboundVariable.Id, name, variable));
         }
 
-        // The chunk's members (object's own and the nested type's name included), then Build's
+        // The chunk's and the row's members (object's own and the nested types' names included), then Build's
         // parameters: no two alike, or the generated code wouldn't compile.
-        var members = new List<string> { "Count", "Entities", "Chunk", "ToString", "Equals", "GetHashCode", "GetType" };
+        var members = new List<string>
+        {
+            "Count",
+            "Entities",
+            "Entity",
+            "Chunk",
+            "Row",
+            "ToString",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+        };
         members.AddRange(terms.Where(term => term.Property != "").Select(term => term.Property));
         members.AddRange(terms.Where(term => term.Optional).Select(term => "Has" + term.Property));
         members.AddRange(variables.Select(Pascal));
@@ -552,19 +564,48 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add("    /// <summary>Frees the query now; its world frees it anyway.</summary>");
         Add("    public void Dispose() => __loumQuery?.Dispose();");
         Add("");
-        Add("    /// <summary>The loop: one chunk per table (and per value of the variables).</summary>");
-        Add($"    public Enumerator GetEnumerator() => new(__loumBuilt.GetEnumerator(){varFields});");
+        Add(
+            "    /// <summary>The loop by row (decision 510): each entity matched in turn, once per value of the variables, with a property per term.</summary>"
+        );
+        Add($"    public Enumerator GetEnumerator() => new(__loumBuilt{varFields});");
+        Add("");
+        Add(
+            "    /// <summary>The loop by chunk: one per table (and per value of the variables), for a pass that needs a term's span at once.</summary>"
+        );
+        Add($"    public ChunkLoop Chunks => new(__loumBuilt{varFields});");
+        Add("");
+
+        Add("    /// <summary>The query's chunks, for <c>foreach</c>.</summary>");
+        Add("    public readonly ref struct ChunkLoop");
+        Add("    {");
+        Add($"        private readonly {Ecs}Query? __loumQuery;");
+        Fields("        ");
+        Add("");
+        Add($"        internal ChunkLoop({Ecs}Query __loumQuery{varParameters})");
+        Add("        {");
+        Add("            this.__loumQuery = __loumQuery;");
+        Assign("            ");
+        Add("        }");
+        Add("");
+        Add("        /// <summary>The loop: one chunk per table (and per value of the variables).</summary>");
+        Add($"        public ChunkEnumerator GetEnumerator() => new(__loumBuilt.GetEnumerator(){varFields});");
+        Add("");
+        Add(
+            $"        private {Ecs}Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException("
+        );
+        Add("            \"A query's chunk loop comes from query.Chunks, never from default.\");");
+        Add("    }");
         Add("");
 
         Add(
-            "    /// <summary>The native loop underneath: it ends in Dispose, which foreach calls even on break.</summary>"
+            "    /// <summary>The native loop underneath, by chunk: it ends in Dispose, which foreach calls even on break.</summary>"
         );
-        Add("    public ref struct Enumerator");
+        Add("    public ref struct ChunkEnumerator");
         Add("    {");
         Add($"        private {Ecs}Query.Enumerator __loumInner;");
         Fields("        ");
         Add("");
-        Add($"        internal Enumerator({Ecs}Query.Enumerator __loumInner{varParameters})");
+        Add($"        internal ChunkEnumerator({Ecs}Query.Enumerator __loumInner{varParameters})");
         Add("        {");
         Add("            this.__loumInner = __loumInner;");
         Assign("            ");
@@ -656,6 +697,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             Add($"        public {Ecs}Entity {Escape(Pascal(variable))} => __loumChunk.Var({Var(variable)});");
         }
         Add("    }");
+        Add("");
+        Rows();
         Add("}");
 
         foreach (var _ in query.Containers)
@@ -664,5 +707,340 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             code.AppendLine($"{indent}}}");
         }
         return code.ToString();
+
+        // The loop by row and its row (decision 510). The enumerator holds nothing with a method taking its own
+        // address (the query, a class; its loop's number; its variables' ids and targets; references and counts), never
+        // the binding's enumerator, so its chunk's refill, inlined, leaves the JIT free to keep it in registers. It
+        // takes each column's first reference once a chunk, the loop's liveness checked then, steps each per-row
+        // reference to the next row's (RowWalk, ChunkMemory's arithmetic, decision 56) and counts the chunk's rows
+        // down: a row costs a step a column and a count, as a loop over a chunk's spans does. An optional term a chunk
+        // lacks starts from no reference and is stepped like the rest, never read, its Has the one test. A row gives a
+        // property per term, `ref` for a written one, `Has` for an optional one, its entity and each variable's target.
+        void Rows()
+        {
+            const string Walk = "global::Loum.Ecs.RowWalk.";
+            const string Inline =
+                "[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
+            static string Value(string variable) => "__loumValue_" + variable;
+            static string Part(string field, int part) => field + "_" + part; // a stat's: value, Min, Max, flat, percent
+            var shown = terms
+                .Select((term, k) => (Term: term, Field: "__loumTerm" + k))
+                .Where(t => t.Term.Property != "")
+                .ToList();
+
+            // What a row holds of each term, and what its row is given.
+            static string Held(Term term) =>
+                ShapeOf(term) switch
+                {
+                    RowShape.WrittenStat => $"{Ecs}BoundedRef",
+                    RowShape.Stat => "global::Loum.Values.Bounded",
+                    RowShape.Write => $"ref {term.Component}",
+                    _ => $"ref readonly {term.Component}",
+                };
+
+            Add(
+                "    /// <summary>The native loop underneath, by row: it ends in Dispose, which foreach calls even on break.</summary>"
+            );
+            Add("    public ref struct Enumerator");
+            Add("    {");
+            Add($"        private readonly {Ecs}Query? __loumQuery;");
+            Fields("        ");
+            Add("        private int __loumLoop;");
+            Add($"        private ref readonly {Ecs}Entity __loumEntities;");
+            foreach (var (term, field) in shown)
+            {
+                switch (ShapeOf(term))
+                {
+                    case RowShape.WrittenStat:
+                        Add($"        private ref int {Part(field, 0)};");
+                        for (var part = 1; part < StatWidth; part++)
+                            Add($"        private ref readonly int {Part(field, part)};");
+                        break;
+                    case RowShape.Stat:
+                        for (var part = 0; part < StatWidth; part++)
+                            Add($"        private ref readonly int {Part(field, part)};");
+                        break;
+                    case RowShape.Write:
+                        Add($"        private ref {term.Component} {field};");
+                        break;
+                    default:
+                        Add($"        private ref readonly {term.Component} {field};");
+                        break;
+                }
+                if (term.Optional)
+                    Add($"        private bool {field}Has;");
+            }
+            foreach (var variable in variables)
+                Add($"        private {Ecs}Entity {Value(variable)};");
+            Add("        private int __loumLeft;");
+            Add("        private int __loumCount;");
+            Add("");
+            Add($"        internal Enumerator({Ecs}Query __loumQuery{varParameters})");
+            Add("        {");
+            Add("            this.__loumQuery = __loumQuery;");
+            Assign("            ");
+            Add("        }");
+            Add("");
+
+            var arguments = new List<string> { "in __loumEntities", "__loumCount - __loumLeft" };
+            foreach (var (term, field) in shown)
+            {
+                var parts = Enumerable.Range(1, StatWidth - 1).Select(part => Part(field, part));
+                arguments.Add(
+                    ShapeOf(term) switch
+                    {
+                        RowShape.WrittenStat => $"{Walk}Stat(ref {Part(field, 0)}, {string.Join(", ", parts)})",
+                        RowShape.Stat => $"{Walk}ReadStat({Part(field, 0)}, {string.Join(", ", parts)})",
+                        RowShape.Write => $"ref {field}",
+                        _ => $"in {field}",
+                    }
+                );
+                if (term.Optional)
+                    arguments.Add(field + "Has");
+            }
+            arguments.AddRange(variables.Select(Value));
+            Add(
+                "        /// <summary>The current row: only after MoveNext returned true, until the loop moves on.</summary>"
+            );
+            Add("        public readonly Row Current");
+            Add("        {");
+            Add($"            {Inline}");
+            Add($"            get => new({string.Join(", ", arguments)});");
+            Add("        }");
+            Add("");
+
+            Add(
+                "        /// <summary>Moves to the next row: each column's reference a row on, or past a chunk's last row, the next chunk's first.</summary>"
+            );
+            Add($"        {Inline}");
+            Add("        public bool MoveNext()");
+            Add("        {");
+            Add("            if (__loumLeft > 1)");
+            Add("            {");
+            Add("                __loumLeft--;");
+            foreach (var (term, field) in shown)
+            {
+                switch (ShapeOf(term))
+                {
+                    case RowShape.WrittenStat:
+                        Add($"                {Part(field, 0)} = ref {Walk}Next(ref {Part(field, 0)});");
+                        for (var part = 1; part < StatWidth; part++)
+                            Add($"                {Part(field, part)} = ref {Walk}NextRead(in {Part(field, part)});");
+                        break;
+                    case RowShape.Stat:
+                        for (var part = 0; part < StatWidth; part++)
+                            Add($"                {Part(field, part)} = ref {Walk}NextRead(in {Part(field, part)});");
+                        break;
+                    case RowShape.Write:
+                        Add($"                {field} = ref {Walk}Next(ref {field});");
+                        break;
+                    case RowShape.Read:
+                        Add($"                {field} = ref {Walk}NextRead(in {field});");
+                        break;
+                    default:
+                        break; // a prefab's one value: the same for every row of the chunk
+                }
+            }
+            Add("                return true;");
+            Add("            }");
+            Add("            return __loumNextChunk();");
+            Add("        }");
+            Add("");
+
+            Add(
+                "        // The next chunk with rows: each column's first reference, taken once, the loop's liveness checked by NextRows."
+            );
+            Add($"        {Inline}");
+            Add("        private bool __loumNextChunk()");
+            Add("        {");
+            // No count from the last chunk while this one's references are taken: a throw among them leaves none to read.
+            Add("            __loumLeft = 0;");
+            Add("            __loumCount = 0;");
+            Add("            var __loumOwner = __loumQuery ?? throw new global::System.InvalidOperationException(");
+            Add("                \"A query's row loop comes from its foreach, never from default.\");");
+            Add("            if (__loumLoop == 0)");
+            Add("                __loumLoop = __loumOwner.BeginRows();");
+            Add("            while (__loumOwner.NextRows(__loumLoop))");
+            Add("            {");
+            Add("                var __loumChunk = __loumOwner.RowsChunk(__loumLoop);");
+            Add("                var __loumRows = __loumChunk.Count;");
+            Add("                if (__loumRows == 0)");
+            Add("                    continue;");
+            Add("                __loumEntities = ref __loumChunk.FirstEntity();");
+            foreach (var (term, field) in shown)
+            {
+                var i = term.Index;
+                if (ShapeOf(term) is RowShape.WrittenStat or RowShape.Stat)
+                {
+                    Add(
+                        ShapeOf(term) == RowShape.WrittenStat
+                            ? $"                {Part(field, 0)} = ref __loumChunk.StatFirst({i});"
+                            : $"                {Part(field, 0)} = ref __loumChunk.ReadStatFirst({i}, 0);"
+                    );
+                    for (var part = 1; part < StatWidth; part++)
+                        Add($"                {Part(field, part)} = ref __loumChunk.ReadStatFirst({i}, {part});");
+                    continue;
+                }
+                var first = ShapeOf(term) switch
+                {
+                    RowShape.Write => $"__loumChunk.First<{term.Component}>({i})",
+                    RowShape.Read => $"__loumChunk.ReadFirst<{term.Component}>({i})",
+                    _ => $"__loumChunk.Shared<{term.Component}>({i})",
+                };
+                if (!term.Optional)
+                {
+                    Add($"                {field} = ref {first};");
+                    continue;
+                }
+                Add($"                {field}Has = __loumChunk.IsSet({i});");
+                Add($"                if ({field}Has)");
+                Add($"                    {field} = ref {first};");
+                Add("                else");
+                Add($"                    {field} = ref {Walk}Nothing<{term.Component}>();");
+            }
+            foreach (var variable in variables)
+                Add($"                {Value(variable)} = __loumChunk.Var({Var(variable)});");
+            // Counted only once every reference is taken: a throw above leaves no count to step the last chunk's on.
+            Add("                __loumLeft = __loumRows;");
+            Add("                __loumCount = __loumRows;");
+            Add("                return true;");
+            Add("            }");
+            // Past the last chunk, no count and no reference into a column: a row read by hand there reads nothing.
+            Add("            __loumLeft = 0;");
+            Add("            __loumCount = 0;");
+            Add($"            __loumEntities = ref {Walk}Nothing<{Ecs}Entity>();");
+            foreach (var (term, field) in shown)
+            {
+                if (ShapeOf(term) is RowShape.WrittenStat or RowShape.Stat)
+                {
+                    for (var part = 0; part < StatWidth; part++)
+                        Add($"            {Part(field, part)} = ref {Walk}Nothing<int>();");
+                    continue;
+                }
+                Add($"            {field} = ref {Walk}Nothing<{term.Component}>();");
+            }
+            Add("            return false;");
+            Add("        }");
+            Add("");
+            Add("        /// <summary>Ends the native loop.</summary>");
+            Add("        public void Dispose()");
+            Add("        {");
+            Add("            if (__loumLoop == 0)");
+            Add("                return;");
+            Add("            __loumQuery?.EndRows(__loumLoop);");
+            Add("            __loumLoop = 0;");
+            Add("        }");
+            Add("    }");
+            Add("");
+
+            Add(
+                "    /// <summary>One row: an entity the query matched, a property per term, valid until the loop moves on.</summary>"
+            );
+            Add($"    [{Ecs}LoopScoped(Row = true)]");
+            Add("    public readonly ref struct Row");
+            Add("    {");
+            Add($"        private readonly ref readonly {Ecs}Entity __loumEntities;");
+            Add("        private readonly int __loumIndex;");
+            foreach (var (term, field) in shown)
+            {
+                Add($"        private readonly {Held(term)} {field};");
+                if (term.Optional)
+                    Add($"        private readonly bool {field}Has;");
+            }
+            foreach (var variable in variables)
+                Add($"        private readonly {Ecs}Entity {Value(variable)};");
+            Add("");
+            var parameters = new List<string> { $"ref readonly {Ecs}Entity __loumEntities", "int __loumIndex" };
+            foreach (var (term, field) in shown)
+            {
+                parameters.Add($"{Held(term)} {field}");
+                if (term.Optional)
+                    parameters.Add($"bool {field}Has");
+            }
+            parameters.AddRange(variables.Select(v => $"{Ecs}Entity {Value(v)}"));
+            Add($"        {Inline}");
+            Add($"        internal Row({string.Join(", ", parameters)})");
+            Add("        {");
+            Add("            this.__loumEntities = ref __loumEntities;");
+            Add("            this.__loumIndex = __loumIndex;");
+            foreach (var (term, field) in shown)
+            {
+                Add(
+                    ShapeOf(term) is RowShape.WrittenStat or RowShape.Stat
+                        ? $"            this.{field} = {field};"
+                        : $"            this.{field} = ref {field};"
+                );
+                if (term.Optional)
+                    Add($"            this.{field}Has = {field}Has;");
+            }
+            foreach (var variable in variables)
+                Add($"            this.{Value(variable)} = {Value(variable)};");
+            Add("        }");
+            Add("");
+            Add("        /// <summary>The row's entity.</summary>");
+            Add($"        public {Ecs}Entity Entity => {Walk}At(in __loumEntities, __loumIndex);");
+            foreach (var (term, field) in shown)
+            {
+                var property = Escape(term.Property);
+                var shape = ShapeOf(term);
+                var summary = shape switch
+                {
+                    RowShape.WrittenStat =>
+                        $"{term.ComponentName}: this row's stat, changed in place within its limits.",
+                    RowShape.Stat => $"{term.ComponentName}: this row's stat as read, its modifiers applied.",
+                    RowShape.Write => $"{term.ComponentName}: this row's, written in place.",
+                    RowShape.Shared => $"{term.ComponentName}: its prefab's one value, read only.",
+                    _ => $"{term.ComponentName}: this row's, read only.",
+                };
+                var returned = shape is RowShape.Stat or RowShape.WrittenStat ? field : "ref " + field;
+                Add("");
+                if (!term.Optional)
+                {
+                    Add($"        /// <summary>{summary}</summary>");
+                    Add($"        public {Held(term)} {property} => {returned};");
+                    continue;
+                }
+                Add($"        /// <summary>Whether this row has {term.Property}.</summary>");
+                Add($"        public bool Has{term.Property} => {field}Has;");
+                Add("");
+                Add($"        /// <summary>{summary} Only when Has{term.Property}.</summary>");
+                Add($"        public {Held(term)} {property}");
+                Add("        {");
+                Add("            get");
+                Add("            {");
+                Add($"                if (!{field}Has)");
+                Add("                    throw new global::System.InvalidOperationException(");
+                Add(
+                    $"                        \"This row has no {term.Property}: read it when Has{term.Property} says it has.\");"
+                );
+                Add($"                return {returned};");
+                Add("            }");
+                Add("        }");
+            }
+            foreach (var variable in variables)
+            {
+                Add("");
+                Add($"        /// <summary>The target ${variable} matched for this row.</summary>");
+                Add($"        public {Ecs}Entity {Escape(Pascal(variable))} => {Value(variable)};");
+            }
+            Add("    }");
+        }
     }
+
+    // How a term reaches a row (decision 510): the loop by row keeps each chunk's columns, read once a chunk, and a row
+    // takes a reference into each at its place, so the same row reads every term with no call.
+    private enum RowShape
+    {
+        Read, // a per-unit column read: ref readonly
+        Write, // a per-unit column written: ref
+        Shared, // a prefab's one value: ref readonly, the column holding it alone, or nothing when an optional misses
+        Stat, // a stat read: its Bounded, modifiers applied
+        WrittenStat, // a stat written in place: its BoundedRef
+    }
+
+    private static RowShape ShapeOf(Term term) =>
+        term.Stat ? (term.Op == Op.Write ? RowShape.WrittenStat : RowShape.Stat)
+        : term.Kind is "SharedFixed" or "SharedState" ? RowShape.Shared
+        : term.Op == Op.Write ? RowShape.Write
+        : RowShape.Read;
 }

@@ -11,4 +11,11 @@ namespace Loum.Ecs;
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class LoopScopedAttribute : Attribute;
+public sealed class LoopScopedAttribute : Attribute
+{
+    /// <summary>
+    /// True for a generated query's row (decision 510): the loop over it is the row's own, so LOUM2004 takes keyed draws
+    /// made in its body as the row's, where a chunk's loop leaves that to the loop over its rows inside it.
+    /// </summary>
+    public bool Row { get; set; }
+}

@@ -45,7 +45,7 @@ public sealed class KeyedDrawTests
             $$"""
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             {{line}}
@@ -83,7 +83,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{before}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         {{inside}}
                     }
@@ -102,9 +102,9 @@ public sealed class KeyedDrawTests
             """
                 public void Run(in Tick tick)
                 {
-                    foreach (var outer in _needs)
+                    foreach (var outer in _needs.Chunks)
                     {
-                        foreach (var inner in _needs)
+                        foreach (var inner in _needs.Chunks)
                             inner.Hunger[0].Value += _random.Next(3);
                     }
                 }
@@ -125,7 +125,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{before}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         {{inChunk}}
                         foreach (ref var hunger in chunk.Hunger)
@@ -151,7 +151,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     var purpose = Hunger;
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += _random.For(_unit, tick, {{purpose}}).Next(3);
@@ -186,7 +186,7 @@ public sealed class KeyedDrawTests
                 {
                     {{local}}
                     var draws = _random.For(_unit, tick, Hunger);
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                         {
@@ -223,7 +223,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{before}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += {{inside}};
@@ -275,7 +275,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     var outer = _random.For(_unit, tick, Hunger);
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         {{inChunk}}
                     }
@@ -315,7 +315,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{before}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var key = _random.For(_unit, tick, Hunger); // once a chunk, every row sharing it
                         {{inChunk}}
@@ -362,7 +362,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             {{inRow}}
@@ -419,7 +419,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                         {
@@ -448,7 +448,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var key = _random.For(_unit, tick, Hunger);
                         F(ref key, chunk.Hunger);
@@ -477,7 +477,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     RefAct act = Fill<int>;
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var key = _random.For(_unit, tick, Hunger);
                         Fill<long>(ref key, chunk.Hunger);
@@ -505,7 +505,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         void Outer(ref KeyedRandom k, Span<Hunger> rows) => Fill(ref k, rows);
                         RefAct act = Outer; // its caller passes a chunk's key, unseen
@@ -530,7 +530,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     Fill fill = (ref KeyedRandom k, Span<Hunger> rows) => { foreach (ref var r in rows) r.Value += k.Next(3); };
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var k = _random.For(_unit, tick, Hunger);
                         fill(ref k, chunk.Hunger);
@@ -557,7 +557,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var k = _random.For(_unit, tick, Hunger);
                         FillAll(ref k, chunk.Hunger);
@@ -588,7 +588,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         var k = _random.For(_unit, tick, Hunger);
                         FillAll(ref k, chunk.Hunger);
@@ -608,7 +608,7 @@ public sealed class KeyedDrawTests
     )]
     [InlineData(
         "a rejection loop beside a chunk loop",
-        "var k = _random.For(_unit, tick, Hunger); foreach (var b in _needs) { } while (k.Next(10) < 5) { }"
+        "var k = _random.For(_unit, tick, Hunger); foreach (var b in _needs.Chunks) { } while (k.Next(10) < 5) { }"
     )]
     [InlineData(
         "a helper looping over the row's key",
@@ -622,7 +622,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                         foreach (ref var h in chunk.Hunger)
                         {
                             {{inRow}}
@@ -651,7 +651,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         int Outer(ref KeyedRandom k) => Pick(ref k); // passes a row's key on, declared once a chunk
                         foreach (ref var hunger in chunk.Hunger)
@@ -669,6 +669,76 @@ public sealed class KeyedDrawTests
         Assert.Empty(errors);
     }
 
+    // ---------- decision 510: a loop over a query's rows is the row's own loop
+
+    [Fact]
+    public void A_plain_draw_in_a_row_loop_is_refused()
+    {
+        var errors = Analyze(
+            """
+                public void Run(in Tick tick)
+                {
+                    foreach (var row in _needs)
+                        row.Hunger.Value += _random.Next(3);
+                }
+            }
+            """
+        );
+
+        var error = Assert.Single(errors);
+        Assert.StartsWith("LOUM2004", error, StringComparison.Ordinal);
+        Assert.Contains("'Next'", error, StringComparison.Ordinal);
+        Assert.Contains("'row'", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Keyed_draws_made_before_a_row_loop_are_refused_in_it()
+    {
+        var errors = Analyze(
+            """
+                public void Run(in Tick tick)
+                {
+                    var draws = _random.For(_unit, tick, Hunger);
+                    foreach (var row in _needs)
+                        row.Hunger.Value += draws.Next(3);
+                }
+            }
+            """
+        );
+
+        var error = Assert.Single(errors);
+        Assert.StartsWith("LOUM2004", error, StringComparison.Ordinal);
+        Assert.Contains("keyed draws made outside the row's loop", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_key_made_in_a_row_loop_passes_in_any_loop_inside_it_and_in_a_function_looping_over_it()
+    {
+        // The row loop's body is the row's: a loop inside it is the row's rejection loop, not a loop over rows.
+        var errors = Analyze(
+            """
+                private static int Reroll(ref KeyedRandom k) { var v = 0; while ((v = k.Next(10)) < 5) { } return v; }
+
+                public void Run(in Tick tick)
+                {
+                    foreach (var row in _needs)
+                    {
+                        var key = _random.For(_unit, tick, Hunger);
+                        var tries = 0;
+                        while (key.Next(10) < 5 && tries++ < 10)
+                            row.Hunger.Value++;
+                        for (var i = 0; i < 2; i++)
+                            row.Hunger.Value += key.Next(2);
+                        row.Hunger.Value += Reroll(ref key);
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.True(errors.Length == 0, string.Join("; ", errors));
+    }
+
     [Fact]
     public void What_a_method_draws_is_seen_alike_whichever_file_the_analyzer_reaches_first()
     {
@@ -684,7 +754,7 @@ public sealed class KeyedDrawTests
                 public long Roll() => _random.Next(6);
                 public void Run()
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += Roll();
@@ -701,7 +771,7 @@ public sealed class KeyedDrawTests
                 private readonly Drawing _drawing = new();
                 public void Run()
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += _drawing.Roll();
@@ -729,7 +799,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{before}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += roll();
@@ -758,7 +828,7 @@ public sealed class KeyedDrawTests
 
                 public void Run(in Tick tick)
                 {
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                         {
@@ -782,7 +852,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     Func<int, int> roll = _random.Next;
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                             hunger.Value += roll(3);
@@ -808,7 +878,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     {{local}}
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                         {
@@ -907,7 +977,7 @@ public sealed class KeyedDrawTests
                 public void Run(in Tick tick)
                 {
                     var once = _random.Next(3); // one draw a tick, in no row's order
-                    foreach (var chunk in _needs)
+                    foreach (var chunk in _needs.Chunks)
                     {
                         foreach (ref var hunger in chunk.Hunger)
                         {

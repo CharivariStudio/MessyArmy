@@ -41,12 +41,12 @@
     },
     {
       Location: File1.cs: (9,83)-(9,93),
-      Message: BadTargets would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: BadTargets would have two chunk or row members or Build parameters named NeedValue (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -106,12 +106,38 @@
     },
     {
       Location: File1.cs: (26,61)-(26,71),
-      Message: NamedChunk would have two chunk members or Build parameters named Chunk (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: NamedChunk would have two chunk or row members or Build parameters named Chunk (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (29,62)-(29,73),
+      Message: NamedEntity would have two chunk or row members or Build parameters named Entity (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (28,59)-(28,67),
+      Message: NamedRow would have two chunk or row members or Build parameters named Row (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -119,12 +145,12 @@
     },
     {
       Location: File1.cs: (27,64)-(27,77),
-      Message: NamedToString would have two chunk members or Build parameters named ToString (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: NamedToString would have two chunk or row members or Build parameters named ToString (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -183,7 +209,7 @@
       }
     },
     {
-      Location: File1.cs: (37,95)-(37,107),
+      Location: File1.cs: (39,95)-(39,107),
       Message: OptionalStat uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -275,19 +301,19 @@
     },
     {
       Location: File1.cs: (11,76)-(11,84),
-      Message: SameName would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: SameName would have two chunk or row members or Build parameters named NeedValue (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File1.cs: (35,78)-(35,88),
+      Location: File1.cs: (37,78)-(37,88),
       Message: StatAsWith uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -300,7 +326,7 @@
       }
     },
     {
-      Location: File1.cs: (36,72)-(36,89),
+      Location: File1.cs: (38,72)-(38,89),
       Message: StatWithoutTarget uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -314,12 +340,12 @@
     },
     {
       Location: File1.cs: (24,54)-(24,70),
-      Message: TargetNamedWorld would have two chunk members or Build parameters named world (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: TargetNamedWorld would have two chunk or row members or Build parameters named world (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -327,19 +353,19 @@
     },
     {
       Location: File1.cs: (25,83)-(25,96),
-      Message: TargetsByCase would have two chunk members or Build parameters named food (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Message: TargetsByCase would have two chunk or row members or Build parameters named food (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
         Id: LOUM1108,
-        Title: A query's chunk members have different names,
-        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Title: A query's chunk and row members have different names,
+        MessageFormat: {0} would have two chunk or row members or Build parameters named {1} (Chunk, Row, Count, Entities, Entity, world and object's own members are taken): give one term a Name, or rename the target,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File1.cs: (34,31)-(34,38),
+      Location: File1.cs: (36,31)-(36,38),
       Message: TooMany has 19 terms: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
@@ -352,7 +378,7 @@
       }
     },
     {
-      Location: File1.cs: (34,31)-(34,38),
+      Location: File1.cs: (36,31)-(36,38),
       Message: TooMany has 9 variables: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
@@ -365,7 +391,7 @@
       }
     },
     {
-      Location: File1.cs: (41,31)-(41,43),
+      Location: File1.cs: (43,31)-(43,43),
       Message: TooManyStats has 30 native terms (a Bounded is 5): a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {

@@ -147,7 +147,7 @@ public sealed class ChecksumTests
         if (sim.Tick != 650)
             return;
         using var nests = NestsQuery.Build(sim.World);
-        foreach (var chunk in nests)
+        foreach (var chunk in nests.Chunks)
         {
             foreach (ref var nest in chunk.Nest)
                 nest.Eggs++;

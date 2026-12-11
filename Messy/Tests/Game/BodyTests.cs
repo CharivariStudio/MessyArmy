@@ -98,7 +98,7 @@ public sealed class BodyTests(ITestOutputHelper output)
         public (SimId Id, Position At, Walk Walk, int Kind)[] All()
         {
             var units = new List<(SimId, Position, Walk, int)>();
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 for (var i = 0; i < chunk.Count; i++)
                     units.Add((chunk.SimId[i], chunk.Position[i], chunk.Walk[i], chunk.Mobile[i].Kind));

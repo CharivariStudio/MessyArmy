@@ -61,7 +61,7 @@ public sealed class MovementTests
         public (SimId Id, Position At, Walk Walk)[] Units()
         {
             var units = new List<(SimId, Position, Walk)>();
-            foreach (var chunk in _units)
+            foreach (var chunk in _units.Chunks)
             {
                 for (var i = 0; i < chunk.Count; i++)
                     units.Add((chunk.SimId[i], chunk.Position[i], chunk.Walk[i]));

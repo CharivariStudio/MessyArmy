@@ -181,7 +181,7 @@ public sealed class StatsTests
         sim.Step();
         var query = VitalsQuery.Build(sim.World);
 
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             foreach (var stat in chunk.Bounded)
                 stat.Change(+1_000_000); // far past Max
@@ -189,7 +189,7 @@ public sealed class StatsTests
 
         var read = ReadVitalsQuery.Build(sim.World);
         var seen = 0;
-        foreach (var chunk in read)
+        foreach (var chunk in read.Chunks)
         {
             for (var i = 0; i < chunk.Bounded.Length; i++)
             {
@@ -203,13 +203,44 @@ public sealed class StatsTests
     }
 
     [Fact]
+    public void A_stat_row_by_row_is_its_chunks_on_every_row_read_and_changed_in_place()
+    {
+        // Decision 510: each of the stat's five columns stepped a row at a time, across every row of every chunk.
+        using var sim = Walkers(5);
+        sim.Step();
+        var expected = new List<(int Value, int Min, int Max, int Base)>();
+        foreach (var chunk in ReadVitalsQuery.Build(sim.World).Chunks)
+        {
+            for (var i = 0; i < chunk.Bounded.Length; i++)
+            {
+                var stat = chunk.Bounded[i];
+                expected.Add((stat.Value, stat.Min, stat.Max, stat.Base));
+            }
+        }
+
+        var seen = new List<(int Value, int Min, int Max, int Base)>();
+        foreach (var row in ReadVitalsQuery.Build(sim.World))
+            seen.Add((row.Bounded.Value, row.Bounded.Min, row.Bounded.Max, row.Bounded.Base));
+        foreach (var row in VitalsQuery.Build(sim.World))
+            row.Bounded.Change(-1_000_000); // far below Min: each row's own floor
+        var floors = new List<bool>();
+        foreach (var row in ReadVitalsQuery.Build(sim.World))
+            floors.Add(row.Bounded.Value == row.Bounded.Min);
+
+        Assert.Equal(15, seen.Count); // 5 units, 3 stats each
+        Assert.Equal(expected, seen);
+        Assert.Equal(15, floors.Count);
+        Assert.All(floors, Assert.True);
+    }
+
+    [Fact]
     public void A_stat_view_reads_and_changes_by_index_too()
     {
         using var sim = Walkers(1);
         sim.Step();
         var query = VitalsQuery.Build(sim.World);
 
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             var stat = chunk.Bounded[0];
             stat.Change(long.MinValue); // saturates, then the floor
@@ -227,7 +258,7 @@ public sealed class StatsTests
         var query = MaybeNumberedQuery.Build(sim.World);
 
         var (numbered, unnumbered) = (0, 0);
-        foreach (var chunk in query)
+        foreach (var chunk in query.Chunks)
         {
             if (chunk.HasSimId)
                 numbered += chunk.Count;
@@ -551,7 +582,7 @@ public sealed class StatsTests
         public void Run(in Tick tick)
         {
             Total = 0;
-            foreach (var chunk in _query)
+            foreach (var chunk in _query.Chunks)
             {
                 foreach (var stat in chunk.Bounded)
                     Total += stat.Value;

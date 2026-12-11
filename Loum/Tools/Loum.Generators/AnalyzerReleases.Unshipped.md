@@ -20,7 +20,7 @@ LOUM1104 | Loum.Queries | Error | A tag has no data to read
 LOUM1105 | Loum.Queries | Error | A target or name is an identifier
 LOUM1106 | Loum.Queries | Error | A variable links two terms
 LOUM1107 | Loum.Queries | Error | A query has at most 16 terms and 8 variables
-LOUM1108 | Loum.Queries | Error | A query's chunk members have different names
+LOUM1108 | Loum.Queries | Error | A query's chunk and row members have different names
 LOUM1109 | Loum.Queries | Error | A query has a term that must match
 LOUM1110 | Loum.Queries | Error | A variable is bound by a term that must match
 LOUM1111 | Loum.Queries | Error | A stat is read or written, with its target

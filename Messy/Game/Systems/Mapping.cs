@@ -139,20 +139,20 @@ internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
     {
         using var walkers = WalkerQuery.Build(setup.World);
         var count = 0;
-        foreach (var chunk in walkers)
+        foreach (var chunk in walkers.Chunks)
             count += chunk.Count;
         if (count == 0)
             return; // a load's: its units come from the save
         var ids = new long[count];
         var at = 0;
-        foreach (var chunk in walkers)
+        foreach (var chunk in walkers.Chunks)
         {
             foreach (var id in chunk.SimId)
                 ids[at++] = id.Value;
         }
         Array.Sort(ids);
         var starts = map.Starts(count, setup.Random); // drawn once, outside any loop over rows
-        foreach (var chunk in walkers)
+        foreach (var chunk in walkers.Chunks)
         {
             var units = chunk.SimId;
             var positions = chunk.Position;

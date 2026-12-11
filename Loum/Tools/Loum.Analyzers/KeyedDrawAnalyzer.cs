@@ -19,10 +19,11 @@ namespace Loum.Analyzers;
 /// inside a <c>foreach</c> over a [LoopScoped] type, a query's chunks, nested loops among it, or in a local function, a
 /// method or a property's getter of the same file called or read in it;</item>
 /// <item>a draw there from a <c>KeyedRandom</c> made outside the row's loop, the outermost loop inside the chunk's
-/// around the draw, whose words each row would take in turn; or one passed on there by <c>ref</c>, or ref-aliased or
-/// ref-reassigned there, from outside; or one made once a chunk and passed by <c>ref</c> to a same-file function that
-/// draws from it in a loop of its own, every row of that loop sharing it. One made in the row's loop may be drawn from in
-/// any loop inside it, a rejection loop among them, and by a function given it by <c>ref</c>, its own loops included;</item>
+/// around the draw, or a loop over a query's rows itself (decision 510), whose words each row would take in turn; or
+/// one passed on there by <c>ref</c>, or ref-aliased or ref-reassigned there, from outside; or one made once a chunk
+/// and passed by <c>ref</c> to a same-file function that draws from it in a loop of its own, every row of that loop
+/// sharing it. One made in the row's loop may be drawn from in any loop inside it, a rejection loop among them, and by
+/// a function given it by <c>ref</c>, its own loops included;</item>
 /// <item>anywhere, a stream's draw in a lambda, or a method that draws from a stream taken as a delegate, either of which a
 /// loop could call unseen, and a keyed draw whose purpose isn't a declared <c>readonly</c> field, so no loop makes one per
 /// row.</item>
@@ -127,12 +128,22 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
 
         public bool IsStreamDraw(IMethodSymbol method) => IsDraw(method) && IsStream(method.ContainingType);
 
-        public bool IsChunkLoop(IForEachLoopOperation loop) =>
+        public bool IsChunkLoop(IForEachLoopOperation loop) => Mark(loop) is not null;
+
+        // Decision 510: a loop over a generated query's rows, [LoopScoped(Row = true)], is the row's own loop.
+        public bool IsRowLoop(IForEachLoopOperation loop) =>
+            Mark(loop) is { } mark && mark.NamedArguments.Any(named => named is { Key: "Row", Value.Value: true });
+
+        // The [LoopScoped] mark on what the loop goes over, or null when it isn't a query's.
+        private AttributeData? Mark(IForEachLoopOperation loop) =>
             loop.SemanticModel?.GetForEachStatementInfo((CommonForEachStatementSyntax)loop.Syntax).ElementType
                 is { } element
-            && element
-                .GetAttributes()
-                .Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, loopScoped));
+                ? element
+                    .GetAttributes()
+                    .FirstOrDefault(attribute =>
+                        SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, loopScoped)
+                    )
+                : null;
 
         // A local function, a method or a getter declared in `model`'s file that draws from a stream, itself or through
         // another such: what's in another file, a partial's other half among it, isn't seen.
@@ -390,6 +401,7 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
         if (model is null)
             return;
         var name = loop.Locals.FirstOrDefault()?.Name ?? "the chunk";
+        var rows = known.IsRowLoop(loop);
         foreach (var operation in Descendants(loop.Body, known))
         {
             switch (operation)
@@ -401,7 +413,7 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
                 case IInvocationOperation { TargetMethod: var method } call
                     when Known.IsDraw(method)
                         && known.IsKeyed(method.ContainingType)
-                        && !FromItsRow(call.Instance, call, loop):
+                        && !FromItsRow(call.Instance, call, loop, rows):
                     Report(
                         context,
                         call,
@@ -409,7 +421,7 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
                     );
                     break;
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref } argument
-                    when known.IsKeyed(argument.Value.Type) && !FromItsRow(argument.Value, argument, loop):
+                    when known.IsKeyed(argument.Value.Type) && !FromItsRow(argument.Value, argument, loop, rows):
                     Report(
                         context,
                         argument,
@@ -417,7 +429,7 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
                     );
                     break;
                 case ISimpleAssignmentOperation { IsRef: true } assignment
-                    when known.IsKeyed(assignment.Target.Type) && !FromItsRow(assignment.Value, assignment, loop):
+                    when known.IsKeyed(assignment.Target.Type) && !FromItsRow(assignment.Value, assignment, loop, rows):
                     Report(
                         context,
                         assignment,
@@ -435,7 +447,7 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
                             {
                                 Parameter.ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.LocalFunction },
                             } // its own callers are checked where they pass a key
-                        && !InANestedLoop(argument.Value, loop)
+                        && !InANestedLoop(argument.Value, loop, rows)
                         && known.LoopsOver(call.TargetMethod, parameter.Ordinal, model, NewPlaces()):
                     Report(
                         context,
@@ -477,13 +489,15 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
             (SymbolEqualityComparer.Default.GetHashCode(key.Method) * 31) + key.Ordinal;
     }
 
-    // Whether keyed draws are a local made inside a loop within the chunk's body, a row's: a loop of a function given
-    // them then goes over that row's draws alone.
-    private static bool InANestedLoop(IOperation keys, IForEachLoopOperation loop)
+    // Whether keyed draws are a local made inside a loop within the chunk's body, a row's, or anywhere in a row loop's
+    // body (`rows`), the row's own: a loop of a function given them then goes over that row's draws alone.
+    private static bool InANestedLoop(IOperation keys, IForEachLoopOperation loop, bool rows)
     {
         if (keys is not ILocalReferenceOperation local)
             return false;
         var declared = local.Local.DeclaringSyntaxReferences.Select(reference => reference.Span).ToArray();
+        if (rows)
+            return declared.Any(span => loop.Body.Syntax.Span.Contains(span));
         return loop
             .Body.DescendantsAndSelf() // with no braces, the body is the row's loop itself
             .OfType<ILoopOperation>()
@@ -502,19 +516,20 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
     }
 
     // Whether keyed draws come from the row's loop: made there by a call; a local made inside it (the outermost loop
-    // around `at` inside the chunk's, or the chunk's body when there's none), through any ref alias of one; or the ref
-    // parameter of a local function or lambda declared inside the chunk's loop, drawn from with no loop of the function's
-    // around the draw, its callers passing theirs by ref and checked where they do. Anything else every row would share.
-    private static bool FromItsRow(IOperation? keys, IOperation at, IForEachLoopOperation loop)
+    // around `at` inside the chunk's, or the chunk's body when there's none; a row loop's body, `rows`, whatever loops
+    // are inside it), through any ref alias of one; or the ref parameter of a local function or lambda declared inside
+    // the chunk's loop, drawn from with no loop of the function's around the draw, its callers passing theirs by ref and
+    // checked where they do. Anything else every row would share.
+    private static bool FromItsRow(IOperation? keys, IOperation at, IForEachLoopOperation loop, bool rows)
     {
         switch (keys)
         {
             case IInvocationOperation:
                 return true;
             case IConditionalOperation { IsRef: true } either:
-                return FromItsRow(either.WhenTrue, at, loop)
+                return FromItsRow(either.WhenTrue, at, loop, rows)
                     && either.WhenFalse is { } otherwise
-                    && FromItsRow(otherwise, at, loop);
+                    && FromItsRow(otherwise, at, loop, rows);
             case IParameterReferenceOperation { Parameter.ContainingSymbol: IMethodSymbol owner }:
                 if (owner.MethodKind is not (MethodKind.LocalFunction or MethodKind.AnonymousFunction))
                     return false;
@@ -526,9 +541,9 @@ public sealed class KeyedDrawAnalyzer : DiagnosticAnalyzer
                 return true;
             case ILocalReferenceOperation local:
                 if (local.Local.IsRef && AliasOf(local.Local, loop) is { } target)
-                    return FromItsRow(target, at, loop);
+                    return FromItsRow(target, at, loop, rows);
                 var row = loop.Body;
-                for (var up = at.Parent; up is not null && up != loop; up = up.Parent) // its body may be the row's loop
+                for (var up = at.Parent; !rows && up is not null && up != loop; up = up.Parent) // its body may be the row's loop
                 {
                     if (up is ILoopOperation inner)
                         row = inner.Body; // the last one met is the outermost

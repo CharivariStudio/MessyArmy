@@ -184,10 +184,10 @@ public sealed class Spawning : ISystem
     /// <summary>
     /// Asks for the entity of <paramref name="id"/> to hold <paramref name="value"/> of a [State] at the system's next slot in
     /// this tick (decision 510): added when it holds none, its own value replaced when it does, whether play gave it or its
-    /// template, so the last asked is what it holds. A unit's state gained in play, a builder's job: saved as any
-    /// component, a load giving it back.
+    /// template, so the last asked is what it holds. A unit's state gained in play: saved as any component, a load giving it
+    /// back. A job's component goes through <see cref="Assigning"/> instead (decision 512).
     /// </summary>
-    /// <exception cref="InvalidOperationException">Nothing may ask now (a command's handler or a system's pass asks, on the sim's thread: decisions 507 and 512); <typeparamref name="T"/> isn't a [State], or is Loum's own; no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
+    /// <exception cref="InvalidOperationException">Nothing may ask now (a command's handler or a system's pass asks, on the sim's thread: decisions 507 and 512); <typeparamref name="T"/> isn't a [State], or is Loum's own, or a job's component (<see cref="Assigning"/>'s); no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
     public void Add<T>(SimId id, in T value)
         where T : unmanaged
     {
@@ -253,10 +253,10 @@ public sealed class Spawning : ISystem
 
     /// <summary>
     /// Asks for the entity of <paramref name="id"/> to lose the [State] or [Tag] <typeparamref name="T"/> that play gave
-    /// it, at the system's next slot in this tick (decision 510): taken off when it holds it, nothing done when it doesn't, so
-    /// a handler takes a job off a unit that may have none, as a move does (decision 510's jobs). What its template gives
-    /// it is never taken off, the bake being the truth about what a unit has (decision 510, on decision 508): its value
-    /// is replaced with <see cref="Add{T}(SimId, in T)"/>.
+    /// it, at the system's next slot in this tick (decision 510): taken off when it holds it, nothing done when it doesn't,
+    /// so a handler or a pass takes it off a unit that may have none; a job's component goes through <see cref="Assigning"/>
+    /// (decision 512). What its template gives it is never taken off, the bake being the truth about what a unit has
+    /// (decision 510, on decision 508): its value is replaced with <see cref="Add{T}(SimId, in T)"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [State] or a [Tag]; or the entity's template gives <typeparamref name="T"/>.</exception>
     public void Remove<T>(SimId id)

@@ -51,8 +51,8 @@ public readonly record struct FinishDig(SimId Unit);
 internal readonly partial struct DiggerQuery;
 
 /// <summary>
-/// <c>dig</c>'s system: registers <see cref="DigJob"/>, assigns it to a beast that can take it, and has each digger dig a
-/// level deeper each tick, the job's own field.
+/// <c>dig</c>'s system: registers <see cref="DigJob"/>, handles <see cref="AssignDigger"/>, assigning it to a beast that
+/// can take it, and <see cref="FinishDig"/>, completing it; each tick each digger digs a level deeper, the job's own field.
 /// </summary>
 public sealed class Digging : ISystem, ICommandHandler<AssignDigger>, ICommandHandler<FinishDig>
 {
@@ -109,7 +109,7 @@ public record struct HaulJob(SimId To) : IJob
 /// <param name="To">Where it hauls to, by its stable id.</param>
 public readonly record struct AssignHauler(SimId Unit, SimId To);
 
-/// <summary><c>haul</c>'s system: registers <see cref="HaulJob"/> and assigns it to any beast.</summary>
+/// <summary><c>haul</c>'s system: registers <see cref="HaulJob"/> and handles <see cref="AssignHauler"/>, assigning it to any beast.</summary>
 public sealed class Hauling : ISystem, ICommandHandler<AssignHauler>
 {
     private readonly Assigning _assigning;

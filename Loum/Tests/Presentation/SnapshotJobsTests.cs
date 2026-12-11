@@ -70,6 +70,20 @@ public sealed class SnapshotJobsTests
     }
 
     [Fact]
+    public void A_target_the_snapshot_holds_no_entity_of_has_no_slot_and_makes_none()
+    {
+        using var session = Session();
+        var count = session.Snapshot.Count;
+
+        session.Send(new AssignDigger(Id(1), Id(99)));
+        session.Step(1);
+
+        Assert.Equal(Snapshot.NoSlot, session.Snapshot.Jobs.Current(Slot(session, 1)).Target);
+        Assert.Equal(Snapshot.NoSlot, session.Snapshot.JobsStarted[0].Target);
+        Assert.Equal(count, session.Snapshot.Count);
+    }
+
+    [Fact]
     public void A_job_ended_leaves_the_channel_and_says_so_in_its_changes()
     {
         using var session = Session();

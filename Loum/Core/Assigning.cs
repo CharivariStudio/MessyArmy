@@ -44,6 +44,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
     [NotSimState("fixed when the sim is built: looked up only (D2)")]
     private readonly Dictionary<Type, JobKind> _byType = [];
 
+    [NotSimState(
+        "fixed at setup: the jobs registered, in order, so a system whose factory failed has its own forgotten"
+    )]
+    private readonly List<JobKind> _registrations = [];
+
     [NotSimState("the streams the first registration added, the sim's (decision 162)")]
     private Events<JobStarted>? _started;
 
@@ -119,7 +124,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
                 $"{typeof(T).Name} is registered after the sim's first tick: a system registers its job at its setup, so every tick and save knows it (decision 512)."
             );
         }
-        kind.Registered = true;
+        if (!kind.Registered)
+        {
+            kind.Registered = true;
+            _registrations.Add(kind);
+        }
         // Again on every registration: a system whose factory failed has its kinds and handlers forgotten (Sim.Add).
         _started = _events.Has<JobStarted>() ? _events.Of<JobStarted>() : _events.Add<JobStarted>();
         _ended = _events.Has<JobEnded>() ? _events.Of<JobEnded>() : _events.Add<JobEnded>();
@@ -167,6 +176,9 @@ public sealed class Assigning : ICommandHandler<Unassign>
                 $"{typeof(T).Name} isn't registered: its system registers it at its setup, setup.Assigning().Register<{typeof(T).Name}>() (decision 512)."
             );
         }
+#if LOUM_NAMES
+        CheckTarget(unit);
+#endif
         var old = Current(unit);
         if (old >= 0 && old != kind.Entry)
             _spawning.RemoveJob(unit, _kinds[old].Component); // another kind's component: the new one replaces none
@@ -235,7 +247,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         if (_byUnit.Remove(unit.Value, out var held))
         {
             Leave(held.Target, unit);
-            _ended?.Publish(new JobEnded(unit, _kinds[held.Kind].Ref, held.Target, starts ? JobEnd.Replaced : how));
+            _ended?.Publish(new JobEnded(unit, _kinds[held.Kind].Ref, held.Target, how)); // an assignment's: replaced
         }
         if (!starts)
             return;
@@ -249,6 +261,25 @@ public sealed class Assigning : ICommandHandler<Unassign>
     {
         if (_byUnit.Remove(unit.Value, out var held))
             Leave(held.Target, unit);
+    }
+
+    /// <summary>How many jobs systems registered so far: what <see cref="Forget"/> takes, the sim's, around a system's setup.</summary>
+    internal int Registrations => _registrations.Count;
+
+    /// <summary>
+    /// The registrations made since there were <paramref name="count"/> forgotten: a system's whose factory failed, its
+    /// streams and handlers forgotten by the sim with it, so no job of it is assigned, nor published into a stream gone.
+    /// </summary>
+    internal void Forget(int count)
+    {
+        for (var i = count; i < _registrations.Count; i++)
+            _registrations[i].Registered = false;
+        _registrations.RemoveRange(count, _registrations.Count - count);
+        if (_registrations.Count > 0)
+            return;
+        _started = null; // added by the first registration, so forgotten with it
+        _ended = null;
+        _rejections = null;
     }
 
     /// <summary>Spawning's, as it clears its requests: the asks were this tick's.</summary>
@@ -305,12 +336,37 @@ public sealed class Assigning : ICommandHandler<Unassign>
 
     private void End(SimId unit, JobEnd how)
     {
+#if LOUM_NAMES
+        CheckTarget(unit);
+#endif
         var old = Current(unit);
         if (old < 0 || _spawning.DespawnAsked(unit))
             return;
         _spawning.RemoveJob(unit, _kinds[old].Component);
         Ask(unit, new Asked(unit, -1, default, Starts: false, how));
     }
+
+#if LOUM_NAMES
+    // Decision 512: a job's target is fixed for its life, what the index the slot keeps and the events say; a system
+    // writing it in the component would part the index from a load's, which a dev build says as the job's asked of. A
+    // job's steps are its other fields.
+    private void CheckTarget(SimId unit)
+    {
+        if (_pending.ContainsKey(unit.Value) || !_byUnit.TryGetValue(unit.Value, out var held))
+            return; // asked of this tick: what the asks say, the component not changed yet
+        var entity = _spawning.Find(unit);
+        if (entity.IsNone)
+            return;
+        var kind = _kinds[held.Kind];
+        var target = kind.TargetOf(_world, entity);
+        if (target != held.Target)
+        {
+            throw new InvalidOperationException(
+                $"Unit {unit.Value}'s {kind.Type.Name} works on {target.Value}, but it was given on {held.Target.Value}: a job's target is fixed for its life, another target another Assign; its steps are its other fields (decision 512)."
+            );
+        }
+    }
+#endif
 
     // Keeps the ask and has Spawning tell it back at the slot, right after the changes asked before it.
     private void Ask(SimId unit, in Asked ask)

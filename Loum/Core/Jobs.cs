@@ -8,11 +8,13 @@ namespace Loum.Core;
 /// A job's component (decision 512): what a unit holds while on one job, at most one at a time, a [State] tied to its
 /// entry in the data's <c>jobs:</c> section by <see cref="JobAttribute"/>. Its fields are the job's own, written by its
 /// system as the job's steps go (a spot, a step); <see cref="Target"/> is what it works on, a site or a building, which
-/// the events, the snapshot and <see cref="Assigning.On"/> carry. Given and taken through <see cref="Assigning"/> only.
+/// the events, the snapshot and <see cref="Assigning.On"/> carry: fixed for the job's life, another target being another
+/// <see cref="Assigning.Assign{T}"/> (a dev build refuses a target changed behind it). Given and taken through
+/// <see cref="Assigning"/> only.
 /// </summary>
 public interface IJob
 {
-    /// <summary>What the job works on: a site, a building, a tree.</summary>
+    /// <summary>What the job works on: a site, a building. Fixed for the job's life.</summary>
     SimId Target { get; }
 }
 

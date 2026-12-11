@@ -19,6 +19,7 @@ public sealed class Snapshot
     private readonly List<Channel> _channels = [];
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
     private readonly JobMoments _moments; // decision 512: the job events since the snapshot before
+    private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
     private bool _previousTaken;
     private bool _built;
 
@@ -29,8 +30,6 @@ public sealed class Snapshot
         _perSecond = sim.Content.Data.TicksPerSecond;
         Templates = Add(new TemplateSource(looks.Templates));
         Jobs = Add(new JobSource(sim.Assigning.Kinds, _slots));
-        Traits = new SnapshotTraits(sim);
-        _channels.Add(Traits);
         JobMoments? moments = null;
         sim.Watch(setup => moments = new JobMoments(setup));
         _moments = moments!; // !: Watch made it, or threw
@@ -51,8 +50,26 @@ public sealed class Snapshot
     /// </summary>
     public Channel<UnitJob> Jobs { get; }
 
-    /// <summary>Each unit's named traits (decision 512), for the UI's filters: who may take a job.</summary>
-    public SnapshotTraits Traits { get; }
+    /// <summary>
+    /// Each unit's named traits (decision 512), for the UI's filters: who may take a job. Made when first asked, filled
+    /// at once, then built with the other channels.
+    /// </summary>
+    public SnapshotTraits Traits
+    {
+        get
+        {
+            if (_traits is not null)
+                return _traits;
+            var traits = new SnapshotTraits(_sim);
+            if (_built)
+                traits.Copy(_slots, previousTaken: false);
+            _channels.Add(traits);
+            return _traits = traits;
+        }
+    }
+
+    /// <summary>No slot: what a job's target or unit is when the snapshot holds no such entity, a target removed say.</summary>
+    public const int NoSlot = -1;
 
     /// <summary>
     /// The jobs started in the ticks this snapshot covers (decision 512's <c>JobStarted</c>), in order: the moments, a
@@ -90,6 +107,12 @@ public sealed class Snapshot
 
     /// <summary>The slots whose entity is in the snapshot: every slot from 0 below <see cref="Count"/>.</summary>
     internal SnapshotSlots Slots => _slots;
+
+    /// <summary>
+    /// The slot of <paramref name="id"/>, or <see cref="NoSlot"/> when no snapshot has held its entity: a value naming an
+    /// entity (a job's target) gives no slot of its own, so every slot holds an entity a channel has seen.
+    /// </summary>
+    internal static int SlotOrNone(SnapshotSlots slots, SimId id) => slots.TryGetSlot(id, out var slot) ? slot : NoSlot;
 
     /// <summary>A channel of one stat's value, by its key's entity, in sim units (#104's tests).</summary>
     internal Channel<int> Stat(Entity key) => Add(new StatSource(key));

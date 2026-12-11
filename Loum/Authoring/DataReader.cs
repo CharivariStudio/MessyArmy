@@ -1379,9 +1379,7 @@ internal sealed class DataReader
             return null;
         }
         var (key, id) = (value.Text[..dot], value.Text[(dot + 1)..]);
-        var table = _ordered
-            .AsValueEnumerable()
-            .FirstOrDefault(t => t.Shape.Key == key && !t.Shape.Single && t.Shape.Type != typeof(TraitEntry));
+        var table = _ordered.AsValueEnumerable().FirstOrDefault(t => t.Shape.Key == key && t.Shape.OfTemplates);
         if (table is null)
         {
             Diagnostics.Error(

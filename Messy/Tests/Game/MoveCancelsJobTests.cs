@@ -95,6 +95,40 @@ public sealed class MoveCancelsJobTests
     }
 
     [Fact]
+    public void A_move_its_handler_refuses_keeps_the_job()
+    {
+        var (sim, ended, look) = New();
+        using var _ = sim;
+        var walker = look.Units()[0].Id;
+        sim.Send(0, new AssignDigger(walker, walker));
+        sim.Step();
+
+        sim.Send(0, new MoveUnit(walker, new Position(-5_000, 1_000)));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 2, (int)MoveRefusal.OffMap)], look.Rejected);
+        Assert.Empty(ended.Seen);
+    }
+
+    [Fact]
+    public void A_move_the_walk_refuses_later_has_cancelled_the_job_all_the_same()
+    {
+        // The last order wins (decision 512): the handler cancels before the pass finds the sitter can't walk.
+        var (sim, ended, look) = New();
+        using var _ = sim;
+        var walker = look.Units()[0].Id;
+        var sitter = MovementTests.Ids(sim).AsValueEnumerable().Single(id => id != walker);
+        sim.Send(0, new AssignDigger(sitter, walker));
+        sim.Step();
+
+        sim.Send(0, new MoveUnit(sitter, new Position(1_000, 1_000)));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 2, (int)MoveRefusal.NotMobile)], look.Rejected);
+        Assert.Equal([new JobEnded(sitter, ended.Dig, walker, JobEnd.Cancelled)], ended.Seen);
+    }
+
+    [Fact]
     public void A_move_of_a_unit_with_no_job_ends_none_and_still_walks()
     {
         var (sim, ended, look) = New();

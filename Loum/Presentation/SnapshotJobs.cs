@@ -9,7 +9,7 @@ namespace Loum.Presentation;
 /// slot, which <see cref="Snapshot.IdOf"/> turns back into what a command names.
 /// </summary>
 /// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
-/// <param name="Target">The slot of what it works on.</param>
+/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when the snapshot holds no such entity.</param>
 public readonly record struct UnitJob(int Kind, int Target);
 
 /// <summary>How a <see cref="JobMoment"/> came: a job started, or how one ended (decision 512).</summary>
@@ -32,9 +32,9 @@ public enum JobHow
 /// A job starting or ending (decision 512's <c>JobStarted</c> and <c>JobEnded</c>), a presentation event: the moment, for
 /// a log line, a sound, a notification; what a unit holds is <see cref="Snapshot.Jobs"/>.
 /// </summary>
-/// <param name="Unit">The unit's slot.</param>
+/// <param name="Unit">The unit's slot; <see cref="Snapshot.NoSlot"/> for one no snapshot held, made and removed within a frame.</param>
 /// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
-/// <param name="Target">The slot of what it works on.</param>
+/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when no snapshot held it.</param>
 /// <param name="How">Started, or how it ended.</param>
 public readonly record struct JobMoment(int Unit, int Kind, int Target, JobHow How);
 
@@ -77,7 +77,7 @@ internal sealed class JobSource(IReadOnlyList<JobKind> kinds, SnapshotSlots slot
         var kind = kinds[term - 1];
         kind.Targets(chunk, term, targets);
         for (var row = 0; row < values.Length; row++)
-            values[row] = new UnitJob(kind.Entry, slots.SlotOf(targets[row]));
+            values[row] = new UnitJob(kind.Entry, Snapshot.SlotOrNone(slots, targets[row]));
     }
 
     // The chunk's job term, from 1; 0 for a chunk holding none.
@@ -107,6 +107,7 @@ internal sealed class JobMoments : IWatcher
     private int _startedCount;
     private int _endedCount;
 
+    /// <summary>The job events of the sim <paramref name="setup"/> watches, none when no system registers a job.</summary>
     public JobMoments(WatchSetup setup)
     {
         _started = setup.Publishes<JobStarted>() ? setup.Events<JobStarted>() : null;
@@ -144,12 +145,22 @@ internal sealed class JobMoments : IWatcher
         for (var i = 0; i < _startedCount; i++)
         {
             var (unit, kind, target) = _startedSince[i];
-            _starts[i] = new JobMoment(slots.SlotOf(unit), kind.Index, slots.SlotOf(target), JobHow.Started);
+            _starts[i] = new JobMoment(
+                Snapshot.SlotOrNone(slots, unit),
+                kind.Index,
+                Snapshot.SlotOrNone(slots, target),
+                JobHow.Started
+            );
         }
         for (var i = 0; i < _endedCount; i++)
         {
             var (unit, kind, target, how) = _endedSince[i];
-            _ends[i] = new JobMoment(slots.SlotOf(unit), kind.Index, slots.SlotOf(target), HowOf(how));
+            _ends[i] = new JobMoment(
+                Snapshot.SlotOrNone(slots, unit),
+                kind.Index,
+                Snapshot.SlotOrNone(slots, target),
+                HowOf(how)
+            );
         }
         _startedSince.Clear();
         _endedSince.Clear();

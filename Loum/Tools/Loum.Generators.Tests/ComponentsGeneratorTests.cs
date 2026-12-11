@@ -72,7 +72,7 @@ public class ComponentsGeneratorTests
     }
 
     [Fact]
-    public Task A_job_on_what_isnt_a_state_implementing_IJob_is_an_error_on_it() =>
+    public Task A_job_on_what_isnt_a_state_implementing_IJob_or_with_a_key_no_entry_can_be_is_an_error_on_it() =>
         Verify(
             Generate.Run(
                 new ComponentsGenerator(),
@@ -84,6 +84,7 @@ public class ComponentsGeneratorTests
                 [Fixed, Job("fixed")] public struct FixedJob : IJob { public SimId Target => default; }
                 [Job("unmarked")] public struct Unmarked : IJob { public SimId Target => default; }
                 [State, Job("fine")] public struct Fine : IJob { public SimId To; public readonly SimId Target => To; }
+                [State, Job("Bad Key")] public struct BadKey : IJob { public SimId To; public readonly SimId Target => To; }
                 """
             )
         );

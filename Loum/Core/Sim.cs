@@ -640,6 +640,7 @@ public sealed partial class Sim : IDisposable
             var readers = _events.Readers.Count;
             var kinds = _events.Kinds.Count;
             var handlers = _commands.Count;
+            var registrations = _assigning.Registrations;
             T? system = null;
             var setup = new SystemSetup(
                 _world,
@@ -696,6 +697,7 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
+                _assigning.Forget(registrations); // nor has a job of its registered (decision 512)
                 setup.Searches?.Dispose(); // nor searches: before its maps go, as a worker may be on one
                 foreach (var map in setup.Maps)
                     map.Dispose(); // nor keeps a map it made

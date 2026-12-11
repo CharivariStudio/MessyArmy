@@ -70,9 +70,8 @@ internal sealed partial class SimContent
         {
             if (table.Entries[job.Entry].Grants is not { } granted)
                 continue;
-            var name = SavedLayout.NameOf(job.Type);
-            RefuseStats(name, granted.Index);
-            grants.Add((job.Component, -1, granted.Index, name));
+            // A trait with stats granted is refused by the data's check, at its line (JobEntry's): a job's grant is the data's.
+            grants.Add((job.Component, -1, granted.Index, SavedLayout.NameOf(job.Type)));
         }
     }
 

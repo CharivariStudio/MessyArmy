@@ -598,7 +598,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         var items = new List<CompletionItem>();
         foreach (var section in shapes.Sections)
         {
-            if (section.Single || section.Type == typeof(TraitEntry))
+            if (!section.OfTemplates)
                 continue;
             items.AddRange(
                 index

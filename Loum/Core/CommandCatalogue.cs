@@ -78,7 +78,7 @@ public sealed class CommandCatalogue
     public ReadOnlySpan<CommandInfo> Commands => _commands;
 
     /// <summary>
-    /// Several assemblies' commands in one catalogue, in the order given: a game's console with Loum's own,
+    /// Several assemblies' commands in one catalogue, by name as each is: a game's console with Loum's own,
     /// <c>CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, LoumCommands.Catalogue)</c>, its <c>unassign</c> once a
     /// system registers a job (decision 512).
     /// </summary>
@@ -102,6 +102,7 @@ public sealed class CommandCatalogue
                 all.Add(command);
             }
         }
+        all.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name)); // D5: a name is one command's
         return new CommandCatalogue([.. all]);
     }
 }

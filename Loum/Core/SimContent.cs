@@ -185,11 +185,9 @@ internal sealed partial class SimContent
         );
     }
 
-    // A named trait is a bundle of traits its includers bake (decision 165), a one-block section a
-    // block of settings: neither has prefabs.
-    // Decision 512: nor a job, which nothing spawns or inherits from, its entry its kind and its look.
-    private static bool HasPrefabs(SectionTable table) =>
-        !table.Shape.Single && table.Shape.Type != typeof(TraitEntry) && table.Shape.Type != typeof(JobEntry);
+    // A named trait is a bundle of traits its includers bake (decision 165), a one-block section a block of settings, a
+    // job a unit's task (decision 512): none has prefabs, only a section of templates.
+    private static bool HasPrefabs(SectionTable table) => table.Shape.OfTemplates;
 
     // Decision 244: every entry a unit can spawn from or inherit has a companion.
     private static bool HasCompanions(SectionTable table) => HasPrefabs(table);

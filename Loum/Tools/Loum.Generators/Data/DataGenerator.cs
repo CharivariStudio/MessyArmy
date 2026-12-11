@@ -49,7 +49,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         Block,
     }
 
-    private static readonly Regex KeyPattern = new(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z"); // \z: `$` lets a final line break through
+    /// <summary>A data key's form, snake_case (decision 131): the data's, and a job's key in <c>[Job]</c> (decision 512).</summary>
+    internal static readonly Regex KeyPattern = new(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z"); // \z: `$` lets a final line break through
 
     /// <summary>Sets up the pipeline: the marked structs, then their files and the assembly's list.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)

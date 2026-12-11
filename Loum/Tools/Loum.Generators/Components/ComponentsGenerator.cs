@@ -299,6 +299,8 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         {
             if (kind != "State" || !IsJob(type))
                 problems.Add(new Problem(Diagnostics.JobShape.Id, display));
+            else if (!Data.DataGenerator.KeyPattern.IsMatch(key))
+                problems.Add(new Problem(Diagnostics.JobKey.Id, display, key));
             else
                 job = key;
         }
@@ -705,6 +707,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.GrantsOnKind,
         Diagnostics.TraitShape,
         Diagnostics.JobShape,
+        Diagnostics.JobKey,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)

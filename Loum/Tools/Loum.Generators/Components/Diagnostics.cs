@@ -144,4 +144,13 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor JobKey = new(
+        "LOUM1016",
+        "A job's key is a snake_case word",
+        "{0}'s [Job] names `{1}`, which no entry of `jobs:` can be: a job's key is snake_case (decision 131), the constant the bake writes, `[Job(Jobs.Build)]` (decision 512)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

@@ -13,7 +13,10 @@ namespace Loum.Tests.Core;
 /// </summary>
 public sealed class AssigningTests
 {
-    // Diggers are strong, an idler isn't, a vole is through its clan's `shared`; digging adds 5 to grit.
+    /// <summary>
+    /// The test game's data with its two jobs: diggers are strong, an idler isn't, a vole is through its clan's `shared`;
+    /// digging, <c>dig</c>'s grant, adds 5 to grit.
+    /// </summary>
     internal const string Text = """
         sim: { ticks_per_second: 20 }
         places: { types: { den: { size: 3 } } }
@@ -152,7 +155,7 @@ public sealed class AssigningTests
     }
 
     [Fact]
-    public void A_cancel_ends_the_job_cancelled_and_one_of_a_unit_without_a_job_does_nothing()
+    public void A_cancel_ends_the_job_cancelled()
     {
         using var sim = New();
         var moments = Watch(sim);
@@ -166,6 +169,22 @@ public sealed class AssigningTests
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
         Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
         Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Cancelled)], moments.Ended);
+    }
+
+    [Fact]
+    public void A_cancel_of_a_unit_without_a_job_does_nothing()
+    {
+        using var sim = New();
+        var moments = Watch(sim);
+        sim.Add(static setup => new Asker(setup));
+        sim.Step();
+
+        sim.Send(0, new AskOf(Id(2), Asking.Cancel));
+        sim.Step();
+
+        Assert.Empty(moments.Ended);
+        Assert.Empty(moments.Started);
+        Assert.True(sim.Assigning.Of(Id(2)).IsNone);
     }
 
     [Fact]
@@ -244,6 +263,39 @@ public sealed class AssigningTests
     }
 
     [Fact]
+    public void A_unit_with_no_job_given_one_and_unassigned_on_one_tick_ends_holding_none()
+    {
+        using var sim = New();
+        var moments = Watch(sim);
+        sim.Step();
+
+        sim.Send(0, new AssignDigger(Id(2), Id(9)));
+        sim.Send(0, new Unassign(Id(2)));
+        sim.Step();
+
+        Assert.True(sim.Assigning.Of(Id(2)).IsNone);
+        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(2))));
+        Assert.Equal([new JobStarted(Id(2), Dig, Id(9))], moments.Started);
+        Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Cancelled)], moments.Ended);
+    }
+
+    [Fact]
+    public void Two_jobs_of_two_kinds_given_on_one_tick_leave_the_last_ones_component_alone()
+    {
+        using var sim = New();
+        sim.Step();
+
+        sim.Send(0, new AssignDigger(Id(2), Id(9)));
+        sim.Send(0, new AssignHauler(Id(2), Id(8)));
+        sim.Step();
+        var unit = sim.Spawning.Find(Id(2));
+
+        Assert.False(sim.World.Has<DigJob>(unit));
+        Assert.Equal(new HaulJob(Id(8)), sim.World.Get<HaulJob>(unit));
+        Assert.Equal(new JobRef(Data.Find<JobEntry>("haul").AsRef, Id(8)), sim.Assigning.Of(Id(2)));
+    }
+
+    [Fact]
     public void A_crew_lists_its_units_by_id_whatever_order_they_came_in()
     {
         using var sim = New();
@@ -304,12 +356,15 @@ public sealed class AssigningTests
     {
         using var sim = New();
         var moments = Watch(sim);
+        sim.Add(static setup => new Asker(setup));
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
         sim.Step();
 
-        SimUnits.Delete(sim, Id(1));
+        sim.Send(0, new AskOf(Id(1), Asking.Remove));
+        sim.Step(); // a tick, its events read
 
+        Assert.True(sim.Spawning.Find(Id(1)).IsNone);
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.Equal([Id(2)], sim.Assigning.On(Id(9)).ToArray());
         Assert.Empty(moments.Ended);
@@ -335,11 +390,11 @@ public sealed class AssigningTests
     {
         using var sim = New();
         var moments = Watch(sim);
-        sim.Add(static setup => new Remover(setup));
+        sim.Add(static setup => new Asker(setup));
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Step();
 
-        sim.Send(0, new RemoveThenCancel(Id(1)));
+        sim.Send(0, new AskOf(Id(1), Asking.RemoveThenCancel));
         sim.Step();
 
         Assert.True(sim.Spawning.Find(Id(1)).IsNone);
@@ -489,8 +544,61 @@ public sealed class AssigningTests
         using var sim = new Sim(1, Data, SimStart.Empty);
 
         Assert.DoesNotContain(sim.DescribeSave().Events, static e => e.Name.Contains("Job", StringComparison.Ordinal));
-        Assert.True(sim.Assigning.Of(Id(1)).IsNone);
+        var unhandled = Assert.Throws<InvalidOperationException>(() => sim.Send(0, new Unassign(Id(1))));
+        Assert.Contains("No system handles Unassign", unhandled.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_job_registered_by_a_system_whose_factory_failed_is_forgotten_with_it()
+    {
+        using var sim = new Sim(1, Data, SimStart.Empty.Spawn(Data.Find<BeastEntry>("digger"), 1), threads: 1);
+
+        Assert.Throws<InvalidOperationException>(() => sim.Add<Digging>(static setup => throw Failing(setup)));
+        Bypass? made = null;
+        sim.Add(setup => made = new Bypass(setup));
+        sim.Step();
+        sim.Send(0, new BypassAsk(Id(1), Assign: true));
+        sim.Step();
+
+        Assert.Contains(made!.Refused, static r => r.Contains("DigJob isn't registered", StringComparison.Ordinal)); // !: Add ran the factory
+        Assert.DoesNotContain(sim.DescribeSave().Events, static e => e.Name.Contains("Job", StringComparison.Ordinal));
+        Assert.Throws<InvalidOperationException>(() => sim.Send(0, new Unassign(Id(1))));
+    }
+
+    // A factory that registers dig, then throws, as a broken one would.
+    private static InvalidOperationException Failing(SystemSetup setup)
+    {
+        setup.Assigning().Register<DigJob>();
+        return new InvalidOperationException("A factory failing once its job is registered.");
+    }
+
+#if LOUM_NAMES
+    [Fact]
+    public void A_dev_build_refuses_a_jobs_target_changed_behind_it()
+    {
+        using var sim = New();
+        sim.Add(static setup => new Redirect(setup));
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step(); // Redirect moves it onto 7 in its pass
+
+        sim.Send(0, new Unassign(Id(1)));
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.Contains("works on 7, but it was given on 9: a job's target is fixed", refused.Message);
+    }
+
+    // Writes every digger's target, which a job's system never does.
+    private sealed class Redirect(SystemSetup setup) : ISystem
+    {
+        private readonly RedirectQuery _diggers = RedirectQuery.Build(setup.World);
+
+        public void Run(in Tick tick)
+        {
+            foreach (var row in _diggers)
+                row.DigJob.Place = new SimId(7);
+        }
+    }
+#endif
 
     // On the sim's thread, which an await would leave.
     private static void Save(Sim sim, string path)
@@ -545,25 +653,35 @@ public sealed class AssigningTests
         }
     }
 
-    private readonly record struct RemoveThenCancel(SimId Unit);
+    private enum Asking
+    {
+        Remove, // the unit removed
+        RemoveThenCancel, // removed, then its job cancelled: the job goes with it
+        Cancel, // its job cancelled, from code
+    }
 
-    // Removes a unit, then cancels its job, in one handler: the job goes with the unit.
-    private sealed class Remover : ISystem, ICommandHandler<RemoveThenCancel>
+    private readonly record struct AskOf(SimId Unit, Asking How);
+
+    // Asks Spawning and Assigning what its commands say, in one handler.
+    private sealed class Asker : ISystem, ICommandHandler<AskOf>
     {
         private readonly Spawning _spawning;
         private readonly Assigning _assigning;
 
-        public Remover(SystemSetup setup)
+        public Asker(SystemSetup setup)
         {
             _spawning = setup.Spawning();
             _assigning = setup.Assigning();
             setup.Handle(this);
         }
 
-        public void Handle(in Tick tick, in Command<RemoveThenCancel> command)
+        public void Handle(in Tick tick, in Command<AskOf> command)
         {
-            _spawning.Despawn(command.Value.Unit);
-            _assigning.Cancel(command.Value.Unit);
+            var (unit, how) = command.Value;
+            if (how != Asking.Cancel)
+                _spawning.Despawn(unit);
+            if (how != Asking.Remove)
+                _assigning.Cancel(unit);
         }
 
         public void Run(in Tick tick) { }
@@ -605,3 +723,9 @@ public sealed class AssigningTests
         public void Run(in Tick tick) { }
     }
 }
+
+#if LOUM_NAMES
+/// <summary>Every digger's job, written: what a dev build's check of a job's target is tested with.</summary>
+[Loum.Ecs.Write<DigJob>]
+internal readonly partial struct RedirectQuery;
+#endif

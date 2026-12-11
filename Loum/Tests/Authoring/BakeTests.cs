@@ -189,6 +189,7 @@ public sealed class BakeTests
                 "Gaits",
                 "Grit",
                 "Hot",
+                "Jobs",
                 "Plots",
                 "Probes",
                 "Stats",

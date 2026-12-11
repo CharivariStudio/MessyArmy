@@ -16,7 +16,8 @@ namespace Messy.Game.Systems;
 /// many ticks before reaching it, so the answer is there as it arrives and no turn costs it time. It stops exactly on
 /// its goal. No route is kept: a load asks again, of the same map, the save's (decision 449), and takes each answer on
 /// the tick it was due; one asked before an edit and due after it is the edited map's either way (decision 450).
-/// Nothing weighs an order against a unit's own goals (decision 413). A load across a data edit moves a unit
+/// Nothing weighs an order against a unit's own goals (decision 413); a move ends the job its unit holds, whatever it is,
+/// cancelled, through Loum's <see cref="Assigning"/> (decision 512): the last order wins. A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
 /// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
 /// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
@@ -68,6 +69,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly WalkerQuery _walkers;
     private readonly StillQuery _still;
     private readonly CommandRejections _rejections;
+    private readonly Assigning _assigning; // decision 512: a player's move cancels whatever job its unit holds
     private readonly PathSearches _searches; // decision 415: Loum's path workers, asked on one tick and taken on a later one
     private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
@@ -128,6 +130,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _walkers = WalkerQuery.Build(setup.World);
         _still = StillQuery.Build(setup.World);
         _rejections = setup.Rejections();
+        _assigning = setup.Assigning();
         _random = setup.Random;
         if (setup.Loaded<SentWalk>() is { } waiting)
             _sent.Load(waiting.Rows); // asked on the saving run's last tick: given on this one's first
@@ -175,6 +178,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             _rejections.Reject(command.Stamp, (int)MoveRefusal.NoWalkableTile);
             return;
         }
+        // Decision 512: the last order wins, so the player's move ends the unit's job, whatever it is, cancelled; Walking
+        // names no job. Before the pass checks the unit and its route, as a move refused there is still the last order.
+        _assigning.Cancel(command.Value.Unit);
         if (_count == _orders.Length)
         {
             Array.Resize(ref _orders, _orders.Length * 2);

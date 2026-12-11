@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Loum.csproj" />
+    <!-- Loum's test game: its job, dig, a game's job to measure Loum's jobs by (decision 512). -->
+    <ProjectReference Include="../Loum.TestGame/Loum.TestGame.csproj" />
     <!-- Loum.Generators: this assembly's LoumComponents.Register and its queries. -->
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

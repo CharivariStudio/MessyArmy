@@ -55,6 +55,7 @@ public sealed class SystemSetup
     private readonly SimEvents _events;
     private readonly CommandQueue _commands;
     private readonly Spawning _spawning;
+    private readonly Assigning _assigning;
     private readonly string _system;
     private readonly World _world;
     private readonly List<object> _handlers = [];
@@ -73,6 +74,7 @@ public sealed class SystemSetup
         string system,
         CommandQueue commands,
         Spawning spawning,
+        Assigning assigning,
         int pathWorkers = 0,
         bool searching = false,
         IReadOnlyDictionary<string, LoadedRows>? loaded = null
@@ -85,6 +87,7 @@ public sealed class SystemSetup
         _system = system;
         _commands = commands;
         _spawning = spawning;
+        _assigning = assigning;
         _pathWorkers = pathWorkers;
         _searching = searching;
         _loaded = loaded;
@@ -235,6 +238,17 @@ public sealed class SystemSetup
     {
         Open();
         return _spawning;
+    }
+
+    /// <summary>
+    /// The sim's jobs (decision 512), every system's to share, as Spawning is: a job's system registers its component
+    /// and assigns, any order of the player's cancels. Kept in a <c>readonly</c> field, as a service is.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    public Assigning Assigning()
+    {
+        Open();
+        return _assigning;
     }
 
     /// <summary>What publishes a <see cref="CommandRejected"/>: made at setup, used in a tick by the system's handler.</summary>

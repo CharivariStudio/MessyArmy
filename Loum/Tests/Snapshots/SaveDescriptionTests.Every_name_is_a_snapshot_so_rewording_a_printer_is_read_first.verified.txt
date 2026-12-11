@@ -29,6 +29,9 @@
 #28 = #26.den
 #29 = #20.value
 #30 = #24.value
+#31 = jobs
+#32 = #31.dig
+#33 = #31.haul
 bits Loum::EffectTraits traits:
   0: traits.alarmed
   1: traits.brave
@@ -198,6 +201,7 @@ effect clans[shared].on_enter_traits.uneasy add traits [traits.alarmed]
 effect clans.wolves.shared.on_enter_traits.uneasy add traits [traits.alarmed]
 keys Loum.TestGame.BeastEntry: beasts.cub, beasts.pup
 keys Loum.TestGame.ClanEntry: clans.bears, clans.wolves
+keys Loum.Authoring.JobEntry: jobs.dig, jobs.haul
 keys Loum.TestGame.PlaceEntry: places.cave, places.den
 keys Loum.Authoring.TraitEntry: traits.alarmed, traits.brave, traits.calm, traits.edgy, traits.fearful, traits.fed, traits.grit, traits.howling, traits.pride, traits.quiet, traits.scarred, traits.serene, traits.shaggy, traits.steady, traits.uneasy, traits.wary
 keys Loum.Authoring.StatData: traits.calm.value, traits.grit.value, traits.pride.value, traits.wary.value

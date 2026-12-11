@@ -36,6 +36,12 @@ internal interface IChannelSource<T>
 
     /// <summary>Reads a chunk's values, one per row, into <paramref name="values"/>.</summary>
     void Read(Query.Chunk chunk, Span<T> values);
+
+    /// <summary>
+    /// True when the chunk's rows hold the value, so a channel whose terms are all optional skips the rest, which have
+    /// none: each unit's job, held by a few. Every row of a chunk alike, its table.
+    /// </summary>
+    bool Holds(Query.Chunk chunk) => true;
 }
 
 /// <summary>
@@ -104,6 +110,8 @@ public sealed class Channel<T> : Channel
     {
         foreach (var chunk in _query)
         {
+            if (!_source.Holds(chunk))
+                continue;
             var ids = chunk.ReadField<SimId>(0);
             var values = Row(ids.Length);
             _source.Read(chunk, values);
@@ -127,6 +135,8 @@ public sealed class Channel<T> : Channel
         _copy++;
         foreach (var chunk in _query)
         {
+            if (!_source.Holds(chunk))
+                continue; // its rows hold no value: seen by no copy, so lost if they had one
             var ids = chunk.ReadField<SimId>(0);
             var values = Row(ids.Length);
             _source.Read(chunk, values);

@@ -2728,6 +2728,14 @@ public sealed partial class GameData
         return traits;
     }
 
+    /// <summary>A named trait and every trait it includes, through theirs, in the traits' order: what holding it gives.</summary>
+    internal SortedSet<int> Reached(int trait)
+    {
+        var reached = new SortedSet<int>(); // D2: in the traits' order
+        Reach(trait, reached);
+        return reached;
+    }
+
     // A named trait and every trait it includes, through theirs (the load refuses cycles).
     private void Reach(int trait, SortedSet<int> into)
     {
@@ -3851,7 +3859,7 @@ public sealed partial class GameData
         var holders = new List<Holder>();
         foreach (var table in _ordered)
         {
-            if (prefabs ? table.Shape.Single || table.Shape.Type == typeof(TraitEntry) : !Spawns(table.Shape.Type))
+            if (prefabs ? !table.Shape.OfTemplates : !Spawns(table.Shape.Type))
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {

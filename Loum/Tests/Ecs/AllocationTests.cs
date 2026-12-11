@@ -13,7 +13,7 @@ internal readonly partial struct UnitIdsQuery;
 /// nested loops. A failure here is a rule broken, found before any profiler.
 /// </summary>
 [Collection(AllocationGuardCollection.Name)]
-public class AllocationTests
+public partial class AllocationTests
 {
     private static World NewWorld(out Entity hunger, out Entity[] units)
     {

@@ -147,6 +147,13 @@ public abstract class SectionShape
         && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsTraits);
 
     /// <summary>
+    /// True for a section of templates (decision 206): entries units spawn from or sit below in an <c>is</c> chain, each
+    /// with its prefab and its companion, what <c>is: factions.goblin</c> and <c>scope:</c> name. Never named traits
+    /// (decision 165), jobs (decision 512, a unit's task, nothing spawned from it) nor a one-block section.
+    /// </summary>
+    internal bool OfTemplates => !Single && Type != typeof(TraitEntry) && Type != typeof(JobEntry);
+
+    /// <summary>
     /// True for a section whose entries have a shared side (decision 327): it declares a
     /// <c>Shared</c> field, so its own <c>shared:</c> block beside <c>types:</c> is allowed too.
     /// </summary>

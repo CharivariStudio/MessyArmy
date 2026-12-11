@@ -529,6 +529,8 @@ public sealed partial class Sim
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             }
             _spawning.Fill(loader.HighestSimId); // decision 141: what the loaded units' SimIds say, before any repair reads it
+            if (!_assigning.Fill()) // decision 512: the jobs' index derived from their components, never saved
+                return new SimLoad(SaveRefusal.BlockCorrupt);
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
             _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
             if (builds is not null)

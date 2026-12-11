@@ -3,6 +3,7 @@ section buildings
 section factions scope faction
 section families scope family
 section footprints
+section jobs
 section map
 section map_objects
 section sim

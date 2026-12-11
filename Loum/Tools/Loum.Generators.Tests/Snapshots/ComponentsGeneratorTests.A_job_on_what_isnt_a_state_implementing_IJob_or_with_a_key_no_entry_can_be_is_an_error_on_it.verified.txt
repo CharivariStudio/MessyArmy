@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (5,32)-(5,40),
+      Message: Unmarked is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1015,
+        Title: A job's component is a [State] implementing IJob,
+        MessageFormat: {0} is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,38)-(7,44),
+      Message: BadKey's [Job] names `Bad Key`, which no entry of `jobs:` can be: a job's key is snake_case (decision 131), the constant the bake writes, `[Job(Jobs.Build)]` (decision 512),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1016,
+        Title: A job's key is a snake_case word,
+        MessageFormat: {0}'s [Job] names `{1}`, which no entry of `jobs:` can be: a job's key is snake_case (decision 131), the constant the bake writes, `[Job(Jobs.Build)]` (decision 512),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (4,36)-(4,44),
+      Message: FixedJob is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1015,
+        Title: A job's component is a [State] implementing IJob,
+        MessageFormat: {0} is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,36)-(3,47),
+      Message: NoInterface is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1015,
+        Title: A job's component is a [State] implementing IJob,
+        MessageFormat: {0} is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

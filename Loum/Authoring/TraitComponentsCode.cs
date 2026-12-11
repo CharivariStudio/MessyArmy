@@ -8,14 +8,16 @@ namespace Loum.Authoring;
 /// components, one struct a trait marked <c>[TraitComponent]</c> with its key and its stats, Loum.Generators writing the
 /// rest of each. A file the game commits (Messy's <c>Messy/Game/Generated/TraitComponents.g.cs</c>), written from Loum's
 /// own sections alone (<see cref="DataNames"/>), so Loum's tool writes it before the game's assembly compiles
-/// (<see cref="TraitComponentsCommand"/>), and the bake, reading the data whole, checks it.
+/// (<see cref="TraitComponentsCommand"/>), and the bake, reading the data whole, checks it. After the components, the
+/// jobs' handles (decision 512): each job's key as a constant of <c>Jobs</c>, which <c>[Job(Jobs.Build)]</c> takes, so
+/// a job added to the data and named in code builds in one build too.
 /// </summary>
 internal static class TraitComponentsCode
 {
     /// <summary>The file's text: its parts, each a Loum section's names, in <paramref name="ns"/>.</summary>
     /// <param name="names">What the data names, as a load read it.</param>
     /// <param name="ns">The namespace the components are in, <c>Messy.Game.TraitComponents</c>.</param>
-    /// <exception cref="InvalidOperationException">A stat is named as its trait's component, which C# refuses (CS0542).</exception>
+    /// <exception cref="InvalidOperationException">A stat is named as its trait's component, which C# refuses (CS0542); or the data has jobs and a trait's component would be named as their handles' class.</exception>
     public static string Write(DataNames names, string ns)
     {
         var text = new StringBuilder();
@@ -27,9 +29,55 @@ internal static class TraitComponentsCode
         text.Append("#nullable enable\n\n");
         text.Append(CultureInfo.InvariantCulture, $"namespace {ns};\n");
         WriteTraits(names, text);
-        // Another of Loum's sections whose keys the game's code names (#326's jobs) is a part of its own here, written
-        // from what DataNames read of that section: a key's handle after the traits' components.
+        WriteJobs(names, text);
         return text.ToString();
+    }
+
+    /// <summary>The class of the jobs' handles (decision 512), beside the trait components: <c>Jobs.Build</c>.</summary>
+    internal const string JobsClass = "Jobs";
+
+    // Decision 512: each job's key as a constant, in key order, for `[Job(Jobs.Build)]` to name its component's entry; an
+    // attribute takes a constant, never the bake's EntryKey. Nothing when the data has no job, so a game without one
+    // keeps its file as it was.
+    private static void WriteJobs(DataNames names, StringBuilder text)
+    {
+        var jobs = names.Keys<JobEntry>();
+        if (jobs.Count == 0)
+            return;
+        foreach (var trait in names.Keys<TraitEntry>())
+        {
+            if (DataKeys.Pascal(trait) == JobsClass)
+            {
+                throw new InvalidOperationException(
+                    $"The trait `{trait}` is named as the jobs' handles, `{JobsClass}`, which C# refuses beside it: rename the trait."
+                );
+            }
+        }
+        var keys = jobs.AsValueEnumerable().Order(StringComparer.Ordinal).ToArray(); // D5: a key is one job's
+        foreach (var key in keys)
+        {
+            // Decision 131: `Jobs.Jobs` is CS0542, `Jobs.Equals` hides object's; the full load says it at its line, this
+            // names-only one before the game compiles.
+            if (DataKeys.HandleRefusal(JobEntry.Section.Key, key) is { } refusal)
+                throw new InvalidOperationException(refusal);
+        }
+        text.Append('\n');
+        text.Append(
+            "/// <summary>The data's jobs by key (decision 512): what <c>[Job]</c> ties a job's component to its entry by.</summary>\n"
+        );
+        text.Append(CultureInfo.InvariantCulture, $"public static class {JobsClass}\n");
+        text.Append("{\n");
+        for (var j = 0; j < keys.Length; j++)
+        {
+            if (j > 0)
+                text.Append('\n');
+            text.Append(CultureInfo.InvariantCulture, $"    /// <summary><c>jobs.{keys[j]}</c>.</summary>\n");
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"    public const string {DataKeys.Pascal(keys[j])} = {ContentCode.Text(keys[j])};\n"
+            );
+        }
+        text.Append("}\n");
     }
 
     // Every named trait as a component, in key order.

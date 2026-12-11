@@ -393,6 +393,7 @@ public static class Beasts
                   margin: 2
                   decay: { amount: 7, every: 1s }
                   zones: { uneasy: { from: 0 }, serene: { from: 60 } }
+        jobs: { types: { dig: {}, haul: {} } }
         """;
 
     /// <summary>A sim of <paramref name="data"/>, a few cubs spawned and the game's systems added.</summary>

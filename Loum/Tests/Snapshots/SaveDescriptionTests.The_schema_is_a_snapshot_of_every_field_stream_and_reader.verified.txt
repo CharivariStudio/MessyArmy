@@ -1,5 +1,6 @@
 ﻿section beasts
 section clans scope clan
+section jobs
 section places
 section sim
 section traits
@@ -77,8 +78,13 @@ component Loum::TestGame::Couples v1 State 32 bytes
   Narrow.First I16 @24 2
   Narrow.Second U8 @26 1
   Last U8 @28 1
+component Loum::TestGame::DigJob v1 State 16 bytes
+  Place.Value I64 @0 8
+  Depth I32 @8 4
 component Loum::TestGame::Grudge v1 Sparse 8 bytes
   Against Entity @0 8
+component Loum::TestGame::HaulJob v1 State 8 bytes
+  To.Value I64 @0 8
 component Loum::TestGame::Nest v1 State 24 bytes
   Home Ref Loum.TestGame.PlaceEntry @0 4
   Mate Entity @8 8

@@ -49,6 +49,46 @@ public class ComponentsGeneratorTests
     public Task A_trait_a_bits_tag_a_grant_and_an_override_register_as_they_say() =>
         Verify(Generate.Run(new ComponentsGenerator(), Traits));
 
+    // Decision 512: a job's component, a [State] implementing IJob, tied to its entry by its key.
+    private const string Jobs = """
+        using Loum.Core;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        public static class Jobs { public const string Build = "build"; }
+        [State, Job(Jobs.Build)] public record struct BuildJob(SimId To, int Spot) : IJob { public readonly SimId Target => To; }
+        """;
+
+    [Fact]
+    public Task A_jobs_component_registers_after_its_state_tied_to_its_entrys_key() =>
+        Verify(Generate.Run(new ComponentsGenerator(), Jobs));
+
+    [Fact]
+    public void A_jobs_component_and_its_registration_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(new ComponentsGenerator(), Jobs);
+
+        Assert.Equal(1, files);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task A_job_on_what_isnt_a_state_implementing_IJob_or_with_a_key_no_entry_can_be_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Core;
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [State, Job("plain")] public struct NoInterface { public int Spot; }
+                [Fixed, Job("fixed")] public struct FixedJob : IJob { public SimId Target => default; }
+                [Job("unmarked")] public struct Unmarked : IJob { public SimId Target => default; }
+                [State, Job("fine")] public struct Fine : IJob { public SimId To; public readonly SimId Target => To; }
+                [State, Job("Bad Key")] public struct BadKey : IJob { public SimId To; public readonly SimId Target => To; }
+                """
+            )
+        );
+
     [Fact]
     public void The_trait_components_and_their_registration_compile()
     {

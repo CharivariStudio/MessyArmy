@@ -26,14 +26,16 @@ public sealed class ProfileZoneTests
         }
     }
 
-    private sealed class Quiet : ISystem
+    // A short name no other system of the tests' process takes: a zone's short name is the first type's to ask for it,
+    // the table one for the process (StateInPlayTests' own `Quiet` took that one in a run ordered otherwise).
+    private sealed class ZoneProbe : ISystem
     {
         public void Run(in Tick tick) { }
     }
 
     private static class Elsewhere
     {
-        internal sealed class Quiet : ISystem
+        internal sealed class ZoneProbe : ISystem
         {
             public void Run(in Tick tick) { }
         }
@@ -44,13 +46,13 @@ public sealed class ProfileZoneTests
     {
         // A type's second instance (Loum's two ThresholdsSystems, its two StatsSystems) apart from its
         // first; a short name another type took first by its full name.
-        var zones = Tracy.Zones([new Quiet(), new Quiet(), new Elsewhere.Quiet()]);
+        var zones = Tracy.Zones([new ZoneProbe(), new ZoneProbe(), new Elsewhere.ZoneProbe()]);
 
-        Assert.Equal("Quiet", zones[0].Name);
-        Assert.Equal("Quiet #2", zones[1].Name);
-        Assert.Equal(typeof(Elsewhere.Quiet).FullName, zones[2].Name);
+        Assert.Equal("ZoneProbe", zones[0].Name);
+        Assert.Equal("ZoneProbe #2", zones[1].Name);
+        Assert.Equal(typeof(Elsewhere.ZoneProbe).FullName, zones[2].Name);
         Assert.Equal(3, zones.AsValueEnumerable().Select(static z => z.Location).Distinct().Count());
-        Assert.Equal(zones[0], Tracy.Zones([new Quiet()])[0]); // the same, made once
+        Assert.Equal(zones[0], Tracy.Zones([new ZoneProbe()])[0]); // the same, made once
     }
 
     [Fact]

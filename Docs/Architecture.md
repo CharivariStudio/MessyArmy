@@ -8889,6 +8889,80 @@ back into C# everywhere.
       giving the same units and checksum at 1 and 4 threads, and the continuation across a load (`SaveKit.Continuation`).
       `AllocationTests`: ticks whose pass asks changes, spawns and removals allocate no managed byte once their tables
       exist.
+  - **Built in #326, its second part** (the task layer, PR 2 of 4, on the first part's second slot):
+    - **Names:** the service is `Assigning` (`Loum/Core/Assigning.cs`, `setup.Assigning()`), an activity as CSharpRules
+      A6 has a system's name, since `Jobs` is the bake's handles' class: `Messy.Content.Jobs.Build`, an `EntryKey`, and
+      the committed file's `Jobs.Build`, a constant `[Job]` takes (an attribute takes no `EntryKey`).
+    - **The section:** `JobEntry` (`Loum/Authoring/Jobs.cs`), `requires` an `IdList` of named traits and `grants` one,
+      each a trait's key as any id; a job's look goes through the looks pipeline as any section's (`JobLook`,
+      `jobs/<key>.tres`). A job has no prefab nor companion, and isn't a template `is:` or a scope names
+      (`SectionShape.OfTemplates`, the one rule the sim and `check` read): nothing spawns from it. `check` refuses a
+      `grants` naming a trait with stats, or one including such a trait, at its line, the data's own rule (decision 511
+      refuses a `[Grants]`'s when the sim is built, the data unable to see code). Every game now lists a `jobs` section
+      in its saves' description, empty for Messy.
+    - **The handles:** Loum's trait components' tool (#327) writes
+      `public static class Jobs { public const string Build = "build"; }` after the trait components, in key order,
+      from the names-only load (`DataNames.Keys<JobEntry>()`), so a job added to the data and named in code builds in
+      one build; nothing when the data has no job (so Messy's file is unchanged), and the bake only checks it. A trait
+      whose component would be named `Jobs`, or a job whose handle can't be named (`jobs`, `equals`: decision 131), is
+      refused by the tool.
+    - **The tie:** `[Job(key)]` (`Loum.Core.JobAttribute`) on a `[State]` implementing `IJob`, else LOUM1015, its key
+      snake_case, else LOUM1016;
+      Loum.Generators registers it after the component, `JobRegistration.Register<T>(world, key)`, which keeps a typed
+      `JobKind<T>` (its target read, its holders listed, with no reflection). When the sim is built, each one is matched
+      to its entry and each entry to its component, either missing refused naming both.
+    - **Registering:** `Register<T>()` at a system's setup, refused after the first tick. The first one adds the
+      `JobStarted` and `JobEnded` streams and makes `Assigning` `Unassign`'s handler, so a sim none of whose systems has
+      a job publishes no job event and handles no `Unassign`: its saves are as they were. `Assign` refuses an
+      unregistered job. A system whose factory fails has its registrations forgotten with its streams and handlers.
+    - **A job's target is fixed for its life** (settled here, from the index the decision keeps): another target is
+      another `Assign`, and the job's steps are its other fields (a woodcutter's tree, a spot). A dev build refuses a
+      target changed behind `Assigning` when the job is next asked of, naming the unit, the component and both targets.
+    - **The slot:** each ask is Spawning's requests (the old kind's component removed, the new one added or its value
+      replaced) and then a notice (`Spawning.Notice`, a request that changes nothing), told back to `Assigning` as the
+      slot reaches it in id and ask order: the index is updated and the events published there, the old job ending
+      before the new one starts. A unit's asks of one tick see each other (an assignment then a cancel takes the new
+      job off). Spawning refuses `Add` and `Remove` of a job's component asked directly. A unit removed while on a job
+      leaves the index with no event (none of the three endings: settled here, there's no unit left to show).
+    - **`Cancel` and `Complete`** do nothing for a unit holding no job, or whose removal is asked. `Unassign` is refused
+      `NoSuchUnit` or `NoJob` (`UnassignRefusal`, settled here: a cancel the player asks for says when there's nothing
+      to cancel). `CanTake<T>` reads what conditions read: the unit's own bits, its template's, its type's passed down.
+    - **The grant** is a source of the `Granted` words beside `[Grants]`: the job's component the granter, its entry's
+      trait the bit, among what the stats' second pass sums in play; the inspector says `granted by` the component.
+    - **The index:** a dictionary from unit to (kind, target), and crews by target, each a pooled array sorted by
+      `SimId`; `Fill` rebuilds it after a load (a unit holding two jobs refused `BlockCorrupt`), a hot reload going
+      through the same load.
+    - **The presenter:** `Snapshot.Jobs`, a `Channel<UnitJob>` (kind, the target's slot) read from the job components,
+      one optional term a job, its chunks without one skipped (`IChannelSource.Holds`), at most 15 jobs; the moments,
+      `Snapshot.JobsStarted` and `JobsEnded` (`JobMoment`, `JobHow`), taken by a watcher from the two streams, each in
+      its order; a target or a unit no snapshot held is `Snapshot.NoSlot`, never given a slot, so every slot is an
+      entity a channel saw. `Snapshot.Traits`, made when first asked, each unit's named traits (own, template, type),
+      `Of(Traits.Builder)` then `Has(slot, trait)`; `ContentLooks.JobKind(Jobs.Build)` and `JobLook(kind)`. Loum's
+      command catalogue, `Loum.LoumCommands`, lists `unassign`; a game's console takes it with
+      `CommandCatalogue.Combine` (by name), Messy's once it has a job (#282's step 2), as a game's UI would send it
+      then.
+    - **`Complete` from a pass:** asked on the sim's thread, as every ask of a pass, its notice applied at the second
+      slot, after the game's systems and before Loum's passes, so its event is published and its grant taken on that
+      tick. The slots' asks are numbered apart, each slot clearing the last's with its requests. A crew read through
+      `On` in a pass and completed from it is the tick's index, none of its asks applied before the second slot. The
+      test game's `Digging` completes a dig `Deepest` deep in its pass.
+    - **Messy:** `Walking`'s `MoveUnit` handler cancels the unit's job after its own checks, before the pass checks the
+      unit and its route: a move refused there is still the last order.
+    - **Tested:** `AssigningTests` (assign, replace, cancel, complete from a handler and from a pass at the second slot,
+      its grant gone on that tick, a dig completed by its system's pass, and one asked off the sim's thread refused,
+      each with its event; another kind's job taking the old one's component off; a tick's asks seeing each other; crews
+      by id; `CanTake` from the unit, its template and its type; the grant given and taken; a removal, and a cancel or
+      an `Unassign` beside one; the index after a load and a hot reload, and the continuation at 1 and 4 threads; an
+      entry or a component missing; a grant with stats at its line; Spawning's refusal; an unregistered job, a late
+      registration, a failed setup's; a target changed behind it, in a dev build; a sim with no job publishing none and
+      handling no `Unassign`), `JobDataTests` (a scope naming a job refused), `SnapshotJobsTests` (a target with no
+      slot), `UnassignConsoleTests`, LOUM1015's and LOUM1016's snapshots, a `jobs:` look in `LookCommandTests`, Messy's
+      `MoveCancelsJobTests` (Loum's test game lending its `dig`; a move its handler refuses keeps the job, one the walk
+      refuses later has cancelled it), and `AllocationTests`' jobs cases (`AllocationTests.Jobs.cs`: assign, replace
+      and cancel ticks, a pass completing crews read through `On`, and the index, no managed byte once grown).
+    - **Measured:** `JobsBenchmarks`, the tick assigning 10,000 jobs among 1M units against a tick with none; and needs,
+      the stats pass, zones, the masked decay and decision 305's mass change, master against the branch back to back,
+      each run with its load average: the tables in PR #328.
 - **How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
   decision 513; #325, found after decision 512; extends decision 512). Messy is a colony sim whose vibe is "a broken-arm
   army": a unit leaves an order to see to a need, and picks its next work by itself when the player gives none.

@@ -18,6 +18,8 @@ public sealed class Snapshot
     private readonly SnapshotSlots _slots = new();
     private readonly List<Channel> _channels = [];
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
+    private readonly JobMoments _moments; // decision 512: the job events since the snapshot before
+    private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
     private bool _previousTaken;
     private bool _built;
 
@@ -27,6 +29,10 @@ public sealed class Snapshot
         _sim = sim;
         _perSecond = sim.Content.Data.TicksPerSecond;
         Templates = Add(new TemplateSource(looks.Templates));
+        Jobs = Add(new JobSource(sim.Assigning.Kinds, _slots));
+        JobMoments? moments = null;
+        sim.Watch(setup => moments = new JobMoments(setup));
+        _moments = moments!; // !: Watch made it, or threw
     }
 
     /// <summary>The sim's time at this snapshot: the tick it was built after.</summary>
@@ -37,6 +43,45 @@ public sealed class Snapshot
 
     /// <summary>Each unit's template (#104): its number in <see cref="ContentLooks"/>, for its look.</summary>
     public Channel<int> Templates { get; }
+
+    /// <summary>
+    /// Each unit's job (decision 512), its kind and its target's slot: <see cref="Channel{T}.Has"/> false for a unit with
+    /// none, an available one; <see cref="Channel{T}.Changed"/> the units whose job started, ended or changed.
+    /// </summary>
+    public Channel<UnitJob> Jobs { get; }
+
+    /// <summary>
+    /// Each unit's named traits (decision 512), for the UI's filters: who may take a job. Made when first asked, filled
+    /// at once, then built with the other channels.
+    /// </summary>
+    public SnapshotTraits Traits
+    {
+        get
+        {
+            if (_traits is not null)
+                return _traits;
+            var traits = new SnapshotTraits(_sim);
+            if (_built)
+                traits.Copy(_slots, previousTaken: false);
+            _channels.Add(traits);
+            return _traits = traits;
+        }
+    }
+
+    /// <summary>
+    /// No slot: what a job's target or unit is when no snapshot has held its entity (a target that never existed, or one
+    /// made and removed within a frame); a removed target keeps its slot, whose channels then hold no value.
+    /// </summary>
+    public const int NoSlot = -1;
+
+    /// <summary>
+    /// The jobs started in the ticks this snapshot covers (decision 512's <c>JobStarted</c>), in order: the moments, a
+    /// log line or a sound; empty after a frame that ran no tick.
+    /// </summary>
+    public ReadOnlySpan<JobMoment> JobsStarted => _moments.Started;
+
+    /// <summary>The jobs ended in the ticks this snapshot covers (decision 512's <c>JobEnded</c>), in order, each saying how.</summary>
+    public ReadOnlySpan<JobMoment> JobsEnded => _moments.Ended;
 
     /// <summary>
     /// The game's map (decision 506): the whole map in the first snapshot, if the game shows one, then the map's changes
@@ -65,6 +110,12 @@ public sealed class Snapshot
 
     /// <summary>The slots whose entity is in the snapshot: every slot from 0 below <see cref="Count"/>.</summary>
     internal SnapshotSlots Slots => _slots;
+
+    /// <summary>
+    /// The slot of <paramref name="id"/>, or <see cref="NoSlot"/> when no snapshot has held its entity: a value naming an
+    /// entity (a job's target) gives no slot of its own, so every slot holds an entity a channel has seen.
+    /// </summary>
+    internal static int SlotOrNone(SnapshotSlots slots, SimId id) => slots.TryGetSlot(id, out var slot) ? slot : NoSlot;
 
     /// <summary>A channel of one stat's value, by its key's entity, in sim units (#104's tests).</summary>
     internal Channel<int> Stat(Entity key) => Add(new StatSource(key));
@@ -99,6 +150,7 @@ public sealed class Snapshot
     {
         foreach (var channel in _channels)
             channel.ClearChanges();
+        _moments.Clear();
         Map.Take();
     }
 
@@ -107,6 +159,7 @@ public sealed class Snapshot
     {
         foreach (var channel in _channels)
             channel.Copy(_slots, _previousTaken);
+        _moments.Take(_slots);
         if (_built)
             Map.Take();
         else

@@ -44,6 +44,7 @@ public sealed partial class Sim : IDisposable
 #endif
     private readonly SimStateCell _simState; // decision 386: the tick, the SimId counter, what the services remember
     private readonly Spawning _spawning; // decision 507: Loum's, its slots right after the commands and after the game's systems (decision 512)
+    private readonly Assigning _assigning; // decision 512: Loum's jobs, its asks applied at Spawning's slots
     private ISystem[] _systems = []; // the game's, in Add order
     private IWatcher[] _watchers = []; // decision 406: after every system, in Watch order; no part of the sim
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
@@ -166,6 +167,8 @@ public sealed partial class Sim : IDisposable
                 }
             );
             _spawning = new Spawning(_world, _content, _simState, bySimId);
+            _assigning = new Assigning(_world, _content, _spawning, _commands, _events, _simState);
+            _spawning.Assigning = _assigning;
             var zoneChanges = _events.AddSorted<ZoneChanged, ZoneChangedBySimId>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
             _events.AddSorted<EffectApplied, EffectAppliedBySimId>();
@@ -321,6 +324,9 @@ public sealed partial class Sim : IDisposable
 
     /// <summary>The Spawning system (decision 507), for the tests' doors (<c>SimUnits</c>).</summary>
     internal Spawning Spawning => _spawning;
+
+    /// <summary>The sim's jobs (decision 512): for the snapshot, which reads each unit's, and tests.</summary>
+    internal Assigning Assigning => _assigning;
 
     /// <summary>The world, for Loum.Core's own services (loading, spawning) and tests.</summary>
     internal World World => _world;
@@ -634,6 +640,7 @@ public sealed partial class Sim : IDisposable
             var readers = _events.Readers.Count;
             var kinds = _events.Kinds.Count;
             var handlers = _commands.Count;
+            var registrations = _assigning.Registrations;
             T? system = null;
             var setup = new SystemSetup(
                 _world,
@@ -643,6 +650,7 @@ public sealed partial class Sim : IDisposable
                 type.FullName!, // !: as above
                 _commands,
                 _spawning,
+                _assigning,
                 _pathWorkers,
                 searching: _searches is not null,
                 loaded: _loadedTables
@@ -689,6 +697,7 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
+                _assigning.Forget(registrations); // nor has a job of its registered (decision 512)
                 setup.Searches?.Dispose(); // nor searches: before its maps go, as a worker may be on one
                 foreach (var map in setup.Maps)
                     map.Dispose(); // nor keeps a map it made

@@ -112,7 +112,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor GrantedWithStats = new(
         "LOUM1012",
         "A granted trait has no stats",
-        "{0} grants {1}, a trait with stats ({2}): a granted trait's columns would come and go in play, so a trait with stats isn't granted for now (decision 511)",
+        "{0} grants {1}, a trait with stats ({2}): a granted trait's columns would come and go in play, so a trait with stats isn't granted for now (decision 511); grant a trait without stats, or give {1} to the units that need it through their template",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

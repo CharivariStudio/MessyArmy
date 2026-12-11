@@ -147,7 +147,7 @@ internal sealed partial class SimContent
             {
                 var traits = _tables[typeof(TraitEntry)];
                 throw new InvalidOperationException(
-                    $"{granter} grants traits.{traits.Keys[trait]}, which includes traits.{traits.Keys[t]}, a trait with stats: a granted trait's columns would come and go in play, so one with stats isn't granted for now (decision 511)."
+                    $"{granter} grants traits.{traits.Keys[trait]}, which includes traits.{traits.Keys[t]}, a trait with stats: a granted trait's columns would come and go in play, so one with stats isn't granted for now (decision 511): take traits.{traits.Keys[t]} out of what traits.{traits.Keys[trait]} includes, or give it to the units that need it through their template."
                 );
             }
         }

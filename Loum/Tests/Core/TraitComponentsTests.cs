@@ -303,12 +303,26 @@ public sealed class TraitComponentsTests
         Assert.Equal([(2, 3_200), (4, 3_400)], marked);
         Assert.Equal([(1, 3_100), (3, 3_300), (5, 3_500)], other);
         Assert.Equal(2, holding.Count());
+    }
+
+    [Fact]
+    public void Count_is_refused_inside_the_loop_of_a_query_naming_a_bit()
+    {
+        using var sim = Units();
+        sim.Add(static setup => new Changer(setup));
+        sim.Step();
+        sim.Send(0, new Change(3, How.Mark));
+        sim.Step();
+        var marked = MarkedQuery.Build(sim.World);
+
         var refused = Assert.Throws<InvalidOperationException>(() =>
         {
-            foreach (var _ in holding)
-                holding.Count();
+            foreach (var _ in marked)
+                marked.Count();
         });
+
         Assert.Contains("its own running loop forbids", refused.Message);
+        Assert.Equal(1, marked.Count()); // after the loop, the walk counts
     }
 
     [Fact]

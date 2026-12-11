@@ -8664,8 +8664,8 @@ back into C# everywhere.
   `Messy.Game`, whose `Messy/Game/Data` the bake reads the data through: `Messy.Game` can't name it.
   - **The declarations get an assembly of their own:** `Messy/Game/Data` (sections, traits, blocks) moves to
     `Messy.Declarations`, and the order is Loum, `Messy.Declarations`, `Messy.Content` (the bake), `Messy.Game`, then
-    the CLI and the presenter. The bake's runner, the game's CLI today (`Bake.targets`' `LoumBakeCli`), stops depending on
-    `Messy.Game`: a runner of the declarations alone, or the CLI split, settled in the build. The components have a
+    the CLI and the presenter. The bake's runner, the game's CLI today (`Bake.targets`' `LoumBakeCli`), stops depending
+    on `Messy.Game`: a runner of the declarations alone, or the CLI split, settled in the build. The components have a
     namespace of their own, `Messy.Content.TraitComponents.Builder`, `Messy.Content.Traits.Builder` being the trait's
     handle. The bake, Loum's, stays the one reader of the data's format, and a second game repeats the shape.
   - **A trait term is one term:** `Read<Builder>` is the trait's presence; its stats aren't query terms (a stat is five

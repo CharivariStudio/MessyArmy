@@ -8758,6 +8758,11 @@ back into C# everywhere.
       `MassChangeBenchmarks`, decision 305's mass change as Messy's data has it, every unit's zone changing on one tick,
       its zones' traits bits, its stat's a table: alike within noise, the mass change 7.3 ms at 1M units on both and
       0.74 ms at 100k. Messy's 34 traits: 7 tables (its templates' stats), 27 bits.
+    - **A curiosity, left as it is:** `NeedsOneByOne` (two native calls a unit, the per-entity path) measured 1 to 3 %
+      slower after the merge at 1k to 100k, none at 1M (medium job, `8882539` against `b993493`: 236.0 against
+      241.8 µs by median at 1k, 23,887 against 24,166 µs at 100k). Not the trait components: the benchmark without
+      them measures the same. `Get` and `Set` are unchanged in C#, so likely the native library's new code, its
+      layout or inlining; not confirmed (`perf` on both builds would). The per-tick passes are unchanged.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

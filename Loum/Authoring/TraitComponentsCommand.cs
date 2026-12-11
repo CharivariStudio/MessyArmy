@@ -11,7 +11,7 @@ namespace Loum.Authoring;
 public static class TraitComponentsCommand
 {
     /// <summary>The command's arguments, as its program's usage says them.</summary>
-    public const string Usage = "<data folder> <trait components .cs file> <namespace> write|refuse";
+    internal const string Usage = "<data folder> <trait components .cs file> <namespace> write|refuse";
 
     /// <summary>
     /// Runs it on <paramref name="args"/>: the data folder, the file, its namespace, then <c>write</c> to write a file

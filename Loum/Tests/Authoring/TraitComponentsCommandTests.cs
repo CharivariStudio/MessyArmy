@@ -12,7 +12,8 @@ public sealed class TraitComponentsCommandTests : IDisposable
     private const string Namespace = "Game.TraitComponents";
 
     // A game's data, its words in named traits too: its sections, its trait, a scope and a template it declares, its
-    // event. Every one of them is new to a load with Loum's declarations alone.
+    // event. Every one of them is new to a load with Loum's declarations alone. `steady` tunes fury's stat, which isn't
+    // one it declares; `heat` decays, a rate converted through `sim:`.
     private const string Data = """
         sim: { ticks_per_second: 20 }
         families:
@@ -29,12 +30,13 @@ public sealed class TraitComponentsCommandTests : IDisposable
             fury:
               stats:
                 value: { start: 0, max: 100, zones: { calm: { from: 0 }, hot: { from: 50 } } }
-                heat: { start: 5 }
+                heat: { start: 5, decay: { amount: 1, every: 5s } }
               while:
                 - { when: { has: hot, scope: faction }, grants: { include: [ loud ] } }
                 - { when: { has: hot, scope: factions.orc }, grants: { include: [ loud ] } }
               on_poke: [ add: { traits: [ loud ] } ]
             loud: {}
+            steady: { include: [ fury ], fury: { stats: { heat: { start: 7 } } } }
 
         """;
 
@@ -62,6 +64,10 @@ public sealed class TraitComponentsCommandTests : IDisposable
         /// <summary><c>traits.loud</c> as a component: <c>With&lt;Loud&gt;</c> matches what holds it.</summary>
         [global::Loum.Ecs.TraitComponent("loud")]
         public readonly partial struct Loud;
+
+        /// <summary><c>traits.steady</c> as a component: <c>With&lt;Steady&gt;</c> matches what holds it.</summary>
+        [global::Loum.Ecs.TraitComponent("steady")]
+        public readonly partial struct Steady;
 
         """;
 
@@ -136,7 +142,7 @@ public sealed class TraitComponentsCommandTests : IDisposable
 
         var names = GameData.LoadNames(_folder.FullName).Names!; // !: no error, as above
 
-        Assert.Equal(["calm", "fury", "hot", "loud"], names.Keys<TraitEntry>());
+        Assert.Equal(["calm", "fury", "hot", "loud", "steady"], names.Keys<TraitEntry>());
         Assert.Equal(["heat", "value"], names.StatsOf(1));
         Assert.Throws<InvalidOperationException>(() => names.Keys<UnitEntry>());
     }

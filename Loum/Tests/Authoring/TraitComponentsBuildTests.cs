@@ -90,26 +90,49 @@ public sealed class TraitComponentsBuildTests : IDisposable
     private void WriteData(string text) => File.WriteAllText(Path.Combine(_folder.FullName, "Data", "data.yaml"), text);
 
     [Fact]
-    public void A_trait_added_to_the_data_and_named_in_code_builds_in_one_build_and_the_next_builds_run_nothing_again()
+    public void A_trait_added_to_the_data_and_named_in_code_builds_in_one_build()
     {
-        var first = Build(ci: false);
-        var written = File.GetLastWriteTimeUtc(Components);
-        var second = Build(ci: false); // the tool runs once more, the file it wrote newer than its stamp
-        var stamped = File.GetLastWriteTimeUtc(Stamp);
-        var third = Build(ci: false);
+        var (exit, output) = Build(ci: false);
 
-        Assert.True(first.Exit == 0, first.Output);
-        Assert.Contains($"Wrote {Components}", first.Output, StringComparison.Ordinal);
+        Assert.True(exit == 0, output);
+        Assert.Contains($"Wrote {Components}", output, StringComparison.Ordinal);
         Assert.Contains(
             "[global::Loum.Ecs.TraitComponent(\"brave\", \"courage\")]",
             File.ReadAllText(Components),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public void The_builds_after_it_write_nothing_and_once_settled_run_nothing()
+    {
+        var first = Build(ci: false);
+        var written = File.GetLastWriteTimeUtc(Components);
+        var second = Build(ci: false); // the tool runs once more, the file it wrote newer than its stamp
+        Assert.True(File.Exists(Stamp), second.Output);
+        var stamped = File.GetLastWriteTimeUtc(Stamp);
+        var third = Build(ci: false);
+
+        Assert.True(first.Exit == 0, first.Output);
         Assert.True(second.Exit == 0, second.Output);
         Assert.DoesNotContain("Wrote", second.Output, StringComparison.Ordinal);
         Assert.True(third.Exit == 0, third.Output);
         Assert.Equal(written, File.GetLastWriteTimeUtc(Components));
         Assert.Equal(stamped, File.GetLastWriteTimeUtc(Stamp)); // not run: nothing changed
+    }
+
+    [Fact]
+    public void A_design_time_build_compiles_the_file_as_it_is_and_never_fails_on_the_data()
+    {
+        WriteData(
+            "sim: { ticks_per_second: 20 }\ntraits:\n  types:\n    brave:\n      stats:\n        courage: { start: lots }\n"
+        );
+
+        var (exit, output) = Build(ci: false, "-p:DesignTimeBuild=true", "-p:SkipCompilerExecution=true", "-t:Compile");
+
+        Assert.True(exit == 0, output);
+        Assert.DoesNotContain("LOUMDATA", output, StringComparison.Ordinal);
+        Assert.Equal(Older, File.ReadAllText(Components));
     }
 
     [Fact]
@@ -130,6 +153,22 @@ public sealed class TraitComponentsBuildTests : IDisposable
     }
 
     [Fact]
+    public void A_file_put_back_as_an_older_data_wrote_it_is_written_again_by_the_next_build()
+    {
+        var first = Build(ci: false);
+        var settled = Build(ci: false); // the run after a write, which writes nothing: the stamp newer than the file
+        var written = File.ReadAllText(Components);
+        File.WriteAllText(Components, Older); // as a checkout of an older commit puts it back, the data unchanged
+
+        var third = Build(ci: false);
+
+        Assert.True(first.Exit == 0, first.Output);
+        Assert.True(settled.Exit == 0, settled.Output);
+        Assert.True(third.Exit == 0, third.Output);
+        Assert.Equal(written, File.ReadAllText(Components));
+    }
+
+    [Fact]
     public void In_ci_a_stale_committed_file_is_refused_and_left_as_it_is()
     {
         var (exit, output) = Build(ci: true);
@@ -147,7 +186,7 @@ public sealed class TraitComponentsBuildTests : IDisposable
     }
 
     // A build of the game's assembly in the tests' configuration, the tool the tests' build built: nothing else built.
-    private (int Exit, string Output) Build(bool ci)
+    private (int Exit, string Output) Build(bool ci, params string[] more)
     {
         string[] arguments =
         [
@@ -160,6 +199,7 @@ public sealed class TraitComponentsBuildTests : IDisposable
             "-nodeReuse:false",
             "-nologo",
             "-v:m",
+            .. more,
         ];
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet", arguments)
         {

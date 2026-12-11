@@ -291,14 +291,19 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   entry beside `BakedContent` (`Messy.Content.Factions.Goblin`, an `EntryKey`); code names an entry
   by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132); and one per
   stat, nested by its trait (`Stats.Hunger.Value`, a `StatKey`), read with `data.Stat(...)`
-  (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`. And it writes each named
-  trait as a component into Messy.Game's committed `Messy/Game/Generated/TraitComponents.g.cs` (decision 511, namespace
+  (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`. Each named trait is a
+  component in Messy.Game's committed `Messy/Game/Generated/TraitComponents.g.cs` (decision 511, namespace
   `Messy.Game.TraitComponents`: `[TraitComponent("builder", "rate")] Builder`, never edited by hand), which a query
   reads as one term, `[Read<Builder>]`, its stats a `Bounded` each, `b.Builder.Rate.Value` (`Write<Builder>`, a
   `BoundedRef`); a trait stored as a table matched by its tag, one stored as bits by its bit; `[Grants<Building>]` on a
-  [Tag] or a [State] grants a trait to what holds it; `[Tag(Storage = Storage.Bits)]` holds a code tag as a bit. A data
-  edit that changes the file has a Debug build write it again and stop once (`The trait components changed with the
-  data ... build again`); a Release build or CI refuses a stale one: build in Debug and commit it. A fresh clone needs
+  [Tag] or a [State] grants a trait to what holds it; `[Tag(Storage = Storage.Bits)]` holds a code tag as a bit. The
+  file is written before Messy.Game compiles (#327) by Loum's trait components' tool (`Loum/Tools/TraitComponents`,
+  `TraitComponents.targets`, imported by Messy.Game with the data's properties in `Messy/Bake.props`), which reads the
+  data's names with Loum's declarations alone: a trait added to the data and named in code builds in one build, in a
+  terminal, Rider or Godot, Debug or Release (`Wrote ...: commit the file`), and nothing reruns while the data doesn't
+  change; CI (`CI` true) refuses a stale committed file. The bake only checks it, a difference an error naming the file
+  and the data. By hand: `dotnet run --project Loum/Tools/TraitComponents -- Messy/Data
+  Messy/Game/Generated/TraitComponents.g.cs Messy.Game.TraitComponents write` (or `refuse`). A fresh clone needs
   nothing, the file being committed.
   Every key in the data is snake_case (decision 131). Messy's declarations of the data are in `Messy/Game/Data/`, a file each,
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`

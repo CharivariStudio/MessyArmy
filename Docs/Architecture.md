@@ -8677,6 +8677,39 @@ back into C# everywhere.
     before `Messy.Game` compiles, reading through Loum's loader in a names-only mode what the file needs, every named
     trait's key and declared stats (Loum's sections and blocks, no game declaration): one build, the terminal's,
     Rider's and Godot's. The cycle is broken by order, the file still committed; the bake checks it, never writes it.
+    Built in #327:
+    - **The names-only load:** `GameData.LoadNames(folder)` reads with Loum's declarations alone, so a game's sections
+      and traits are new and never read; `sim:` whole (a stat's decay is a rate); of each named trait its `stats:`
+      alone (`DataReader.NamesOnly`), so nothing else it writes, a scope, a template, an effect's verb or an event
+      possibly the game's, is read either. The one reader: every file merged and every zone split as a full load does,
+      an error it reports one a full load reports too. Both loads take `DataNames` (each Loum section's keys, each
+      named trait's declared stats in ordinal order) at one place, the full load's set of declared stats, which a stat
+      resolves against, coming from it.
+    - **The file:** `TraitComponentsCode.Write(DataNames, namespace)`, as the bake wrote it, byte for byte but its two
+      header lines, which say who writes it now. Written in parts: the traits' components, then, for another of Loum's
+      sections whose keys the game names (#326's jobs), a part of its own from `DataNames.Keys<T>()`.
+    - **The tool:** `Loum/Tools/TraitComponents` (`Loum.TraitComponents`, referencing Loum alone), running
+      `TraitComponentsCommand`: `<data folder> <file> <namespace> write|refuse`, every line in MSBuild's format, an
+      error at its YAML line and nothing written; warnings and what has no code yet left to the bake. The file is
+      rewritten only when its text changes, written beside it and moved over it, so another build or an IDE reading it
+      meanwhile reads one file whole.
+    - **The build:** `TraitComponents.targets`, imported by `Messy.Game` with Bake.targets' properties, which
+      `Messy/Bake.props` sets once for it and `Messy.Content`. Before the compile; a design-time build compiles the file
+      as it is and never runs the tool, so a data error never costs the IDE the game's code; reruns
+      only when a data file, the file, the tool, the arguments or the list of files changed (a stamp in `obj/`, taken
+      at the run's start); waits first for the editor's lock on the data (decision 448, the tool's `wait-for-writes`).
+      `write` in every build outside CI, Debug and Release alike (a Godot export too: the issue's one build in Release),
+      `refuse` in CI (`CI` true), so a stale committed file still fails CI. A failed run stops the build before the
+      game compiles, with one line saying so.
+    - **The bake:** `bake ... --traits <file> <namespace>` checks the file against the full load's names; a difference
+      names the file and the data, a bug of the names-only read unless the file changed since.
+    - **Tests:** the tool on data with a game's words in named traits (`TraitComponentsCommandTests`, which also shows
+      a load with Loum's declarations alone refusing those words); a real build of a small game's assembly importing
+      the targets (`TraitComponentsBuildTests`): a trait added and named in code builds in one build, the next builds
+      run nothing, a rename writes the file and the old name fails to compile, CI refuses a stale file. By hand on
+      Messy: a trait with a stat added and named in Messy.Game, master's file in place, one `dotnet build Messy.slnx`
+      passed in Debug and one in Release; Godot's own build (`./godot --headless --path . --build-solutions --quit`)
+      wrote the file and built, and the smoke run passed.
   - **A trait term is one term:** `Read<Builder>` is the trait's presence; its stats aren't query terms (a stat is five
     columns, kept apart for the decay's SIMD, decision 151, so a trait of 3 stats would fill a query's 16 terms). Each
     new chunk, the row walk takes each stat's columns from the chunk's table when it holds them (the template's trait,

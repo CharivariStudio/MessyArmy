@@ -295,8 +295,8 @@ public static class DataCommands
 
     // Decision 511, amended by #327: the game's committed trait components are what the data, read whole, writes. Loum's
     // tool wrote them from the same data before the game compiled (TraitComponentsCommand), so a difference is its
-    // names-only read and this one disagreeing, a bug, unless the file changed since; never written here. False when
-    // they differ, the line said.
+    // names-only read and this one disagreeing, a bug, unless the data or the file changed since; never written here.
+    // False when they differ, the line said.
     private static bool TraitComponentsChecked(
         GameData data,
         string folder,
@@ -308,7 +308,7 @@ public static class DataCommands
         if (File.Exists(traits.File) && File.ReadAllText(traits.File) == code)
             return true;
         output.WriteLine(
-            $"{Path.GetFullPath(traits.File)}: error {BuildCode}: The trait components aren't what {folder} writes (decision 511), though Loum's trait components' tool writes them from it before the game compiles: unless the file changed since, its read of the names and the bake's disagree, a bug of Loum's."
+            $"{Path.GetFullPath(traits.File)}: error {BuildCode}: The trait components aren't what {folder} writes (decision 511), though Loum's trait components' tool writes them from it before the game compiles: unless the data or the file changed since the game compiled (build again), its read of the names and the bake's disagree, a bug of Loum's."
         );
         return false;
     }

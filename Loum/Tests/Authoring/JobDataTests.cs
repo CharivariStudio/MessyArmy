@@ -77,6 +77,33 @@ public sealed class JobDataTests
     }
 
     [Fact]
+    public void A_job_is_no_template_a_scope_names()
+    {
+        // A job has no prefab nor companion (decision 512): a `while`'s scope can't name one.
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    Text
+                        + """
+
+                        families: { types: { brute: { traits: {} } } }
+                        factions: { types: { orc: { is: brute, traits: {} } } }
+                        units:
+                          types:
+                            grunt: { is: orc, traits: { while: [ { when: { has: strong, scope: jobs.build }, grants: { include: [ builder ] } } ] } }
+                        """
+                ),
+            ],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        var error = Assert.Single(load.Diagnostics, static d => d.Severity == Severity.Error);
+        Assert.Contains("`jobs` isn't a section of templates a chain holds", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_bake_writes_each_jobs_key_as_a_constant_beside_the_trait_components()
     {
         var code = TraitComponentsCode.Write(TestSims.Load(Text), "Game.Traits");

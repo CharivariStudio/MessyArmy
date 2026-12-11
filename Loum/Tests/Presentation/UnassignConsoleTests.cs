@@ -78,6 +78,17 @@ public sealed class UnassignConsoleTests : IDisposable
     }
 
     [Fact]
+    public void A_combined_catalogue_lists_its_commands_by_name()
+    {
+        var combined = CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, Loum.TestGame.LoumCommands.Catalogue);
+        var names = new List<string>();
+        foreach (var command in combined.Commands)
+            names.Add(command.Name);
+
+        Assert.Equal(["assign_digger", "assign_hauler", "finish_dig", "unassign"], names);
+    }
+
+    [Fact]
     public void Catalogues_naming_a_command_twice_are_refused()
     {
         var refused = Assert.Throws<ArgumentException>(() =>

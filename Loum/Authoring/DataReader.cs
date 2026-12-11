@@ -117,8 +117,8 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         );
 
     // A named trait's own keys (decision 167): its look and its stacks (decision 264); everything
-    // else is its traits, its `stats` among them (decision 304). Names only (decision 511 amended by #327), its `stats`
-    // alone.
+    // else is its traits, its `stats` among them (decision 304). Names only (decision 511 amended by #327), of its
+    // traits its `stats` alone: its own keys are Loum's, read alike either way.
     private static DataNode Flat(DataNode fields, bool namesOnly)
     {
         if (fields is not DataMap map)
@@ -127,7 +127,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             .Pairs.AsValueEnumerable()
             .Where(p => !Own(p.Key.Text) && (!namesOnly || p.Key.Text == StatData.Trait.Key))
             .ToArray();
-        var kept = map.Pairs.AsValueEnumerable().Where(p => !namesOnly && Own(p.Key.Text)).ToArray();
+        var kept = map.Pairs.AsValueEnumerable().Where(static p => Own(p.Key.Text)).ToArray();
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
         return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
 

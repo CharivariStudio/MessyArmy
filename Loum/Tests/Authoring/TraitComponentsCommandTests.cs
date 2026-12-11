@@ -13,7 +13,7 @@ public sealed class TraitComponentsCommandTests : IDisposable
 
     // A game's data, its words in named traits too: its sections, its trait, a scope and a template it declares, its
     // event. Every one of them is new to a load with Loum's declarations alone. `steady` tunes fury's stat, which isn't
-    // one it declares; `heat` decays, a rate converted through `sim:`.
+    // one it declares; `heat` decays: a rate, which the names need no `sim:` for.
     private const string Data = """
         sim: { ticks_per_second: 20 }
         families:

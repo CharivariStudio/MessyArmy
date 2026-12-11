@@ -132,7 +132,7 @@ public sealed partial class GameData
         {
             NamesOnly = true,
         };
-        _ = ReadSim(set, reader); // a stat's decay is a rate, converted through it (decision 80)
+        // No `sim:`: a stat's rates, unconverted, change no name.
         var traits = reader.Table(typeof(TraitEntry));
         var entries = set.Entries(traits.Shape.Key);
         for (var i = 0; i < entries.Count; i++)
@@ -170,7 +170,13 @@ public sealed partial class GameData
         var blocks = new Dictionary<Type, TraitsData>();
         var sharedBlocks = new Dictionary<Type, TraitsData>();
 
-        var sim = ReadSim(set, reader);
+        // `sim:` first: every duration and rate converts through it (decision 80).
+        var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
+        var errors = diagnostics.Errors.Length;
+        ReadSingle(sim, set, reader);
+        if (diagnostics.Errors.Length == errors && set.Single(sim.Shape.Key) is not null)
+            reader.TicksPerSecond = (int)sim.Entries[0].TicksPerSecond;
+
         foreach (var table in tables)
         {
             if (table == sim)
@@ -365,17 +371,6 @@ public sealed partial class GameData
             );
         }
         return tables;
-    }
-
-    // `sim:` first: every duration and rate converts through it (decision 80).
-    private static SectionTable<SimSettings> ReadSim(DataSet set, DataReader reader)
-    {
-        var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
-        var errors = reader.Diagnostics.Errors.Length;
-        ReadSingle(sim, set, reader);
-        if (reader.Diagnostics.Errors.Length == errors && set.Single(sim.Shape.Key) is not null)
-            reader.TicksPerSecond = (int)sim.Entries[0].TicksPerSecond;
-        return sim;
     }
 
     // Decision 285: a section's own block, read as its entries' traits are. Decision 291: named traits

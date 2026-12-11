@@ -101,6 +101,7 @@ public sealed class TraitComponentsBuildTests : IDisposable
             File.ReadAllText(Components),
             StringComparison.Ordinal
         );
+        Assert.DoesNotContain("CS2002", output, StringComparison.Ordinal); // compiled once, not as the glob's and the target's
     }
 
     [Fact]

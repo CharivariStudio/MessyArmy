@@ -8679,10 +8679,10 @@ back into C# everywhere.
     Rider's and Godot's. The cycle is broken by order, the file still committed; the bake checks it, never writes it.
     Built in #327:
     - **The names-only load:** `GameData.LoadNames(folder)` reads with Loum's declarations alone, so a game's sections
-      and traits are new and never read; `sim:` whole (a stat's decay is a rate); of each named trait its `stats:`
-      alone (`DataReader.NamesOnly`), so nothing else it writes, a scope, a template, an effect's verb or an event
-      possibly the game's, is read either. The one reader: every file merged and every zone split as a full load does,
-      an error it reports one a full load reports too. Both loads take `DataNames` (each Loum section's keys, each
+      and traits are new and never read, `sim:` too (a stat's rates, unconverted, change no name); of each named
+      trait its `stats:` alone (`DataReader.NamesOnly`), so nothing else it writes, a scope, a template, an effect's
+      verb or an event possibly the game's, is read either. The one reader: every file merged and every zone split as
+      a full load does, an error it reports one a full load reports too. Both loads take `DataNames` (each Loum section's keys, each
       named trait's declared stats in ordinal order) at one place, the full load's set of declared stats, which a stat
       resolves against, coming from it.
     - **The file:** `TraitComponentsCode.Write(DataNames, namespace)`, as the bake wrote it, byte for byte but its two

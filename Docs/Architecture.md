@@ -8694,6 +8694,16 @@ back into C# everywhere.
     says), a table otherwise, as decision 510 has it. A template's table trait's tag is copied to each unit, owned, not
     inherited from the prefab. Only a [Tag] may be bits (`[State(Storage = Storage.Bits)]` on a component with fields
     is a generator error). A bits-stored trait's term reads the live union of its source words, not `Seen`.
+  - **Settled in the build** (the user's answers on #320's second part):
+    - **A code tag stored as bits** (`[Tag(Storage = Storage.Bits)]`, a [State] with fields never) keeps its bit in a
+      word set of Loum's own, a bit per such tag ordered by its saved name, saved by name as the trait words are:
+      `Spawning.Add<T>` and `Remove<T>` flip it at the slot with no table move, a query reads it by the masked walk, a
+      `Grants` on it reads the bit. Set aside: code components tables alone until a measure asks (the smaller PR).
+    - **A trait's stat in a row** is what a stat term gives today: `b.Builder.Rate` a `Bounded` for `Read<Builder>`,
+      a `BoundedRef` for `Write<Builder>`, `.Value` the value with modifiers. Set aside: an `int` for a read.
+    - **The override is typed and to bits only:** `[assembly: TraitStorage<Builder>(Storage.Bits)]`, a typo a build
+      error, as `Grants<Building>`. A trait a zone, a `while` or an effect changes can't be forced to a table, nothing
+      keeping its tag in step: refused, `check` saying so at the attribute. Set aside: a string, and both ways.
   - **Saves and hot reloads:** the bits are saved; a table trait's tag is derived, not saved, set again from the bits
     after a load or a hot reload under the data's storage then, so a save across a data edit moving a trait between
     table and bits loads unchanged, the format untouched.

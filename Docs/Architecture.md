@@ -8658,16 +8658,19 @@ back into C# everywhere.
       (1.48) when its own body straddles one. The JIT doesn't align a loop holding a call, and a row loop holds its
       chunk's refill, so its placement isn't padded as a chunk loop's inner loop is: a layout effect of this CPU's
       64-byte op cache windows, neither loop's work.
-- **Named traits as components: generated after the declarations, a trait term one term, the bit the one truth**
+- **Named traits as components: a file the bake writes into the game, a trait term one term, the bit the one truth**
   (decided 2026-12-11, decision 511; #322, found in #320's second part; amends decision 510, on decisions 151, 279,
   301, 305 and 334). Decision 510's `Read<Builder>` names a type the bake generates, and `Messy.Content` references
   `Messy.Game`, whose `Messy/Game/Data` the bake reads the data through: `Messy.Game` can't name it.
-  - **The declarations get an assembly of their own:** `Messy/Game/Data` (sections, traits, blocks) moves to
-    `Messy.Declarations`, and the order is Loum, `Messy.Declarations`, `Messy.Content` (the bake), `Messy.Game`, then
-    the CLI and the presenter. The bake's runner, the game's CLI today (`Bake.targets`' `LoumBakeCli`), stops depending
-    on `Messy.Game`: a runner of the declarations alone, or the CLI split, settled in the build. The components have a
-    namespace of their own, `Messy.Content.TraitComponents.Builder`, `Messy.Content.Traits.Builder` being the trait's
-    handle. The bake, Loum's, stays the one reader of the data's format, and a second game repeats the shape.
+  - **The components are a committed file the bake writes into `Messy.Game`** (the user's answer on #320's second
+    part, in place of a first answer moving `Messy/Game/Data` to an assembly of its own): reading the data, the bake
+    writes `Messy/Game/Generated/TraitComponents.g.cs` (namespace `Messy.Game.TraitComponents`: `Builder`, its `Rate`;
+    `Messy.Content.Traits.Builder` stays the trait's handle), committed, which `Messy.Game` compiles as its own code,
+    registering them with its other components. The cycle is broken in time, not by a project, as the looks' and the
+    footprints' committed files are: the build checks the file is what the data writes, a Debug build rewriting it
+    and stopping once (the trait components changed, build again), a Release build or CI refusing a stale one.
+    Nothing moves, and the bake, Loum's, stays the one reader of the data's format; a second game gets its file the
+    same way. A trait or a stat added or renamed costs two builds.
   - **A trait term is one term:** `Read<Builder>` is the trait's presence; its stats aren't query terms (a stat is five
     columns, kept apart for the decay's SIMD, decision 151, so a trait of 3 stats would fill a query's 16 terms). Each
     new chunk, the row walk takes each stat's columns from the chunk's table when it holds them (the template's trait,
@@ -8675,9 +8678,9 @@ back into C# everywhere.
     type's companion (a trait held through `shared`, decision 334), one row not stepped, as a prefab's shared value is:
     a chunk's units share a template, so a type. A unit holding the trait through its type reads the type's value; one
     holding it itself too, its own, a type's holdings never passing into a unit's own sums (decision 334). The
-    generated component knows its stats' handles (`Stats.Builder.Rate`), resolved when the query is built. What reads
-    a query's declared terms in Loum (its threads, its conflicts) learns these columns, a `Write` through a trait's stat
-    declared to it.
+    generated component makes its stats' keys as their handles are (`new StatKey("builder", "rate")`), resolved
+    when the query is built. What reads a query's declared terms in Loum (its threads, its conflicts) learns these
+    columns, a `Write` through a trait's stat declared to it.
   - **The bit is the one truth for held:** every named trait keeps its bit in the trait words. A trait stored as a
     table adds a Flecs tag mirroring it, set with the bit (the Spawning slot, a grant, the bake), which queries match;
     one stored as bits has none, a query reading its bit by the masked walk. Conditions, modifier sums, the inspector,
@@ -8700,6 +8703,9 @@ back into C# everywhere.
     masked passes keep today's paths. Needs, the stats pass, `MaskedDecayBenchmarks`, `LevelsBenchmarks` and decision
     305's mass change are measured on master and the branch back to back.
   - **Set aside:**
+    - `Messy/Game/Data` in an assembly of its own (the first answer): the code its bakes and checks use moving with
+      it (`MessyTerrains`, `Position`, `Mobile`, `Walk`, part of `MessyMap`), the bake a runner of its own, and the
+      components from three assemblies registered together, for a layout hard to follow;
     - a generator in `Messy.Game` reading the YAML: a second reader of Loum's format, kept in step for every game;
     - hand-written stubs per trait: decision 301's second place for stats;
     - strings in queries (`"builder.rate"`): a typo found at run time (decisions 117 and 129 to 132);

@@ -1,4 +1,5 @@
 using System.Text;
+using Loum.Ecs;
 
 namespace Loum.Authoring;
 
@@ -131,6 +132,8 @@ public static class DataCommands
         // Data with an error gives no looks to read (decision 94's rule for the game's checks).
         if (load.Data is not null && artistToDo?.Invoke(folder) is { } toDo)
             WriteToDo(toDo, output);
+        if (load.Data is { } data)
+            WriteStorages(data, output);
         if (load.Notes.Count > 0)
             output.WriteLine();
         foreach (var note in load.Notes)
@@ -354,6 +357,25 @@ public static class DataCommands
 
     // The artist's to-do (decision 505), a group of its own after the developer's, then what couldn't be read for it.
     // Plain text: `check` writes no colour anywhere yet, so decision 101's blue waits for an output that has colours.
+    // Decision 511: each named trait's storage, `table` or `bits` with what makes it bits or the override's place.
+    private static void WriteStorages(GameData data, TextWriter output)
+    {
+        var traits = data.Ids<TraitEntry>();
+        if (traits.Length == 0)
+            return;
+        output.WriteLine();
+        output.WriteLine($"The named traits' storage ({traits.Length}), decision 511:");
+        foreach (var trait in traits)
+        {
+            var key = data.Key(trait);
+            output.WriteLine(
+                data.StorageOf(trait.Index) == Storage.Bits
+                    ? $"  {key}: bits, {data.StorageWhy(trait.Index)}"
+                    : $"  {key}: table"
+            );
+        }
+    }
+
     private static void WriteToDo(ArtistToDo toDo, TextWriter output)
     {
         if (toDo.Lines.Count == 0 && toDo.Notes.Count == 0)

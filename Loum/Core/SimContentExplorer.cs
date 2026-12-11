@@ -38,6 +38,13 @@ internal sealed partial class SimContent
         ];
         foreach (var component in traitSets)
             Describe(world, component, own);
+        if (Bits.Granted is { } granted)
+            Describe(world, granted, own); // decision 511: what components grant, the fourth set of traits
+        if (world.TagWords is { } tags)
+        {
+            var names = world.BitsTagNames.AsValueEnumerable().Select(static n => Plain(n)).ToArray();
+            Describe(world, tags, Members(world, types, "Tags", names, tags.Words)); // decision 511: code tags held as bits
+        }
         Describe(world, Bits.Seen, Members(world, types, "Seen", [.. traits, "evaluated"], Bits.Seen.Words));
         Describe(
             world,

@@ -98,7 +98,7 @@ public sealed partial class World : IDisposable
     /// instance at spawn, and a tag has no data. Games register through their generated
     /// <c>LoumComponents.Register</c>, which calls <see cref="ComponentRegistration"/>.
     /// </summary>
-    internal void Register<T>(ComponentKind kind)
+    internal void Register<T>(ComponentKind kind, bool savedTag = true)
         where T : unmanaged
     {
         if (_componentsSealed)
@@ -141,7 +141,7 @@ public sealed partial class World : IDisposable
         _registered.Add((name, id, kind, false));
         _kindOfId.Add(id, kind);
         _typeOfId.Add(id, typeof(T));
-        if (tag)
+        if (tag && savedTag) // decision 511: a trait's tag is derived from its bit, a bits tag saved as its bit
             _tags.Add((name, id));
     }
 
@@ -947,7 +947,11 @@ public sealed partial class World : IDisposable
     internal void OwnBySim() => _ownedBySim = true;
 
     /// <summary>No component is registered after this: the Sim's systems are being made.</summary>
-    internal void SealComponents() => _componentsSealed = true;
+    internal void SealComponents()
+    {
+        SealBitsTags(); // decision 511: the code tags held as bits get their word set now
+        _componentsSealed = true;
+    }
 
     /// <summary>Frees the world (World.Dispose's work, without the Sim check): for the Sim.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(

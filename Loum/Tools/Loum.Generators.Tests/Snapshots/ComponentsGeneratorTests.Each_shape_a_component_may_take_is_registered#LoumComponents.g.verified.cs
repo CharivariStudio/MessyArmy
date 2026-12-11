@@ -36,5 +36,8 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Rules.InClass>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
             global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Split>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
         }
+
+        /// <summary>This assembly's overrides of named traits' storage (decision 511), each with its attribute's place.</summary>
+        public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Authoring.TraitStorageOverride> TraitStorages { get; } = [];
     }
 }

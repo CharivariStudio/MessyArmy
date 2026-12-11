@@ -13,6 +13,11 @@ LOUM1006 | Loum.Components | Error | A [Derived] is the engine's
 LOUM1007 | Loum.Components | Error | A save describes what it holds
 LOUM1008 | Loum.Components | Error | A save version starts at 1
 LOUM1009 | Loum.Components | Error | A table's row holds numbers and Refs, with no gap
+LOUM1010 | Loum.Components | Error | Only a tag is stored as bits
+LOUM1011 | Loum.Components | Error | A grant names a named trait's component
+LOUM1012 | Loum.Components | Error | A granted trait has no stats
+LOUM1013 | Loum.Components | Error | A tag or a state grants a trait
+LOUM1014 | Loum.Components | Error | A trait's component is a top-level readonly partial struct
 LOUM1101 | Loum.Queries | Error | A query is a readonly partial struct
 LOUM1102 | Loum.Queries | Error | A query's component is marked
 LOUM1103 | Loum.Queries | Error | A query writes [State] or [Derived] only
@@ -25,6 +30,7 @@ LOUM1109 | Loum.Queries | Error | A query has a term that must match
 LOUM1110 | Loum.Queries | Error | A variable is bound by a term that must match
 LOUM1111 | Loum.Queries | Error | A stat is read or written, with its target
 LOUM1112 | Loum.Queries | Error | A query never names a sparse component
+LOUM1113 | Loum.Queries | Error | A named trait or a tag held as bits is one term with no target
 LOUM1201 | Loum.Data | Error | A data declaration is a partial struct
 LOUM1202 | Loum.Data | Error | A data declaration is a top-level, non-generic, public struct
 LOUM1203 | Loum.Data | Error | A data declaration is named after its key

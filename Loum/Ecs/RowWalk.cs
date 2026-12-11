@@ -33,6 +33,21 @@ public static class RowWalk
     public static ref readonly T At<T>(ref readonly T first, int index)
         where T : unmanaged => ref ChunkMemory.At(in first, index);
 
+    /// <summary>
+    /// The reference <paramref name="rows"/> values on in a column written in place: a jump over rows a term held as bits
+    /// filters out, or a trait's stat stepped by its chunk's step (decision 511). For generated code.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ref T Skip<T>(ref T current, int rows)
+        where T : unmanaged => ref ChunkMemory.Skip(ref current, rows);
+
+    /// <summary>As <see cref="Skip{T}(ref T, int)"/>, in a column read only. For generated code.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ref readonly T SkipRead<T>(ref readonly T current, int rows)
+        where T : unmanaged => ref ChunkMemory.SkipRead(in current, rows);
+
     /// <summary>A null reference: where an optional term a chunk lacks starts, stepped and never read. For generated code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

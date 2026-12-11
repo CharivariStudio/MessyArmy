@@ -39,6 +39,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         ("Loum.Ecs.SavedEventAttribute", OwnEvent),
         ("Loum.Authoring.HookEventAttribute", GameEvent),
         ("Loum.Ecs.SavedTableAttribute", TableRow),
+        ("Loum.Ecs.TraitComponentAttribute", TraitKind),
     ];
 
     // Not a component's kinds: what lists an event kind's fields (decision 392). A game's shape is the
@@ -48,6 +49,9 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
     // Not a component's kind either: a row of a table a game's system saves (decision 449).
     private const string TableRow = "SavedTable";
+
+    // A named trait's component, which the bake writes (decision 511): registered as a tag never saved, its bit the truth.
+    private const string TraitKind = "Trait";
 
     /// <summary>Sets up the pipeline: the marked structs, then the assembly's registration.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -69,10 +73,11 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
         // The engine's own registration is internal: only Loum.Core calls it (decision 43).
         var assembly = context.CompilationProvider.Select(
-            static (compilation, _) =>
+            static (compilation, token) =>
                 new Target(
                     compilation.AssemblyName ?? "",
-                    compilation.Assembly.GetTypeByMetadataName("Loum.Ecs.World") != null
+                    compilation.Assembly.GetTypeByMetadataName("Loum.Ecs.World") != null,
+                    StoragesOf(compilation, token)
                 )
         );
 
@@ -93,7 +98,24 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         EquatableArray<Field>? Fields,
         SavedShape? Saved,
         int Version
-    );
+    )
+    {
+        // Decision 511: a [Tag] held as bits; a named trait's component, its key and its stats' names; the traits it
+        // grants, by their components' full names.
+        public bool Bits { get; init; }
+
+        public TraitShape? Trait { get; init; }
+
+        public EquatableArray<string> Grants { get; init; } = new(ImmutableArray<string>.Empty);
+    }
+
+    // A named trait's component (decision 511): its key, its stats' names, and where it's declared, the partial the
+    // generator writes its stats into.
+    private sealed record TraitShape(string Key, EquatableArray<string> Stats, string Namespace, string Name);
+
+    // A game's `[assembly: TraitStorage<T>(storage)]` (decision 511): the trait's key, the storage's value, the place;
+    // or the type it names when that isn't a trait's component.
+    private sealed record StorageOverride(string? Key, int Storage, string Named, Place Place);
 
     // A save's list (decision 387): its fields flat, by offset, and its bytes a row; null for a
     // component a save doesn't hold, or a struct whose other problems say why.
@@ -108,7 +130,67 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
     private sealed record Problem(string Id, string Argument, string Detail = "");
 
-    private sealed record Target(string AssemblyName, bool IsEngine);
+    private sealed record Target(string AssemblyName, bool IsEngine, EquatableArray<StorageOverride> Storages);
+
+    // Decision 511: the assembly's storage overrides, each naming a trait's component by its type.
+    private static EquatableArray<StorageOverride> StoragesOf(Compilation compilation, CancellationToken token)
+    {
+        var found = ImmutableArray.CreateBuilder<StorageOverride>();
+        foreach (var attribute in compilation.Assembly.GetAttributes())
+        {
+            token.ThrowIfCancellationRequested();
+            if (
+                attribute.AttributeClass is not { IsGenericType: true } used
+                || used.ConstructedFrom.ToDisplayString() != "Loum.Ecs.TraitStorageAttribute<T>"
+                || used.TypeArguments[0] is not INamedTypeSymbol named
+                || attribute.ApplicationSyntaxReference is not { } at
+            )
+            {
+                continue;
+            }
+            var storage =
+                attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is int s ? s : 0;
+            var syntax = at.GetSyntax(token);
+            var place = new Place(
+                at.SyntaxTree.FilePath,
+                syntax.Span,
+                at.SyntaxTree.GetLineSpan(syntax.Span, token).Span
+            );
+            found.Add(
+                new StorageOverride(
+                    TraitOf(named)?.Key,
+                    storage,
+                    named.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    place
+                )
+            );
+        }
+        return new EquatableArray<StorageOverride>(found.ToImmutable());
+    }
+
+    // A type's [TraitComponent]: its key and stats' names, its namespace and name; null when it isn't one.
+    private static TraitShape? TraitOf(INamedTypeSymbol type)
+    {
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != "Loum.Ecs.TraitComponentAttribute")
+                continue;
+            var arguments = attribute.ConstructorArguments;
+            if (arguments.Length < 1 || arguments[0].Value is not string key)
+                return null;
+            var stats =
+                arguments.Length > 1 && arguments[1].Kind == TypedConstantKind.Array
+                    ? arguments[1].Values.Select(value => value.Value as string ?? "").ToImmutableArray()
+                    : ImmutableArray<string>.Empty;
+            return new TraitShape(
+                key,
+                new EquatableArray<string>(stats),
+                type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : "",
+                type.Name
+            );
+        }
+        return null;
+    }
 
     private sealed record Place(string Path, TextSpan Span, LinePositionSpan Lines)
     {
@@ -138,8 +220,62 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             if (!plain)
                 problems.Add(new Problem(Diagnostics.NotUnmanaged.Id, display));
         }
-        if (kind == "Tag" && type.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && !field.IsConst))
+        if (
+            kind is "Tag" or TraitKind
+            && type.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && !field.IsConst)
+        )
+        {
             problems.Add(new Problem(Diagnostics.TagWithFields.Id, display));
+        }
+
+        // Decision 511: a [Tag] may be held as bits, nothing else; a trait's component is a partial the generator fills.
+        var bits = StorageArgument(attributed) == 1;
+        if (bits && kind != "Tag")
+            problems.Add(new Problem(Diagnostics.BitsNotTag.Id, display, kind));
+        TraitShape? trait = null;
+        if (kind == TraitKind)
+        {
+            trait = TraitOf(type);
+            var partial =
+                attributed.TargetNode is TypeDeclarationSyntax part
+                && part.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword))
+                && part.Modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
+            if (trait is null || !partial || type.ContainingType is not null || trait.Namespace.Length == 0)
+                problems.Add(new Problem(Diagnostics.TraitShape.Id, display));
+        }
+        var grants = ImmutableArray.CreateBuilder<string>();
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (
+                attribute.AttributeClass is not { IsGenericType: true } used
+                || used.ConstructedFrom.ToDisplayString() != "Loum.Ecs.GrantsAttribute<T>"
+                || used.TypeArguments[0] is not INamedTypeSymbol granted
+            )
+            {
+                continue;
+            }
+            var named = granted.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            if (kind is not ("Tag" or "State"))
+                problems.Add(new Problem(Diagnostics.GrantsOnKind.Id, display, kind));
+            if (TraitOf(granted) is not { } shape)
+            {
+                problems.Add(new Problem(Diagnostics.GrantsNotTrait.Id, display, named));
+            }
+            else if (!shape.Stats.Items.IsEmpty)
+            {
+                problems.Add(
+                    new Problem(
+                        Diagnostics.GrantedWithStats.Id,
+                        display,
+                        $"{named}|{string.Join(", ", shape.Stats.Items)}"
+                    )
+                );
+            }
+            else
+            {
+                grants.Add(granted.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            }
+        }
 
         // Decision 387: what a save holds, a list of its own or a compile error.
         SavedShape? saved = null;
@@ -170,10 +306,29 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             kind,
             place,
             new EquatableArray<Problem>(problems.ToImmutable()),
-            kind == "Tag" || isEvent || isTable ? null : FieldsOf(type, 0),
+            kind is "Tag" or TraitKind || isEvent || isTable ? null : FieldsOf(type, 0),
             saved,
             version
-        );
+        )
+        {
+            Bits = bits && kind == "Tag",
+            Trait = trait,
+            Grants = new EquatableArray<string>(grants.ToImmutable()),
+        };
+    }
+
+    // The mark's Storage, as Loum.Ecs.Storage's value: 0, a table, when it says none.
+    private static int StorageArgument(GeneratorAttributeSyntaxContext attributed)
+    {
+        foreach (var attribute in attributed.Attributes)
+        {
+            foreach (var argument in attribute.NamedArguments)
+            {
+                if (argument.Key == "Storage" && argument.Value.Value is int storage)
+                    return storage;
+            }
+        }
+        return 0;
     }
 
     private static bool IsEvent(string kind) => kind is OwnEvent or GameEvent;
@@ -500,6 +655,11 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.Undescribable,
         Diagnostics.BadVersion,
         Diagnostics.TableRow,
+        Diagnostics.BitsNotTag,
+        Diagnostics.GrantsNotTrait,
+        Diagnostics.GrantedWithStats,
+        Diagnostics.GrantsOnKind,
+        Diagnostics.TraitShape,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
@@ -581,6 +741,37 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 registered.Add(only);
         }
 
+        // Decision 511: a storage override names a trait's component; each trait's component gets its stats written in.
+        var storages = new List<StorageOverride>();
+        foreach (var storage in target.Storages)
+        {
+            if (storage.Key is null)
+            {
+                output.ReportDiagnostic(
+                    Diagnostic.Create(
+                        Diagnostics.GrantsNotTrait,
+                        storage.Place.ToLocation(),
+                        "[assembly: TraitStorage<T>]",
+                        storage.Named
+                    )
+                );
+            }
+            else
+            {
+                storages.Add(storage);
+            }
+        }
+        foreach (var component in registered)
+        {
+            if (component.Trait is { } trait)
+            {
+                output.AddSource(
+                    $"{trait.Namespace}.{trait.Name}.Trait.g.cs",
+                    SourceText.From(WriteTrait(trait), Encoding.UTF8)
+                );
+            }
+        }
+
         output.AddSource(
             "LoumComponents.g.cs",
             SourceText.From(
@@ -589,22 +780,122 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                     target.IsEngine ? "internal" : "public",
                     registered,
                     events,
-                    tables
+                    tables,
+                    storages
                 ),
                 Encoding.UTF8
             )
         );
     }
 
+    // Decision 511: a named trait's component, its stats read in a row: the struct itself for a `Read`, each stat a
+    // Bounded with its modifiers, and its `Ref` for a `Write`, each a BoundedRef. Made by generated queries only.
+    private static string WriteTrait(TraitShape trait)
+    {
+        var code = new StringBuilder();
+        code.AppendLine("// <auto-generated/>");
+        code.AppendLine(
+            $"// Loum.Generators: traits.{trait.Key} as a component, its stats read in a row (decision 511)."
+        );
+        code.AppendLine("#nullable enable");
+        code.AppendLine();
+        code.AppendLine($"namespace {trait.Namespace}");
+        code.AppendLine("{");
+        code.AppendLine($"    partial struct {trait.Name}");
+        code.AppendLine("    {");
+        var stats = trait.Stats.Items;
+        foreach (var stat in stats)
+            code.AppendLine($"        private readonly global::Loum.Values.Bounded __loum_{stat};");
+        if (!stats.IsEmpty)
+        {
+            code.AppendLine();
+            code.AppendLine(
+                "        /// <summary>A row's stats, read with their modifiers: for generated queries.</summary>"
+            );
+            code.AppendLine(
+                "        [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]"
+            );
+            var parameters = string.Join(", ", stats.Select(stat => $"global::Loum.Values.Bounded {Camel(stat)}"));
+            code.AppendLine($"        public {trait.Name}({parameters})");
+            code.AppendLine("        {");
+            foreach (var stat in stats)
+                code.AppendLine($"            __loum_{stat} = {Camel(stat)};");
+            code.AppendLine("        }");
+        }
+        foreach (var stat in stats)
+        {
+            code.AppendLine();
+            code.AppendLine(
+                $"        /// <summary><c>{trait.Key}.{stat}</c> in this row, its modifiers applied: <c>.Value</c> the value as read.</summary>"
+            );
+            code.AppendLine($"        public global::Loum.Values.Bounded {Pascal(stat)} => __loum_{stat};");
+        }
+        if (!stats.IsEmpty)
+        {
+            code.AppendLine();
+            code.AppendLine(
+                $"        /// <summary><c>traits.{trait.Key}</c>'s stats in a row, written in place: what a <c>Write&lt;{trait.Name}&gt;</c> row gives.</summary>"
+            );
+            code.AppendLine("        public readonly ref struct Ref");
+            code.AppendLine("        {");
+            code.AppendLine("            /// <summary>A row's stats, in place: for generated queries.</summary>");
+            code.AppendLine(
+                "            [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]"
+            );
+            var parameters = string.Join(", ", stats.Select(stat => $"global::Loum.Ecs.BoundedRef {Camel(stat)}"));
+            code.AppendLine($"            public Ref({parameters})");
+            code.AppendLine("            {");
+            foreach (var stat in stats)
+                code.AppendLine($"                {Pascal(stat)} = {Camel(stat)};");
+            code.AppendLine("            }");
+            foreach (var stat in stats)
+            {
+                code.AppendLine();
+                code.AppendLine(
+                    $"            /// <summary><c>{trait.Key}.{stat}</c> in this row, in place: <c>.Change</c> moves its stored value.</summary>"
+                );
+                code.AppendLine($"            public global::Loum.Ecs.BoundedRef {Pascal(stat)} {{ get; }}");
+            }
+            code.AppendLine("        }");
+        }
+        code.AppendLine("    }");
+        code.AppendLine("}");
+        return code.ToString();
+    }
+
+    // A stat's snake_case name as a property, `rate_bonus` → `RateBonus`, and as a parameter, `rateBonus`; a part
+    // starting with a digit keeps its `_`, as the bake's handles do.
+    private static string Pascal(string key) =>
+        string.Concat(
+            key.Split('_')
+                .Select(part =>
+                    part.Length == 0 ? ""
+                    : char.IsDigit(part[0]) ? "_" + part
+                    : char.ToUpperInvariant(part[0]) + part.Substring(1)
+                )
+        );
+
+    private static string Camel(string key)
+    {
+        var name = Pascal(key);
+        var camel = name[0] == '_' ? "_" + name.Substring(1) : char.ToLowerInvariant(name[0]) + name.Substring(1);
+        return SyntaxFacts.GetKeywordKind(camel) != SyntaxKind.None ? "@" + camel : camel;
+    }
+
     private static Diagnostic Report(Problem problem, Component component) =>
-        Diagnostic.Create(ById[problem.Id], component.Place.ToLocation(), problem.Argument, problem.Detail);
+        Diagnostic.Create(
+            ById[problem.Id],
+            component.Place.ToLocation(),
+            [problem.Argument, .. problem.Detail.Split('|')] // a detail of several arguments, `|` between them
+        );
 
     private static string Write(
         string ns,
         string access,
         List<Component> components,
         List<Component> events,
-        List<Component> tables
+        List<Component> tables,
+        List<StorageOverride> storages
     )
     {
         var code = new StringBuilder();
@@ -626,12 +917,42 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         code.AppendLine("        {");
         foreach (var component in components)
         {
+            if (component.Trait is { } trait)
+            {
+                // Decision 511: the trait's stats' keys made as their handles are, resolved when the sim is built.
+                var keys = string.Concat(
+                    trait.Stats.Items.Select(stat =>
+                        $", new global::Loum.Authoring.StatKey(\"{trait.Key}\", \"{stat}\")"
+                    )
+                );
+                code.AppendLine(
+                    $"            global::Loum.Core.TraitRegistration.Register<{component.FullName}>(world, \"{trait.Key}\"{keys});"
+                );
+                continue;
+            }
+            if (component.Bits)
+            {
+                code.AppendLine(
+                    $"            global::Loum.Ecs.ComponentRegistration.RegisterBits<{component.FullName}>(world);"
+                );
+                continue;
+            }
             var saved = component.Saved is { } shape
                 ? $", \"{SavedName(component)}\", {Text(component.Version)}, {Text(shape.Size)}, {SavedFields(shape)}"
                 : "";
             code.AppendLine(
                 $"            global::Loum.Ecs.ComponentRegistration.Register<{component.FullName}>(world, global::Loum.Ecs.ComponentKind.{component.Kind}{saved});"
             );
+        }
+        // Decision 511: what each component grants, once every component here is registered.
+        foreach (var component in components)
+        {
+            foreach (var granted in component.Grants)
+            {
+                code.AppendLine(
+                    $"            global::Loum.Ecs.ComponentRegistration.Grants<{component.FullName}, {granted}>(world);"
+                );
+            }
         }
         foreach (var kind in events)
         {
@@ -664,10 +985,37 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             );
         }
         code.AppendLine("        }");
+        code.AppendLine();
+        code.AppendLine(
+            "        /// <summary>This assembly's overrides of named traits' storage (decision 511), each with its attribute's place.</summary>"
+        );
+        code.Append(
+            "        public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Authoring.TraitStorageOverride> TraitStorages { get; } ="
+        );
+        if (storages.Count == 0)
+        {
+            code.AppendLine(" [];");
+        }
+        else
+        {
+            code.AppendLine();
+            code.AppendLine("        [");
+            foreach (var storage in storages)
+            {
+                var lines = storage.Place.Lines;
+                code.AppendLine(
+                    $"            new(\"{storage.Key}\", (global::Loum.Ecs.Storage){Text(storage.Storage)}, new({Literal(storage.Place.Path)}, {Text(lines.Start.Line + 1)}, {Text(lines.Start.Character + 1)}, {Text(lines.End.Line + 1)}, {Text(lines.End.Character + 1)})),"
+                );
+            }
+            code.AppendLine("        ];");
+        }
         code.AppendLine("    }");
         code.AppendLine("}");
         return code.ToString();
     }
+
+    // A path as a C# string: verbatim, its quotes doubled.
+    private static string Literal(string text) => "@\"" + text.Replace("\"", "\"\"") + "\"";
 
     // Its name in a save, the type's with `::`, in any letters (decision 387): no Flecs' rule here.
     private static string SavedName(Component component) =>

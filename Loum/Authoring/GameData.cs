@@ -7,7 +7,7 @@ namespace Loum.Authoring;
 /// looks kept apart for presenters (decision 72). Built once by <see cref="LoadFolder"/>, never
 /// changed; data with errors never makes one (decision 69).
 /// </summary>
-public sealed class GameData
+public sealed partial class GameData
 {
     private readonly IReadOnlyList<SectionTable> _ordered; // by key: what's reported comes in that order
     private readonly Dictionary<Type, SectionTable> _tables;
@@ -218,6 +218,7 @@ public sealed class GameData
         data.BindEvents(diagnostics);
         data.ExpandIncludes(diagnostics.Error, diagnostics.Warning, diagnostics.NotImplemented);
         data.BindHooks(diagnostics);
+        data.SettleStorages(diagnostics.Error); // decision 511: each named trait's storage, once its zones, includes and hooks are known
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
         {

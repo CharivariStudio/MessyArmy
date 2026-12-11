@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <tuple>
 
 #include "flecs.h"
@@ -42,6 +43,14 @@ public:
     // Fills `out` with the loop's next chunk; `more` is false once every chunk was given.
     // Status::not_iterating if the query's loop doesn't run.
     [[nodiscard]] auto next(std::uint64_t query_id, loum_chunk& out, bool& more) noexcept -> Status;
+
+    // Decision 511: for the chunk the loop last gave, each of `ids`' column in its table (`self` 1) or else the one
+    // value its rows share, their prefab's or, `relationship` not 0, its target's (`self` 0), or NULL. Status::not_iterating
+    // if the loop doesn't run or gave no chunk with rows. The spans are as long as each other.
+    [[nodiscard]] auto columns(const ecs_world_t& world, std::uint64_t query_id, std::span<const std::uint64_t> ids,
+                               std::uint64_t relationship, std::span<const void*> out,
+                               std::span<std::uint8_t> self) noexcept
+        -> Status;
 
     // Ends `query`'s loop; the world's queued changes apply once no loop is left.
     // Status::not_iterating if it doesn't run.

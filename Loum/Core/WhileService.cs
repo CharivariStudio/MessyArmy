@@ -49,6 +49,7 @@ internal sealed class WhileService : ISystem, IPartJob
 
     [NotSimState("fixed at setup")]
     private readonly Query[] _stats; // one per stat: its own sums, the mark, the unit's bits, its template's
+    private readonly int _grantedSums; // the sums queries' term reading what components grant (decision 511), -1 for none
     private readonly StatMarks _marks;
 
     [NotSimState("fixed at setup")]
@@ -156,7 +157,7 @@ internal sealed class WhileService : ISystem, IPartJob
         foreach (var info in written)
             Or(held, info.Granted);
         if (effects is { } given)
-            Or(held, given.Given); // decision 348: what effects give it, with what that includes
+            Or(held, given.Given); // decisions 348 and 511: what effects and components give it, with what that includes
         var stats = new List<Entity>();
         for (var t = TraitBits.Next(held, 0); t >= 0; t = TraitBits.Next(held, t + 1))
             Collect(stats, traits[t]);
@@ -232,6 +233,7 @@ internal sealed class WhileService : ISystem, IPartJob
             }
         }
         _stats = new Query[stats.Count]; // none when nothing held in play changes a stat: nothing to sum, ever
+        _grantedSums = -1;
         for (var s = 0; s < stats.Count; s++)
         {
             var query = world
@@ -246,6 +248,11 @@ internal sealed class WhileService : ISystem, IPartJob
             {
                 query.Optional(typed.Companions.Passed, typed.Companions.Type); // 6: what its type passes down (decision 333)
                 query.Optional<OwnPrefab>(Access.Read); // 7: on the prefab, which type that is
+            }
+            if (bits.Granted is { } granted) // what holds a stacked trait beside effects: what components grant (decision 511)
+            {
+                query.Optional(granted, Access.Read);
+                _grantedSums = types is null ? 6 : 8;
             }
             _stats[s] = query.Build();
             _stacking[s] = new ulong[bits.Own.Words];
@@ -314,19 +321,22 @@ internal sealed class WhileService : ISystem, IPartJob
     /// A unit's traits made whole from their sources (decision 175's rule), as its next visit here
     /// makes them: each zone's trait in <paramref name="traits"/> with what the zone includes, then
     /// what each <c>while</c> in <paramref name="holds"/> grants, then each trait in
-    /// <paramref name="effects"/> with what it includes (decision 348). For the effects pass, which
-    /// runs before this service writes a zone's includes (decisions 252 and 339).
+    /// <paramref name="effects"/> and in <paramref name="granted"/> with what it includes (decisions 348 and 511). For
+    /// the effects pass, which runs before this service writes a zone's includes (decisions 252 and 339), and the
+    /// Spawning slot.
     /// </summary>
     /// <param name="traits">The unit's own bits, <see cref="TraitBits.Own"/>'s words.</param>
     /// <param name="holds">Its <c>while</c>s holding, <see cref="TraitBits.Holds"/>'s words.</param>
     /// <param name="effects">The traits effects gave it, <see cref="TraitBits.Effects"/>' words.</param>
+    /// <param name="granted">The traits its components grant it, <see cref="TraitBits.Granted"/>'s words; empty for none.</param>
     /// <param name="into">Its bits made whole, as many words as <paramref name="traits"/>.</param>
     internal void Whole(
         ReadOnlySpan<ulong> traits,
         ReadOnlySpan<ulong> holds,
         ReadOnlySpan<ulong> effects,
+        ReadOnlySpan<ulong> granted,
         Span<ulong> into
-    ) => _evaluation.Whole(traits, holds, effects, into);
+    ) => _evaluation.Whole(traits, holds, effects, granted, into);
 
     /// <summary>
     /// Has this tick's evaluation visit every unit: an effect changed the bits of a unit holding no
@@ -540,6 +550,10 @@ internal sealed class WhileService : ISystem, IPartJob
         var stacking = _stacking[tag];
         var effects =
             part.IsSet(5) && stacking.AsSpan().IndexOfAnyExcept(0UL) >= 0 ? part.Words(5, _bits.Effects) : default;
+        var granted =
+            _grantedSums >= 0 && part.IsSet(_grantedSums) && stacking.AsSpan().IndexOfAnyExcept(0UL) >= 0
+                ? part.Words(_grantedSums, _bits.Granted!.Value) // !: a term with it
+                : default;
         var lone = _alone[worker].AsSpan();
         var anyAlone = false;
         for (var w = 0; w < words; w++)
@@ -580,7 +594,13 @@ internal sealed class WhileService : ISystem, IPartJob
                 var row = traits.Slice(i * words, words);
                 row.CopyTo(kept);
                 template.CopyTo(kept[words..]);
-                _evaluation.Whole(row, holds.Slice(i * slots, slots), [], kept[(words + template.Length)..]);
+                _evaluation.Whole(
+                    row,
+                    holds.Slice(i * slots, slots),
+                    [],
+                    granted.IsEmpty ? default : granted.Slice(i * words, words), // decision 511: holding it but effects
+                    kept[(words + template.Length)..]
+                );
                 _stacked[worker].Add((part.Entities[i], tag, sum, type));
             }
         }
@@ -737,6 +757,7 @@ internal sealed class WhileService : ISystem, IPartJob
         private readonly ulong[][] _extra; // the slots a chunk's templates' flips select
         private readonly int[] _terms; // by view: the query's term reading it up its relationship, -1 for a named scope
         private readonly int _passedTerm; // the query's term reading what a unit's type passes down, -1 for none
+        private readonly int _grantedTerm; // the query's term reading what components grant a unit (decision 511), -1 for none
         private readonly WordsComponent _passed;
         private readonly ulong[] _ownable = []; // the traits a unit can hold itself in play: its own sums skip those its type passes down
 
@@ -838,10 +859,17 @@ internal sealed class WhileService : ISystem, IPartJob
                 .With(bits.Template, Access.Read) // 3: on the prefab
                 .Optional<StatsDirty>(Access.ReadWrite) // 4: on every unit with a stat
                 .Optional(bits.Effects, Access.Read); // 5: what effects gave it (decision 348); none in a bare world
-            // 6 on: each view a relationship reaches, read up it on the companion (decisions 255 and
+            // 6 with grants: what its components grant it (decision 511), the fourth source its bits are made whole from.
+            _grantedTerm = -1;
+            if (bits.Granted is { } granted)
+            {
+                query.Optional(granted, Access.Read);
+                _grantedTerm = 6;
+            }
+            // Then each view a relationship reaches, read up it on the companion (decisions 255 and
             // 268); optional, for a unit whose chain lacks the level (decision 241).
             _terms = new int[views?.Count ?? 0];
-            var term = 6;
+            var term = _grantedTerm >= 0 ? 7 : 6;
             for (var v = 0; v < _terms.Length; v++)
             {
                 if (views!.SourceOf(v).Up is not { } up) // !: a view to read comes with the views
@@ -955,6 +983,10 @@ internal sealed class WhileService : ISystem, IPartJob
             var seens = part.Words(1, _bits.Seen);
             var held = part.Words(2, _bits.Holds);
             var effects = part.IsSet(5) ? part.Words(5, _bits.Effects) : default;
+            var granted =
+                _grantedTerm >= 0 && part.IsSet(_grantedTerm)
+                    ? part.Words(_grantedTerm, _bits.Granted!.Value)
+                    : default; // !: a term with it
             var template = part.SharedWords(3, _bits.Template);
             var scratch = _scratch[worker];
             var rows = traits.Length / own;
@@ -967,7 +999,7 @@ internal sealed class WhileService : ISystem, IPartJob
                         ref traits[i],
                         ref seens[i],
                         ref held[i],
-                        effects.IsEmpty ? 0UL : effects[i],
+                        (effects.IsEmpty ? 0UL : effects[i]) | (granted.IsEmpty ? 0UL : granted[i]), // decision 511: both made whole alike
                         template,
                         passed,
                         views,
@@ -979,7 +1011,8 @@ internal sealed class WhileService : ISystem, IPartJob
                             traits.Slice(i * own, own),
                             seens.Slice(i * seen, seen),
                             held.Slice(i * holds, holds),
-                            effects.IsEmpty ? default : effects.Slice(i * own, own)
+                            effects.IsEmpty ? default : effects.Slice(i * own, own),
+                            granted.IsEmpty ? default : granted.Slice(i * own, own)
                         ),
                         template,
                         passed,
@@ -1065,13 +1098,15 @@ internal sealed class WhileService : ISystem, IPartJob
             Span<ulong> traits,
             Span<ulong> seen,
             Span<ulong> holds,
-            ReadOnlySpan<ulong> effects
+            ReadOnlySpan<ulong> effects,
+            ReadOnlySpan<ulong> granted
         )
         {
             public readonly Span<ulong> Traits = traits;
             public readonly Span<ulong> Seen = seen;
             public readonly Span<ulong> Holds = holds;
             public readonly ReadOnlySpan<ulong> Effects = effects;
+            public readonly ReadOnlySpan<ulong> Granted = granted; // decision 511: what its components grant it
         }
 
         // Evaluate on plain words: one word of traits, Seen's evaluated bit in it, one of `while`s.
@@ -1159,7 +1194,7 @@ internal sealed class WhileService : ISystem, IPartJob
             var next = scratch.Slice(words, unit.Traits.Length);
             if (_includes)
             {
-                Whole(unit.Traits, unit.Holds, unit.Effects, next);
+                Whole(unit.Traits, unit.Holds, unit.Effects, unit.Granted, next);
                 next.CopyTo(unit.Traits); // a zone's includes come with it, this tick
             }
             if (!TraitBits.Test(unit.Seen, _bits.TraitCount))
@@ -1202,7 +1237,7 @@ internal sealed class WhileService : ISystem, IPartJob
             if (!changed)
                 return false;
 
-            Whole(unit.Traits, unit.Holds, unit.Effects, next);
+            Whole(unit.Traits, unit.Holds, unit.Effects, unit.Granted, next);
             for (var w = 0; w < next.Length; w++)
             {
                 if (((next[w] ^ unit.Traits[w]) & _read[w]) != 0)
@@ -1238,11 +1273,12 @@ internal sealed class WhileService : ISystem, IPartJob
 
         // A unit's bits from their sources: each zone's trait it's in with what it includes, then
         // what every holding `while` grants, then what effects gave it, with what that includes
-        // (decision 348). Anything else is dropped.
+        // (decision 348), then what its components grant it, alike (decision 511). Anything else is dropped.
         internal void Whole(
             ReadOnlySpan<ulong> traits,
             ReadOnlySpan<ulong> holds,
             ReadOnlySpan<ulong> effects,
+            ReadOnlySpan<ulong> granted,
             Span<ulong> next
         )
         {
@@ -1259,11 +1295,19 @@ internal sealed class WhileService : ISystem, IPartJob
             }
             for (var slot = TraitBits.Next(holds, 0); slot >= 0; slot = TraitBits.Next(holds, slot + 1))
             {
-                var granted = _granted.AsSpan(slot * own, own);
+                var grants = _granted.AsSpan(slot * own, own);
                 for (var w = 0; w < own; w++)
-                    next[w] |= granted[w];
+                    next[w] |= grants[w];
             }
-            for (var trait = TraitBits.Next(effects, 0); trait >= 0; trait = TraitBits.Next(effects, trait + 1))
+            Named(effects, next);
+            Named(granted, next);
+        }
+
+        // Each trait of `traits` with what it includes, into `next`.
+        private void Named(ReadOnlySpan<ulong> traits, Span<ulong> next)
+        {
+            var own = next.Length;
+            for (var trait = TraitBits.Next(traits, 0); trait >= 0; trait = TraitBits.Next(traits, trait + 1))
             {
                 var reach = _named.AsSpan(trait * own, own);
                 for (var w = 0; w < own; w++)

@@ -1287,6 +1287,20 @@ auto loum_ecs_iter_next(loum_world handle, std::uint64_t query, loum_chunk* out,
     });
 }
 
+auto loum_ecs_iter_columns(loum_world handle, std::uint64_t query, const std::uint64_t* ids, std::int32_t count,
+                           std::uint64_t relationship, const void** out, std::uint8_t* self) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, WorldState& state) -> Status {
+        if (!in_range(count, 0, LOUM_MAX_COLUMNS) ||
+            (count > 0 && (ids == nullptr || out == nullptr || self == nullptr))) {
+            return Status::bad_argument;
+        }
+        if (!is_query(world, state, query)) { return Status::not_a_query; }
+        const auto size = static_cast<std::size_t>(count);
+        return state.loops.columns(world, query, std::span{ids, size}, relationship, std::span{out, size},
+                                   std::span{self, size});
+    });
+}
+
 auto loum_ecs_iter_end(loum_world handle, std::uint64_t query) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!is_query(world, state, query)) { return Status::not_a_query; }

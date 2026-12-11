@@ -31,6 +31,7 @@ internal sealed class TraitBits
     /// <param name="sections">How many sections have prefabs: one bit each after the entries' (decision 285).</param>
     /// <param name="linked">How many stats a trait gained in play declares (decision 305): one bit each in <see cref="Started"/>, none without.</param>
     /// <param name="lines">How many permanent modifiers' lines the data's hooks write (decision 253): hidden traits after the thresholds'.</param>
+    /// <param name="granted">True when a component grants a named trait (decision 511): <see cref="Granted"/> is registered.</param>
     public TraitBits(
         World world,
         int traits,
@@ -39,7 +40,8 @@ internal sealed class TraitBits
         int thresholds = 0,
         int sections = 0,
         int linked = 0,
-        int lines = 0
+        int lines = 0,
+        bool granted = false
     )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
@@ -68,6 +70,7 @@ internal sealed class TraitBits
         );
         LinkedCount = linked;
         Started = linked == 0 ? null : world.RegisterWords("Loum::StartedStats", WordsFor(linked), ComponentKind.State);
+        Granted = granted ? world.RegisterWords("Loum::GrantedTraits", WordsFor(traits), ComponentKind.State) : null;
     }
 
     /// <summary>How many stats a trait gained in play declares (decision 305): the bits of <see cref="Started"/>.</summary>
@@ -80,6 +83,13 @@ internal sealed class TraitBits
     /// Null with no linked stat.
     /// </summary>
     public WordsComponent? Started { get; }
+
+    /// <summary>
+    /// The named traits the components a unit holds grant it (decision 511, <c>[Grants]</c>), computed again at the
+    /// Spawning slot from what it holds after its changes: the fourth source <see cref="Own"/> is made whole from, as
+    /// <see cref="Effects"/> is, each with what it includes. Null when no component grants a trait.
+    /// </summary>
+    public WordsComponent? Granted { get; }
 
     /// <summary>How many named traits the data has: the first bits of <see cref="Own"/>.</summary>
     public int NamedCount { get; }

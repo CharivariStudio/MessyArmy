@@ -59,6 +59,17 @@ public sealed class Spawning : ISystem
     [NotSimState("the part of the tick the sim is in, set by the sim: what may ask")]
     private SpawnPhase _phase;
 
+    [NotSimState("scratch: the entities the slot's requests changed, each computed again after them (decision 511)")]
+    private readonly List<Entity> _touched = [];
+
+    /// <summary>
+    /// Decision 511's derived state kept in step after the slot's changes: each changed unit's grants computed again, its
+    /// table traits' tags with them; null on a sim whose game names no trait and grants none. Set by the sim once its
+    /// while service is made.
+    /// </summary>
+    [NotSimState("the sim's own service, made with it: derived state lives in the components")]
+    internal TraitHolding? Holding { get; set; }
+
     /// <summary>The sim's, the start spawned already and written in <paramref name="bySimId"/>.</summary>
     internal Spawning(World world, SimContent content, SimStateCell state, EntitiesBySimId bySimId)
     {
@@ -174,8 +185,25 @@ public sealed class Spawning : ISystem
                 $"{typeof(T).Name} isn't a [Tag]: Add<T>(id) gives an entity a [Tag] (decision 510), a [State] is added with its value, Add(id, value)."
             );
         }
+        RefuseTrait<T>();
         var target = ChangeTarget<T>(id);
-        Push(id, RequestKind.Add, target, _world.Id<T>(), []);
+        if (_world.IsBitsTag<T>())
+            Push(id, RequestKind.SetBit, target, (ulong)_world.HeldOf<T>()!.Bit, []); // !: a code tag held as bits has its bit
+        else
+            Push(id, RequestKind.Add, target, _world.Id<T>(), []);
+    }
+
+    // Decision 511: a named trait comes from the data or a component granting it, its bit the one truth; code never
+    // adds or removes its component.
+    private void RefuseTrait<T>()
+        where T : unmanaged
+    {
+        if (_world.IsTraitComponent<T>())
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is a named trait's component: a unit holds the trait through the data or a component granting it ([Grants<{typeof(T).Name}>]), never added or removed by code (decision 511)."
+            );
+        }
     }
 
     /// <summary>
@@ -196,7 +224,14 @@ public sealed class Spawning : ISystem
                 $"{typeof(T).Name} isn't a [State] or a [Tag]: only those are added and removed in play (decision 510)."
             );
         }
+        RefuseTrait<T>();
         var target = ChangeTarget<T>(id);
+        if (_world.IsBitsTag<T>())
+        {
+            // A bake gives no tag (TraitBake.Set refuses one), so a code tag held as bits is play's whenever it's held.
+            Push(id, RequestKind.ClearBit, target, (ulong)_world.HeldOf<T>()!.Bit, []); // !: as Add's
+            return;
+        }
         var prefab = PrefabOf(id, target);
         if (!prefab.IsNone && _world.Has<T>(prefab))
         {
@@ -489,17 +524,50 @@ public sealed class Spawning : ISystem
                     case RequestKind.Remove:
                         _world.RemoveId(entity, request.Component); // nothing done when it isn't held
                         break;
+                    case RequestKind.SetBit or RequestKind.ClearBit:
+                        FlipTag(entity, (int)request.Component, request.Kind == RequestKind.SetBit);
+                        break;
                     default:
                         throw new InvalidOperationException(
                             $"A request of kind {request.Kind} has no way to be applied: give it its case in Apply."
                         );
                 }
+                if (Holding is not null && request.Kind != RequestKind.Despawn)
+                {
+                    var changed = request.Kind == RequestKind.Spawn ? made : entity;
+                    if (_touched.Count == 0 || _touched[^1] != changed)
+                        _touched.Add(changed); // an id's requests come together: each entity once, mostly
+                }
+            }
+            // Decision 511: each changed unit's grants from what it holds now, its tags with them, after every change so
+            // a trait another component or source gives stays when one goes.
+            foreach (var entity in _touched)
+            {
+                if (_world.IsAlive(entity))
+                    Holding!.Grant(entity); // !: touched only with it
             }
         }
         finally
         {
+            _touched.Clear();
             Clear();
         }
+    }
+
+    // Decision 511: a code tag held as bits flipped in place, its bit in the tag words, no table moving.
+    private void FlipTag(Entity entity, int bit, bool held)
+    {
+        var tags = _world.TagWords!.Value; // !: a code tag held as bits comes with the word set
+        Span<ulong> words = stackalloc ulong[tags.Words];
+        if (_world.HasWords(entity, tags))
+            _world.GetWords(entity, tags, words);
+        else
+            words.Clear(); // an entity of no prefab: given the words now, once
+        if (held)
+            TraitBits.Set(words, bit);
+        else
+            TraitBits.Clear(words, bit);
+        _world.SetWords(entity, tags, words);
     }
 
     // One request of `Id`: a spawn of `Prefab`, its starting value `Size` bytes at `Offset` of `Component`; the removal
@@ -523,6 +591,8 @@ public sealed class Spawning : ISystem
         Despawn,
         Add,
         Remove,
+        SetBit, // decision 511: a code tag held as bits, its bit in Component
+        ClearBit,
     }
 
     private enum SpawnPhase

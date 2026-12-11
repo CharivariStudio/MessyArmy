@@ -8855,6 +8855,40 @@ back into C# everywhere.
     - the kind as the trait the job grants: one wording for "holds it" and "does it", one job per trait;
     - the sim publishing each site's possible jobs: the presenter has the site's data and state already;
     - claims on a target: two woodcutters may cut one tree; a capacity (a bed's `users`) comes with its feature.
+  - **Built in #326, its first part** (Spawning's second slot, and decision 513's walk asked from a pass; `Jobs`, `jobs:`,
+    the need layer and automatic work are its later parts):
+    - **The second slot:** a system's pass asks `Spawn`, `Despawn`, `Add` and `Remove` as a handler does, a spawn's
+      `SimId` given at once; the sim applies them at the Spawning system's second slot, after the game's last system and
+      before Loum's own passes (`Spawning.RunSecond`, its Tracy zone `Spawning #2`), in id order, those of one id in the
+      order they were asked, by the first slot's code. Nothing asks after it until the next tick's commands, Loum's own
+      passes among them.
+    - **Settled: before Loum's passes.** "At the end of the tick" is read as the end of the game's systems: Loum's
+      passes see a pass's changes on the tick it asked them, as they see a handler's, a unit spawned in a pass having
+      its stats computed then and a grant given in one its modifiers and `while`s summed then (decision 511's
+      `TraitHolding` marking it in the same tick). After them, a grant's marks would wait across the tick boundary,
+      where a save holds none, and the load would sum otherwise than the run that never saved.
+    - **Settled: the two slots' rules,** decision 507's in each, a pass asking of the world the first slot left: an
+      entity it made is alive, its changes and its removal the pass's to ask; one it removed is neither alive nor asked
+      for, so a second removal or a change of it is refused as one of an id never given, `DespawnAsked` saying false.
+      Within the second slot as within the first: a removal asked twice refused, a change after a removal refused, one
+      before it applied, a spawn removed on its tick and its id never given again.
+    - **Settled: threads.** A game's pass runs on the sim's thread, its rows in the chunks' order whatever the threads:
+      Loum's workers run Loum's own passes only (`IPartJob` is internal). So a tick's asks are one list, sorted by id then
+      by asking, the same at 1 and 4 threads, and an ask from any other thread during a pass is refused. A split pass
+      that one day asks keeps its requests per worker, merged in worker order before the sort (decision 507), each
+      worker's rows a range of the chunks' order.
+    - **Row order:** rows come in another order after a load (decision 402). An id's requests from one row keep their
+      order whatever the rows', but a pass asking of one id from several rows (the last asked what it holds) or spawning
+      from several (the ids given in asking order) orders those asks itself, by `SimId`, or asks once, as its draws are
+      keyed and its events sorted (decisions 409 and 418). The continuation test sees one that doesn't.
+    - **Saves:** nothing new, a request never waiting across a save: both slots apply theirs in the tick.
+    - **Tested:** `SecondSlotTests`: a pass's asks applied after every system of its tick and seen by the next, in id
+      order whatever the asking order, the last asked of an id what it holds; a cub spawned in a pass computed on that
+      tick; a grant given in a pass holding its modifiers and its `while` on that tick as a handler's does; the rules
+      across the slots and within the second; an ask from another thread refused; asks of both slots on the same ids
+      giving the same units and checksum at 1 and 4 threads, and the continuation across a load (`SaveKit.Continuation`).
+      `AllocationTests`: ticks whose pass asks changes, spawns and removals allocate no managed byte once their tables
+      exist.
 - **How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
   decision 513; #325, found after decision 512; extends decision 512). Messy is a colony sim whose vibe is "a broken-arm
   army": a unit leaves an order to see to a need, and picks its next work by itself when the player gives none.
@@ -8891,6 +8925,30 @@ back into C# everywhere.
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;
     - the click winning over a need: the need back the next check, the unit seeming to ignore orders;
     - every unit choosing every tick: too dear at 1M units.
+  - **Built in #326, its first part** (the walk asked from a pass; Spawning's second slot is in decision 512's note):
+    `Walking.Send(tick, unit, to)`, asked in a system's pass on `tick`.
+    - **Given on the next tick, as an order run then,** in the walk's pass of `tick + 1`, whether the pass that asked
+      ran before the walk's or after it, its first waypoint due the delay after, as an order's. It goes before that
+      tick's player's orders: of a unit's orders on one tick only the last is given (decision 413's "the last order
+      wins"), so a player's order queued then replaces it, as an earlier order of the tick is, even one the walk's pass
+      refuses for want of a route; one refused as it runs, off the map, is no order, and the walk is given. One run on
+      the tick the walk was asked, given before it, is replaced by it, the later order. Of a unit's walks asked on one
+      tick, the last asked is given, so a pass sending one unit from several rows orders those asks itself, by `SimId`,
+      rows coming in another order after a load (decision 402). A tick before a walk asked already is refused: `Send`
+      takes the asking pass's own.
+    - **It cancels nothing,** no command being sent: nothing a `MoveUnit`'s handler does happens.
+    - **Refused, unsaid:** a point no route reaches, or a unit that isn't a living mobile one, changes nothing and
+      publishes no rejection, no command having been sent: the asking system sees where its unit walks. A point off the
+      map is a system's mistake, an `ArgumentOutOfRangeException`.
+    - **Saved while it waits:** a walk asked and not yet given is sim state, kept by `SentWalks` beside `Walking`, which
+      declares it as its table of `SentWalk` rows (decision 449): each unit's last walk, by unit, the only one given, so
+      what a save holds doesn't hang on the order passes sent different units in, nor on a unit's walks before its
+      last. A load gives them on its first tick; a save of before holds none.
+    - **Tested** (`MovementSentTests`): given on the next tick whether asked before the walk's pass or after it, its
+      first waypoint due as an order's; a player's order on that tick replacing it, and one before it replaced by it; a
+      unit's last walk given; one no route answers, or of no unit, changing nothing and rejecting nothing; one off the
+      map refused; the same walks and checksum at 1 and 4 threads; the continuation across a load with walks waiting;
+      and ticks whose passes send units allocating nothing.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

@@ -420,35 +420,29 @@ public sealed class StateInPlayTests
         Assert.True(sim.World.Has<SimId>(Of(sim.World, 1)));
     }
 
-    // Asks in its pass, which nothing may yet.
-    private sealed class AddingInItsPass(SystemSetup setup) : ISystem
+    // A system that asks nothing: what a test takes the Spawning system from. A pass's asks are SecondSlotTests'.
+    private sealed class Quiet : ISystem
     {
-        private readonly Spawning _spawning = setup.Spawning();
-
-        public void Run(in Tick tick) => _spawning.Add<Asleep>(new SimId(1));
+        public void Run(in Tick tick) { }
     }
 
     [Fact]
-    public void A_change_asked_in_a_systems_pass_or_between_two_ticks_is_refused_saying_why()
+    public void A_change_asked_between_two_ticks_is_refused_saying_why()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
         Spawning? spawning = null;
         sim.Add(setup =>
         {
             spawning = setup.Spawning();
-            return new AddingInItsPass(setup);
+            return new Quiet();
         });
+        sim.Step();
 
         var between = Assert.Throws<InvalidOperationException>(() => spawning!.Remove<Pace>(new SimId(1))); // !: Add ran the factory
-        var pass = Assert.Throws<InvalidOperationException>(sim.Step);
 
         Assert.StartsWith(
-            "Nothing spawns, removes or changes an entity between two ticks (decisions 507 and 510)",
+            "Nothing spawns, removes or changes an entity after the tick's second slot nor between two ticks (decisions 507 and 512)",
             between.Message
-        );
-        Assert.StartsWith(
-            "A system's pass can't spawn, remove or change an entity yet (decisions 507 and 510)",
-            pass.Message
         );
     }
 

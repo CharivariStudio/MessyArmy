@@ -313,7 +313,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`), `Queries/`, `Systems/` (`Mapping`,
   `Constructing`, `Walking`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
   `Tables/` and `Models/` (the sim's state outside the components: `MessyMap`'s files, `MessyTerrains`,
-  `MessyObjects`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
+  `MessyObjects`, `SentWalks`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
   its namespace (`Messy.Game`, `Messy.Game.Commands`, `Messy.Game.Systems`, `Messy.Game.Tables`), since saves name
   types by their full names. A system draws from a
   random stream seeded by its full type name (decision 62), so renaming one or moving its namespace changes every seed's
@@ -460,10 +460,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Loum/Core/Spawning.cs`): a command's handler asks `setup.Spawning()` (`Spawn(entry)`, `Spawn(entry, value)`,
   `Despawn(id)`; a unit's state added in play, decision 510, #320: `Add(id, value)` for a [State], `Add<T>(id)` for a
   [Tag], `Remove<T>(id)`; a [Tag] held as bits flipped in place; a named trait's component never added nor removed),
-  the `SimId` given at once, the entity made, removed or changed at its slot right after the commands, in id order,
-  one id's requests in the order asked, then each changed unit's `[Grants]` computed again (decision 511); a system's
-  pass asking is refused until a second slot exists. The tests' `SimUnits.Spawn` and `Delete` go through it, applied
-  at once between two ticks.
+  the `SimId` given at once, the entity made, removed or changed at its first slot right after the commands, in id
+  order, one id's requests in the order asked, then each changed unit's `[Grants]` computed again (decision 511); a
+  system's pass asks the same, on the sim's thread only, applied at its second slot, after the game's systems and before
+  Loum's own passes, which see it on that tick (decision 512, #326), a pass spawning from a loop over its rows asking in
+  `SimId` order, its ids given in asking order. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once
+  between two ticks. A system's pass sends a unit with `Walking.Send(tick, unit, to)` (decision 513, #326), given on the
+  next tick before that tick's player's orders, which replace it, and saved while it waits (`SentWalks`).
 - A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
   its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`), at a chunk loop's cost (each column's
   reference taken once a chunk and stepped a row, the step in `Loum/Interop/ChunkMemory.cs` through the hidden

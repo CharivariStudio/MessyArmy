@@ -1941,6 +1941,68 @@ public class AllocationTests
         Assert.False(sim.World.Has<Asleep>(sim.Spawning.Find(new Loum.Core.SimId(next - 1))));
     }
 
+    // Each tick, in its pass, a unit given a Facing and Asleep and the one before it losing them, and every tenth tick a
+    // walker spawned and the oldest unit removed: what the second slot applies (decision 512).
+    private sealed class Shifting : Loum.Core.ISystem
+    {
+        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> _walker;
+
+        public Shifting(Loum.Core.SystemSetup setup, Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> walker)
+        {
+            _spawning = setup.Spawning();
+            _walker = walker;
+        }
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            var next = 500 + tick.Number; // ids 501 and on, alive whatever the removals below take, from 1
+            _spawning.Add(new Loum.Core.SimId(next), new Facing(1, 0));
+            _spawning.Add<Asleep>(new Loum.Core.SimId(next));
+            _spawning.Remove<Facing>(new Loum.Core.SimId(next - 1));
+            _spawning.Remove<Asleep>(new Loum.Core.SimId(next - 1));
+            if (tick.Number % 10 != 0)
+                return;
+            _ = _spawning.Spawn(_walker);
+            _spawning.Despawn(new Loum.Core.SimId(tick.Number / 10));
+        }
+    }
+
+    [Fact]
+    public void Ticks_whose_pass_asks_changes_spawns_and_removals_allocate_no_managed_byte_once_their_tables_are_made()
+    {
+        // The second slot's requests in the same buffers as the first's, grown in the warm-up: a tick's four changes, and a
+        // spawn and a removal every tenth tick, applied after the pass. The first ticks make Flecs' tables, the world's.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                walker:
+                  is: orc
+                  traits:
+                    vitals:
+                      stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+            """
+        );
+        var walker = data.Find<Loum.Tests.Authoring.UnitEntry>("walker");
+        using var sim = new Loum.Core.Sim(9, data, Loum.Core.SimStart.Empty.Spawn(walker, 1_000), threads: 1);
+        sim.Add(setup => new Shifting(setup, walker));
+        for (var i = 0; i < 30; i++)
+            sim.Step();
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(sim.Step, times: 200);
+
+        Assert.Equal(0, managedBytes);
+        var holder = sim.Spawning.Find(new Loum.Core.SimId(500 + sim.Tick));
+        Assert.True(sim.World.Has<Asleep>(holder) && sim.World.Get<Facing>(holder) == new Facing(1, 0));
+        Assert.False(sim.World.Has<Asleep>(sim.Spawning.Find(new Loum.Core.SimId(500 + sim.Tick - 1))));
+        Assert.Equal(1_000 + 23, sim.State.Read().NextSimId - 1); // a walker every tenth tick: 23 in 230 ticks
+        Assert.True(sim.Spawning.Find(new Loum.Core.SimId(23)).IsNone); // and as many removed
+    }
+
     [Fact]
     public void Ticks_with_spawns_and_removals_by_id_allocate_no_managed_byte_once_the_lookup_has_room()
     {

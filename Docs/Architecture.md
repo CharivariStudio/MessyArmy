@@ -8817,6 +8817,42 @@ back into C# everywhere.
     - the kind as the trait the job grants: one wording for "holds it" and "does it", one job per trait;
     - the sim publishing each site's possible jobs: the presenter has the site's data and state already;
     - claims on a target: two woodcutters may cut one tree; a capacity (a bed's `users`) comes with its feature.
+- **How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
+  decision 513; #325, found after decision 512; extends decision 512). Messy is a colony sim whose vibe is "a broken-arm
+  army": a unit leaves an order to see to a need, and picks its next work by itself when the player gives none.
+  The page: "Jobs in Loum" (https://claude.ai/artifact/XS9hoaz1xS8sVWGAMfyWBH), its section "Who picks the next job".
+  - **Two layers on a unit:** the need layer holds at most one `ImproveNeedJob(SimId Target, NeedId Need)`, one job for
+    every need (the user's); the task layer, decision 512's job, the order or automatic work (`BuildJob`). A need job
+    sits above the task and never replaces it: the task stays held, its granted trait with it, its system skipping the
+    unit (`Without<ImproveNeedJob>`), and resumes once the need job completes, the unit walking back to its spot. A new
+    task replaces the old task, the need staying above. One job kind, `improve_need`, its look the need's ("Eating"
+    for hunger); `JobStarted` and `JobEnded` say the layer and the need, and a task never ends while it waits.
+  - **Like The Sims:** a need past the unit's threshold goes above whatever it does. Buildings that `restores:` offer
+    what they restore; the unit takes the best by how badly it needs it, how much they give and how far they are; one
+    system walks it there, uses it and completes the job once the need is back above its threshold.
+  - **The ranking:** a need past its threshold; the player's order; automatic work by priority; idle. An urgent need
+    interrupts the player's order, which resumes after (the user's). A player's order while the unit sees to a need
+    waits under it: a new job order replaces the waiting task, a `MoveUnit` is queued, the unit finishing first.
+  - **A unit's thresholds are data:** a need's zones say what they interrupt (`interrupts: order` on `starving`,
+    `interrupts: work` on `hungry`), and its traits add or move them (`lazy` dropping work sooner, `diligent` later):
+    whether a need interrupts work depends on the unit (the user's), each unit's quirks the designer's.
+  - **Boredom through the needs:** a job's `grants` drains joy (`building`'s `joy.value.decay +10 %`), low joy calls a
+    break at a building restoring it (a tavern), and a job held too long can grant `bored`; no system of its own.
+  - **Automatic work by priority:** each unit holds a priority per job kind (0 never), the player's to set in the unit's
+    panel through a command, so saved and replayed; before that, one level for every kind the unit can take, or a
+    family's from the data. A free unit asks each kind in its order "is there work for this unit?", each job's system
+    answering for its own (a job giver: `Constructing` the nearest site still needing builders); within a job, a
+    target nearby (harvesting, the nearest tree).
+  - **When a unit chooses:** when it becomes free, when one of its needs enters a new zone, when an order arrives;
+    never every unit every tick, and spread over ticks where many choose at once.
+  - **A walk from a system's pass:** a resumed task walks back, so `Walking` takes a walk asked during a pass, applied
+    the next tick as an order is (decision 512's open point, needed for building too).
+  - **No "manual only" mode for the player;** a dev-only console command turns a unit's own choice off.
+  - **Set aside:**
+    - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
+    - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;
+    - the click winning over a need: the need back the next check, the unit seeming to ignore orders;
+    - every unit choosing every tick: too dear at 1M units.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

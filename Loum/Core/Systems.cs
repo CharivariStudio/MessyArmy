@@ -225,9 +225,10 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// The sim's Spawning system (decision 507), every system's to share: a command's handler asks it for an entity of an
-    /// entry, or for one's removal, the <see cref="SimId"/> given at once, the entity made or removed right after the
-    /// tick's commands. Kept in a <c>readonly</c> field, as a service is.
+    /// The sim's Spawning system (decision 507), every system's to share: a command's handler or a system's pass asks it
+    /// for an entity of an entry, or for one's removal or change, the <see cref="SimId"/> given at once, the entity made,
+    /// removed or changed right after the tick's commands for a handler's ask, after the game's systems for a pass's
+    /// (decision 512). Kept in a <c>readonly</c> field, as a service is.
     /// </summary>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
     public Spawning Spawning()

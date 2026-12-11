@@ -132,6 +132,10 @@ table Messy::Game::PlacedTile v1 of Messy.Game.Systems.Mapping 12 bytes
   At.X I32 @0 4
   At.Y I32 @4 4
   Object Ref Messy.Game.MapObjectEntry @8 4
+table Messy::Game::SentWalk v1 of Messy.Game.Systems.Walking 16 bytes
+  Unit.Value I64 @0 8
+  To.X I32 @8 4
+  To.Y I32 @12 4
 table Messy::Game::TerrainTile v1 of Messy.Game.Systems.Mapping 4 bytes
   Terrain Ref Messy.Game.TerrainEntry @0 4
 stream Messy.Game.Systems.Mapping

@@ -152,13 +152,15 @@ public sealed class SpawningTests
         public void Run(in Tick tick) { }
     }
 
-    // Asks in its pass, which nothing may yet.
+    // Asks for a cub in its pass, made at the second slot (decision 512): SecondSlotTests has the rest.
     private sealed class AskingInItsPass(SystemSetup setup) : ISystem
     {
         private readonly Spawning _spawning = setup.Spawning();
         private readonly Id<BeastEntry> _cub = Data.Find<BeastEntry>("cub");
 
-        public void Run(in Tick tick) => _spawning.Spawn(_cub);
+        public List<SimId> Given { get; } = [];
+
+        public void Run(in Tick tick) => Given.Add(_spawning.Spawn(_cub));
     }
 
     // The test game with the spawner added first, so its pass is the first after the slot.
@@ -392,17 +394,18 @@ public sealed class SpawningTests
     }
 
     [Fact]
-    public void A_spawn_asked_in_a_systems_pass_is_refused_saying_why()
+    public void A_spawn_asked_in_a_systems_pass_gets_the_next_id_and_is_made_on_that_tick()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
-        sim.Add(static setup => new AskingInItsPass(setup));
+        AskingInItsPass? made = null;
+        sim.Add(setup => made = new AskingInItsPass(setup));
+        var asking = made!; // !: Add ran the factory
 
-        var error = Assert.Throws<InvalidOperationException>(sim.Step);
+        sim.Step();
+        sim.Step();
 
-        Assert.StartsWith(
-            "A system's pass can't spawn, remove or change an entity yet (decisions 507 and 510)",
-            error.Message
-        );
+        Assert.Equal([new SimId(9), new SimId(10)], asking.Given);
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8, 9, 10], Ids(sim));
     }
 
     [Fact]
@@ -422,7 +425,7 @@ public sealed class SpawningTests
         var despawn = Assert.Throws<InvalidOperationException>(() => spawning!.Despawn(new SimId(1))); // !: as above
 
         Assert.StartsWith(
-            "Nothing spawns, removes or changes an entity between two ticks (decisions 507 and 510)",
+            "Nothing spawns, removes or changes an entity after the tick's second slot nor between two ticks (decisions 507 and 512)",
             error.Message
         );
         Assert.Equal(error.Message, despawn.Message);

@@ -43,7 +43,7 @@ public sealed partial class Sim : IDisposable
     private readonly int _tickMicroseconds; // a tick's length, for Flecs' statistics on sim time (decision 372)
 #endif
     private readonly SimStateCell _simState; // decision 386: the tick, the SimId counter, what the services remember
-    private readonly Spawning _spawning; // decision 507: Loum's, its slot right after the commands
+    private readonly Spawning _spawning; // decision 507: Loum's, its slots right after the commands and after the game's systems (decision 512)
     private ISystem[] _systems = []; // the game's, in Add order
     private IWatcher[] _watchers = []; // decision 406: after every system, in Watch order; no part of the sim
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
@@ -62,7 +62,7 @@ public sealed partial class Sim : IDisposable
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
-    private readonly (ulong Location, string Name)[] _spawningZone = []; // the Spawning system's, alone
+    private readonly (ulong Location, string Name)[] _spawningZone = []; // the Spawning system's, by slot
     private (ulong Location, string Name)[] _gameZones = []; // the game's, as they're added
 #endif
     private readonly List<(string System, SimRandom Random)> _streams = []; // in Add order, for the save (Save and load)
@@ -267,7 +267,7 @@ public sealed partial class Sim : IDisposable
             whileService.PassFromLoad();
 #if LOUM_PROFILE
             _loumZones = Tracy.Zones(_after);
-            _spawningZone = Tracy.Zones([_spawning]);
+            _spawningZone = Tracy.Zones([_spawning, _spawning]); // its second slot as `Spawning #2`
 #endif
         }
         catch
@@ -835,8 +835,9 @@ public sealed partial class Sim : IDisposable
 
     /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
-    /// one's; then the tick's commands, then the <see cref="Core.Spawning"/> system's slot (decision 507), which makes
-    /// and removes what they asked; then every system's <see cref="ISystem.Run"/>, in the order they were added; then Loum's
+    /// one's; then the tick's commands, then the <see cref="Core.Spawning"/> system's first slot (decision 507), which
+    /// makes, removes and changes what they asked; then every system's <see cref="ISystem.Run"/>, in the order they were
+    /// added; then its second slot (decision 512), which applies what their passes asked; then Loum's
     /// own (decisions 149, 159, 164 and 173): the stats system, the new units' first zones, every
     /// stat's decay, every gauge's zones, their grants, and the stats system again for the units
     /// whose grants changed. A game's systems read the stats and zones as the last tick left them.
@@ -876,9 +877,10 @@ public sealed partial class Sim : IDisposable
             _events.NextTick();
             _spawning.OpenForCommands();
             _commands.Run(tick); // decisions 374 and 414: the commands first, in (tick, player, sequence) order
-            RunSpawning(tick); // decision 507: what they asked, made and removed before any system's query
+            RunSpawning(tick, second: false); // decision 507: what they asked, made and removed before any system's query
             for (var i = 0; i < _systems.Length; i++)
                 Run(_systems[i], tick, i, loum: false);
+            RunSpawning(tick, second: true); // decision 512: what the passes asked, before Loum's passes see the units
             for (var i = 0; i < _after.Length; i++)
                 Run(_after[i], tick, i, loum: true);
             _spawning.Close();
@@ -1016,15 +1018,18 @@ public sealed partial class Sim : IDisposable
         _simState.Write(state);
     }
 
-    // The Spawning system's slot, in its own Tracy zone in the Profile build (decision 369).
-    private void RunSpawning(in Tick tick)
+    // A Spawning system's slot, the first or the `second`, in its own Tracy zone in the Profile build (decision 369).
+    private void RunSpawning(in Tick tick, bool second)
     {
 #if LOUM_PROFILE
-        Tracy.BeginOwner(_spawningZone[0]);
+        Tracy.BeginOwner(_spawningZone[second ? 1 : 0]);
 #endif
         try
         {
-            ((ISystem)_spawning).Run(tick);
+            if (second)
+                _spawning.RunSecond();
+            else
+                ((ISystem)_spawning).Run(tick);
         }
         finally
         {

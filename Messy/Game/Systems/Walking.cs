@@ -23,7 +23,8 @@ namespace Messy.Game.Systems;
 /// among the searches, so each walker asks its way on of the map as it then is. The walk reads what the tick's edits
 /// changed (<see cref="Mapping.EditedOn"/>): in the pass, before its tick is walked, each unit on a tile an edit closed
 /// to its kind is moved to the nearest place it can cross, as the repair moves one (decision 442), and each walker
-/// whose way is cut asks it again at once.
+/// whose way is cut asks it again at once. A system's pass sends a unit too (<see cref="Send"/>, decision 513): the walk
+/// a job asks for itself, given on the next tick as an order then, before that tick's player's orders, which replace it.
 /// </summary>
 /// <remarks>
 /// The searches run on Loum's path workers across ticks (<see cref="PathSearches"/>), never in this pass; an answer
@@ -97,6 +98,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     [NotSimState("scratch: how many orders this tick, 0 between ticks")]
     private int _count;
 
+    // Decision 513: the walks systems' passes asked, each given on the tick after it was asked; saved as their table.
+    private readonly SentWalks _sent = new();
+
     [NotSimState(
         "whether the path workers were handed what the units have in flight: when a search starts, never what it answers (decision 450)"
     )]
@@ -125,7 +129,37 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _still = StillQuery.Build(setup.World);
         _rejections = setup.Rejections();
         _random = setup.Random;
+        if (setup.Loaded<SentWalk>() is { } waiting)
+            _sent.Load(waiting.Rows); // asked on the saving run's last tick: given on this one's first
+        setup.Table(_sent);
         setup.Handle<MoveUnit>(this);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="unit"/> to <paramref name="to"/> from a system's pass on <paramref name="tick"/> (decision
+    /// 513): the walk a job asks for itself, a resumed task's way back to its spot, later a woodcutter's next tree. It
+    /// cancels nothing, no command being sent. It's given on the next tick as an order run then would be, before that
+    /// tick's player's orders: of a unit's orders on one tick only the last is given (decision 413), so a player's order
+    /// queued then replaces it, even one this pass refuses (no route), and one run on the tick it was asked on, given
+    /// before it, is replaced by it; an order refused as it runs, off the map, is none. Of a unit's walks asked on one
+    /// tick, the last asked is given, so a pass sending one unit from several rows orders those asks itself (decision
+    /// 402: rows come in another order after a load). Its point goes where an order's does; no route leading there, or a
+    /// unit that isn't a living mobile one, it changes nothing and no one is told: the asking system sees where its unit
+    /// walks. A save holds it while it waits (<see cref="SentWalk"/>), so a load gives it on the same tick.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="to"/> is off the map.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="tick"/> isn't the asking pass's own: it's before a walk asked already.</exception>
+    internal void Send(in Tick tick, SimId unit, Position to)
+    {
+        if (!_map.Holds(to))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(to),
+                to,
+                "A unit is sent to a point of the map (decision 513)."
+            );
+        }
+        _sent.Add(tick.Number, unit, to);
     }
 
     /// <inheritdoc/>
@@ -168,6 +202,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         byUnit.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
         var edited = _mapping.EditedOn(tick); // decision 507: what the map's system edited this tick, read once its commands ran
         var opened = _mapping.OpenedOn(tick);
+        var sent = _sent.Due(now); // decision 513: the walks passes asked before this tick
         foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
@@ -200,10 +235,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
                 // was, and stops where its way ends.
                 if (followed is { } goal)
                     _ = Order(units[row], positions[row], ref walks[row], mobiles[row].Kind, now, goal);
-                if (byUnit.Length > 0)
-                    Give(byUnit, units[row], positions[row], ref walks[row], mobiles[row].Kind, now);
+                var last = byUnit.Length > 0 ? LastOf(byUnit, units[row].Value) : -1;
+                // Decision 513: a walk a pass asked, given as an order of this tick's before the player's, which replace
+                // it. Refused, it changes nothing, and no one is told: no command was sent.
+                if (last < 0 && sent > 0 && _sent.LastFor(units[row]) is { } to)
+                    _ = Order(units[row], positions[row], ref walks[row], mobiles[row].Kind, now, to);
+                if (last >= 0)
+                    Give(byUnit, last, units[row], positions[row], ref walks[row], mobiles[row].Kind, now);
             }
         }
+        _sent.DropDue();
         if (_count == 0)
             return;
         RejectRefused(byUnit);
@@ -398,31 +439,18 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         }
     }
 
-    // The tick's last order for `unit`, if any, given to it once its tick is walked: its goal, and the point it asks
-    // the way on from, where it waits for it. A unit on a step, part-way through or at its very start, walks it out
-    // first, at its effort, and asks from its end (#112); a unit standing, from where it stands. The answer comes
-    // `_delay` ticks later (decision 415), or, when an answer is still to come, on that one's tick: the new search
-    // replaces it, due with it, so a unit ordered to another point every tick still sets off. Whether a route leads
-    // there is known at once, so an order with none is refused now and the unit goes on as it was. An order to where
-    // the unit is going already changes nothing: the same order given again each tick lands it where one order would.
-    private void Give(
-        ReadOnlySpan<(long Unit, int Order)> byUnit,
-        SimId unit,
-        Position position,
-        ref Walk walk,
-        int kind,
-        long now
-    )
+    // The last place among `byUnit`, sorted by unit, holding `unit`: its last order of the tick; -1 for none.
+    private static int LastOf(ReadOnlySpan<(long Unit, int Order)> byUnit, long unit)
     {
         int low = 0,
             high = byUnit.Length - 1,
             last = -1;
-        while (low <= high) // the last place holding the unit
+        while (low <= high)
         {
             var middle = low + ((high - low) / 2);
-            if (byUnit[middle].Unit <= unit.Value)
+            if (byUnit[middle].Unit <= unit)
             {
-                if (byUnit[middle].Unit == unit.Value)
+                if (byUnit[middle].Unit == unit)
                     last = middle;
                 low = middle + 1;
             }
@@ -431,8 +459,26 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
                 high = middle - 1;
             }
         }
-        if (last < 0)
-            return;
+        return last;
+    }
+
+    // The tick's last order for `unit`, at `last` among `byUnit`, given to it once its tick is walked: its goal, and the
+    // point it asks the way on from, where it waits for it. A unit on a step, part-way through or at its very start,
+    // walks it out first, at its effort, and asks from its end (#112); a unit standing, from where it stands. The answer
+    // comes `_delay` ticks later (decision 415), or, when an answer is still to come, on that one's tick: the new search
+    // replaces it, due with it, so a unit ordered to another point every tick still sets off. Whether a route leads
+    // there is known at once, so an order with none is refused now and the unit goes on as it was. An order to where
+    // the unit is going already changes nothing: the same order given again each tick lands it where one order would.
+    private void Give(
+        ReadOnlySpan<(long Unit, int Order)> byUnit,
+        int last,
+        SimId unit,
+        Position position,
+        ref Walk walk,
+        int kind,
+        long now
+    )
+    {
         for (var i = last; i >= 0 && byUnit[i].Unit == unit.Value; i--)
             _orders[byUnit[i].Order].Outcome = Taken; // a unit's earlier orders are replaced, not rejected
         ref var order = ref _orders[byUnit[last].Order];

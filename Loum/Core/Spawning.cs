@@ -7,27 +7,49 @@ namespace Loum.Core;
 /// <summary>
 /// The Spawning system (decision 507): what anything that wants an entity in play asks, and what removes one, or adds a
 /// component to one or removes one from it (decision 510). A system takes it from its setup
-/// (<see cref="SystemSetup.Spawning"/>) and asks in a command's handler: a spawn's <see cref="SimId"/> is given at once,
-/// from the sim's counter, in asking order, so the handler can say "42 placed" on its tick; the entity is made, removed
-/// or changed at the system's own slot in the tick, right after the commands and before any other system, so nothing
-/// appears, vanishes or changes table in the middle of a query. Every sim has it, every game's systems sharing it.
+/// (<see cref="SystemSetup.Spawning"/>) and asks in a command's handler or in its pass: a spawn's <see cref="SimId"/> is
+/// given at once, from the sim's counter, in asking order, so the handler can say "42 placed" on its tick; the entity is
+/// made, removed or changed at one of the system's two slots in the tick, so nothing appears, vanishes or changes table
+/// in the middle of a query. What the commands asked is applied at the first, right after them and before any other
+/// system; what the game's systems' passes asked, at the second, after the last of them and before Loum's own passes
+/// (decision 512). Every sim has it, every game's systems sharing it.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The requests are applied in id order, those of one id in the order they were asked: each spawn from its entry's
-/// prefab (decision 77) with its id, as the start spawns, each despawn removed, each component added, set or taken
-/// off. The stats system sees the new entities by <see cref="World.Spawned"/> moving (decision 146), as it sees the
-/// start's: their stats are computed on their first tick. A spawned entity is saved like any other, by its template's
-/// table, and spawned again by a load, with what it gained and lost in play (decision 397's note on #94); a request
-/// never waits across a save, being applied on the tick it's asked.
+/// Each slot applies its requests in id order, those of one id in the order they were asked: each spawn from its
+/// entry's prefab (decision 77) with its id, as the start spawns, each despawn removed, each component added, set or
+/// taken off. The stats system sees the new entities by <see cref="World.Spawned"/> moving (decision 146), as it sees
+/// the start's: their stats are computed on their first tick, and a pass's on the tick it asked them, Loum's passes
+/// coming after the second slot, as its grants are summed then (decision 511). A spawned entity is saved like any other,
+/// by its template's table, and spawned again by a load, with what it gained and lost in play (decision 397's note on
+/// #94); a request never waits across a save, being applied on the tick it's asked.
+/// </para>
+/// <para>
+/// A pass asks of the world the first slot left: an entity it made is alive, one it removed is neither alive nor asked
+/// for, so a second removal of it is refused as one of an id never given. Within a slot the rules are the same, its
+/// asks checked against its own: a change after a removal asked in it refused, a removal asked twice refused.
+/// </para>
+/// <para>
+/// A pass asks on the sim's thread, the one its system runs on, in the order its rows come, which is the chunks'
+/// whatever the threads: so its requests, sorted by id then by asking, are the same at any thread count. Loum's workers
+/// run Loum's own passes only, and an ask from any other thread is refused: a split pass that one day asks keeps its
+/// requests per worker, merged in worker order before the sort (decision 507), each worker's rows a range of the
+/// chunks' order.
+/// </para>
+/// <para>
+/// Rows come in another order after a load (decision 402), so what a pass asks mustn't hang on theirs, as its draws are
+/// keyed and its events sorted (decisions 409 and 418). An id's requests from one row keep their order whatever the
+/// rows'; but a pass asking of one id from several rows, the last asked winning, or spawning from several rows, the ids
+/// given in asking order, orders those asks itself, by <see cref="SimId"/>, or asks once. The continuation test sees one
+/// that doesn't.
 /// </para>
 /// <para>
 /// It keeps every entity by its id (decision 141, <see cref="EntitiesBySimId"/>), written as the start spawns, as its
-/// slot spawns and removes, and by a load: so a removal finds its entity in one read, never a pass over every one.
+/// slots spawn and remove, and by a load: so a removal finds its entity in one read, never a pass over every one.
 /// </para>
 /// <para>
-/// Only a command's handler asks, until a system first spawns mid-tick: a second slot, after the passes, then takes
-/// those requests (decision 507). A system's pass asking, or anything between two ticks, is refused.
+/// Nothing asks after the second slot until the next tick's commands: neither Loum's own passes nor anything between
+/// two ticks.
 /// </para>
 /// </remarks>
 public sealed class Spawning : ISystem
@@ -59,6 +81,9 @@ public sealed class Spawning : ISystem
     [NotSimState("the part of the tick the sim is in, set by the sim: what may ask")]
     private SpawnPhase _phase;
 
+    [NotSimState("the thread the sim opened the tick on, the one a pass asks on: set as each tick opens")]
+    private int _thread;
+
     [NotSimState("scratch: the entities the slot's requests changed, each computed again after them (decision 511)")]
     private readonly List<Entity> _touched = [];
 
@@ -80,11 +105,11 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// Asks for an entity of <paramref name="entry"/>, made from its prefab at the system's slot in this tick, and gives
+    /// Asks for an entity of <paramref name="entry"/>, made from its prefab at the system's next slot in this tick, and gives
     /// its id now: the sim's next (decision 139), never given again.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The entry comes from another load of the data, or nothing may ask now: only a command's handler asks (decision 507).</exception>
+    /// <exception cref="InvalidOperationException">The entry comes from another load of the data, or nothing may ask now: a command's handler or a system's pass asks, on the sim's thread (decisions 507 and 512).</exception>
     public SimId Spawn<T>(Id<T> entry)
         where T : struct, ISpawnData<T>
     {
@@ -127,7 +152,7 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// Asks for the entity of <paramref name="id"/> to be removed at the system's slot in this tick: one alive, or one
+    /// Asks for the entity of <paramref name="id"/> to be removed at the system's next slot in this tick: one alive, or one
     /// asked for this tick, which is then made and removed in turn.
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing may ask now, or no entity alive or asked for has that id, or its removal is asked already.</exception>
@@ -150,12 +175,12 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// Asks for the entity of <paramref name="id"/> to hold <paramref name="value"/> of a [State] at the system's slot in
+    /// Asks for the entity of <paramref name="id"/> to hold <paramref name="value"/> of a [State] at the system's next slot in
     /// this tick (decision 510): added when it holds none, its own value replaced when it does, whether play gave it or its
     /// template, so the last asked is what it holds. A unit's state gained in play, a builder's job: saved as any
     /// component, a load giving it back.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Nothing may ask now (only a command's handler asks, decision 507); <typeparamref name="T"/> isn't a [State], or is Loum's own; no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
+    /// <exception cref="InvalidOperationException">Nothing may ask now (a command's handler or a system's pass asks, on the sim's thread: decisions 507 and 512); <typeparamref name="T"/> isn't a [State], or is Loum's own; no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
     public void Add<T>(SimId id, in T value)
         where T : unmanaged
     {
@@ -171,7 +196,7 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// Asks for the entity of <paramref name="id"/> to hold the [Tag] <typeparamref name="T"/> at the system's slot in this
+    /// Asks for the entity of <paramref name="id"/> to hold the [Tag] <typeparamref name="T"/> at the system's next slot in this
     /// tick (decision 510): added when it lacks it, nothing done when it holds it.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [Tag].</exception>
@@ -208,7 +233,7 @@ public sealed class Spawning : ISystem
 
     /// <summary>
     /// Asks for the entity of <paramref name="id"/> to lose the [State] or [Tag] <typeparamref name="T"/> that play gave
-    /// it, at the system's slot in this tick (decision 510): taken off when it holds it, nothing done when it doesn't, so
+    /// it, at the system's next slot in this tick (decision 510): taken off when it holds it, nothing done when it doesn't, so
     /// a handler takes a job off a unit that may have none, as a move does (decision 510's jobs). What its template gives
     /// it is never taken off, the bake being the truth about what a unit has (decision 510, on decision 508): its value
     /// is replaced with <see cref="Add{T}(SimId, in T)"/>.
@@ -243,9 +268,10 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// True when the removal of <paramref name="id"/> is asked already this tick: what a handler asks before
-    /// <see cref="Despawn"/>, which refuses a second, when two commands may name the same entity (decision 507). Its
-    /// entity still stands until the slot applies it, so a query still finds it meanwhile.
+    /// True when the removal of <paramref name="id"/> is asked already for the next slot: what a handler or a pass asks
+    /// before <see cref="Despawn"/>, which refuses a second, when two commands or two passes may name the same entity
+    /// (decisions 507 and 512). Its entity still stands until the slot applies it, so a query still finds it meanwhile.
+    /// A removal the first slot applied is no longer asked: in a pass, its id is neither alive nor asked for.
     /// </summary>
     public bool DespawnAsked(SimId id)
     {
@@ -274,21 +300,36 @@ public sealed class Spawning : ISystem
         return entity.IsNone ? null : _content.EntryOf<T>(_world, entity);
     }
 
-    /// <summary>The system's slot: what the tick's commands asked, applied, after which nothing asks until the next tick.</summary>
+    /// <summary>The system's first slot: what the tick's commands asked, applied, after which the game's systems' passes ask.</summary>
     void ISystem.Run(in Tick tick)
     {
         if (_phase != SpawnPhase.Commands)
         {
             throw new InvalidOperationException(
-                "The Spawning system runs at its own slot, right after the commands, run by the sim: never add it as a system nor run it (decision 507)."
+                "The Spawning system runs at its own slots, right after the commands and after the game's systems, run by the sim: never add it as a system nor run it (decisions 507 and 512)."
             );
         }
         _phase = SpawnPhase.Passes;
         Apply();
     }
 
-    /// <summary>Opens the asking for the tick's commands: the sim's, before it runs them.</summary>
-    internal void OpenForCommands() => _phase = SpawnPhase.Commands;
+    /// <summary>
+    /// The system's second slot (decision 512): what the game's systems' passes asked, applied after the last of them and
+    /// before Loum's own passes, so the stats, zones and grants see it on the tick it was asked. Nothing asks after it
+    /// until the next tick. The sim's, after its first slot.
+    /// </summary>
+    internal void RunSecond()
+    {
+        _phase = SpawnPhase.Between;
+        Apply();
+    }
+
+    /// <summary>Opens the asking for the tick's commands, on the thread its passes will ask on: the sim's, before it runs them.</summary>
+    internal void OpenForCommands()
+    {
+        _phase = SpawnPhase.Commands;
+        _thread = Environment.CurrentManagedThreadId;
+    }
 
     /// <summary>Closes it, the tick ended: the sim's, whether it ended well or not.</summary>
     internal void Close()
@@ -350,13 +391,15 @@ public sealed class Spawning : ISystem
         {
             case SpawnPhase.Commands:
                 return;
+            case SpawnPhase.Passes when Environment.CurrentManagedThreadId == _thread:
+                return;
             case SpawnPhase.Passes:
                 throw new InvalidOperationException(
-                    "A system's pass can't spawn, remove or change an entity yet (decisions 507 and 510): ask in a command's handler. A second slot, after the passes, comes with the first system that spawns mid-tick."
+                    "A system's pass asks on the sim's thread, the one it runs on (decision 512): its rows' order is then the chunks', whatever the threads. Ask from the pass itself."
                 );
             default:
                 throw new InvalidOperationException(
-                    "Nothing spawns, removes or changes an entity between two ticks (decisions 507 and 510): send a command, whose handler asks on its tick."
+                    "Nothing spawns, removes or changes an entity after the tick's second slot nor between two ticks (decisions 507 and 512): ask in a command's handler or a system's pass."
                 );
         }
     }

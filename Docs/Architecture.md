@@ -8658,6 +8658,56 @@ back into C# everywhere.
       (1.48) when its own body straddles one. The JIT doesn't align a loop holding a call, and a row loop holds its
       chunk's refill, so its placement isn't padded as a chunk loop's inner loop is: a layout effect of this CPU's
       64-byte op cache windows, neither loop's work.
+- **Named traits as components: generated after the declarations, a trait term one term, the bit the one truth**
+  (decided 2026-12-11, decision 511; #322, found in #320's second part; amends decision 510, on decisions 151, 279,
+  301, 305 and 334). Decision 510's `Read<Builder>` names a type the bake generates, and `Messy.Content` references
+  `Messy.Game`, whose `Messy/Game/Data` the bake reads the data through: `Messy.Game` can't name it.
+  - **The declarations get an assembly of their own:** `Messy/Game/Data` (sections, traits, blocks) moves to
+    `Messy.Declarations`, and the order is Loum, `Messy.Declarations`, `Messy.Content` (the bake), `Messy.Game`, then
+    the CLI and the presenter. The bake's runner, the game's CLI today (`Bake.targets`' `LoumBakeCli`), stops depending on
+    `Messy.Game`: a runner of the declarations alone, or the CLI split, settled in the build. The components have a
+    namespace of their own, `Messy.Content.TraitComponents.Builder`, `Messy.Content.Traits.Builder` being the trait's
+    handle. The bake, Loum's, stays the one reader of the data's format, and a second game repeats the shape.
+  - **A trait term is one term:** `Read<Builder>` is the trait's presence; its stats aren't query terms (a stat is five
+    columns, kept apart for the decay's SIMD, decision 151, so a trait of 3 stats would fill a query's 16 terms). Each
+    new chunk, the row walk takes each stat's columns from the chunk's table when it holds them (the template's trait,
+    or one granted in play, whose columns move the unit's table, decision 279), stepped a row; or else from the chunk's
+    type's companion (a trait held through `shared`, decision 334), one row not stepped, as a prefab's shared value is:
+    a chunk's units share a template, so a type. A unit holding the trait through its type reads the type's value; one
+    holding it itself too, its own, a type's holdings never passing into a unit's own sums (decision 334). The
+    generated component knows its stats' handles (`Stats.Builder.Rate`), resolved when the query is built. What reads
+    a query's declared terms in Loum (its threads, its conflicts) learns these columns, a `Write` through a trait's stat
+    declared to it.
+  - **The bit is the one truth for held:** every named trait keeps its bit in the trait words. A trait stored as a
+    table adds a Flecs tag mirroring it, set with the bit (the Spawning slot, a grant, the bake), which queries match;
+    one stored as bits has none, a query reading its bit by the masked walk. Conditions, modifier sums, the inspector,
+    effects, saves and the masked passes read the bits as today.
+  - **`Grants`:** typed, `[Grants<Building>]` (decision 510's `Grants("building")`), on a [Tag] or a [State]. A fourth
+    word set, `Granted`, is computed again at the Spawning slot from the granting components a unit holds after its
+    changes, so a trait another source gives (its template, a `while`, an effect, another component) stays when one
+    component goes. A granted trait with stats is refused for now (a generator error): its columns would come and go
+    in play.
+  - **The storage rule's edges:** bits when a zone, a `while`'s grant or a data effect can change the trait (the bake
+    says), a table otherwise, as decision 510 has it. A template's table trait's tag is copied to each unit, owned, not
+    inherited from the prefab. Only a [Tag] may be bits (`[State(Storage = Storage.Bits)]` on a component with fields
+    is a generator error). A bits-stored trait's term reads the live union of its source words, not `Seen`.
+  - **Saves and hot reloads:** the bits are saved; a table trait's tag is derived, not saved, set again from the bits
+    after a load or a hot reload under the data's storage then, so a save across a data edit moving a trait between
+    table and bits loads unchanged, the format untouched.
+  - **`check`** lists each named trait's storage, `table` or `bits`, with what makes it bits (a zone, a `while`, an
+    effect) or the override's place; not the language server.
+  - **Performance:** traits a zone or a `while` flips stay bits with no tag, so decision 305's mass change and the
+    masked passes keep today's paths. Needs, the stats pass, `MaskedDecayBenchmarks`, `LevelsBenchmarks` and decision
+    305's mass change are measured on master and the branch back to back.
+  - **Set aside:**
+    - a generator in `Messy.Game` reading the YAML: a second reader of Loum's format, kept in step for every game;
+    - hand-written stubs per trait: decision 301's second place for stats;
+    - strings in queries (`"builder.rate"`): a typo found at run time (decisions 117 and 129 to 132);
+    - Loum's 16 terms raised to Flecs' 32 alone: the wall moved, not gone;
+    - only the stats the code reads as terms: the generator scanning every use, one line changing the query;
+    - table traits without a bit: every reader of the bits learning tags;
+    - stats on a granted trait now: columns coming and going in play, none of decision 510's example's;
+    - tags saved and converted on a load: more code and a format change.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

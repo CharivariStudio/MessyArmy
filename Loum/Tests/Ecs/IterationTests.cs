@@ -518,9 +518,12 @@ public class IterationTests
         using var world = NewWorld(out var hunger, out var thirst);
         var type = world.CreateRelationship("Test::Type");
         world.Register<Scored>(ComponentKind.Sparse);
+        world.Register<Marker>(ComponentKind.Tag);
         var goblins = Goblins(world, hunger, thirst, 3);
         var companion = world.CreateEntity();
         var other = world.CreateEntity();
+        var doomed = world.CreateEntity();
+        var doomedPair = world.Pair<NeedValue>(doomed);
         world.Set(companion, other, new NeedValue { Value = 7 });
         foreach (var goblin in goblins)
             world.Add(goblin, type, companion);
@@ -574,6 +577,10 @@ public class IterationTests
             Refused(LoumStatus.BadArgument, world.Pair(type, companion)); // a relationship's pair: no data
             Refused(LoumStatus.BadArgument, world.Pair<Scored>(other)); // sparse: a value a row, in no table
             Refused(LoumStatus.UnknownComponent, 0);
+            Refused(LoumStatus.BadArgument, world.PairOf(world.Id<Marker>(), world.Id<Scored>())); // a tag's pair over a sparse one
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_delete(handle, doomed.Id)); // queued: the loop runs
+            Refused(LoumStatus.DeadEntity, doomedPair);
+            Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_iter_columns(0, query.Id, null, 0, 0, null, null));
             Assert.Equal(
                 LoumStatus.Ok,
                 RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, type.Entity.Id, columns, self)
@@ -607,6 +614,9 @@ public class IterationTests
 
     // A sparse component (decision 259): a value a row, never one a chunk's columns give.
     private readonly record struct Scored(int Value);
+
+    // A tag, whose pair over a sparse component takes the sparse one's storage.
+    private readonly record struct Marker;
 
     [Fact]
     public unsafe void The_native_loop_is_checked()

@@ -336,7 +336,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t
  * companion); else NULL. Valid while the loop's chunk is, as its fields are. LOUM_NOT_ITERATING when the query's loop
  * doesn't run, gave no chunk with rows yet, or gave its last; LOUM_BAD_ARGUMENT for a count below 0 or above
  * LOUM_MAX_COLUMNS, arrays missing for a count above 0, a relationship that isn't one of ours, or an id that's a tag,
- * a relationship's pair or a sparse component; LOUM_UNKNOWN_COMPONENT for an id that isn't ours. */
+ * a relationship's pair or a sparse component; LOUM_UNKNOWN_COMPONENT for an id that isn't ours; LOUM_DEAD_ENTITY
+ * for an id deleted during the loop. */
 #define LOUM_MAX_COLUMNS 256
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_columns(loum_world world, uint64_t query, const uint64_t* ids,
                                                           int32_t count, uint64_t relationship, const void** out,

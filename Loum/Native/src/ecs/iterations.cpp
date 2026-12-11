@@ -69,8 +69,9 @@ auto Iterations::columns(const ecs_world_t& world, std::uint64_t query_id, std::
                 }
                 if (target != 0) { column = ecs_get_id(&world, target, ids[i]); }
             }
-            // B3: a column the chunk's rows share isn't one of the loum_chunk's; it lives as long as they do, no table
-            // moving while a loop runs (decision 29), and C# reads it only, as the header says.
+            // B3: no `out` pointer is a loum_chunk's: the rows' own columns (written in place, as a chunk's fields) and
+            // the one value they share (read only) live as long as the chunk's fields, no table moving while a loop
+            // runs (decision 29).
             out[i] = column;
         }
         return Status::ok;

@@ -37,10 +37,19 @@ internal sealed class Held
     public string? Missing { get; init; }
 
     /// <summary>
-    /// The relationship from a unit to its type's companion (decision 334): where a trait held through <c>shared</c> keeps
-    /// its stats, and its bit when stored as bits; null on a world without types.
+    /// The relationship from a unit to its type's companion (decision 334): where its bit is, when stored as bits, among
+    /// what its type passes down; null on a world without types.
     /// </summary>
     public Relationship? Up { get; init; }
+
+    /// <summary>The component each prefab holds naming itself, read once a chunk: which prefab's type holds the trait's stats.</summary>
+    public ulong Prefab { get; init; }
+
+    /// <summary>
+    /// By prefab id: the companion whose columns hold the trait's stats for its units, the nearest type of its chain
+    /// holding the trait through <c>shared</c> (decisions 332 and 334), for a prefab whose own table doesn't.
+    /// </summary>
+    public IReadOnlyDictionary<ulong, ulong> Owners { get; init; } = new Dictionary<ulong, ulong>();
 }
 
 public sealed partial class World
@@ -141,6 +150,9 @@ public sealed partial class World
         Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, out var has), "Checking an id");
         return has;
     }
+
+    /// <summary>The one int a component or pair <paramref name="id"/> of four bytes holds on <paramref name="entity"/>: a stat's part.</summary>
+    internal int ReadInt(Entity entity, ulong id) => GetId<int>(entity, id);
 
     /// <summary>Sets how the named trait's component at <paramref name="index"/> is held: its sim's, from the data.</summary>
     internal void Hold(int index, Held held) => _held[index] = held;

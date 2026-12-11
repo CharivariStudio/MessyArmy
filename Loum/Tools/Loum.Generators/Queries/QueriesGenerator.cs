@@ -207,12 +207,12 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 problems.Add(new Problem(Diagnostics.SparseTerm.Id, name, componentName));
             if (stat && (op is not (Op.Read or Op.Write) || optional || target == null))
                 problems.Add(new Problem(Diagnostics.StatTerm.Id, name));
-            var writable =
-                kind is null or "State" or "Derived" or "Stat" or "Sparse" || (kind == "Trait" && !traitStats.IsEmpty);
-            if (op == Op.Write && !writable)
-                problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind ?? ""));
-            if (op is Op.Read or Op.Write && (kind == "Tag" || (kind == "Trait" && traitStats.IsEmpty)))
+            if (op == Op.Write && kind is not (null or "State" or "Derived" or "Stat" or "Sparse" or "Trait"))
+                problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
+            if (op is Op.Read or Op.Write && kind == "Tag")
                 problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));
+            if (op is Op.Read or Op.Write && kind == "Trait" && traitStats.IsEmpty)
+                problems.Add(new Problem(Diagnostics.ReadsStatlessTrait.Id, name, componentName));
             if (held && target != null)
                 problems.Add(new Problem(Diagnostics.HeldTerm.Id, name, componentName));
 
@@ -450,6 +450,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Diagnostics.UnboundVariable,
         Diagnostics.StatTerm,
         Diagnostics.HeldTerm,
+        Diagnostics.ReadsStatlessTrait,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<QueryModel> found)

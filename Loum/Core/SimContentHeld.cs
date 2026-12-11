@@ -100,6 +100,7 @@ internal sealed partial class SimContent
             }
             // As conditions read it (decision 331): its own bits, its template's, what its type passes down.
             BitSource[] sources = [new(Bits.Own, 0), new(Bits.Template, 0), new(Companions.Passed, 0)];
+            var owners = columns.Count > 0 ? Owners(world, columns[0]) : new Dictionary<ulong, ulong>();
             world.Hold(
                 index,
                 new Held
@@ -112,6 +113,8 @@ internal sealed partial class SimContent
                     Stats = columns,
                     Missing = missing,
                     Up = Companions.Type,
+                    Prefab = world.Id<OwnPrefab>(),
+                    Owners = owners,
                 }
             );
         }
@@ -124,5 +127,26 @@ internal sealed partial class SimContent
         if (_tableTags.Length == 0 && grants.Count == 0)
             return null;
         return new HeldData(_tableTags, [.. grants], _prefabHeld);
+    }
+
+    // Decision 334: for each prefab whose table lacks a trait's stat (its first column, `value`), the companion holding
+    // it, the nearest type up its chain with it, through `shared`: what its units read.
+    private Dictionary<ulong, ulong> Owners(World world, ulong value)
+    {
+        var owners = new Dictionary<ulong, ulong>();
+        foreach (var (prefab, (section, index)) in _entries)
+        {
+            if (world.HasId(prefab, value))
+                continue; // its units hold the stat themselves
+            foreach (var (level, at) in Chain(_data, section, index))
+            {
+                if (_companions.TryGetValue(level, out var made) && world.HasId(made[at], value))
+                {
+                    owners.Add(prefab.Id, made[at].Id);
+                    break;
+                }
+            }
+        }
+        return owners;
     }
 }

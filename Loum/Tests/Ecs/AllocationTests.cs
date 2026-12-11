@@ -1603,6 +1603,106 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_loop_by_row_over_a_named_trait_allocates_nothing_whatever_its_storage()
+    {
+        // Decision 511: a table trait's stats taken once a chunk; a bits trait's rows walked by runs, kept or left out.
+        var data = Core.TestSims.Load(Core.TraitComponentsTests.Text);
+        using var sim = new Loum.Core.Sim(
+            1,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("mason"), 500)
+                .Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("idler"), 500),
+            threads: 1
+        );
+        sim.Step(); // the zones placed
+        var builders = Core.BuilderQuery.Build(sim.World);
+        var serene = Core.SereneQuery.Build(sim.World);
+        var tense = Core.NotSereneQuery.Build(sim.World);
+        var maybe = Core.MaybeBuilderQuery.Build(sim.World);
+
+        AllocationGuard.AssertNone(() =>
+        {
+            var sum = 0L;
+            foreach (var row in builders)
+                sum += row.Builder.Rate.Value;
+            foreach (var row in serene)
+                sum += row.SimId.Value;
+            foreach (var row in tense)
+                sum -= row.SimId.Value;
+            foreach (var row in maybe)
+                sum += row.HasBuilder ? 1 : 0;
+            _sink = sum;
+        });
+        Assert.NotEqual(0, _sink); // the loops ran: they weren't optimised away
+    }
+
+    // Each tick a mason gains a job and a rush, granting busy, and a tag held as bits, and the one before loses them.
+    private readonly record struct Grant(long Give, long Take);
+
+    private sealed class Granting : Loum.Core.ISystem, Loum.Core.ICommandHandler<Grant>
+    {
+        private readonly Loum.Core.Spawning _spawning;
+
+        public Granting(Loum.Core.SystemSetup setup)
+        {
+            _spawning = setup.Spawning();
+            setup.Handle(this);
+        }
+
+        public void Handle(in Loum.Core.Tick tick, in Loum.Core.Command<Grant> command)
+        {
+            var (give, take) = (new Loum.Core.SimId(command.Value.Give), new Loum.Core.SimId(command.Value.Take));
+            _spawning.Add(give, new Core.Job(1));
+            _spawning.Add<Core.Rushed>(give);
+            _spawning.Add<Core.Marked>(give);
+            _spawning.Remove<Core.Job>(take);
+            _spawning.Remove<Core.Rushed>(take);
+            _spawning.Remove<Core.Marked>(take);
+        }
+
+        public void Run(in Loum.Core.Tick tick) { }
+    }
+
+    [Fact]
+    public void Ticks_granting_traits_and_flipping_bits_allocate_nothing_once_their_tables_are_made()
+    {
+        // Decision 511: each tick six requests, a grant computed again for two masons, their bits and tags in step, and
+        // the while service and the stats summing what busy gives. The first ticks make Flecs' tables, the world's.
+        var data = Core.TestSims.Load(Core.TraitComponentsTests.Text);
+        using var sim = new Loum.Core.Sim(
+            1,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("mason"), 1_000),
+            threads: 1
+        );
+        sim.Add(static setup => new Granting(setup));
+        sim.Step();
+        var next = 1L;
+        for (var i = 0; i < 3; i++)
+        {
+            sim.Send(0, new Grant(next + 1, next));
+            next++;
+            sim.Step();
+        }
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                sim.Send(0, new Grant(next + 1, next));
+                next++;
+                sim.Step();
+            },
+            times: 200
+        );
+
+        Assert.Equal(0, managedBytes);
+        var busy = 0;
+        foreach (var _ in Core.BusyQuery.Build(sim.World))
+            busy++;
+        Assert.Equal(1, busy);
+    }
+
+    [Fact]
     public void A_grouped_loop_reading_up_a_relationship_allocates_nothing()
     {
         // Decisions 255 and 256: units grouped by their faction, each reading its faction's value up

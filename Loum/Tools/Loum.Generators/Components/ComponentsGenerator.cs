@@ -763,7 +763,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         }
         foreach (var component in registered)
         {
-            if (component.Trait is { } trait)
+            if (component.Trait is { Stats.Items.IsEmpty: false } trait) // one with no stats has nothing to write
             {
                 output.AddSource(
                     $"{trait.Namespace}.{trait.Name}.Trait.g.cs",
@@ -1004,7 +1004,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             {
                 var lines = storage.Place.Lines;
                 code.AppendLine(
-                    $"            new(\"{storage.Key}\", (global::Loum.Ecs.Storage){Text(storage.Storage)}, new({Literal(storage.Place.Path)}, {Text(lines.Start.Line + 1)}, {Text(lines.Start.Character + 1)}, {Text(lines.End.Line + 1)}, {Text(lines.End.Character + 1)})),"
+                    $"            new(\"{storage.Key}\", global::Loum.Ecs.Storage.{(storage.Storage == 1 ? "Bits" : "Table")}, new({Literal(storage.Place.Path)}, {Text(lines.Start.Line + 1)}, {Text(lines.Start.Character + 1)}, {Text(lines.End.Line + 1)}, {Text(lines.End.Character + 1)})),"
                 );
             }
             code.AppendLine("        ];");

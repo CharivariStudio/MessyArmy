@@ -1,0 +1,95 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (9,36)-(9,47),
+      Message: FixedGrants is a [Fixed]: only a [Tag] or a [State] grants a named trait (decision 511), what a unit gains and loses in play,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1013,
+        Title: A tag or a state grants a trait,
+        MessageFormat: {0} is a [{1}]: only a [Tag] or a [State] grants a named trait (decision 511), what a unit gains and loses in play,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (8,37)-(8,50),
+      Message: GrantsNoTrait names Speed, which isn't a named trait's component: [Grants<T>] and [TraitStorage<T>] name a [TraitComponent] struct the bake writes from the data (decision 511),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1011,
+        Title: A grant names a named trait's component,
+        MessageFormat: {0} names {1}, which isn't a named trait's component: [Grants<T>] and [TraitStorage<T>] name a [TraitComponent] struct the bake writes from the data (decision 511),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,39)-(7,50),
+      Message: GrantsStats grants Builder, a trait with stats (rate): a granted trait's columns would come and go in play, so a trait with stats isn't granted for now (decision 511),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1012,
+        Title: A granted trait has no stats,
+        MessageFormat: {0} grants {1}, a trait with stats ({2}): a granted trait's columns would come and go in play, so a trait with stats isn't granted for now (decision 511),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (6,46)-(6,50),
+      Message: Held is a [State] with Storage = Storage.Bits: only a [Tag] may be held as a bit (decision 511), a component with fields holding values a bit can't; drop the Storage, or make it a [Tag],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1010,
+        Title: Only a tag is stored as bits,
+        MessageFormat: {0} is a [{1}] with Storage = Storage.Bits: only a [Tag] may be held as a bit (decision 511), a component with fields holding values a bit can't; drop the Storage, or make it a [Tag],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,48)-(11,58),
+      Message: NotPartial is a [TraitComponent], which the generator writes its stats into: a readonly partial struct in a namespace, as the bake writes it (decision 511),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1014,
+        Title: A trait's component is a top-level readonly partial struct,
+        MessageFormat: {0} is a [TraitComponent], which the generator writes its stats into: a readonly partial struct in a namespace, as the bake writes it (decision 511),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (10,47)-(10,58),
+      Message: NotReadonly is a [TraitComponent], which the generator writes its stats into: a readonly partial struct in a namespace, as the bake writes it (decision 511),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1014,
+        Title: A trait's component is a top-level readonly partial struct,
+        MessageFormat: {0} is a [TraitComponent], which the generator writes its stats into: a readonly partial struct in a namespace, as the bake writes it (decision 511),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (1,11)-(1,55),
+      Message: [assembly: TraitStorage<T>] names Speed, which isn't a named trait's component: [Grants<T>] and [TraitStorage<T>] name a [TraitComponent] struct the bake writes from the data (decision 511),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1011,
+        Title: A grant names a named trait's component,
+        MessageFormat: {0} names {1}, which isn't a named trait's component: [Grants<T>] and [TraitStorage<T>] name a [TraitComponent] struct the bake writes from the data (decision 511),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

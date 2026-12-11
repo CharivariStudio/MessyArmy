@@ -92,6 +92,7 @@ public sealed partial class Query
     private byte[] _heldSelf = [];
     private sbyte[] _heldAll = []; // by term: 1 every row holds it, 0 none, -1 a row's own bits say
     private int[] _heldSteps = []; // by term: a stat's step a row, 1 in the table, 0 on the companion
+    private int[][] _heldValues = []; // by term: its stats copied from the type's companion holding them, when it does
 
     /// <summary>The terms naming a presence of decision 511, set when the query is built.</summary>
     internal void SetHeld(IReadOnlyList<HeldTerm> terms)
@@ -100,6 +101,7 @@ public sealed partial class Query
             return;
         _heldTerms = [.. terms];
         _heldFirst = new int[terms.Count];
+        _heldValues = new int[terms.Count][];
         var ids = new List<ulong>();
         var filters = new List<int>();
         for (var k = 0; k < terms.Count; k++)
@@ -110,6 +112,9 @@ public sealed partial class Query
                 ids.AddRange(term.Held.Stats);
             foreach (var source in term.Held.Sources)
                 ids.Add(source.Component.Id);
+            if (term.Stats && term.Held.Owners.Count > 0)
+                ids.Add(term.Held.Prefab); // which prefab's type holds the stats, read once a chunk
+            _heldValues[k] = term.Stats ? new int[term.Held.Stats.Count] : [];
             if (term.Held.Up is { } up)
                 _heldUp = up.Entity.Id;
             if (term.Held.Storage == Storage.Bits && term.Use != HeldUse.Optional)
@@ -143,21 +148,61 @@ public sealed partial class Query
         for (var k = 0; k < _heldTerms.Length; k++)
         {
             var term = _heldTerms[k];
-            var at = _heldFirst[k];
-            var present = term.Held.Storage == Storage.Bits || (_chunk.SetMask & (1u << term.Term)) != 0;
-            if (term.Stats)
-            {
-                if (present && term.Use != HeldUse.Without && _heldColumns[at] == 0)
-                {
-                    throw new InvalidOperationException(
-                        $"A chunk holding {term.Held.Name} holds none of its stats, its own or its type's (decision 511)."
-                    );
-                }
-                _heldSteps[k] = _heldSelf[at] != 0 ? 1 : 0;
-                at += term.Held.Stats.Count;
-            }
-            _heldAll[k] = term.Held.Storage == Storage.Table ? (sbyte)(present ? 1 : 0) : SharedHolds(term, at);
+            var stats = term.Stats ? term.Held.Stats.Count : 0;
+            var sources = _heldFirst[k] + stats;
+            _heldAll[k] =
+                term.Held.Storage == Storage.Table
+                    ? (sbyte)((_chunk.SetMask & (1u << term.Term)) != 0 ? 1 : 0)
+                    : SharedHolds(term, sources);
+            if (stats > 0)
+                TakeStats(k, term, sources + term.Held.Sources.Count);
         }
+    }
+
+    // A held term's stats in the running chunk: its table's columns, a step a row; else the one value its type's companion
+    // holds, its prefab's nearest type holding the trait through `shared` (decision 334), copied, a step of none. None when
+    // no row of the chunk holds the trait, as Optional and bits allow.
+    private void TakeStats(int k, HeldTerm term, int prefabAt)
+    {
+        var at = _heldFirst[k];
+        _heldSteps[k] = _heldSelf[at] != 0 ? 1 : 0;
+        if (_heldColumns[at] != 0 && _heldSelf[at] != 0)
+            return; // the chunk's own columns: most chunks
+        if (
+            prefabAt < _heldColumns.Length
+            && term.Held.Owners.Count > 0
+            && _heldColumns[prefabAt] != 0
+            && term.Held.Owners.TryGetValue(ChunkMemory.Value<ulong>(_heldColumns[prefabAt]), out var owner)
+        )
+        {
+            var values = _heldValues[k];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = _world.ReadInt(new Entity(owner), term.Held.Stats[i]);
+            for (var i = 0; i < values.Length; i++)
+                _heldColumns[at + i] = 0; // read from the copy: HeldColumn says so
+            _heldSteps[k] = 0;
+            _heldSelf[at] = 2; // the type's, copied
+            return;
+        }
+        if (_heldColumns[at] == 0 && term.Use != HeldUse.Without && AnyHolds(k))
+        {
+            throw new InvalidOperationException(
+                $"A chunk holding {term.Held.Name} holds none of its stats, its own or its type's (decision 511)."
+            );
+        }
+    }
+
+    // Whether some row of the running chunk holds held term `k`'s presence.
+    private bool AnyHolds(int k)
+    {
+        if (_heldAll[k] >= 0)
+            return _heldAll[k] == 1;
+        for (var row = 0; row < _chunk.Count; row++)
+        {
+            if (Has(k, row))
+                return true;
+        }
+        return false;
     }
 
     // A bit's shared words, its prefab's and its type's, held for every row: 1; else -1, each row's own words saying, or
@@ -258,6 +303,14 @@ public sealed partial class Query
     {
         if (ReadOnly || _heldTerms[held].Access != Access.ReadWrite)
             throw new InvalidOperationException("This query reads the trait's stats only: write them with Write<T>.");
+        CheckLoop(loop);
+        var at = _heldFirst[held];
+        if ((_heldColumns[at] != 0 && _heldSelf[at] != 1) || _heldSelf[at] == 2)
+        {
+            throw new InvalidOperationException(
+                $"{_heldTerms[held].Held.Name}'s stats here are its type's, held through `shared`: the type's own stats change in the types' pass, never through a unit's row (decision 334)."
+            );
+        }
         return ref HeldColumn(loop, held, stat, part);
     }
 
@@ -272,7 +325,11 @@ public sealed partial class Query
         CheckLoop(loop);
         ArgumentOutOfRangeException.ThrowIfNegative(part);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(part, 4);
-        var address = _heldColumns[_heldFirst[held] + (stat * 5) + part];
+        var at = _heldFirst[held];
+        var place = (stat * 5) + part;
+        if (_heldSelf[at] == 2)
+            return ref _heldValues[held][place]; // its type's, copied once a chunk
+        var address = _heldColumns[at + place];
         return ref address == 0 ? ref ChunkMemory.Nothing<int>() : ref ChunkMemory.Value<int>(address);
     }
 

@@ -31,6 +31,7 @@ LOUM1110 | Loum.Queries | Error | A variable is bound by a term that must match
 LOUM1111 | Loum.Queries | Error | A stat is read or written, with its target
 LOUM1112 | Loum.Queries | Error | A query never names a sparse component
 LOUM1113 | Loum.Queries | Error | A named trait or a tag held as bits is one term with no target
+LOUM1114 | Loum.Queries | Error | A trait with no stats has no data to read
 LOUM1201 | Loum.Data | Error | A data declaration is a partial struct
 LOUM1202 | Loum.Data | Error | A data declaration is a top-level, non-generic, public struct
 LOUM1203 | Loum.Data | Error | A data declaration is named after its key

@@ -68,6 +68,41 @@ public sealed class TraitComponentsTests
     }
 
     [Fact]
+    public void Check_lists_each_named_traits_storage_and_why()
+    {
+        var folder = Directory.CreateTempSubdirectory("loum-storage-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "data.yaml"), Text);
+
+            var (code, output) = DataKit.Check(
+                folder.FullName,
+                WithStorage("busy", Storage.Bits),
+                Path.Combine(Path.GetTempPath(), "loum-no-assets")
+            );
+
+            Assert.True(code == 0, output);
+            var lines = output.ReplaceLineEndings("\n").Split('\n');
+            var title = Array.IndexOf(lines, "The named traits' storage (5), decision 511:");
+            Assert.True(title >= 0, output);
+            Assert.Equal(
+                [
+                    "  builder: table",
+                    "  busy: bits, the game's `TraitStorage` at Storage.cs(1,1)",
+                    "  calm: table",
+                    "  serene: bits, a zone of `calm.value`",
+                    "  tense: bits, a zone of `calm.value`",
+                ],
+                lines[(title + 1)..(title + 6)]
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_trait_is_read_by_its_component_its_stat_with_its_modifiers()
     {
         using var sim = Units();
@@ -78,6 +113,45 @@ public sealed class TraitComponentsTests
             seen.Add((row.SimId.Value, row.Builder.Rate.Value));
 
         Assert.Equal([(1, 3_000), (2, 3_000)], seen);
+    }
+
+    [Fact]
+    public void A_unit_holding_a_trait_through_its_type_reads_its_types_stat_and_one_holding_it_too_its_own()
+    {
+        // Decision 334: the orcs' morale is their faction's, 80; a chief holds his own, 30, his type's never in his sums.
+        var data = TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {}, shared: { include: [ morale ], morale: { stats: { value: { start: 80 } } } } } } }
+            units:
+              types:
+                grunt: { is: orc, traits: {} }
+                chief: { is: orc, traits: { include: [ morale ], morale: { stats: { value: { start: 30 } } } } }
+            traits:
+              types:
+                morale: { stats: { value: { start: 0, max: 100 } } }
+            """
+        );
+        using var sim = new Sim(
+            1,
+            data,
+            SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 2).Spawn(data.Find<UnitEntry>("chief"), 1),
+            threads: 1
+        );
+        sim.Step();
+        var seen = new List<(long Id, int Value)>();
+
+        foreach (var row in MoraleQuery.Build(sim.World))
+            seen.Add((row.SimId.Value, row.Morale.Value.Value));
+
+        Assert.Equal([(1, 8_000), (2, 8_000), (3, 3_000)], seen.AsValueEnumerable().Order().ToArray());
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+        {
+            foreach (var row in MoraleWriteQuery.Build(sim.World))
+                row.Morale.Value.Change(1);
+        });
+        Assert.Contains("its type's, held through `shared`", refused.Message);
     }
 
     [Fact]
@@ -486,3 +560,12 @@ internal readonly partial struct MarkedQuery;
 
 [TraitComponent("calm", "value")]
 public readonly partial struct Calm;
+
+[TraitComponent("morale", "value")]
+public readonly partial struct Morale;
+
+[Read<SimId>, Read<Morale>]
+internal readonly partial struct MoraleQuery;
+
+[Read<SimId>, Write<Morale>]
+internal readonly partial struct MoraleWriteQuery;

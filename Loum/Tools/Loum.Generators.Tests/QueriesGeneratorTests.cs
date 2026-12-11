@@ -74,6 +74,75 @@ public class QueriesGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 511: a named trait's component, as the bake writes it, and a [Tag] held as bits.
+    private const string Held = """
+        using Loum.Ecs;
+        namespace Game.Rules;
+        [TraitComponent("builder", "rate", "reach")] public readonly partial struct Builder;
+        [TraitComponent("busy")] public readonly partial struct Busy;
+        [Tag(Storage = Storage.Bits)] public struct Marked;
+        """;
+
+    private const string HeldQueries = """
+        using Loum.Ecs;
+        namespace Game.Rules;
+        // A trait read, its stats a Bounded each; with a trait and without a bits tag, both one native term.
+        [Read<Speed>, Read<Builder>, With<Busy>, Without<Marked>]
+        public readonly partial struct BuildersQuery;
+
+        // Written in place, each stat a BoundedRef; and an optional trait, its row's Has its bit or its chunk's tag.
+        [Write<Builder>, Read<NeedValue>(Optional = true)]
+        public readonly partial struct WritingQuery;
+
+        [Read<Speed>, Read<Builder>(Optional = true), With<Marked>]
+        public readonly partial struct MaybeQuery;
+        """;
+
+    // Decision 511: a query naming a trait or a tag held as bits walks rows only, by runs of rows holding what it asks.
+    [Fact]
+    public Task A_named_trait_and_a_tag_held_as_bits_are_one_term_each_and_walked_by_runs() =>
+        Verify(Generate.Run(new QueriesGenerator(), Components, Held, HeldQueries));
+
+    [Fact]
+    public void The_generated_queries_naming_traits_compile_with_their_components()
+    {
+        // A game's components only: Components' [Derived] is the engine's alone (LOUM1006).
+        const string Game = """
+            using Loum.Ecs;
+            namespace Game.Rules;
+            [State] public struct NeedValue { public long Value; }
+            [Fixed] public struct Speed { public long Value; }
+            """;
+        var (files, problems) = Generate.CompileWithOutput(
+            [new QueriesGenerator(), new Loum.Generators.Components.ComponentsGenerator()],
+            Game,
+            Held,
+            HeldQueries
+        );
+
+        Assert.Equal(5, files); // three queries; the components' registration; Builder's stats
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task A_trait_or_a_bits_tag_read_with_no_stat_or_a_target_is_an_error() =>
+        Verify(
+            Generate.Run(
+                new QueriesGenerator(),
+                Components,
+                Held,
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [Read<Busy>] public readonly partial struct ReadsStatlessTrait;
+                [Write<Busy>] public readonly partial struct WritesStatlessTrait;
+                [Read<Marked>] public readonly partial struct ReadsBitsTag;
+                [Read<Builder>("x")] public readonly partial struct TraitWithTarget;
+                [With<Marked>("x"), Read<Speed>] public readonly partial struct BitsTagWithTarget;
+                """
+            )
+        );
+
     [Fact]
     public Task Each_broken_rule_is_an_error_on_its_query() =>
         Verify(

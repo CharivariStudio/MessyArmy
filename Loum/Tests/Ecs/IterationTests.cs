@@ -511,6 +511,76 @@ public class IterationTests
     }
 
     [Fact]
+    public unsafe void A_chunks_columns_beside_its_terms_come_from_its_table_its_prefab_or_its_types_companion()
+    {
+        // Decision 511: the goblins' thirst isn't a term, read from their table; their limits from their prefab; a
+        // relationship's target's value when they hold neither; nothing for what nobody holds.
+        using var world = NewWorld(out var hunger, out var thirst);
+        var type = world.CreateRelationship("Test::Type");
+        var goblins = Goblins(world, hunger, thirst, 3);
+        var companion = world.CreateEntity();
+        var other = world.CreateEntity();
+        world.Set(companion, other, new NeedValue { Value = 7 });
+        foreach (var goblin in goblins)
+            world.Add(goblin, type, companion);
+        using var query = world.Query().With<NeedValue>(hunger).Build();
+        var handle = world.Handle;
+        ulong[] ids =
+        [
+            world.Pair<NeedValue>(thirst),
+            world.Pair<NeedLimits>(thirst),
+            world.Pair<NeedValue>(other),
+            world.Pair<NeedLimits>(other),
+        ];
+        var columns = stackalloc void*[ids.Length];
+        var self = stackalloc byte[ids.Length];
+        LoumChunk chunk;
+        byte more;
+
+        fixed (ulong* id = ids)
+        {
+            Assert.Equal(
+                LoumStatus.NotIterating,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, query.Id));
+            Assert.Equal(
+                LoumStatus.NotIterating, // no chunk yet
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, -1, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, Native.MaxColumns + 1, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, null, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.NotAQuery,
+                RawNative.loum_ecs_iter_columns(handle, hunger.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_columns(handle, query.Id, null, 0, 0, null, null));
+            Assert.Equal(
+                LoumStatus.Ok,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, type.Entity.Id, columns, self)
+            );
+        }
+
+        Assert.Equal((1, 0, 0, 0), (self[0], self[1], self[2], self[3]));
+        Assert.Equal(200, ((NeedValue*)columns[0])[2].Value); // the third goblin's own
+        Assert.Equal(2_000, ((NeedLimits*)columns[1])->Max); // the prefab's
+        Assert.Equal(7, ((NeedValue*)columns[2])->Value); // the companion's
+        Assert.True(columns[3] == null); // nobody's
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_end(handle, query.Id));
+    }
+
+    [Fact]
     public unsafe void The_native_loop_is_checked()
     {
         using var world = NewWorld(out var hunger, out var thirst);

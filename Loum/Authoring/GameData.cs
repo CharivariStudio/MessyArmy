@@ -3859,7 +3859,7 @@ public sealed partial class GameData
         var holders = new List<Holder>();
         foreach (var table in _ordered)
         {
-            if (prefabs ? table.Shape.Single || table.Shape.Type == typeof(TraitEntry) : !Spawns(table.Shape.Type))
+            if (prefabs ? !table.Shape.OfTemplates : !Spawns(table.Shape.Type))
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {

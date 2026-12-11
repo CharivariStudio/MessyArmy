@@ -165,7 +165,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// the job it holds then, if any, ends <c>replaced</c> first, then the new one starts. Its system checks what the
     /// job needs (<see cref="CanTake{T}"/>, its target) before.
     /// </summary>
-    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered job's component; or Spawning refuses the ask: nothing asks now, no unit alive or asked for has that id, or its removal is asked (decisions 507 and 510).</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered job's component; or Spawning refuses the ask: nothing asks now, no unit alive or asked for has that id, or its removal is asked (decisions 507 and 510); or, in a dev build, the job held has a target other than the one it was given (decision 512).</exception>
     public void Assign<T>(SimId unit, in T job)
         where T : unmanaged, IJob
     {
@@ -191,7 +191,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// player's but a job's own does first (a move, <see cref="Unassign"/>), the last order winning. Nothing when it
     /// holds none, as this tick's asks before leave it, or when its removal is asked: its job goes with it.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Spawning refuses the ask: nothing asks now (decisions 507 and 510).</exception>
+    /// <exception cref="InvalidOperationException">Spawning refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, the job held has a target other than the one it was given (decision 512).</exception>
     public void Cancel(SimId unit) => End(unit, JobEnd.Cancelled);
 
     /// <summary>
@@ -199,7 +199,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// applied at Spawning's second slot, after the systems (decision 512); until that slot comes, from a command's
     /// handler alone, at the first. Nothing when it holds none, as <see cref="Cancel"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Spawning refuses the ask: nothing asks now (decisions 507 and 510).</exception>
+    /// <exception cref="InvalidOperationException">Spawning refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, the job held has a target other than the one it was given (decision 512).</exception>
     public void Complete(SimId unit) => End(unit, JobEnd.Completed);
 
     /// <summary>

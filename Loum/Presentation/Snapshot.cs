@@ -68,7 +68,10 @@ public sealed class Snapshot
         }
     }
 
-    /// <summary>No slot: what a job's target or unit is when the snapshot holds no such entity, a target removed say.</summary>
+    /// <summary>
+    /// No slot: what a job's target or unit is when no snapshot has held its entity (a target that never existed, or one
+    /// made and removed within a frame); a removed target keeps its slot, whose channels then hold no value.
+    /// </summary>
     public const int NoSlot = -1;
 
     /// <summary>

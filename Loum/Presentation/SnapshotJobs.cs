@@ -9,7 +9,7 @@ namespace Loum.Presentation;
 /// slot, which <see cref="Snapshot.IdOf"/> turns back into what a command names.
 /// </summary>
 /// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
-/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when the snapshot holds no such entity.</param>
+/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when no snapshot has held it (a target that never existed, or made and removed within a frame); a removed target keeps its slot.</param>
 public readonly record struct UnitJob(int Kind, int Target);
 
 /// <summary>How a <see cref="JobMoment"/> came: a job started, or how one ended (decision 512).</summary>

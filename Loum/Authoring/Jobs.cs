@@ -33,7 +33,8 @@ public partial struct JobEntry
     /// </summary>
     public Id<TraitEntry>? Grants;
 
-    // Decision 511's rule for a granted trait, said at the data's line: the sim refuses it as well when it's built.
+    // Decision 511's rule for a granted trait, said at the data's line: the data's own rule, which the sim doesn't check
+    // again (decision 512).
     private static void Check(in JobEntry job, Id<JobEntry> self, DataCheck check)
     {
         if (job.Grants is not { } granted)

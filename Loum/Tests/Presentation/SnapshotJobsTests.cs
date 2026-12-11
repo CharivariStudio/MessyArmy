@@ -177,6 +177,7 @@ public sealed class SnapshotJobsTests
     public void Building_the_snapshot_with_jobs_coming_and_going_allocates_nothing()
     {
         using var session = Session(diggers: 200);
+        _ = session.Snapshot.Traits; // made now, so its copy is grown below and measured with the rest
         // Every digger on a job and off it once, so every column and list has grown to the most it takes.
         for (var unit = 1; unit <= 200; unit++)
             session.Send(new AssignDigger(Id(unit), Id(1 + (unit % 7))));

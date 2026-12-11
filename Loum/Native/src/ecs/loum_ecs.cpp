@@ -712,6 +712,23 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
     return ecs_struct_init(&world, &desc) == component ? Status::ok : Status::failed;
 }
 
+// An id whose column loum_ecs_iter_columns may hand out (B2): a component or pair of ours holding data, kept in tables.
+// A tag or a relationship's pair has no column (ecs_get_id on one the rows hold would read a column before the first
+// in Release); a sparse one has a value a row, never one its rows share; Flecs' own ids are refused by check_id, and
+// one deleted during the loop is a dead entity.
+[[nodiscard]] auto check_column_id(const ecs_world_t& world, const WorldState& state,
+                                   std::uint64_t component_id) noexcept -> Status {
+    if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+    if (!ecs_id_is_valid(&world, component_id)) { return Status::unknown_component; }
+    if (ecs_get_type_info(&world, component_id) == nullptr) { return Status::bad_argument; }
+    const bool pair = (component_id & ECS_ID_FLAGS_MASK) == ECS_PAIR;
+    if (ecs_has_id(&world, first_of(world, component_id), EcsDontFragment) ||
+        (pair && ecs_has_id(&world, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)), EcsDontFragment))) {
+        return Status::bad_argument;   // sparse: in no table, as query_new refuses it
+    }
+    return Status::ok;
+}
+
 }   // namespace
 
 extern "C" {
@@ -1284,6 +1301,26 @@ auto loum_ecs_iter_next(loum_world handle, std::uint64_t query, loum_chunk* out,
         if (out == nullptr || more == nullptr) { return Status::bad_argument; }
         if (!is_query(world, state, query)) { return Status::not_a_query; }
         return state.loops.next(query, *out, *more);
+    });
+}
+
+auto loum_ecs_iter_columns(loum_world handle, std::uint64_t query, const std::uint64_t* ids, std::int32_t count,
+                           std::uint64_t relationship, const void** out, std::uint8_t* self) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
+        if (!in_range(count, 0, LOUM_MAX_COLUMNS) ||
+            (count > 0 && (ids == nullptr || out == nullptr || self == nullptr))) {
+            return Status::bad_argument;
+        }
+        if (relationship != 0 && !is_relationship(world, relationship)) { return Status::bad_argument; }
+        if (!is_query(world, state, query)) { return Status::not_a_query; }
+        const auto size = static_cast<std::size_t>(count);
+        for (const std::uint64_t component_id : std::span{ids, size}) {
+            if (const Status status = check_column_id(world, state, component_id); status != Status::ok) {
+                return status;
+            }
+        }
+        return state.loops.columns(world, query, std::span{ids, size}, relationship, std::span{out, size},
+                                   std::span{self, size});
     });
 }
 

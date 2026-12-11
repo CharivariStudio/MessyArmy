@@ -108,6 +108,9 @@ internal sealed class EffectsSystem : ISystem
     private readonly ulong[] _effects; // the traits effects gave it, or a type
 
     [NotSimState("scratch")]
+    private readonly ulong[] _granted; // the traits its components grant it (decision 511); empty with no grant
+
+    [NotSimState("scratch")]
     private readonly ulong[] _removed; // what effects took from a type's `shared` includes
 
     [NotSimState("scratch")]
@@ -225,6 +228,7 @@ internal sealed class EffectsSystem : ISystem
         _view = new ulong[bits.Own.Words];
         _holds = new ulong[bits.Holds.Words];
         _effects = new ulong[bits.Effects.Words];
+        _granted = new ulong[bits.Granted?.Words ?? 0];
         _removed = new ulong[companions.Removed.Words];
         _whole = new ulong[bits.Own.Words];
         _live = new ulong[companions.Live.Words];
@@ -380,7 +384,7 @@ internal sealed class EffectsSystem : ISystem
             TraitBits.Set(_view, zone);
         }
         Sources(unit);
-        _whiles.Whole(_view, _holds, _effects, _whole);
+        _whiles.Whole(_view, _holds, _effects, _granted, _whole);
         _template.AsSpan().CopyTo(_words);
         for (var w = 0; w < _whole.Length; w++)
             _words[w] |= _whole[w];
@@ -424,7 +428,7 @@ internal sealed class EffectsSystem : ISystem
         }
     }
 
-    // A unit's `while`s holding and the traits effects gave it, the sources beside its zones its own
+    // A unit's `while`s holding, the traits effects gave it and those its components grant it, the sources beside its zones its own
     // bits are made whole from; none for an entity holding traits without them.
     private void Sources(Entity unit)
     {
@@ -436,6 +440,12 @@ internal sealed class EffectsSystem : ISystem
             _world.GetWords(unit, _bits.Effects, _effects);
         else
             _effects.AsSpan().Clear();
+        if (_bits.Granted is not { } granted) // decision 511: what its components grant, the fourth source
+            return;
+        if (_world.HasWords(unit, granted))
+            _world.GetWords(unit, granted, _granted);
+        else
+            _granted.AsSpan().Clear();
     }
 
     // A firing's purpose (decision 418): a unit's subject or a type's, so a SimId and an entry's key never share words.
@@ -537,7 +547,7 @@ internal sealed class EffectsSystem : ISystem
                 // what flipped this tick (decisions 216 and 252) and starts a linked stat (decision 305);
                 // marked, its sums computed again with its stacks.
                 _world.GetWords(subject, _bits.Own, _own);
-                _whiles.Whole(_own, _holds, _effects, _whole);
+                _whiles.Whole(_own, _holds, _effects, _granted, _whole);
                 var flipped = !_whole.AsSpan().SequenceEqual(_own);
                 if (flipped)
                     _world.SetWords(subject, _bits.Own, _whole);

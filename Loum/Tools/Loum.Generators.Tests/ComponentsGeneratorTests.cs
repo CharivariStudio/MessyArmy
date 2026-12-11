@@ -32,6 +32,54 @@ public class ComponentsGeneratorTests
             )
         );
 
+    // Decision 511: a named trait's component, its stats written into it; a [Tag] held as bits; what grants a trait; a
+    // game's storage override, with its place.
+    private const string Traits = """
+        using Loum.Ecs;
+        [assembly: TraitStorage<Game.Rules.Busy>(Storage.Bits)]
+        namespace Game.Rules;
+        [TraitComponent("builder", "rate", "work_2")] public readonly partial struct Builder;
+        [TraitComponent("busy")] public readonly partial struct Busy;
+        [State, Grants<Busy>] public struct Job { public int Spot; }
+        [Tag(Storage = Storage.Bits), Grants<Busy>] public struct Rushed;
+        [Tag] public struct Asleep;
+        """;
+
+    [Fact]
+    public Task A_trait_a_bits_tag_a_grant_and_an_override_register_as_they_say() =>
+        Verify(Generate.Run(new ComponentsGenerator(), Traits));
+
+    [Fact]
+    public void The_trait_components_and_their_registration_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(new ComponentsGenerator(), Traits);
+
+        Assert.Equal(2, files); // the registration and Builder's stats: Busy has none to write
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task A_broken_trait_grant_or_storage_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                [assembly: TraitStorage<Game.Rules.Speed>(Storage.Bits)]
+                namespace Game.Rules;
+                [TraitComponent("builder", "rate")] public readonly partial struct Builder;
+                [TraitComponent("busy")] public readonly partial struct Busy;
+                [Fixed] public struct Speed { public long Value; }
+                [State(Storage = Storage.Bits)] public struct Held { public int Value; }
+                [State, Grants<Builder>] public struct GrantsStats { public int Value; }
+                [State, Grants<Speed>] public struct GrantsNoTrait { public int Value; }
+                [Fixed, Grants<Busy>] public struct FixedGrants { public int Value; }
+                [TraitComponent("lazy")] public partial struct NotReadonly;
+                [TraitComponent("idle")] public readonly struct NotPartial;
+                """
+            )
+        );
+
     [Fact]
     public Task A_derived_outside_the_engine_is_an_error_on_its_struct_and_it_is_left_out() =>
         Verify(

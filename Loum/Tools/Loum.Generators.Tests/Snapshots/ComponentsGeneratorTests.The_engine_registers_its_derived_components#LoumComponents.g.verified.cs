@@ -21,5 +21,8 @@ namespace Loum
             global::Loum.Ecs.ComponentRegistration.Describe<global::Loum.Core.NeedRate>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
             global::Loum.Ecs.ComponentRegistration.Describe<global::Loum.Core.NeedValue>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
         }
+
+        /// <summary>This assembly's overrides of named traits' storage (decision 511), each with its attribute's place.</summary>
+        public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Authoring.TraitStorageOverride> TraitStorages { get; } = [];
     }
 }

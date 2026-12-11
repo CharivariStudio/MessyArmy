@@ -1,4 +1,5 @@
-// iterations.hpp: starting, stepping and ending a world's query loops, and filling a chunk.
+// iterations.hpp: starting, stepping and ending a world's query loops, filling a chunk, and reading a chunk's
+// columns that aren't its terms (decision 511).
 
 #include "iterations.hpp"
 
@@ -6,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "loum_ecs.h"
 #include "status.hpp"
@@ -36,6 +38,41 @@ auto Iterations::next(std::uint64_t query_id, loum_chunk& out, bool& more) noexc
             to_chunk(loop, out);
         } else {
             out = loum_chunk{};
+        }
+        return Status::ok;
+    });
+}
+
+auto Iterations::columns(const ecs_world_t& world, std::uint64_t query_id, std::span<const std::uint64_t> ids,
+                         std::uint64_t relationship, std::span<const void*> out,
+                         std::span<std::uint8_t> self) const noexcept -> Status {
+    if (out.size() != ids.size() || self.size() != ids.size()) { return Status::bad_argument; }   // I1
+    return loops_.with(query_id, Status::not_iterating, [&](const Loop& loop) -> loum::Status {
+        const ecs_iter_t& iter = loop.it;
+        if (loop.done || iter.count <= 0 || iter.table == nullptr) { return Status::not_iterating; }
+        const ecs_entity_t first = std::span{iter.entities, static_cast<std::size_t>(iter.count)}.front();
+        // The relationship's target, looked up once, at the first id the rows hold neither themselves nor inherit.
+        ecs_entity_t target = 0;
+        bool looked = false;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const void* column = ecs_table_get_id(&world, iter.table, ids[i], iter.offset);
+            self[i] = column != nullptr ? 1 : 0;
+            if (column == nullptr) {
+                // Inherited (LOUM_INSTANTIATE_INHERIT) only: the rows hold none of it, so their prefab's, through IsA;
+                // a component their prefab holds and they'd have a copy of gives none here.
+                column = ecs_get_id(&world, first, ids[i]);
+            }
+            if (column == nullptr && relationship != 0) {
+                if (!looked) {
+                    target = ecs_get_target(&world, first, relationship, 0);
+                    looked = true;
+                }
+                if (target != 0) { column = ecs_get_id(&world, target, ids[i]); }
+            }
+            // B3: no `out` pointer is a loum_chunk's: the rows' own columns (written in place, as a chunk's fields) and
+            // the one value they share (read only) live as long as the chunk's fields, no table moving while a loop
+            // runs (decision 29).
+            out[i] = column;
         }
         return Status::ok;
     });

@@ -1,6 +1,7 @@
 /* loum_ecs.h: our flat layer over Flecs. Flecs' own structs never cross it; worlds are checked
  * handles, entities and components plain 64-bit ids. Values come back through out-parameters;
- * no pointer into Flecs' memory is ever returned. Nothing here finds an entity by its name: names
+ * no pointer into Flecs' memory is ever returned but a loop's, its chunk's fields and columns (loum_ecs_iter_next,
+ * loum_ecs_iter_columns), valid while the loop runs. Nothing here finds an entity by its name: names
  * are for debugging only and may be empty (see "Names exist in dev builds only"). */
 
 #ifndef LOUM_ECS_H
@@ -327,6 +328,20 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin_group(loum_world world, 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_next(loum_world world, uint64_t query, loum_chunk* out,
                                                        bool* more);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t query);
+/* Decision 511: columns of the chunk `query`'s loop last gave that aren't its terms, a named trait's stats and the
+ * words holding its bit, taken once a chunk. For each of the `count` ids (a component or a pair of one, never a tag):
+ * `out[i]` the column in the chunk's table at its first row, one value a row, and `self[i]` 1, written in place as a
+ * chunk's fields are; else, `self[i]` 0, the one value its rows share, read only: their prefab's (an inherited
+ * component), or else, when `relationship` isn't 0, the one the target of their pair with it holds (a type's
+ * companion); else NULL. Valid while the loop's chunk is, as its fields are. LOUM_NOT_ITERATING when the query's loop
+ * doesn't run, gave no chunk with rows yet, or gave its last; LOUM_BAD_ARGUMENT for a count below 0 or above
+ * LOUM_MAX_COLUMNS, arrays missing for a count above 0, a relationship that isn't one of ours, or an id that's a tag,
+ * a relationship's pair or a sparse component; LOUM_UNKNOWN_COMPONENT for an id that isn't ours; LOUM_DEAD_ENTITY
+ * for an id deleted during the loop. */
+#define LOUM_MAX_COLUMNS 256
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_columns(loum_world world, uint64_t query, const uint64_t* ids,
+                                                          int32_t count, uint64_t relationship, const void** out,
+                                                          uint8_t* self);
 
 /* The Flecs Explorer (decisions 261 and 357 to 367): a read-only window on the world, for
  * debugging. loum_ecs_explorer_open makes the world's Flecs REST server, which opens no socket:

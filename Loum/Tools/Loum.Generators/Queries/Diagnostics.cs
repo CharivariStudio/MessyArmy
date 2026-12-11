@@ -109,6 +109,24 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor HeldTerm = new(
+        "LOUM1113",
+        "A named trait or a tag held as bits is one term with no target",
+        "{0} names {1} with a target: a named trait's component, or a [Tag] held as bits, is one term matching what holds it, its stats read by name (decision 511); write it with no target",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ReadsStatlessTrait = new(
+        "LOUM1114",
+        "A trait with no stats has no data to read",
+        "{0} reads or writes {1}, a named trait with no stats: its component is its presence alone (decision 511); use With<{1}> or Without<{1}>",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor NothingMustMatch = new(
         "LOUM1109",
         "A query has a term that must match",

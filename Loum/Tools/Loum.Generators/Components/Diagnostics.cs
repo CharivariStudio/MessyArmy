@@ -90,4 +90,49 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor BitsNotTag = new(
+        "LOUM1010",
+        "Only a tag is stored as bits",
+        "{0} is a [{1}] with Storage = Storage.Bits: only a [Tag] may be held as a bit (decision 511), a component with fields holding values a bit can't; drop the Storage, or make it a [Tag]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor GrantsNotTrait = new(
+        "LOUM1011",
+        "A grant names a named trait's component",
+        "{0} names {1}, which isn't a named trait's component: [Grants<T>] and [TraitStorage<T>] name a [TraitComponent] struct the bake writes from the data (decision 511)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor GrantedWithStats = new(
+        "LOUM1012",
+        "A granted trait has no stats",
+        "{0} grants {1}, a trait with stats ({2}): a granted trait's columns would come and go in play, so a trait with stats isn't granted for now (decision 511); grant a trait without stats, or give {1} to the units that need it through their template",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor GrantsOnKind = new(
+        "LOUM1013",
+        "A tag or a state grants a trait",
+        "{0} is a [{1}]: only a [Tag] or a [State] grants a named trait (decision 511), what a unit gains and loses in play",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor TraitShape = new(
+        "LOUM1014",
+        "A trait's component is a top-level readonly partial struct",
+        "{0} is a [TraitComponent], which the generator writes its stats into: a readonly partial struct in a namespace, as the bake writes it (decision 511)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

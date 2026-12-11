@@ -70,6 +70,21 @@ internal static unsafe class ChunkMemory
         where T : unmanaged => ref Unsafe.Add(ref Unsafe.AsRef(in first), index);
 
     /// <summary>
+    /// The reference <paramref name="rows"/> values past <paramref name="current"/>: a generated row loop's jump over
+    /// rows a term held as bits filters out (decision 511), and a trait's stat stepped by its chunk's step, 1 in its
+    /// table, 0 on its type's companion. Its bound is the loop's: past its chunk's rows only from a reference never
+    /// read, as <see cref="Next{T}(ref T)"/>'s.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ref T Skip<T>(ref T current, int rows)
+        where T : unmanaged => ref Unsafe.Add(ref current, rows);
+
+    /// <summary>As <see cref="Skip{T}(ref T, int)"/>, for a column read only.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ref readonly T SkipRead<T>(ref readonly T current, int rows)
+        where T : unmanaged => ref Unsafe.Add(ref Unsafe.AsRef(in current), rows);
+
+    /// <summary>
     /// A null reference: where a generated row loop starts an optional term its chunk lacks (decision 510), stepped
     /// with the rest and never read, its row's <c>Has</c> saying so; and every reference past a loop's last chunk.
     /// </summary>

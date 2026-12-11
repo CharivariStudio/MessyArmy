@@ -51,7 +51,7 @@ public readonly struct QueryVar
 /// The generators emit these same calls from a system's declaration; games reach it only through
 /// that generated code (<see cref="QueryRegistration"/>, decision 48).
 /// </summary>
-public sealed class QueryBuilder
+public sealed partial class QueryBuilder
 {
     private readonly World _world;
     private readonly List<LoumTerm> _terms = [];
@@ -276,10 +276,12 @@ public sealed class QueryBuilder
         var terms = _terms.ToArray();
         var groupBy = _groupBy?.Entity.Id ?? 0;
         Status.Check(Native.QueryNew(_world.Handle, terms, groupBy, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0)
+        var built = new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0)
         {
             ReadOnly = _readOnly,
         };
+        built.SetHeld(_held); // decision 511: its terms naming a presence, their columns taken once a chunk
+        return built;
     }
 
     /// <summary>
@@ -295,10 +297,12 @@ public sealed class QueryBuilder
             throw new InvalidOperationException("A query for one walk isn't grouped: Flecs keeps groups in a cache.");
         var terms = _terms.ToArray();
         Status.Check(Native.QueryNewTransient(_world.Handle, terms, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], false)
+        var built = new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], false)
         {
             ReadOnly = _readOnly,
         };
+        built.SetHeld(_held);
+        return built;
     }
 
     // A component a query may name: never a sparse one (decision 259), looked up on its entity.
@@ -375,7 +379,7 @@ public sealed class QueryBuilder
 /// written at once, while adds, removes and deletes apply when the last loop ends; spawning and
 /// creating components, prefabs or queries throw.
 /// </summary>
-public sealed class Query : IDisposable
+public sealed partial class Query : IDisposable
 {
     /// <summary>The most terms a query has (LOUM_MAX_TERMS): what a system reading many columns side by side plans for.</summary>
     internal const int MaxTerms = Native.MaxTerms;
@@ -447,9 +451,15 @@ public sealed class Query : IDisposable
     /// <summary>The running loop's current chunk, as the native side filled it: for <see cref="ChunkSet"/> to keep.</summary>
     internal ref readonly LoumChunk Current => ref _chunk;
 
-    /// <summary>How many entities match now; an entity counts once per value of its variables.</summary>
+    /// <summary>
+    /// How many entities match now; an entity counts once per value of its variables. A query naming a trait or a tag
+    /// held as bits (decision 511) counts by walking its chunks' rows, never inside its own loop.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The query names a bit, and its own loop runs.</exception>
     public int Count()
     {
+        if (_filters.Length > 0)
+            return CountHeld(); // decision 511: a row holding a bit the native query can't see
         Status.Check(Native.loum_ecs_query_count(_world.Handle, Id, out var count), "Counting a query");
         return count;
     }

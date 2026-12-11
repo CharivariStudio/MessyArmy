@@ -1171,7 +1171,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             "        /// <summary>This assembly's <c>LoumData.Shapes</c> and <c>LoumComponents.Register</c>.</summary>"
         );
         code.AppendLine(
-            $"        public static {Ns}GameDefinition Definition {{ get; }} = new(LoumData.Shapes, LoumComponents.Register, typeof(LoumGame), LoumComponents.Describe);"
+            $"        public static {Ns}GameDefinition Definition {{ get; }} = new(LoumData.Shapes, LoumComponents.Register, typeof(LoumGame), LoumComponents.Describe) {{ TraitStorages = LoumComponents.TraitStorages }};"
         );
         code.AppendLine("    }");
         code.AppendLine("}");

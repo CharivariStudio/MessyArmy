@@ -1,4 +1,5 @@
 using System.Text;
+using Loum.Ecs;
 
 namespace Loum.Authoring;
 
@@ -9,7 +10,7 @@ namespace Loum.Authoring;
 public static class DataCommands
 {
     private const string Usage =
-        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> | traits <data folder> <section.key> | serve <data folder> | stamp <stamp file> <source folder, !folder left out, or file>...";
+        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> [--traits <trait components .cs file> <namespace> rewrite|refuse] | traits <data folder> <section.key> | serve <data folder> | stamp <stamp file> <source folder, !folder left out, or file>...";
 
     // How long the language server waits for the designer to pause before loading (decision 81).
     private static readonly TimeSpan ServeDebounce = TimeSpan.FromMilliseconds(150);
@@ -94,7 +95,9 @@ public static class DataCommands
             case ["check", var folder]:
                 return Check(folder, game, assets, output, artistToDo);
             case ["bake", var folder, var file, var ns]:
-                return Bake(folder, file, ns, game, assets, output);
+                return Bake(folder, file, ns, game, assets, output, traits: null);
+            case ["bake", var folder, var file, var ns, "--traits", var traitFile, var traitNs, "rewrite" or "refuse"]:
+                return Bake(folder, file, ns, game, assets, output, (traitFile, traitNs, args[^1] == "rewrite"));
             case ["traits", var folder, var entry]:
                 return Traits(folder, entry, game, assets, output);
             default:
@@ -129,6 +132,8 @@ public static class DataCommands
         // Data with an error gives no looks to read (decision 94's rule for the game's checks).
         if (load.Data is not null && artistToDo?.Invoke(folder) is { } toDo)
             WriteToDo(toDo, output);
+        if (load.Data is { } data)
+            WriteStorages(data, output);
         if (load.Notes.Count > 0)
             output.WriteLine();
         foreach (var note in load.Notes)
@@ -236,7 +241,8 @@ public static class DataCommands
         string ns,
         GameDefinition game,
         string assets,
-        TextWriter output
+        TextWriter output,
+        (string File, string Namespace, bool Rewrite)? traits
     )
     {
         if (!Directory.Exists(folder))
@@ -264,12 +270,9 @@ public static class DataCommands
         try
         {
             var code = ContentCode.Write(data, ns, folder.Replace('\\', '/'));
-            if (!File.Exists(file) || File.ReadAllText(file) != code)
-            {
-                if (Path.GetDirectoryName(Path.GetFullPath(file)) is { } directory)
-                    Directory.CreateDirectory(directory);
-                File.WriteAllText(file, code);
-            }
+            WriteWhenChanged(file, code);
+            if (traits is { } components && !TraitComponentsWritten(data, components, output))
+                return 1;
         }
         catch (Exception e)
             when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -279,6 +282,42 @@ public static class DataCommands
         }
         output.WriteLine($"Baked {folder} into {file}.");
         return 0;
+    }
+
+    private static void WriteWhenChanged(string file, string code)
+    {
+        if (File.Exists(file) && File.ReadAllText(file) == code)
+            return;
+        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { } directory)
+            Directory.CreateDirectory(directory);
+        File.WriteAllText(file, code);
+    }
+
+    // Decision 511: the game's committed trait components are what the data writes. A Debug build (`rewrite`) writes
+    // them again and stops once, since the game's code was compiled with the old ones; a Release build or CI
+    // (`refuse`) refuses a stale file. False when the build stops, the line said.
+    private static bool TraitComponentsWritten(
+        GameData data,
+        (string File, string Namespace, bool Rewrite) traits,
+        TextWriter output
+    )
+    {
+        var code = TraitComponentsCode.Write(data, traits.Namespace);
+        if (File.Exists(traits.File) && File.ReadAllText(traits.File) == code)
+            return true;
+        var path = Path.GetFullPath(traits.File);
+        if (!traits.Rewrite)
+        {
+            output.WriteLine(
+                $"{path}: error {BuildCode}: The trait components aren't what the data writes (decision 511): build in Debug, which writes them, and commit the file."
+            );
+            return false;
+        }
+        WriteWhenChanged(traits.File, code);
+        output.WriteLine(
+            $"{path}: error {BuildCode}: The trait components changed with the data (decision 511): written; build again, the game's code compiling with them, and commit the file."
+        );
+        return false;
     }
 
     /// <summary>
@@ -313,6 +352,25 @@ public static class DataCommands
                     $"{place(diagnostic.Range)}: {(diagnostic.Severity == Severity.Error ? "error" : "warning")}: {diagnostic.Message}"
                 );
             }
+        }
+    }
+
+    // Decision 511: each named trait's storage, `table` or `bits` with what makes it bits or the override's place.
+    private static void WriteStorages(GameData data, TextWriter output)
+    {
+        var traits = data.Ids<TraitEntry>();
+        if (traits.Length == 0)
+            return;
+        output.WriteLine();
+        output.WriteLine($"The named traits' storage ({traits.Length}), decision 511:");
+        foreach (var trait in traits)
+        {
+            var key = data.Key(trait);
+            output.WriteLine(
+                data.StorageOf(trait.Index) == Storage.Bits
+                    ? $"  {key}: bits, {data.StorageWhy(trait.Index)}"
+                    : $"  {key}: table"
+            );
         }
     }
 

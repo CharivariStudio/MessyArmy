@@ -1,7 +1,8 @@
 // The query loops running in one world. Each query has at most one (decision 28), kept here, so
 // C# only ever holds the query's id; a second begin on the same query is Status::query_busy. While
 // any loop runs, the world is deferred (decision 29): values already there are written at once,
-// adds, removes and deletes are queued and applied, in order, when the last loop ends.
+// adds, removes and deletes are queued and applied, in order, when the last loop ends. A loop's chunk also gives
+// columns that aren't its query's terms, a named trait's stats and bits (decision 511, `columns`).
 //
 // The slots are reserved with the world, `max_loops` of them (decision 31): a loop never
 // allocates, and one too many is Status::too_many_loops. A world's Iterations is part of its
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <tuple>
 
 #include "flecs.h"
@@ -42,6 +44,14 @@ public:
     // Fills `out` with the loop's next chunk; `more` is false once every chunk was given.
     // Status::not_iterating if the query's loop doesn't run.
     [[nodiscard]] auto next(std::uint64_t query_id, loum_chunk& out, bool& more) noexcept -> Status;
+
+    // Decision 511: for the chunk the loop last gave, each of `ids`' column in its table (`self` 1) or else the one
+    // value its rows share, their prefab's or, `relationship` not 0, its target's (`self` 0), or NULL.
+    // Status::not_iterating if the loop doesn't run or gave no chunk with rows; Status::bad_argument for spans of
+    // different lengths. The ids are checked by the caller.
+    [[nodiscard]] auto columns(const ecs_world_t& world, std::uint64_t query_id, std::span<const std::uint64_t> ids,
+                               std::uint64_t relationship, std::span<const void*> out,
+                               std::span<std::uint8_t> self) const noexcept -> Status;
 
     // Ends `query`'s loop; the world's queued changes apply once no loop is left.
     // Status::not_iterating if it doesn't run.

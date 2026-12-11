@@ -175,6 +175,15 @@ internal sealed partial class SimContent
             SavedText[] linked = [.. Linked.AsValueEnumerable().Select(l => SavedText.OfKey(StatLine(l.Stat)))];
             layouts.Add(Words(started, Slice("stats", 0, started.Words, linked)));
         }
+        // Decision 511: the bits are saved, what components grant and the code tags held as bits, each by its name; a
+        // table trait's tag is derived from them, never saved.
+        if (Bits.Granted is { } granted)
+            layouts.Add(Words(granted, Slice("traits", 0, own, traits)));
+        if (world.TagWords is { } tags)
+        {
+            SavedText[] names = [.. world.BitsTagNames.AsValueEnumerable().Select(static n => SavedText.Of(n))];
+            layouts.Add(Words(tags, Slice("tags", 0, tags.Words, names)));
+        }
         return layouts;
     }
 

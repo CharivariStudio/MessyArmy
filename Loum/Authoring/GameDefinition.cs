@@ -50,6 +50,13 @@ public sealed class GameDefinition
     /// <summary>The game's sections and traits.</summary>
     public DataShapes Shapes { get; }
 
+    /// <summary>
+    /// The game's overrides of named traits' storage (decision 511), <c>[assembly: TraitStorage&lt;T&gt;(...)]</c>, as
+    /// generated code lists them: the data's rule settles the rest.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public IReadOnlyList<TraitStorageOverride> TraitStorages { get; init; } = [];
+
     /// <summary>Registers the game's components in a sim's world, once, before its prefabs are built.</summary>
     internal void RegisterComponents(World world) => _registerComponents(world);
 
@@ -80,6 +87,7 @@ public sealed class GameDefinition
         )
         {
             Origins = [.. all.AsValueEnumerable().SelectMany(static part => part.Origins)],
+            TraitStorages = [.. all.AsValueEnumerable().SelectMany(static part => part.TraitStorages)],
         };
     }
 }

@@ -996,6 +996,7 @@ public sealed class GameDataBuilder
         data.LinkZones(static (_, message) => throw new InvalidOperationException(message));
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
         data.CheckBuiltHooks();
+        data.SettleStorages(static (_, message) => throw new InvalidOperationException(message));
         return data;
     }
 

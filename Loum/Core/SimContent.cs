@@ -180,7 +180,8 @@ internal sealed partial class SimContent
             ThresholdKeys(data).Count,
             SectionNumbers(data).Count,
             LinkedOf(data).Count,
-            ModifierLines(data).Count
+            ModifierLines(data).Count,
+            granted: world.Grants.Count > 0 // decision 511: the traits components grant, a source of their own
         );
     }
 
@@ -432,6 +433,7 @@ internal sealed partial class SimContent
                         : content.Sums(ModifiersOf(data.OwnTraitsOf(typeof(TraitEntry), t)))
                 ),
         ];
+        content.FindTableTags(world); // decision 511: before any prefab, each tagged as it's made
         foreach (var table in data.Tables)
         {
             if (!HasPrefabs(table))
@@ -445,10 +447,11 @@ internal sealed partial class SimContent
         content.DeclareAverages(world);
         content.Views = content.BuildViews(world);
         content.NamedReach = content.BuildNamedReach();
-        content.EffectGiven = content.BuildEffectGiven();
+        content.GivenInPlay = content.BuildGivenInPlay(world);
         content.TypeSide = content.BuildTypes();
         content.TypeStats = content.BuildTypeStats();
         content.Hooks = content.BuildHooks(world);
+        content.Held = content.BuildHeld(world); // decision 511: after every prefab, each tagged
 
         return content;
     }
@@ -937,14 +940,24 @@ internal sealed partial class SimContent
     }
 
     // The traits effects can give a unit (decision 348), each with what it includes, Own's words:
-    // what its stats' second pass sums in play beside zones and grants.
-    private ulong[] BuildEffectGiven()
+    // what its stats' second pass sums in play beside zones and grants; with those its components can
+    // grant it (decision 511), alike.
+    private ulong[] BuildGivenInPlay(World world)
     {
         var given = new ulong[Bits.Own.Words];
         foreach (var trait in _data.AddedInPlay())
             TraitBits.Set(given, trait);
         for (var t = Bits.FirstLine; t < Bits.TraitCount; t++)
             TraitBits.Set(given, t); // decision 253: a permanent modifier's, wherever it lands, its stat summed in play for a type's too
+        var traits = _tables[typeof(TraitEntry)];
+        foreach (var (_, _, _, component) in world.Grants)
+        {
+            foreach (var (index, _, _, key, _) in world.TraitComponents)
+            {
+                if (index == component && traits.TryIndex(key, out var trait))
+                    Reach(trait, given);
+            }
+        }
         return given;
     }
 
@@ -1699,6 +1712,26 @@ internal sealed partial class SimContent
         }
         foreach (var (trait, sources) in granted)
             lines.Add(_data.GrantedLine(trait, sources));
+        // Decision 511: what its components grant it, each trait once with every component granting it; one its
+        // template has is in its tree already.
+        if (Held is { Grants.Length: > 0 } heldData)
+        {
+            var tags = new ulong[world.TagWords?.Words ?? 0];
+            if (world.TagWords is { } words && world.HasWords(entity, words))
+                world.GetWords(entity, words, tags);
+            var byComponents = new SortedDictionary<int, List<string>>(); // D2: in the traits' order
+            foreach (var (granter, tagBit, trait, name) in heldData.Grants)
+            {
+                var holding = tagBit >= 0 ? TraitBits.Test(tags, tagBit) : world.HasId(entity, granter);
+                if (!holding || TraitBits.Test(template, trait))
+                    continue;
+                if (!byComponents.TryGetValue(trait, out var sources))
+                    byComponents.Add(trait, sources = []);
+                sources.Add($"granted by {name}");
+            }
+            foreach (var (trait, sources) in byComponents)
+                lines.Add(_data.GrantedLine(trait, sources));
+        }
         // Decision 348: what effects gave it, until an effect takes it, with its stacks (decision 350).
         var effects = new ulong[Bits.Effects.Words];
         world.GetWords(entity, Bits.Effects, effects);
@@ -1837,8 +1870,8 @@ internal sealed partial class SimContent
     /// <summary>Each named trait with what it includes, <see cref="TraitBits.Own"/>'s words each (decisions 346 and 348).</summary>
     public ulong[] NamedReach { get; private set; } = [];
 
-    /// <summary>The traits effects can give a unit, with what they include (decision 348), <see cref="TraitBits.Own"/>'s words.</summary>
-    public ulong[] EffectGiven { get; private set; } = [];
+    /// <summary>The traits effects (decision 348) and components (decision 511) can give a unit, with what they include, <see cref="TraitBits.Own"/>'s words.</summary>
+    public ulong[] GivenInPlay { get; private set; } = [];
 
     private void Add(List<(Entity Stat, StatMods Mods)> sums, in ModifierData modifier)
     {
@@ -2096,6 +2129,7 @@ internal sealed partial class SimContent
             }
         }
         SetBits(world, prefab, @base, section, index);
+        TagPrefab(world, prefab, section, index); // decision 511: its table traits' tags, before it ever spawns
         BakeLinked(world, bake, prefab);
         // Decision 161: a prefab with a gauge's stat, its own or inherited, starts each unit at no zone.
         foreach (var gauge in _gauges ?? [])
@@ -2279,6 +2313,12 @@ internal sealed partial class SimContent
         world.SetWords(prefab, Bits.Effects, new ulong[Bits.Effects.Words]); // decision 348: no effect's trait yet
         if (Bits.Started is { } started)
             world.SetWords(prefab, started, new ulong[started.Words]); // decision 305: no linked stat started yet
+        // Decision 511: nothing granted yet, no code tag held as bits; each unit gets its own copy, so a grant or a tag
+        // flips its bit in place.
+        if (Bits.Granted is { } granted)
+            world.SetWords(prefab, granted, new ulong[granted.Words]);
+        if (world.TagWords is { } tags)
+            world.SetWords(prefab, tags, new ulong[tags.Words]);
     }
 
     /// <summary>Checks that every spawn of <paramref name="start"/> names an entry of <paramref name="data"/>: before any world exists.</summary>

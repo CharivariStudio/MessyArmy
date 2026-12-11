@@ -48,5 +48,8 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Shared>(world, [new("Bonus", global::Loum.Ecs.FieldKind.I64)]);
             global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.ZoneOnATarget>(world, [new("Zone", global::Loum.Ecs.FieldKind.I32)]);
         }
+
+        /// <summary>This assembly's overrides of named traits' storage (decision 511), each with its attribute's place.</summary>
+        public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Authoring.TraitStorageOverride> TraitStorages { get; } = [];
     }
 }

@@ -540,6 +540,7 @@ public sealed partial class Sim
                 _simState.Write(state);
             }
             _whiles.RestoreKept();
+            _holding?.TagAll(); // decision 511: a table trait's tag derived from the bits, never saved, under the data now
         }
         catch (OutOfMemoryException) // the machine's, whatever the file is (decision 408)
         {

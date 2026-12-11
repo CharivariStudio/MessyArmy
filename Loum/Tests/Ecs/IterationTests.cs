@@ -511,6 +511,114 @@ public class IterationTests
     }
 
     [Fact]
+    public unsafe void A_chunks_columns_beside_its_terms_come_from_its_table_its_prefab_or_its_types_companion()
+    {
+        // Decision 511: the goblins' thirst isn't a term, read from their table; their limits from their prefab; a
+        // relationship's target's value when they hold neither; nothing for what nobody holds.
+        using var world = NewWorld(out var hunger, out var thirst);
+        var type = world.CreateRelationship("Test::Type");
+        world.Register<Scored>(ComponentKind.Sparse);
+        world.Register<Marker>(ComponentKind.Tag);
+        var goblins = Goblins(world, hunger, thirst, 3);
+        var companion = world.CreateEntity();
+        var other = world.CreateEntity();
+        var doomed = world.CreateEntity();
+        var doomedPair = world.Pair<NeedValue>(doomed);
+        world.Set(companion, other, new NeedValue { Value = 7 });
+        foreach (var goblin in goblins)
+            world.Add(goblin, type, companion);
+        using var query = world.Query().With<NeedValue>(hunger).Build();
+        var handle = world.Handle;
+        ulong[] ids =
+        [
+            world.Pair<NeedValue>(thirst),
+            world.Pair<NeedLimits>(thirst),
+            world.Pair<NeedValue>(other),
+            world.Pair<NeedLimits>(other),
+        ];
+        var columns = stackalloc void*[ids.Length];
+        var self = stackalloc byte[ids.Length];
+        LoumChunk chunk;
+        byte more;
+
+        fixed (ulong* id = ids)
+        {
+            Assert.Equal(
+                LoumStatus.NotIterating,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, query.Id));
+            Assert.Equal(
+                LoumStatus.NotIterating, // no chunk yet
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, -1, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, Native.MaxColumns + 1, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.BadArgument,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, null, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(
+                LoumStatus.NotAQuery,
+                RawNative.loum_ecs_iter_columns(handle, hunger.Id, id, ids.Length, 0, columns, self)
+            );
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_columns(handle, query.Id, null, 0, 0, null, null));
+            Assert.Equal(
+                LoumStatus.BadArgument, // an entity that isn't a relationship
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, companion.Id, columns, self)
+            );
+            Refused(LoumStatus.BadArgument, world.Pair(type, companion)); // a relationship's pair: no data
+            Refused(LoumStatus.BadArgument, world.Pair<Scored>(other)); // sparse: a value a row, in no table
+            Refused(LoumStatus.UnknownComponent, 0);
+            Refused(LoumStatus.BadArgument, world.PairOf(world.Id<Marker>(), world.Id<Scored>())); // a tag's pair over a sparse one
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_delete(handle, doomed.Id)); // queued: the loop runs
+            Refused(LoumStatus.DeadEntity, doomedPair);
+            Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_iter_columns(0, query.Id, null, 0, 0, null, null));
+            Assert.Equal(
+                LoumStatus.Ok,
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, type.Entity.Id, columns, self)
+            );
+        }
+
+        Assert.Equal((1, 0, 0, 0), (self[0], self[1], self[2], self[3]));
+        Assert.Equal(200, ((NeedValue*)columns[0])[2].Value); // the third goblin's own
+        Assert.Equal(2_000, ((NeedLimits*)columns[1])->Max); // the prefab's
+        Assert.Equal(7, ((NeedValue*)columns[2])->Value); // the companion's
+        Assert.True(columns[3] == null); // nobody's
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+        Assert.Equal(0, more);
+        fixed (ulong* id = ids)
+        {
+            Assert.Equal(
+                LoumStatus.NotIterating, // past its last chunk
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+        }
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_end(handle, query.Id));
+
+        // One id, while the loop's chunk is there: refused with `expected`.
+        void Refused(LoumStatus expected, ulong bad)
+        {
+            void* column;
+            byte held;
+            Assert.Equal(expected, RawNative.loum_ecs_iter_columns(handle, query.Id, &bad, 1, 0, &column, &held));
+        }
+    }
+
+    // A sparse component (decision 259): a value a row, never one a chunk's columns give.
+    private readonly record struct Scored(int Value);
+
+    // A tag, whose pair over a sparse component takes the sparse one's storage.
+    private readonly record struct Marker;
+
+    [Fact]
     public unsafe void The_native_loop_is_checked()
     {
         using var world = NewWorld(out var hunger, out var thirst);

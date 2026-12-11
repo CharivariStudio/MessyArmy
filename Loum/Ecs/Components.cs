@@ -50,6 +50,12 @@ public sealed class StateAttribute : Attribute
     /// migration. None of that is in force before a first release (decision 390).
     /// </summary>
     public int Version { get; set; } = 1;
+
+    /// <summary>
+    /// How it's held: in the entity's table, always. <see cref="Storage.Bits"/> is a generator error (decision 511): a
+    /// component with fields has values a bit can't hold; only a [Tag] may be bits.
+    /// </summary>
+    public Storage Storage { get; set; }
 }
 
 /// <summary>
@@ -79,7 +85,15 @@ public sealed class SharedStateAttribute : Attribute
 
 /// <summary>Presence only, no fields: asleep, selected.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class TagAttribute : Attribute;
+public sealed class TagAttribute : Attribute
+{
+    /// <summary>
+    /// How it's held (decision 511): in the entity's table unless set, or <see cref="Storage.Bits"/>, a bit in Loum's
+    /// own word set of tags, flipped in place by <c>Spawning.Add</c> and <c>Remove</c> with no table changing, read by a
+    /// query's masked walk, saved by name.
+    /// </summary>
+    public Storage Storage { get; set; }
+}
 
 /// <summary>
 /// A value few entities hold, changed often, mostly as pairs: a trait's stacks. Kept apart from the
@@ -235,6 +249,30 @@ public static class ComponentRegistration
         if (covered != size)
             throw new InvalidOperationException($"{name}'s fields cover {covered} of its {size} bytes: no padding.");
         world.AddSavedTable(typeof(T), new SavedLayout<T>(name, null, version, size, fields));
+    }
+
+    /// <summary>
+    /// Registers <typeparamref name="T"/>, a [Tag] held as bits (<c>[Tag(Storage = Storage.Bits)]</c>, decision 511):
+    /// its bit in Loum's own word set of tags, given when the world's components are sealed, saved by its name.
+    /// </summary>
+    public static void RegisterBits<T>(World world)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        world.RegisterBitsTag<T>();
+    }
+
+    /// <summary>
+    /// Registers that holding <typeparamref name="T"/> grants the named trait whose component is
+    /// <typeparamref name="TTrait"/> (<c>[Grants&lt;TTrait&gt;]</c>, decision 511): both registered before.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TTrait"/> isn't a trait's component, or <typeparamref name="T"/> is neither a [Tag] nor a [State].</exception>
+    public static void Grants<T, TTrait>(World world)
+        where T : unmanaged
+        where TTrait : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        world.RegisterGrant<T, TTrait>();
     }
 
     /// <summary>

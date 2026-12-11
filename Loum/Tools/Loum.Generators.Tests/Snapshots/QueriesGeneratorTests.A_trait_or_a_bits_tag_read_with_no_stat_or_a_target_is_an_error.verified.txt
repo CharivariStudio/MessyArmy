@@ -1,0 +1,69 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (6,64)-(6,81),
+      Message: BitsTagWithTarget names Marked with a target: a named trait's component, or a [Tag] held as bits, is one term matching what holds it, its stats read by name (decision 511); write it with no target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1113,
+        Title: A named trait or a tag held as bits is one term with no target,
+        MessageFormat: {0} names {1} with a target: a named trait's component, or a [Tag] held as bits, is one term matching what holds it, its stats read by name (decision 511); write it with no target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (4,46)-(4,58),
+      Message: ReadsBitsTag reads or writes Marked, a [Tag], which holds no data: use With<Marked> or Without<Marked>,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1104,
+        Title: A tag has no data to read,
+        MessageFormat: {0} reads or writes {1}, a [Tag], which holds no data: use With<{1}> or Without<{1}>,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (2,44)-(2,62),
+      Message: ReadsStatlessTrait reads or writes Busy, a named trait with no stats: its component is its presence alone (decision 511); use With<Busy> or Without<Busy>,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1114,
+        Title: A trait with no stats has no data to read,
+        MessageFormat: {0} reads or writes {1}, a named trait with no stats: its component is its presence alone (decision 511); use With<{1}> or Without<{1}>,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (5,52)-(5,67),
+      Message: TraitWithTarget names Builder with a target: a named trait's component, or a [Tag] held as bits, is one term matching what holds it, its stats read by name (decision 511); write it with no target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1113,
+        Title: A named trait or a tag held as bits is one term with no target,
+        MessageFormat: {0} names {1} with a target: a named trait's component, or a [Tag] held as bits, is one term matching what holds it, its stats read by name (decision 511); write it with no target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (3,45)-(3,64),
+      Message: WritesStatlessTrait reads or writes Busy, a named trait with no stats: its component is its presence alone (decision 511); use With<Busy> or Without<Busy>,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1114,
+        Title: A trait with no stats has no data to read,
+        MessageFormat: {0} reads or writes {1}, a named trait with no stats: its component is its presence alone (decision 511); use With<{1}> or Without<{1}>,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

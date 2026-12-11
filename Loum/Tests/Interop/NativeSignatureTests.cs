@@ -327,7 +327,12 @@ public class NativeSignatureTests
             ),
         ["uint8_t *"] = p =>
             p.ParameterType == typeof(Span<byte>)
-            && p.Member.Name is "loum_mosaic_pieces" or "loum_mosaic_costs" or "loum_mosaic_leaf_pieces",
+            && p.Member.Name
+                is "loum_mosaic_pieces"
+                    or "loum_mosaic_costs"
+                    or "loum_mosaic_leaf_pieces"
+                    or "loum_ecs_iter_columns",
+        ["const void **"] = p => p.ParameterType == typeof(Span<nint>) && p.Member.Name is "loum_ecs_iter_columns",
         ["const uint16_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<ushort>),
         ["_Bool *"] = p =>
             IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
@@ -365,6 +370,7 @@ public class NativeSignatureTests
         ["const char *"] = p => p.ParameterType == typeof(byte).MakePointerType(),
         ["char *"] = p => p.ParameterType == typeof(byte).MakePointerType(),
         ["const void *"] = p => p.ParameterType == typeof(void).MakePointerType(),
+        ["const void **"] = p => p.ParameterType == typeof(void).MakePointerType().MakePointerType(),
         ["void *"] = p => p.ParameterType == typeof(void).MakePointerType(),
         ["const loum_term *"] = p => p.ParameterType == typeof(LoumTerm).MakePointerType(),
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakePointerType(),

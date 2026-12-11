@@ -49,6 +49,7 @@ public sealed partial class Sim : IDisposable
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly StatsSystem _stats; // _after's first, every stat: a rebuild's too (decision 382)
     private readonly WhileService _whiles; // _after's: a rebuild's sums
+    private readonly TraitHolding? _holding; // decision 511: grants and table traits' tags, kept in step with the bits
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
@@ -192,7 +193,7 @@ public sealed partial class Sim : IDisposable
                         _content.OwnableKeys
                     )
                     : null,
-                (_content.NamedReach, _content.EffectGiven, stacks),
+                (_content.NamedReach, _content.GivenInPlay, stacks),
                 _simState
             );
             var typeStats = _content.TypeStats is { } own
@@ -200,10 +201,15 @@ public sealed partial class Sim : IDisposable
                 : null;
             _stats = new StatsSystem(_world, _content.StatKeys, marks, _workers, _content, state: _simState);
             _whiles = whileService;
+            // Decision 511: the slot computes a changed unit's grants again, its tags with them; the start's units get theirs now.
+            _holding = _content.Held is { } held ? new TraitHolding(_world, bits, held, whileService, marks) : null;
+            _spawning.Holding = _holding;
+            _holding?.GrantAll();
             _typeStats = typeStats;
             _after =
             [
                 _stats,
+                .. (_holding is null ? (ISystem[])[] : [_holding]), // decision 511: the slot's grants marked, the first pass over
                 new ThresholdsSystem(
                     _world,
                     _content.GaugeInfos,

@@ -175,7 +175,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used, then the artist's
   to-do, each look's asset slots set neither in the data nor in its `.tres`, which Messy's program gives it from
   `LookCommand.ToDo` when the data has no error and the looks are written: never an error, the exit code and counts
-  unchanged, the language server and the bake without it, decision 505).
+  unchanged, the language server and the bake without it, decision 505; then each named trait's storage, `table`, or
+  `bits` with what makes it so, a zone, a `while`, an effect or the game's `[assembly: TraitStorage<T>(Storage.Bits)]`,
+  decision 511).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
   goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
@@ -289,7 +291,15 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   entry beside `BakedContent` (`Messy.Content.Factions.Goblin`, an `EntryKey`); code names an entry
   by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132); and one per
   stat, nested by its trait (`Stats.Hunger.Value`, a `StatKey`), read with `data.Stat(...)`
-  (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`.
+  (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`. And it writes each named
+  trait as a component into Messy.Game's committed `Messy/Game/Generated/TraitComponents.g.cs` (decision 511, namespace
+  `Messy.Game.TraitComponents`: `[TraitComponent("builder", "rate")] Builder`, never edited by hand), which a query
+  reads as one term, `[Read<Builder>]`, its stats a `Bounded` each, `b.Builder.Rate.Value` (`Write<Builder>`, a
+  `BoundedRef`); a trait stored as a table matched by its tag, one stored as bits by its bit; `[Grants<Building>]` on a
+  [Tag] or a [State] grants a trait to what holds it; `[Tag(Storage = Storage.Bits)]` holds a code tag as a bit. A data
+  edit that changes the file has a Debug build write it again and stop once (`The trait components changed with the
+  data ... build again`); a Release build or CI refuses a stale one: build in Debug and commit it. A fresh clone needs
+  nothing, the file being committed.
   Every key in the data is snake_case (decision 131). Messy's declarations of the data are in `Messy/Game/Data/`, a file each,
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
@@ -444,13 +454,17 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - An entity spawned, removed or changed in play goes through the sim's Spawning system (decision 507, #307,
   `Loum/Core/Spawning.cs`): a command's handler asks `setup.Spawning()` (`Spawn(entry)`, `Spawn(entry, value)`,
   `Despawn(id)`; a unit's state added in play, decision 510, #320: `Add(id, value)` for a [State], `Add<T>(id)` for a
-  [Tag], `Remove<T>(id)`), the `SimId` given at once, the entity made, removed or changed at its slot right after the
-  commands, in id order, one id's requests in the order asked; a system's pass asking is refused until a second slot
-  exists. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once between two ticks.
+  [Tag], `Remove<T>(id)`; a [Tag] held as bits flipped in place; a named trait's component never added nor removed),
+  the `SimId` given at once, the entity made, removed or changed at its slot right after the commands, in id order,
+  one id's requests in the order asked, then each changed unit's `[Grants]` computed again (decision 511); a system's
+  pass asking is refused until a second slot exists. The tests' `SimUnits.Spawn` and `Delete` go through it, applied
+  at once between two ticks.
 - A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
   its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`), at a chunk loop's cost (each column's
   reference taken once a chunk and stepped a row, the step in `Loum/Interop/ChunkMemory.cs` through the hidden
-  `RowWalk`); by chunk, for a pass that needs a term's span at once, `foreach (var chunk in query.Chunks)`.
+  `RowWalk`); by chunk, for a pass that needs a term's span at once, `foreach (var chunk in query.Chunks)`. A query
+  naming a named trait or a [Tag] held as bits (decision 511) loops by row only, over the runs of rows holding what it
+  asks, a trait's stats taken once a chunk from its table or its type's companion (`loum_ecs_iter_columns`).
 
 - `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
   includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.

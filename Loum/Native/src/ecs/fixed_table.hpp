@@ -59,6 +59,15 @@ public:
         return missing;
     }
 
+    // Returns `visit(const T&)` for `key`'s entry, or `missing`: a read of it.
+    template <class Fn>
+    [[nodiscard]] auto with(Key key, Status missing, Fn&& visit) const noexcept -> Status {
+        for (const Slot& slot : slots_) {
+            if (slot.used && slot.key == key) { return std::forward<Fn>(visit)(slot.value); }
+        }
+        return missing;
+    }
+
     // Calls `last(T&)` on `key`'s entry, then removes it; `missing` if there's none.
     template <class Fn>
     [[nodiscard]] auto remove(Key key, Status missing, Fn&& last) noexcept -> Status {

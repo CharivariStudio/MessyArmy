@@ -358,6 +358,36 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
 
+    /// <summary>
+    /// Decision 511: each of <paramref name="ids"/>' column in the chunk <paramref name="query"/>'s loop last gave, or the
+    /// one value its rows share, their prefab's or their <paramref name="relationship"/> target's (loum_ecs.h); the spans
+    /// as long.
+    /// </summary>
+    internal static LoumStatus IterColumns(
+        ulong world,
+        ulong query,
+        ReadOnlySpan<ulong> ids,
+        ulong relationship,
+        Span<nint> columns,
+        Span<byte> self
+    )
+    {
+        if (columns.Length != ids.Length || self.Length != ids.Length)
+            throw new ArgumentException("A chunk's columns' spans differ in length.", nameof(columns));
+        return loum_ecs_iter_columns(world, query, ids, ids.Length, relationship, columns, self);
+    }
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_iter_columns(
+        ulong world,
+        ulong query,
+        ReadOnlySpan<ulong> ids,
+        int count,
+        ulong relationship,
+        Span<nint> columns,
+        Span<byte> self
+    );
+
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_explorer_open(ulong world, int frameUs);
 

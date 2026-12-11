@@ -17,7 +17,8 @@ namespace Loum.Core;
 /// data's named traits; a threshold's hidden trait (decision 217) follows them, from
 /// <see cref="NamedCount"/>, then a permanent modifier's line's (decision 253), from
 /// <see cref="FirstLine"/>; an entry's is <see cref="TraitCount"/> plus its number. With linked
-/// stats (decision 305), <see cref="Started"/> on each unit too, one bit per linked stat. Made
+/// stats (decision 305), <see cref="Started"/> on each unit too, one bit per linked stat; with components granting
+/// traits (decision 511), <see cref="Granted"/>, the traits they grant it, a source its own bits are made whole from. Made
 /// before the world's components are sealed.
 /// </summary>
 internal sealed class TraitBits

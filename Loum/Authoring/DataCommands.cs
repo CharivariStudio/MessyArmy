@@ -355,8 +355,6 @@ public static class DataCommands
         }
     }
 
-    // The artist's to-do (decision 505), a group of its own after the developer's, then what couldn't be read for it.
-    // Plain text: `check` writes no colour anywhere yet, so decision 101's blue waits for an output that has colours.
     // Decision 511: each named trait's storage, `table` or `bits` with what makes it bits or the override's place.
     private static void WriteStorages(GameData data, TextWriter output)
     {
@@ -376,6 +374,8 @@ public static class DataCommands
         }
     }
 
+    // The artist's to-do (decision 505), a group of its own after the developer's, then what couldn't be read for it.
+    // Plain text: `check` writes no colour anywhere yet, so decision 101's blue waits for an output that has colours.
     private static void WriteToDo(ArtistToDo toDo, TextWriter output)
     {
         if (toDo.Lines.Count == 0 && toDo.Notes.Count == 0)

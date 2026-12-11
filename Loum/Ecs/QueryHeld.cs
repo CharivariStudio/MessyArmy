@@ -238,7 +238,9 @@ public sealed partial class Query
                 continue;
             if (_heldSelf[at + s] != 0)
             {
-                own = true;
+                // The rows' own words, Has reading them row by row; a prefab's or a type's words in the chunk's own
+                // table are a chunk of prefabs or companions another term matched, which hold no trait as a unit does.
+                own |= s == 0;
                 continue;
             }
             var source = term.Held.Sources[s];
@@ -368,6 +370,12 @@ public sealed partial class Query
     // whose native terms match more rows than it gives.
     private int CountHeld()
     {
+        if (_looping)
+        {
+            throw new InvalidOperationException(
+                "This query names a trait held as bits, so Count walks its rows, which its own running loop forbids: count after the loop (decision 511)."
+            );
+        }
         var loop = Begin();
         try
         {

@@ -9,19 +9,19 @@ namespace Messy.Game.TraitComponents;
 [global::Loum.Ecs.TraitComponent("berserk", "rage")]
 public readonly partial struct Berserk;
 
-/// <summary><c>traits.bored</c> as a component: <c>Read&lt;Bored&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.bored</c> as a component: <c>With&lt;Bored&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("bored")]
 public readonly partial struct Bored;
 
-/// <summary><c>traits.cheerful</c> as a component: <c>Read&lt;Cheerful&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.cheerful</c> as a component: <c>With&lt;Cheerful&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("cheerful")]
 public readonly partial struct Cheerful;
 
-/// <summary><c>traits.clean</c> as a component: <c>Read&lt;Clean&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.clean</c> as a component: <c>With&lt;Clean&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("clean")]
 public readonly partial struct Clean;
 
-/// <summary><c>traits.cold</c> as a component: <c>Read&lt;Cold&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.cold</c> as a component: <c>With&lt;Cold&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("cold")]
 public readonly partial struct Cold;
 
@@ -29,43 +29,43 @@ public readonly partial struct Cold;
 [global::Loum.Ecs.TraitComponent("combatant", "attack")]
 public readonly partial struct Combatant;
 
-/// <summary><c>traits.content</c> as a component: <c>Read&lt;Content&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.content</c> as a component: <c>With&lt;Content&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("content")]
 public readonly partial struct Content;
 
-/// <summary><c>traits.dirty</c> as a component: <c>Read&lt;Dirty&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.dirty</c> as a component: <c>With&lt;Dirty&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("dirty")]
 public readonly partial struct Dirty;
 
-/// <summary><c>traits.dissatisfied</c> as a component: <c>Read&lt;Dissatisfied&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.dissatisfied</c> as a component: <c>With&lt;Dissatisfied&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("dissatisfied")]
 public readonly partial struct Dissatisfied;
 
-/// <summary><c>traits.exhausted</c> as a component: <c>Read&lt;Exhausted&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.exhausted</c> as a component: <c>With&lt;Exhausted&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("exhausted")]
 public readonly partial struct Exhausted;
 
-/// <summary><c>traits.famine_scar</c> as a component: <c>Read&lt;FamineScar&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.famine_scar</c> as a component: <c>With&lt;FamineScar&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("famine_scar")]
 public readonly partial struct FamineScar;
 
-/// <summary><c>traits.fear</c> as a component: <c>Read&lt;Fear&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.fear</c> as a component: <c>With&lt;Fear&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("fear")]
 public readonly partial struct Fear;
 
-/// <summary><c>traits.fed</c> as a component: <c>Read&lt;Fed&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.fed</c> as a component: <c>With&lt;Fed&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("fed")]
 public readonly partial struct Fed;
 
-/// <summary><c>traits.filthy</c> as a component: <c>Read&lt;Filthy&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.filthy</c> as a component: <c>With&lt;Filthy&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("filthy")]
 public readonly partial struct Filthy;
 
-/// <summary><c>traits.freezing</c> as a component: <c>Read&lt;Freezing&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.freezing</c> as a component: <c>With&lt;Freezing&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("freezing")]
 public readonly partial struct Freezing;
 
-/// <summary><c>traits.furious</c> as a component: <c>Read&lt;Furious&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.furious</c> as a component: <c>With&lt;Furious&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("furious")]
 public readonly partial struct Furious;
 
@@ -73,7 +73,7 @@ public readonly partial struct Furious;
 [global::Loum.Ecs.TraitComponent("happiness", "value")]
 public readonly partial struct Happiness;
 
-/// <summary><c>traits.happy</c> as a component: <c>Read&lt;Happy&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.happy</c> as a component: <c>With&lt;Happy&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("happy")]
 public readonly partial struct Happy;
 
@@ -85,7 +85,7 @@ public readonly partial struct Heat;
 [global::Loum.Ecs.TraitComponent("hunger", "value")]
 public readonly partial struct Hunger;
 
-/// <summary><c>traits.hungry</c> as a component: <c>Read&lt;Hungry&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.hungry</c> as a component: <c>With&lt;Hungry&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("hungry")]
 public readonly partial struct Hungry;
 
@@ -97,27 +97,27 @@ public readonly partial struct Hygiene;
 [global::Loum.Ecs.TraitComponent("joy", "value")]
 public readonly partial struct Joy;
 
-/// <summary><c>traits.miserable</c> as a component: <c>Read&lt;Miserable&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.miserable</c> as a component: <c>With&lt;Miserable&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("miserable")]
 public readonly partial struct Miserable;
 
-/// <summary><c>traits.neutral</c> as a component: <c>Read&lt;Neutral&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.neutral</c> as a component: <c>With&lt;Neutral&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("neutral")]
 public readonly partial struct Neutral;
 
-/// <summary><c>traits.raging</c> as a component: <c>Read&lt;Raging&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.raging</c> as a component: <c>With&lt;Raging&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("raging")]
 public readonly partial struct Raging;
 
-/// <summary><c>traits.rested</c> as a component: <c>Read&lt;Rested&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.rested</c> as a component: <c>With&lt;Rested&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("rested")]
 public readonly partial struct Rested;
 
-/// <summary><c>traits.riot</c> as a component: <c>Read&lt;Riot&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.riot</c> as a component: <c>With&lt;Riot&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("riot")]
 public readonly partial struct Riot;
 
-/// <summary><c>traits.satisfied</c> as a component: <c>Read&lt;Satisfied&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.satisfied</c> as a component: <c>With&lt;Satisfied&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("satisfied")]
 public readonly partial struct Satisfied;
 
@@ -125,18 +125,18 @@ public readonly partial struct Satisfied;
 [global::Loum.Ecs.TraitComponent("sleep", "value")]
 public readonly partial struct Sleep;
 
-/// <summary><c>traits.spent</c> as a component: <c>Read&lt;Spent&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.spent</c> as a component: <c>With&lt;Spent&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("spent")]
 public readonly partial struct Spent;
 
-/// <summary><c>traits.starving</c> as a component: <c>Read&lt;Starving&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.starving</c> as a component: <c>With&lt;Starving&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("starving")]
 public readonly partial struct Starving;
 
-/// <summary><c>traits.tired</c> as a component: <c>Read&lt;Tired&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.tired</c> as a component: <c>With&lt;Tired&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("tired")]
 public readonly partial struct Tired;
 
-/// <summary><c>traits.warm</c> as a component: <c>Read&lt;Warm&gt;</c> matches what holds it.</summary>
+/// <summary><c>traits.warm</c> as a component: <c>With&lt;Warm&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("warm")]
 public readonly partial struct Warm;

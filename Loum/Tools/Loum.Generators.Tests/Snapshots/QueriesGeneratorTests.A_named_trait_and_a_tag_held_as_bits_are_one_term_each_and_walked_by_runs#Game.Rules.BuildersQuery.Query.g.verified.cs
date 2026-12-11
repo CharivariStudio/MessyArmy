@@ -39,7 +39,7 @@ readonly partial struct BuildersQuery : global::System.IDisposable
     private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
         "This BuildersQuery wasn't made by BuildersQuery.Build (a default value holds no query).");
 
-    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>
+    /// <summary>How many entities match now, its terms held as bits read row by row (decision 511): never inside its own loop.</summary>
     public int Count() => __loumBuilt.Count();
 
     /// <summary>Frees the query now; its world frees it anyway.</summary>

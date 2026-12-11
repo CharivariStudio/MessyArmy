@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Loum.Authoring;
 using Loum.Ecs;
 
@@ -66,6 +67,9 @@ internal sealed partial class SimContent
     // Decision 511: each named trait's component held as the data stores it, its stats resolved, and the grants by bit.
     private HeldData? BuildHeld(World world)
     {
+        // A query reads a chunk's prefab from its OwnPrefab as an entity's id, Loum.Ecs not naming Loum.Core's struct.
+        if (Unsafe.SizeOf<OwnPrefab>() != sizeof(ulong))
+            throw new InvalidOperationException("OwnPrefab is a prefab's id alone, read as one (decision 511).");
         var traits = _tables[typeof(TraitEntry)];
         var stats = _data.KeyNames(StatData.Trait);
         var bits = new Dictionary<int, int>(); // a trait component's ComponentIndex: its trait's bit
@@ -121,12 +125,32 @@ internal sealed partial class SimContent
         var grants = new List<(ulong, int, int, string)>();
         foreach (var (granter, granterIndex, name, trait) in world.Grants)
         {
-            if (bits.TryGetValue(trait, out var bit))
-                grants.Add((granter, world.IsBitsTag(granterIndex) ? world.BitsTagBitOf(granterIndex) : -1, bit, name));
+            if (!bits.TryGetValue(trait, out var bit))
+                continue;
+            RefuseStats(name, bit);
+            grants.Add((granter, world.IsBitsTag(granterIndex) ? world.BitsTagBitOf(granterIndex) : -1, bit, name));
         }
         if (_tableTags.Length == 0 && grants.Count == 0)
             return null;
         return new HeldData(_tableTags, [.. grants], _prefabHeld);
+    }
+
+    // Decision 511: a granted trait with stats is refused for now, its columns coming and going in play; the generator
+    // refuses one declaring stats itself (LOUM1012), this one including a trait that does, which only the data says.
+    private void RefuseStats(string granter, int trait)
+    {
+        var reach = new ulong[Bits.Own.Words];
+        Reach(trait, reach);
+        for (var t = TraitBits.Next(reach, 0); t >= 0; t = TraitBits.Next(reach, t + 1))
+        {
+            if (t < Bits.NamedCount && _data.DeclaredStats(t).Count > 0)
+            {
+                var traits = _tables[typeof(TraitEntry)];
+                throw new InvalidOperationException(
+                    $"{granter} grants traits.{traits.Keys[trait]}, which includes traits.{traits.Keys[t]}, a trait with stats: a granted trait's columns would come and go in play, so one with stats isn't granted for now (decision 511)."
+                );
+            }
+        }
     }
 
     // Decision 334: for each prefab whose table lacks a trait's stat (its first column, `value`), the companion holding
@@ -134,7 +158,7 @@ internal sealed partial class SimContent
     private Dictionary<ulong, ulong> Owners(World world, ulong value)
     {
         var owners = new Dictionary<ulong, ulong>();
-        foreach (var (prefab, (section, index)) in _entries)
+        foreach (var (prefab, (section, index)) in _entries) // D2: fills a map looked up only, whatever the order
         {
             if (world.HasId(prefab, value))
                 continue; // its units hold the stat themselves

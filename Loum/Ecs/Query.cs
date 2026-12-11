@@ -451,7 +451,11 @@ public sealed partial class Query : IDisposable
     /// <summary>The running loop's current chunk, as the native side filled it: for <see cref="ChunkSet"/> to keep.</summary>
     internal ref readonly LoumChunk Current => ref _chunk;
 
-    /// <summary>How many entities match now; an entity counts once per value of its variables.</summary>
+    /// <summary>
+    /// How many entities match now; an entity counts once per value of its variables. A query naming a trait or a tag
+    /// held as bits (decision 511) counts by walking its chunks' rows, never inside its own loop.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The query names a bit, and its own loop runs.</exception>
     public int Count()
     {
         if (_filters.Length > 0)

@@ -51,14 +51,15 @@ internal static class TraitComponentsCode
             }
             stats.Sort(StringComparer.Ordinal);
             var arguments = stats.AsValueEnumerable().Select(static s => ", " + ContentCode.Text(s)).JoinToString("");
-            var reads =
+            // A trait with stats is read, its stats with it; one with none is a presence, matched with With.
+            var term =
                 stats.Count == 0
-                    ? ""
-                    : $", <c>b.{name}.{DataKeys.Pascal(stats[0])}</c> {(stats.Count == 1 ? "its stat" : "one of its stats")}";
+                    ? $"<c>With&lt;{name}&gt;</c> matches what holds it"
+                    : $"<c>Read&lt;{name}&gt;</c> matches what holds it, <c>b.{name}.{DataKeys.Pascal(stats[0])}</c> {(stats.Count == 1 ? "its stat" : "one of its stats")}";
             text.Append('\n');
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"/// <summary><c>traits.{key}</c> as a component: <c>Read&lt;{name}&gt;</c> matches what holds it{reads}.</summary>\n"
+                $"/// <summary><c>traits.{key}</c> as a component: {term}.</summary>\n"
             );
             text.Append(
                 CultureInfo.InvariantCulture,

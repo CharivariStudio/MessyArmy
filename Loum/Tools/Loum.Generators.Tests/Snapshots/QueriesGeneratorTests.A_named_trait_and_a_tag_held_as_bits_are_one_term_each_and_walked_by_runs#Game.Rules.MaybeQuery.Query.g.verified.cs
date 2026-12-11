@@ -37,7 +37,7 @@ readonly partial struct MaybeQuery : global::System.IDisposable
     private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
         "This MaybeQuery wasn't made by MaybeQuery.Build (a default value holds no query).");
 
-    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>
+    /// <summary>How many entities match now, its terms held as bits read row by row (decision 511): never inside its own loop.</summary>
     public int Count() => __loumBuilt.Count();
 
     /// <summary>Frees the query now; its world frees it anyway.</summary>
@@ -80,7 +80,7 @@ readonly partial struct MaybeQuery : global::System.IDisposable
             get
             {
                 var __loumRow = __loumCount - __loumLeft;
-                var __loumTerm1Has = __loumQuery!.HeldHas(__loumLoop, 0, __loumRow);
+                var __loumTerm1Has = __loumQuery!.HeldHas(__loumLoop, 0, __loumRow); // !: a row only after MoveNext, which a default enumerator fails
                 return new(in __loumEntities, __loumRow, in __loumTerm0, __loumTerm1Has ? new global::Game.Rules.Builder(global::Loum.Ecs.RowWalk.ReadStat(__loumTerm1_0_0, __loumTerm1_0_1, __loumTerm1_0_2, __loumTerm1_0_3, __loumTerm1_0_4), global::Loum.Ecs.RowWalk.ReadStat(__loumTerm1_1_0, __loumTerm1_1_1, __loumTerm1_1_2, __loumTerm1_1_3, __loumTerm1_1_4)) : default, __loumTerm1Has);
             }
         }

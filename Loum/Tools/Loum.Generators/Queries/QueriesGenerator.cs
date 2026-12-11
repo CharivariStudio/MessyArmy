@@ -623,7 +623,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add($"        \"This {query.Name} wasn't made by {query.Name}.Build (a default value holds no query).\");");
         Add("");
         Add(
-            "    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>"
+            terms.Any(term => term.Held)
+                ? "    /// <summary>How many entities match now, its terms held as bits read row by row (decision 511): never inside its own loop.</summary>"
+                : "    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>"
         );
         Add("    public int Count() => __loumBuilt.Count();");
         Add("");
@@ -939,7 +941,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 foreach (var (term, field) in shown.Where(t => t.Term.Held && t.Term.Optional))
                 {
                     Add(
-                        $"                var {field}Has = __loumQuery!.HeldHas(__loumLoop, {term.HeldIndex}, __loumRow);"
+                        $"                var {field}Has = __loumQuery!.HeldHas(__loumLoop, {term.HeldIndex}, __loumRow); // !: a row only after MoveNext, which a default enumerator fails"
                     );
                 }
                 Add($"                return new({string.Join(", ", arguments)});");

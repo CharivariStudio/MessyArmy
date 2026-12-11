@@ -105,7 +105,7 @@ public sealed class TraitComponentsTests
     }
 
     [Fact]
-    public void A_trait_is_read_by_its_component_its_stat_with_its_modifiers()
+    public void A_trait_is_read_by_its_component_its_stat_a_Bounded()
     {
         using var sim = Units();
         sim.Step();
@@ -276,6 +276,77 @@ public sealed class TraitComponentsTests
 
         Assert.Equal([1L], kept);
         Assert.Empty(Busy(sim));
+    }
+
+    [Fact]
+    public void Rows_a_bit_scatters_in_a_chunk_are_walked_by_runs_each_rows_stats_with_it()
+    {
+        // Five masons in one table, each building at its own rate, the second and fourth marked: a run of one row at
+        // a time, the rows between skipped, each row's stat the one at its place.
+        using var sim = Units(masons: 5, idlers: 1);
+        sim.Add(static setup => new Changer(setup));
+        sim.Step();
+        foreach (var row in BuilderWriteQuery.Build(sim.World))
+            row.Builder.Rate.Change(row.SimId.Value * 100);
+        sim.Send(0, new Change(2, How.Mark));
+        sim.Send(0, new Change(4, How.Mark));
+        sim.Step();
+        var marked = new List<(long Id, int Rate)>();
+        var other = new List<(long Id, int Rate)>();
+        var holding = MarkedBuildersQuery.Build(sim.World);
+
+        foreach (var row in holding)
+            marked.Add((row.SimId.Value, row.Builder.Rate.Value));
+        foreach (var row in UnmarkedBuildersQuery.Build(sim.World))
+            other.Add((row.SimId.Value, row.Builder.Rate.Value));
+
+        Assert.Equal([(2, 3_200), (4, 3_400)], marked);
+        Assert.Equal([(1, 3_100), (3, 3_300), (5, 3_500)], other);
+        Assert.Equal(2, holding.Count());
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+        {
+            foreach (var _ in holding)
+                holding.Count();
+        });
+        Assert.Contains("its own running loop forbids", refused.Message);
+    }
+
+    [Fact]
+    public void A_bits_term_takes_a_types_companion_another_term_matches_as_holding_nothing()
+    {
+        // The orcs' morale is their faction's, on its companion, a row of a stat query; calm sorts the grunts, tense.
+        var data = TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {}, shared: { include: [ morale ], morale: { stats: { value: { start: 80 } } } } } } }
+            units: { types: { grunt: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 30 } } } } } } }
+            traits:
+              types:
+                morale: { stats: { value: { start: 0, max: 100 } } }
+                calm: { stats: { value: { start: 0, max: 100, zones: { tense: { from: 0 }, serene: { from: 50 } } } } }
+            """
+        );
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 2), threads: 1);
+        sim.Step();
+        var values = new List<int>();
+
+        foreach (var row in StatsNotSereneQuery.Build(sim.World))
+            values.Add(row.Bounded.Value);
+
+        Assert.Equal([3_000, 3_000, 8_000], values.AsValueEnumerable().Order().ToArray());
+    }
+
+    [Fact]
+    public void A_component_granting_a_trait_that_includes_one_with_stats_is_refused_when_the_sim_is_built()
+    {
+        var data = TestSims.Load(
+            Text.Replace("busy: { modifiers:", "busy: { include: [ builder ], modifiers:", StringComparison.Ordinal)
+        );
+
+        var refused = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
+
+        Assert.Contains("grants traits.busy, which includes traits.builder, a trait with stats", refused.Message);
     }
 
     [Fact]
@@ -606,3 +677,12 @@ internal readonly partial struct LazyQuery;
 
 [Read<SimId>, Without<Lazy>, With<Calm>]
 internal readonly partial struct NotLazyQuery;
+
+[Read<SimId>, Read<Builder>, With<Marked>]
+internal readonly partial struct MarkedBuildersQuery;
+
+[Read<SimId>, Read<Builder>, Without<Marked>]
+internal readonly partial struct UnmarkedBuildersQuery;
+
+[Read<Loum.Values.Bounded>("$stat"), Without<Serene>]
+internal readonly partial struct StatsNotSereneQuery;

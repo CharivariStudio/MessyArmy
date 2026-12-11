@@ -25,9 +25,13 @@ public sealed partial class GameData
     /// <summary>Why <paramref name="trait"/> is stored as it is, for <c>check</c>: what makes it bits, the override's place, or empty for a table.</summary>
     internal string StorageWhy(int trait) => _storages[trait].Why;
 
-    // Decision 511: bits when a zone, a `while`'s grant or a data effect can change the trait, each with what it includes,
-    // a table otherwise; then the game's overrides, to bits only: one forcing a table on a trait the data makes bits is an
-    // error at the attribute, nothing keeping a tag in step with what flips it.
+    /// <summary>
+    /// Settles each named trait's storage (decision 511): bits when a zone, a <c>while</c>'s grant or a data effect can
+    /// change it, each with what it includes, a table otherwise; then the game's overrides, to bits only, one forcing a
+    /// table on a trait the data makes bits said to <paramref name="error"/> at the attribute, nothing keeping a tag in
+    /// step with what flips it. Loaded and built data alike, once its zones, includes and hooks are known.
+    /// </summary>
+    /// <param name="error">Where an override's error goes, at its place in the game's code.</param>
     internal void SettleStorages(Action<SourceRange, string> error)
     {
         var traits = _tables[typeof(TraitEntry)];

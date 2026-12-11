@@ -184,7 +184,7 @@ public sealed partial class World
     {
         if (_bitsTags.Count == 0)
             return;
-        var ordered = _bitsTags.AsValueEnumerable().OrderBy(static t => t.Name, StringComparer.Ordinal).ToArray();
+        var ordered = _bitsTags.AsValueEnumerable().OrderBy(static t => t.Name, StringComparer.Ordinal).ToArray(); // D5: a saved name is one type's
         var words = RegisterWords("Loum::Tags", Math.Max(1, (ordered.Length + 63) / 64), ComponentKind.State);
         TagWords = words;
         BitsTagNames = [.. ordered.AsValueEnumerable().Select(static t => t.Name)];

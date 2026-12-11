@@ -165,7 +165,15 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 )
             );
         }
-        return new EquatableArray<StorageOverride>(found.ToImmutable());
+        // In the traits' order, then the places': the same code whatever order the attributes are found in (G2). Each
+        // keeps its file's path as the compiler has it, so the bake's error at it is one an editor opens.
+        return new EquatableArray<StorageOverride>(
+            found
+                .OrderBy(storage => storage.Key ?? "", StringComparer.Ordinal)
+                .ThenBy(storage => storage.Place.Path, StringComparer.Ordinal)
+                .ThenBy(storage => storage.Place.Span.Start)
+                .ToImmutableArray()
+        );
     }
 
     // A type's [TraitComponent]: its key and stats' names, its namespace and name; null when it isn't one.

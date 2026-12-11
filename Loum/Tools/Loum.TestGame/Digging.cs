@@ -11,6 +11,9 @@ public static class Jobs
 {
     /// <summary><c>jobs.dig</c>.</summary>
     public const string Dig = "dig";
+
+    /// <summary><c>jobs.haul</c>.</summary>
+    public const string Haul = "haul";
 }
 
 /// <summary>A beast digging a place: the job's own fields, and the place it digs, its target.</summary>
@@ -90,4 +93,40 @@ public sealed class Digging : ISystem, ICommandHandler<AssignDigger>, ICommandHa
         foreach (var row in _diggers)
             row.DigJob.Depth++;
     }
+}
+
+/// <summary>A beast hauling for a place: a second job, of another kind, so one replaces the other's component.</summary>
+/// <param name="To">Where it hauls to.</param>
+[State, Job(Jobs.Haul)]
+public record struct HaulJob(SimId To) : IJob
+{
+    /// <inheritdoc/>
+    public readonly SimId Target => To;
+}
+
+/// <summary>The player sets <paramref name="Unit"/> hauling for <paramref name="To"/>.</summary>
+/// <param name="Unit">The beast.</param>
+/// <param name="To">Where it hauls to, by its stable id.</param>
+public readonly record struct AssignHauler(SimId Unit, SimId To);
+
+/// <summary><c>haul</c>'s system: registers <see cref="HaulJob"/> and assigns it to any beast.</summary>
+public sealed class Hauling : ISystem, ICommandHandler<AssignHauler>
+{
+    private readonly Assigning _assigning;
+
+    /// <summary>A system of this game, as <c>sim.Add</c> makes it.</summary>
+    public Hauling(SystemSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        _assigning = setup.Assigning();
+        _assigning.Register<HaulJob>();
+        setup.Handle<AssignHauler>(this);
+    }
+
+    /// <inheritdoc/>
+    public void Handle(in Tick tick, in Command<AssignHauler> command) =>
+        _assigning.Assign(command.Value.Unit, new HaulJob(command.Value.To));
+
+    /// <inheritdoc/>
+    public void Run(in Tick tick) { }
 }

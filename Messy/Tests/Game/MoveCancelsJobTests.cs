@@ -38,7 +38,7 @@ public sealed class MoveCancelsJobTests
           types:
             walker: { is: band, traits: { mobile: { speed: 2.5 } } }
             sitter: { is: band, traits: {} }
-        jobs: { types: { dig: {} } }
+        jobs: { types: { dig: {}, haul: {} } }
         """;
 
     private static GameData Load()

@@ -8891,9 +8891,9 @@ back into C# everywhere.
       exist.
   - **Built in #326, its second part** (the task layer, PR 2 of 4; Spawning's second slot is the first part's, so
     `Complete` from a pass waits for it):
-    - **Names:** the service is `Assigning` (`Loum/Core/Assigning.cs`, `setup.Assigning()`), an activity as CSharpRules A6
-      has a system's name, since `Jobs` is the bake's handles' class: `Messy.Content.Jobs.Build`, an `EntryKey`, and the
-      committed file's `Jobs.Build`, a constant `[Job]` takes (an attribute takes no `EntryKey`).
+    - **Names:** the service is `Assigning` (`Loum/Core/Assigning.cs`, `setup.Assigning()`), an activity as CSharpRules
+      A6 has a system's name, since `Jobs` is the bake's handles' class: `Messy.Content.Jobs.Build`, an `EntryKey`, and
+      the committed file's `Jobs.Build`, a constant `[Job]` takes (an attribute takes no `EntryKey`).
     - **The section:** `JobEntry` (`Loum/Authoring/Jobs.cs`), `requires` an `IdList` of named traits and `grants` one,
       each a trait's key as any id; a job's look goes through the looks pipeline as any section's (`JobLook`,
       `jobs/<key>.tres`). A job has no prefab nor companion: nothing spawns from it. `check` refuses a `grants` naming a
@@ -8907,18 +8907,18 @@ back into C# everywhere.
       `JobKind<T>` (its target read, its holders listed, with no reflection). When the sim is built, each one is matched
       to its entry and each entry to its component, either missing refused naming both.
     - **Registering:** `Register<T>()` at a system's setup, refused after the first tick. The first one adds the
-      `JobStarted` and `JobEnded` streams and makes `Assigning` `Unassign`'s handler, so a sim none of whose systems has a
-      job publishes no job event and handles no `Unassign`: its saves are as they were. `Assign` refuses an unregistered
-      job.
+      `JobStarted` and `JobEnded` streams and makes `Assigning` `Unassign`'s handler, so a sim none of whose systems has
+      a job publishes no job event and handles no `Unassign`: its saves are as they were. `Assign` refuses an
+      unregistered job.
     - **The slot:** each ask is Spawning's requests (the old kind's component removed, the new one added or its value
       replaced) and then a notice (`Spawning.Notice`, a request that changes nothing), told back to `Assigning` as the
       slot reaches it in id and ask order: the index is updated and the events published there, the old job ending
-      before the new one starts. A unit's asks of one tick see each other (an assignment then a cancel takes the new job
-      off). Spawning refuses `Add` and `Remove` of a job's component asked directly. A unit removed while on a job leaves
-      the index with no event (none of the three endings: settled here, there's no unit left to show).
+      before the new one starts. A unit's asks of one tick see each other (an assignment then a cancel takes the new
+      job off). Spawning refuses `Add` and `Remove` of a job's component asked directly. A unit removed while on a job
+      leaves the index with no event (none of the three endings: settled here, there's no unit left to show).
     - **`Cancel` and `Complete`** do nothing for a unit holding no job, or whose removal is asked. `Unassign` is refused
-      `NoSuchUnit` or `NoJob` (`UnassignRefusal`, settled here: a cancel the player asks for says when there's nothing to
-      cancel). `CanTake<T>` reads what conditions read: the unit's own bits, its template's, its type's passed down.
+      `NoSuchUnit` or `NoJob` (`UnassignRefusal`, settled here: a cancel the player asks for says when there's nothing
+      to cancel). `CanTake<T>` reads what conditions read: the unit's own bits, its template's, its type's passed down.
     - **The grant** is a source of the `Granted` words beside `[Grants]`: the job's component the granter, its entry's
       trait the bit, among what the stats' second pass sums in play; the inspector says `granted by` the component.
     - **The index:** a dictionary from unit to (kind, target), and crews by target, each a pooled array sorted by
@@ -8933,13 +8933,15 @@ back into C# everywhere.
       has a job (#282's step 2), as a game's UI would send it then.
     - **Messy:** `Walking`'s `MoveUnit` handler cancels the unit's job after its own checks, before the pass checks the
       unit and its route: a move refused there is still the last order.
-    - **Tested:** `AssigningTests` (assign, replace, cancel, complete from a handler and refused from a pass, each with its
-      event; a tick's asks seeing each other; crews by id; `CanTake` from the unit, its template and its type; the grant
-      given and taken; a removal; the index after a load and the continuation at 1 and 4 threads; an entry or a component
-      missing; a grant with stats at its line; Spawning's refusal; an unregistered job, a late registration; a sim with
-      no job publishing none), `JobDataTests`, `SnapshotJobsTests`, `UnassignConsoleTests`, LOUM1015's snapshots, a
-      `jobs:` look in `LookCommandTests`, Messy's `MoveCancelsJobTests` (Loum's test game lending its `dig`), and
-      `AssigningAllocationTests` (assign, replace and cancel ticks, and the index, no managed byte once grown).
+    - **Tested:** `AssigningTests` (assign, replace, cancel, complete from a handler and refused from a pass, each with
+      its event; another kind's job taking the old one's component off; a tick's asks seeing each other; crews by id;
+      `CanTake` from the unit, its template and its type; the grant given and taken; a removal, and a cancel or an
+      `Unassign` beside one; the index after a load and a hot reload, and the continuation at 1 and 4 threads; an entry
+      or a component missing; a grant with stats at its line; Spawning's refusal; an unregistered job, a late
+      registration; a sim with no job publishing none), `JobDataTests`, `SnapshotJobsTests`, `UnassignConsoleTests`,
+      LOUM1015's snapshots, a `jobs:` look in `LookCommandTests`, Messy's `MoveCancelsJobTests` (Loum's test game
+      lending its `dig`), and `AllocationTests`' jobs cases (`AllocationTests.Jobs.cs`: assign, replace and cancel
+      ticks, and the index, no managed byte once grown).
     - **Measured:** `JobsBenchmarks`, the tick assigning 10,000 jobs among 1M units against a tick with none; and needs,
       the stats pass, zones, the masked decay and decision 305's mass change, master against the branch, alike (the
       tables in PR #327).

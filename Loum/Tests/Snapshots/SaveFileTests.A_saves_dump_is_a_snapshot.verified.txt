@@ -1,14 +1,14 @@
 ﻿save format 5
-content hash 379375f712a0123e
+content hash 844d8d98317370b3
 data version 0
 mods none
 compression blosc2 zstd 1 bitshuffle
 seed 1
 tick 82
-checksum d96f779d2eb82043
+checksum b6fb85979fee1741
 map tables none
 dead references 0
-keys 33
+keys 34
   #0 = beasts
   #1 = beasts.cub
   #2 = traits
@@ -42,6 +42,7 @@ keys 33
   #30 = traits.wary.value
   #31 = jobs
   #32 = jobs.dig
+  #33 = jobs.haul
 names 25
   sim
   prefab beasts.cub
@@ -91,7 +92,7 @@ effects 12
   clans.wolves.shared.on_enter_traits.uneasy add traits [traits.alarmed]
 keys of Loum.TestGame.BeastEntry: beasts.cub, beasts.pup
 keys of Loum.TestGame.ClanEntry: clans.bears, clans.wolves
-keys of Loum.Authoring.JobEntry: jobs.dig
+keys of Loum.Authoring.JobEntry: jobs.dig, jobs.haul
 keys of Loum.TestGame.PlaceEntry: places.cave, places.den
 keys of Loum.Authoring.TraitEntry: traits.alarmed, traits.brave, traits.calm, traits.edgy, traits.fearful, traits.fed, traits.grit, traits.howling, traits.pride, traits.quiet, traits.scarred, traits.serene, traits.shaggy, traits.steady, traits.uneasy, traits.wary
 keys of Loum.Authoring.StatData: traits.calm.value, traits.grit.value, traits.pride.value, traits.wary.value
@@ -193,6 +194,8 @@ component Loum::TestGame::DigJob v1 State, 16 bytes
   Depth: I32 at 8 for 4
 component Loum::TestGame::Grudge v1 Sparse, 8 bytes
   Against: Entity at 0 for 8
+component Loum::TestGame::HaulJob v1 State, 8 bytes
+  To.Value: I64 at 0 for 8
 component Loum::TestGame::Nest v1 State, 24 bytes
   Home: Ref of Loum.TestGame.PlaceEntry at 0 for 4
   Mate: Entity at 8 for 8

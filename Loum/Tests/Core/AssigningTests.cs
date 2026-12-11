@@ -35,6 +35,7 @@ public sealed class AssigningTests
           look_schema: { name: text }
           types:
             dig: { look: { name: "Dig" }, requires: [ strong ], grants: digging }
+            haul: { look: { name: "Haul" } }
         """;
 
     private static readonly GameData Data = Load(Text);
@@ -66,7 +67,11 @@ public sealed class AssigningTests
         return sim;
     }
 
-    private static void AddSystems(Sim sim) => sim.Add(static setup => new Digging(setup));
+    private static void AddSystems(Sim sim)
+    {
+        sim.Add(static setup => new Digging(setup));
+        sim.Add(static setup => new Hauling(setup));
+    }
 
     private static Moments Watch(Sim sim)
     {
@@ -118,6 +123,32 @@ public sealed class AssigningTests
         Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced)], moments.Ended);
         Assert.Equal([new JobStarted(Id(1), Dig, Id(9)), new JobStarted(Id(1), Dig, Id(8))], moments.Started);
         Assert.Equal(new DigJob(Id(8), 1), sim.World.Get<DigJob>(sim.Spawning.Find(Id(1)))); // the new job's own fields
+    }
+
+    [Fact]
+    public void A_job_of_another_kind_takes_the_old_ones_component_off()
+    {
+        using var sim = New();
+        var moments = Watch(sim);
+        var haul = Data.Find<JobEntry>("haul").AsRef;
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+
+        sim.Send(0, new AssignHauler(Id(1), Id(8)));
+        sim.Step();
+        var unit = sim.Spawning.Find(Id(1));
+        var hauling = (sim.World.Has<DigJob>(unit), sim.World.Get<HaulJob>(unit));
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Step();
+
+        Assert.Equal((false, new HaulJob(Id(8))), hauling);
+        Assert.Equal(
+            [new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced), new JobEnded(Id(1), haul, Id(8), JobEnd.Cancelled)],
+            moments.Ended
+        );
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9)), new JobStarted(Id(1), haul, Id(8))], moments.Started);
+        Assert.False(sim.World.Has<HaulJob>(sim.Spawning.Find(Id(1))));
+        Assert.Equal(haul, sim.Assigning.KindRef<HaulJob>());
     }
 
     [Fact]
@@ -285,6 +316,38 @@ public sealed class AssigningTests
     }
 
     [Fact]
+    public void Unassign_of_a_unit_removed_on_its_job_is_refused_as_no_living_unit()
+    {
+        using var sim = New();
+        var rejected = Rejected.Watch(sim);
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+        SimUnits.Delete(sim, Id(1));
+
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 2, (int)UnassignRefusal.NoSuchUnit)], rejected.Seen);
+    }
+
+    [Fact]
+    public void A_cancel_of_a_unit_whose_removal_is_asked_does_nothing_its_job_going_with_it()
+    {
+        using var sim = New();
+        var moments = Watch(sim);
+        sim.Add(static setup => new Remover(setup));
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+
+        sim.Send(0, new RemoveThenCancel(Id(1)));
+        sim.Step();
+
+        Assert.True(sim.Spawning.Find(Id(1)).IsNone);
+        Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
+        Assert.Empty(moments.Ended);
+    }
+
+    [Fact]
     public void A_load_fills_the_index_again_from_the_job_components()
     {
         using var sim = New();
@@ -313,6 +376,22 @@ public sealed class AssigningTests
             folder.Delete(recursive: true);
         }
     }
+
+#if LOUM_NAMES
+    [Fact]
+    public void A_hot_reload_fills_the_index_again_too()
+    {
+        using var sim = New();
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Send(0, new AssignHauler(Id(4), Id(9)));
+        sim.Step();
+
+        using var reloaded = sim.Reload(Data, AddSystems).Sim!; // !: the same data, a dev load
+
+        Assert.Equal(new JobRef(Dig, Id(9)), reloaded.Assigning.Of(Id(1)));
+        Assert.Equal([Id(1), Id(4)], reloaded.Assigning.On(Id(9)).ToArray());
+    }
+#endif
 
     [Fact]
     public void Jobs_carry_on_across_a_load_as_in_the_run_that_saved_them()
@@ -464,6 +543,30 @@ public sealed class AssigningTests
             if (!_assigning.Of(new SimId(1)).IsNone)
                 _assigning.Complete(new SimId(1));
         }
+    }
+
+    private readonly record struct RemoveThenCancel(SimId Unit);
+
+    // Removes a unit, then cancels its job, in one handler: the job goes with the unit.
+    private sealed class Remover : ISystem, ICommandHandler<RemoveThenCancel>
+    {
+        private readonly Spawning _spawning;
+        private readonly Assigning _assigning;
+
+        public Remover(SystemSetup setup)
+        {
+            _spawning = setup.Spawning();
+            _assigning = setup.Assigning();
+            setup.Handle(this);
+        }
+
+        public void Handle(in Tick tick, in Command<RemoveThenCancel> command)
+        {
+            _spawning.Despawn(command.Value.Unit);
+            _assigning.Cancel(command.Value.Unit);
+        }
+
+        public void Run(in Tick tick) { }
     }
 
     private readonly record struct BypassAsk(SimId Unit, bool Assign = false);

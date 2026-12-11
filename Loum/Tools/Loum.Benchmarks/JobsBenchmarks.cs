@@ -41,7 +41,7 @@ public class JobsBenchmarks
                         strong: {}
                         digging: { modifiers: [ { stat: grit.value, flat: 5 } ] }
                         grit: { stats: { value: { start: 0, max: 100 } } }
-                    jobs: { types: { dig: { requires: [ strong ], grants: digging } } }
+                    jobs: { types: { dig: { requires: [ strong ], grants: digging }, haul: {} } }
                     """
                 ),
             ],

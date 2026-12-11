@@ -83,6 +83,8 @@ component Loum::TestGame::DigJob v1 State 16 bytes
   Depth I32 @8 4
 component Loum::TestGame::Grudge v1 Sparse 8 bytes
   Against Entity @0 8
+component Loum::TestGame::HaulJob v1 State 8 bytes
+  To.Value I64 @0 8
 component Loum::TestGame::Nest v1 State 24 bytes
   Home Ref Loum.TestGame.PlaceEntry @0 4
   Mate Entity @8 8

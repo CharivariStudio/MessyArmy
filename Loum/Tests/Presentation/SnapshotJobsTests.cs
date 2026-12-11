@@ -156,7 +156,7 @@ public sealed class SnapshotJobsTests
         Assert.Equal(0, dig);
         Assert.Equal("jobs.dig", session.Looks.JobLook(dig).ToString());
         Assert.Equal(ContentLooks.None, session.Looks.JobKind(new EntryKey<JobEntry>("mine")));
-        Assert.Throws<ArgumentOutOfRangeException>(() => session.Looks.JobLook(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Looks.JobLook(2));
     }
 
     [Fact]

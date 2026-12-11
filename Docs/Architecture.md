@@ -8672,6 +8672,11 @@ back into C# everywhere.
     and stopping once (the trait components changed, build again), a Release build or CI refusing a stale one.
     Nothing moves, and the bake, Loum's, stays the one reader of the data's format; a second game gets its file the
     same way. A trait or a stat added or renamed costs two builds.
+    Amended (the user, 2026-12-11, #327): the two builds go, and with them a dead end, a trait added and named in code
+    in one change building never (`Messy.Game` failing, so the CLI, so the bake). A Loum-only tool writes the file
+    before `Messy.Game` compiles, reading through Loum's loader in a names-only mode what the file needs, every named
+    trait's key and declared stats (Loum's sections and blocks, no game declaration): one build, the terminal's,
+    Rider's and Godot's. The cycle is broken by order, the file still committed; the bake checks it, never writes it.
   - **A trait term is one term:** `Read<Builder>` is the trait's presence; its stats aren't query terms (a stat is five
     columns, kept apart for the decay's SIMD, decision 151, so a trait of 3 stats would fill a query's 16 terms). Each
     new chunk, the row walk takes each stat's columns from the chunk's table when it holds them (the template's trait,

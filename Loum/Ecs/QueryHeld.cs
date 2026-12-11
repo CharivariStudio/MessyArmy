@@ -93,6 +93,7 @@ public sealed partial class Query
     private sbyte[] _heldAll = []; // by term: 1 every row holds it, 0 none, -1 a row's own bits say
     private int[] _heldSteps = []; // by term: a stat's step a row, 1 in the table, 0 on the companion
     private int[][] _heldValues = []; // by term: its stats copied from the type's companion holding them, when it does
+    private sbyte _heldUniform = 1; // the chunk's rows: 1 all held as asked, 0 none, -1 a row's own bits say
 
     /// <summary>The terms naming a presence of decision 511, set when the query is built.</summary>
     internal void SetHeld(IReadOnlyList<HeldTerm> terms)
@@ -156,6 +157,18 @@ public sealed partial class Query
                     : SharedHolds(term, sources);
             if (stats > 0)
                 TakeStats(k, term, sources + term.Held.Sources.Count);
+        }
+        // The chunk's rows all alike when no filtering term reads a row's own bits: one run of them all, or none.
+        _heldUniform = 1;
+        foreach (var k in _filters)
+        {
+            if (_heldAll[k] < 0)
+            {
+                _heldUniform = -1;
+                break;
+            }
+            if ((_heldAll[k] == 1) != (_heldTerms[k].Use == HeldUse.With))
+                _heldUniform = 0;
         }
     }
 
@@ -241,10 +254,10 @@ public sealed partial class Query
         CheckLoop(loop);
         var rows = _chunk.Count;
         end = rows;
-        if (from >= rows)
+        if (from >= rows || _heldUniform == 0)
             return -1;
-        if (_filters.Length == 0)
-            return from;
+        if (_heldUniform > 0)
+            return from; // every row alike: the rest of the chunk one run
         for (var row = from; row < rows; row++)
         {
             if (!Holds(row))

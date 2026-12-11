@@ -25,12 +25,13 @@ public sealed class TraitComponentsTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            mason: { is: orc, traits: { include: [ builder, calm ], builder: { stats: { rate: { start: 30 } } }, calm: { stats: { value: { start: 70 } } }, while: [ { when: { has: busy }, grants: { modifiers: [ { stat: builder.rate, flat: 10 } ] } } ] } }
-            idler: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 30 } } } } }
+            mason: { is: orc, traits: { include: [ builder, calm ], builder: { stats: { rate: { start: 30 } } }, calm: { stats: { value: { start: 70 } } }, while: [ { when: { has: busy }, grants: { include: [ lazy ], modifiers: [ { stat: builder.rate, flat: 10 } ] } } ] } }
+            idler: { is: orc, traits: { include: [ calm, lazy ], calm: { stats: { value: { start: 30 } } } } }
         traits:
           types:
             builder: { stats: { rate: { start: 10, max: 100 } } }
             busy: { modifiers: [ { stat: builder.rate, flat: 5 } ] }
+            lazy: {}
             calm:
               stats:
                 value:
@@ -83,17 +84,18 @@ public sealed class TraitComponentsTests
 
             Assert.True(code == 0, output);
             var lines = output.ReplaceLineEndings("\n").Split('\n');
-            var title = Array.IndexOf(lines, "The named traits' storage (5), decision 511:");
+            var title = Array.IndexOf(lines, "The named traits' storage (6), decision 511:");
             Assert.True(title >= 0, output);
             Assert.Equal(
                 [
                     "  builder: table",
                     "  busy: bits, the game's `TraitStorage` at Storage.cs(1,1)",
                     "  calm: table",
+                    "  lazy: bits, a `while` of `units.mason`",
                     "  serene: bits, a zone of `calm.value`",
                     "  tense: bits, a zone of `calm.value`",
                 ],
-                lines[(title + 1)..(title + 6)]
+                lines[(title + 1)..(title + 7)]
             );
         }
         finally
@@ -204,6 +206,32 @@ public sealed class TraitComponentsTests
         Assert.Equal([3, 4], other.AsValueEnumerable().Order().ToArray());
         Assert.Equal(2, holders.Count());
         Assert.Equal(2, others.Count());
+    }
+
+    [Fact]
+    public void A_bits_trait_its_template_holds_takes_or_leaves_out_its_chunks_whole_and_a_grant_adds_rows()
+    {
+        // lazy: the idlers' template's, and a busy mason's through the `while` reading busy; bits, that `while` changing it.
+        using var sim = Units();
+        sim.Add(static setup => new Changer(setup));
+        sim.Step();
+        sim.Send(0, new Change(1, How.GiveJob));
+        sim.Step(); // busy granted, the `while` holding the tick after its mark: lazy given by the evaluation
+        var lazy = new List<long>();
+        var other = new List<long>();
+        var holders = LazyQuery.Build(sim.World);
+        var others = NotLazyQuery.Build(sim.World);
+
+        foreach (var row in holders)
+            lazy.Add(row.SimId.Value);
+        foreach (var row in others)
+            other.Add(row.SimId.Value);
+
+        Assert.Equal("bits, a `while` of `units.mason`", StorageOf(Data, "lazy"));
+        Assert.Equal([1, 3, 4], lazy.AsValueEnumerable().Order().ToArray());
+        Assert.Equal([2], other.AsValueEnumerable().Order().ToArray());
+        Assert.Equal(3, holders.Count());
+        Assert.Equal(1, others.Count());
     }
 
     [Fact]
@@ -569,3 +597,12 @@ internal readonly partial struct MoraleQuery;
 
 [Read<SimId>, Write<Morale>]
 internal readonly partial struct MoraleWriteQuery;
+
+[TraitComponent("lazy")]
+public readonly partial struct Lazy;
+
+[Read<SimId>, With<Lazy>]
+internal readonly partial struct LazyQuery;
+
+[Read<SimId>, Without<Lazy>, With<Calm>]
+internal readonly partial struct NotLazyQuery;

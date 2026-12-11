@@ -8724,6 +8724,35 @@ back into C# everywhere.
     - table traits without a bit: every reader of the bits learning tags;
     - stats on a granted trait now: columns coming and going in play, none of decision 510's example's;
     - tags saved and converted on a load: more code and a format change.
+  - **Built in #320, its second part:**
+    - **The file:** the bake (`TraitComponentsCode`) writes `[TraitComponent("builder", "rate")] public readonly
+      partial struct Builder;` per named trait, in key order, given `bake ... --traits <file> <namespace>
+      rewrite|refuse`, which `Bake.targets` passes from `LoumBakeTraitComponents` and `LoumBakeTraitNamespace`
+      (Messy.Content's), `rewrite` in a Debug build outside CI. Loum.Generators writes the rest of each struct: a
+      `Bounded` property per stat and its `Ref`, a `BoundedRef` each. `LoumComponents.Register` registers the trait
+      through `Loum.Core.TraitRegistration`, with its stats' keys as their handles make them, resolved against the
+      sim's data when it's built; a trait the data lacks has no link, a query naming it refused when built.
+    - **Storage:** `GameData` settles it at load (`SettleStorages`), a zone's trait, a `while`'s grant (any receiver)
+      or an effect's added or removed trait, each with what it includes, making it bits; then the game's
+      `TraitStorage` overrides, listed in `LoumGame.Definition` with their place, a table one on a bits trait an
+      error at it. `check` prints `The named traits' storage (n), decision 511:` after the artist's to-do.
+    - **The query:** `QueryBuilder.Held<T>` adds one native term, the trait's tag for a table, the words its bit is
+      in on the entity itself for bits (`With` for a `Read` or `With`, optional otherwise). A query naming one walks
+      rows only (no `Chunks`): each chunk, one native call, `loum_ecs_iter_columns`, gives every column its held terms
+      read that aren't terms, from the chunk's table, else inherited from the prefab, else on the target of the
+      unit's pair with `Companions.Type`; a stat a type of the unit's chain holds through `shared` is copied from
+      the nearest one's companion, a step of 0, and refused to a `Write`. The walk then goes by runs of rows holding
+      what the terms stored as bits ask, scanned at a run's edge only: a table trait's chunk is one run, its row's
+      step unchanged; a bits trait's prefab or type holding it makes the chunk one run too. `Count` walks the chunks
+      when a bits term filters.
+    - **Grants and code tags held as bits:** the Spawning slot computes each changed unit's `Granted` (registered
+      only when a component grants), its own bits made whole (`WhileService.Whole` takes it as it takes `Effects`),
+      its table traits' tags set, and `TraitHolding`, a system right after the stats' first pass, marks it, as an
+      effect's unit is marked (a mark set before that pass being cleared by it). A code tag held as bits is a bit
+      of `Loum::Tags`, sealed with the components, saved by name.
+    - **Tags:** a table trait's tag is set on each prefab as it's made, from its template's bits and its chain's
+      types' `shared` traits from load, and copied to each unit; registered as a tag the save never lists, and set
+      again from the bits after a load (`TagAll`).
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

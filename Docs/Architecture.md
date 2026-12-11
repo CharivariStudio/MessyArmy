@@ -8953,8 +8953,8 @@ back into C# everywhere.
       refuses later has cancelled it), and `AllocationTests`' jobs cases (`AllocationTests.Jobs.cs`: assign, replace
       and cancel ticks, and the index, no managed byte once grown).
     - **Measured:** `JobsBenchmarks`, the tick assigning 10,000 jobs among 1M units against a tick with none; and needs,
-      the stats pass, zones, the masked decay and decision 305's mass change, master against the branch back to back, each
-      run with its load average: the tables in PR #328.
+      the stats pass, zones, the masked decay and decision 305's mass change, master against the branch back to back,
+      each run with its load average: the tables in PR #328.
 - **How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
   decision 513; #325, found after decision 512; extends decision 512). Messy is a colony sim whose vibe is "a broken-arm
   army": a unit leaves an order to see to a need, and picks its next work by itself when the player gives none.

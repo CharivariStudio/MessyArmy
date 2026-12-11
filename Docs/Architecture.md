@@ -8579,9 +8579,10 @@ back into C# everywhere.
     measuring (`[State(Storage = Storage.Bits)]`, `[assembly: TraitStorage("…", …)]`). A designer never writes
     storage. Conditions keep their word-wide evaluation for a trait held as bits; a trait held as a table and read by
     a `when:` keeps its bit in step.
-  - **Jobs:** one command for every job, `AssignJob(Unit, To)`, the target saying which (a site: build; later a
-    warehouse: haul), each job's system taking the targets it knows, and `Unassign(Unit)`. A player's `MoveUnit` on
-    an assigned unit removes its job: the last order wins (decision 413).
+  - **Jobs** (amended by decision 512: a command per job kind, Loum's `Jobs`, a `jobs:` section): one command for
+    every job, `AssignJob(Unit, To)`, the target saying which (a site: build; later a warehouse: haul), each job's
+    system taking the targets it knows, and `Unassign(Unit)`. A player's `MoveUnit` on an assigned unit removes its
+    job: the last order wins (decision 413).
   - **Order:** #282 builds the first two, add and remove in play and the row enumerator, its rate read through
     `Read<Bounded>("rate")`; the named traits as components, `Grants` and the storage rule are Loum's trait-model
     rework, an issue of its own: everything reading trait bits today (conditions, zones, effects, saves, the masked
@@ -8763,6 +8764,59 @@ back into C# everywhere.
       241.8 µs by median at 1k, 23,887 against 24,166 µs at 100k). Not the trait components: the benchmark without
       them measures the same. `Get` and `Set` are unchanged in C#, so likely the native library's new code, its
       layout or inlining; not confirmed (`perf` on both builds would). The per-tick passes are unchanged.
+- **Jobs: one per unit, a command per job kind, Loum's `Jobs` and a `jobs:` section** (decided 2026-12-11, decision 512;
+  #324, found starting #282's step 2; amends decision 510's jobs, on decisions 506, 507 and 511). Decision 510's one
+  `AssignJob(Unit, To)`, the target saying which job, can't be built: Loum takes one handler per command kind
+  (`setup.Handle<T>` refuses a second), so one system would route every job; a target offering two jobs needs a rule the
+  presenter would copy; and one refusal enum would hold every job's. The page the user validated: "Jobs in Loum"
+  (https://claude.ai/artifact/XS9hoaz1xS8sVWGAMfyWBH).
+  - **A unit holds at most one job.** It's given by the player, cancelled (`Unassign`, or any other order of the
+    player's: a `MoveUnit`), replaced by a new assignment (the old one ending first), or completed by its job's system
+    (a site built). A job's steps (walk to the spot, build; or find a tree, walk, cut, carry back) are its system's,
+    chosen each tick by writing the job's own fields: only starting or ending a job changes what the unit holds.
+  - **A command per job kind:** `AssignBuilder(Unit, Site)` now, `AssignWorker` and the rest later, each handled by its
+    job's system (`Constructing`), with its own refusals (`BuilderRefusal`). The presenter picks the command from what's
+    clicked: a site shows the actions it offers now (an unfinished one, Build; a finished workplace, Work), worked out
+    by the game's UI from the site's data (`constructible`, `workplace`) and its state in the snapshot, the sim refusing
+    a wrong order.
+  - **Loum's `Jobs`, the sim's as Spawning is (`setup.Jobs()`), for any game:** a job component implements `IJob`
+    (`SimId Target`) and is registered by its system (`Register<T>()`); `Assign(unit, job)` ends the unit's job
+    `replaced` and adds the new one; `Cancel(unit)` ends it `cancelled` (nothing when none is held);
+    `Complete(unit)`, from a system's pass, ends it `completed`; `CanTake<T>(unit)` says whether the unit holds what the
+    job requires. Every ask goes through Spawning, so no game code names another system's job component: `Walking`'s
+    `MoveUnit` calls `jobs.Cancel`. `Unassign(Unit)` is Loum's own command, handled by `Jobs`.
+  - **An index, derived:** `unit → (kind, target)` and who works on a target (`On(target)`), set as each Spawning slot
+    applies a job's change, rebuilt after a load or a hot reload, never saved; the job components are what's saved.
+  - **The presenter** gets each unit's job (kind and target) in the snapshot, its state, and `JobStarted(unit, kind,
+    target)`, `JobEnded(unit, kind, target, how)` (`completed`, `cancelled`, `replaced`), its moments, as the planned
+    presentation events have them (state in the snapshot, the moment in an event). An available unit is one with no
+    job, the list narrowed by the trait the picked job requires (`builder`), a trait the unit holds itself; each unit's
+    traits are in the snapshot for that.
+  - **A job is an entry of a `jobs:` section, Loum's,** as units and buildings are: its key is the job's kind (the
+    events, the snapshot), its `look` its name, description and icon (translated as every look), `requires` the traits
+    a unit must hold to take it (the UI's filter, `CanTake`), `grants` the trait held while on it (its modifiers,
+    `when: { has: building }`; two jobs may grant one trait). The code ties its component to its entry:
+    `[State, Job(Jobs.Build)] record struct BuildJob(SimId To, Position Spot) : IJob`, `Jobs.Build` a handle the bake
+    writes into the committed file beside the trait components (decision 511); a component without its entry, or an
+    entry without its component, is refused when the sim is built.
+  - **A second Spawning slot, after the systems:** a system's pass may ask then (a job completed, later a birth or a
+    drop), applied at the end of the tick in id order as the first slot's (decision 507 refused it until a second slot
+    existed).
+  - **The job's own walk:** an assignment's handler starts its unit's walk through `Walking` without cancelling the job
+    it just gave (`walking.Send(unit, spot)`), the queue a `MoveUnit` takes. Open, for harvesting: a walk asked from a
+    system's pass (a woodcutter's next tree).
+  - **Set aside:**
+    - one `AssignJob` with a job kind: a routing system and one refusal enum;
+    - decision 510's `AssignJob(Unit, To)`: the same, the presenter copying the sim's rule;
+    - a job board (open jobs, idle units taking them): not the game's way, the player assigning; it can come on top,
+      sending the same assignments;
+    - a map in `Jobs` as the record of who does what: no queries, no `Grants`, a saved table of its own;
+    - an exclusive relationship `(Job, kind)`: a job's data still in a component of its own, so the cleanup comes back;
+    - each job naming the others (`Walking` removing `BuildJob`): coupling growing with each job;
+    - several handlers per command kind: a change to Loum's command model for one use;
+    - the kind as the trait the job grants: one wording for "holds it" and "does it", one job per trait;
+    - the sim publishing each site's possible jobs: the presenter has the site's data and state already;
+    - claims on a target: two woodcutters may cut one tree; a capacity (a bed's `users`) comes with its feature.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

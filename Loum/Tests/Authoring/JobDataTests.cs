@@ -5,7 +5,7 @@ namespace Loum.Tests.Authoring;
 
 /// <summary>
 /// Loum's <c>jobs:</c> section (decision 512): each entry's <c>requires</c> and <c>grants</c> read as named traits, and the
-/// bake's handles of the jobs written beside the trait components, for <c>[Job]</c> to name an entry by.
+/// jobs' handles the trait components' tool writes beside the trait components, for <c>[Job]</c> to name an entry by.
 /// </summary>
 public sealed class JobDataTests
 {
@@ -152,6 +152,20 @@ public sealed class JobDataTests
         );
 
         Assert.DoesNotContain("class Jobs", code, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("jobs", "its own class's name")]
+    [InlineData("equals", "the name of `object.Equals`")]
+    public void A_job_whose_handle_cant_be_named_is_refused_by_the_tool(string key, string why)
+    {
+        // Decision 131: the names-only load runs no handle check, so the tool says it before the game compiles.
+        var names = Names(Text.Replace("haul: {}", $"{key}: {{}}", StringComparison.Ordinal));
+
+        var refused = Assert.Throws<InvalidOperationException>(() => TraitComponentsCode.Write(names, "Game.Traits"));
+
+        Assert.Contains($"`jobs.{key}` can't have a handle", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(why, refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

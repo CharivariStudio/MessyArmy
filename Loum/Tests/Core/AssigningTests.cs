@@ -489,7 +489,14 @@ public sealed class AssigningTests
     [Fact]
     public void Jobs_carry_on_across_a_load_as_in_the_run_that_saved_them()
     {
-        Assert.Empty(SaveKit.Continuation(Data, Played, AddSystems, ticks: 20));
+        // Past Digging.Deepest: units 1 and 3 complete in the pass on one tick, after the load, at the second slot.
+        Assert.Empty(SaveKit.Continuation(Data, Played, AddSystems, ticks: Digging.Deepest));
+        using var played = Played(threads: 1);
+        var digging = played.Assigning.On(Id(9)).ToArray();
+        for (var tick = 0; tick < Digging.Deepest; tick++)
+            played.Step();
+        Assert.Equal([Id(3)], digging); // unit 1 moved to 8
+        Assert.True(played.Assigning.Of(Id(1)).IsNone && played.Assigning.Of(Id(3)).IsNone); // both dug out
     }
 
     // A run of a few jobs, at `threads`, assigned, replaced, cancelled and completed on its ticks.
@@ -500,6 +507,7 @@ public sealed class AssigningTests
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
         sim.Step();
         sim.Send(0, new AssignDigger(Id(1), Id(8)));
+        sim.Send(0, new AssignDigger(Id(3), Id(9)));
         sim.Send(0, new AssignDigger(Id(5), Id(8)));
         sim.Step();
         sim.Send(0, new Unassign(Id(2)));

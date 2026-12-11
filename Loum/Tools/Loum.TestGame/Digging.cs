@@ -6,7 +6,7 @@ namespace Loum.TestGame;
 // Decision 512's jobs, as a game writes one: its component tied to its entry in `jobs:`, a command assigning it with
 // its refusals, and the system that registers it, handles its commands and runs its steps.
 
-/// <summary>The data's jobs by key, as the bake writes them into a game's committed file beside its trait components.</summary>
+/// <summary>The data's jobs by key, as the trait components' tool writes them into a game's committed file beside its trait components.</summary>
 public static class Jobs
 {
     /// <summary><c>jobs.dig</c>.</summary>

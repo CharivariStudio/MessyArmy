@@ -8900,9 +8900,12 @@ back into C# everywhere.
       `grants` naming a trait with stats, or one including such a trait, at its line, the data's own rule (decision 511
       refuses a `[Grants]`'s when the sim is built, the data unable to see code). Every game now lists a `jobs` section
       in its saves' description, empty for Messy.
-    - **The handles:** the bake writes `public static class Jobs { public const string Build = "build"; }` after the
-      trait components, in key order, nothing when the data has no job (so Messy's file is unchanged); a trait whose
-      component would be named `Jobs` is refused by the bake.
+    - **The handles:** Loum's trait components' tool (#327) writes
+      `public static class Jobs { public const string Build = "build"; }` after the trait components, in key order,
+      from the names-only load (`DataNames.Keys<JobEntry>()`), so a job added to the data and named in code builds in
+      one build; nothing when the data has no job (so Messy's file is unchanged), and the bake only checks it. A trait
+      whose component would be named `Jobs`, or a job whose handle can't be named (`jobs`, `equals`: decision 131), is
+      refused by the tool.
     - **The tie:** `[Job(key)]` (`Loum.Core.JobAttribute`) on a `[State]` implementing `IJob`, else LOUM1015, its key
       snake_case, else LOUM1016;
       Loum.Generators registers it after the component, `JobRegistration.Register<T>(world, key)`, which keeps a typed

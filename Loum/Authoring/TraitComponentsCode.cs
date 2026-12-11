@@ -54,6 +54,13 @@ internal static class TraitComponentsCode
             }
         }
         var keys = jobs.AsValueEnumerable().Order(StringComparer.Ordinal).ToArray(); // D5: a key is one job's
+        foreach (var key in keys)
+        {
+            // Decision 131: `Jobs.Jobs` is CS0542, `Jobs.Equals` hides object's; the full load says it at its line, this
+            // names-only one before the game compiles.
+            if (DataKeys.HandleRefusal(JobEntry.Section.Key, key) is { } refusal)
+                throw new InvalidOperationException(refusal);
+        }
         text.Append('\n');
         text.Append(
             "/// <summary>The data's jobs by key (decision 512): what <c>[Job]</c> ties a job's component to its entry by.</summary>\n"

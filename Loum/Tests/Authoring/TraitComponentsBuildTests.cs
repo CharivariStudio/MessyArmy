@@ -105,6 +105,26 @@ public sealed class TraitComponentsBuildTests : IDisposable
     }
 
     [Fact]
+    public void A_job_added_to_the_data_and_named_in_code_builds_in_one_build()
+    {
+        // Decision 512: a job's key, the constant `[Job(Jobs.Dig)]` takes, is written with the components.
+        WriteData(Brave + "jobs: { types: { dig: {} } }\n");
+        File.WriteAllText(
+            Path.Combine(_folder.FullName, "Uses.cs"),
+            Code.Replace(
+                "typeof(Game.TraitComponents.Brave);",
+                "typeof(Game.TraitComponents.Brave);\n    internal const string Dig = Game.TraitComponents.Jobs.Dig;",
+                StringComparison.Ordinal
+            )
+        );
+
+        var (exit, output) = Build(ci: false);
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("public const string Dig = \"dig\";", File.ReadAllText(Components), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_builds_after_it_write_nothing_and_once_settled_run_nothing()
     {
         var first = Build(ci: false);

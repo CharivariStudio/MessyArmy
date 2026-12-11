@@ -103,10 +103,27 @@ public sealed class JobDataTests
         Assert.Contains("`jobs` isn't a section of templates a chain holds", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void The_bake_writes_each_jobs_key_as_a_constant_beside_the_trait_components()
+    // What the names-only load reads of `text` (decision 511, amended by #327): what the trait components' tool writes
+    // the file from, before the game compiles.
+    private static DataNames Names(string text)
     {
-        var code = TraitComponentsCode.Write(TestSims.Load(Text), "Game.Traits");
+        var folder = Directory.CreateTempSubdirectory("loum-job-names-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "data.yaml"), text);
+            var load = GameData.LoadNames(folder.FullName);
+            return load.Names ?? throw new InvalidOperationException(string.Join("\n", load.Found.Items));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_tool_writes_each_jobs_key_as_a_constant_beside_the_trait_components_from_the_names_alone()
+    {
+        var code = TraitComponentsCode.Write(Names(Text), "Game.Traits");
 
         Assert.Contains(
             """
@@ -123,13 +140,14 @@ public sealed class JobDataTests
             StringComparison.Ordinal
         );
         Assert.Contains("public readonly partial struct Builder;", code, StringComparison.Ordinal);
+        Assert.Equal(code, TraitComponentsCode.Write(TestSims.Load(Text).Names!, "Game.Traits")); // !: a full load's; the bake checks with it
     }
 
     [Fact]
     public void Data_with_no_job_gets_no_jobs_class()
     {
         var code = TraitComponentsCode.Write(
-            TestSims.Load(Text[..Text.IndexOf("jobs:", StringComparison.Ordinal)]),
+            Names(Text[..Text.IndexOf("jobs:", StringComparison.Ordinal)]),
             "Game.Traits"
         );
 
@@ -137,9 +155,9 @@ public sealed class JobDataTests
     }
 
     [Fact]
-    public void A_trait_named_as_the_jobs_handles_is_refused_by_the_bake()
+    public void A_trait_named_as_the_jobs_handles_is_refused_by_the_tool()
     {
-        var data = TestSims.Load(Text.Replace("building: {}", "building: {}\n    jobs: {}", StringComparison.Ordinal));
+        var data = Names(Text.Replace("building: {}", "building: {}\n    jobs: {}", StringComparison.Ordinal));
 
         var refused = Assert.Throws<InvalidOperationException>(() => TraitComponentsCode.Write(data, "Game.Traits"));
 

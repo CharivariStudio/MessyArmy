@@ -117,10 +117,11 @@ public sealed partial class GameData
     /// <summary>
     /// The names a game's code takes from Loum's own sections (decision 511, amended by #327), read from
     /// <paramref name="folder"/> with no game: Loum's declarations alone, so a game's sections and traits are new and
-    /// never read; of each named trait its <c>stats:</c> alone, so nothing else it writes (a scope, a template, an
-    /// effect's verb, which may be the game's) is read either. The one reader, every file merged and every zone split
-    /// as a full load does them: an error it reports, a full load reports too. <see cref="NamesLoad.Names"/> is null
-    /// when it reported one.
+    /// never read, <c>sim:</c> too (a stat's rates, unconverted, change no name); of each named trait's traits its
+    /// <c>stats:</c> alone, so nothing else it writes (a scope, a template, an effect's verb, which may be the game's)
+    /// is read either, its own keys, Loum's, read as a full load reads them. The one reader, every file merged and
+    /// every zone split as a full load does them: an error it reports, a full load reports too.
+    /// <see cref="NamesLoad.Names"/> is null when it reported one.
     /// </summary>
     internal static NamesLoad LoadNames(string folder)
     {

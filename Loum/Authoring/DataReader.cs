@@ -266,8 +266,9 @@ internal sealed class DataReader
     public Diagnostics Diagnostics { get; }
 
     /// <summary>
-    /// True for the names-only load (<see cref="GameData.LoadNames"/>, decision 511 amended by #327): a named trait is
-    /// read for its <c>stats:</c> alone, what else it writes possibly naming the game's words, which that load hasn't.
+    /// True for the names-only load (<see cref="GameData.LoadNames"/>, decision 511 amended by #327): of a named trait's
+    /// traits, its <c>stats:</c> alone are read, the others possibly naming the game's words, which that load hasn't;
+    /// its own keys, Loum's, are read as a full load reads them.
     /// </summary>
     public bool NamesOnly { get; init; }
 
@@ -1519,7 +1520,7 @@ internal sealed class DataReader
             return null;
         }
         if (kind == UnitKind.TilesPerSecond && TicksPerSecond is null)
-            return null; // `sim:` is wrong, and reported
+            return null; // `sim:` wrong and reported, or not read (the names-only load, which needs no duration)
         if (!DesignUnits.TryConvert(value, kind, TicksPerSecond ?? 1, out var sim))
         {
             Diagnostics.Error(
@@ -1545,7 +1546,7 @@ internal sealed class DataReader
             return null;
         }
         if (TicksPerSecond is not { } tps)
-            return null; // `sim:` is wrong, and reported
+            return null; // `sim:` wrong and reported, or not read (the names-only load, which needs no duration)
         if (!DesignUnits.TryToTicks(seconds, tps, out var ticks))
         {
             Diagnostics.Error(

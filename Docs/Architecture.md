@@ -8753,6 +8753,11 @@ back into C# everywhere.
     - **Tags:** a table trait's tag is set on each prefab as it's made, from its template's bits and its chain's
       types' `shared` traits from load, and copied to each unit; registered as a tag the save never lists, and set
       again from the bits after a load (`TagAll`).
+    - **Measured** on master and the branch back to back: needs (`TickBenchmarks.Needs*`), the stats pass
+      (`StatsBenchmarks`), `MaskedDecayBenchmarks`, `ZonesBenchmarks` (what `LevelsBenchmarks` became) and a new
+      `MassChangeBenchmarks`, decision 305's mass change as Messy's data has it, every unit's zone changing on one tick,
+      its zones' traits bits, its stat's a table: alike within noise, the mass change 7.3 ms at 1M units on both and
+      0.74 ms at 100k. Messy's 34 traits: 7 tables (its templates' stats), 27 bits.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

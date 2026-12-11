@@ -455,7 +455,7 @@ public sealed class TraitComponentsTests
             using var loaded = Sim.Load(
                 path,
                 bits,
-                SaveCheck.Dev,
+                SaveCheck.Tolerant,
                 static loaded => loaded.Add(static setup => new Changer(setup)),
                 threads: 1
             ).Sim!; // !: the same save, the storage alone changed

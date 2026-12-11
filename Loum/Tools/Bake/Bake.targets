@@ -15,10 +15,18 @@
        and may set:
          LoumBakeLock              the lock file an engine's editor holds while it writes into the data,
                                    relative to the working directory (decision 448): Loum's
-                                   `WriteLock.LockFile`, `artifacts/data-writes.lock`, unless set -->
+                                   `WriteLock.LockFile`, `artifacts/data-writes.lock`, unless set
+         LoumBakeTraitComponents   the game's committed file of trait components (decision 511), relative to
+                                   the working directory, which the bake checks is what the data writes: a
+                                   Debug build writes it again and stops once, a Release build or CI (`CI`
+                                   true) refuses a stale one; none unless set
+         LoumBakeTraitNamespace    their namespace -->
 
   <PropertyGroup>
     <LoumBakeLock Condition="'$(LoumBakeLock)' == ''">artifacts/data-writes.lock</LoumBakeLock>
+    <_LoumBakeTraitsMode Condition="'$(Configuration)' == 'Debug' and '$(CI)' != 'true'">rewrite</_LoumBakeTraitsMode>
+    <_LoumBakeTraitsMode Condition="'$(_LoumBakeTraitsMode)' == ''">refuse</_LoumBakeTraitsMode>
+    <_LoumBakeTraitsArguments Condition="'$(LoumBakeTraitComponents)' != ''"> --traits &quot;$(LoumBakeTraitComponents)&quot; $(LoumBakeTraitNamespace) $(_LoumBakeTraitsMode)</_LoumBakeTraitsArguments>
   </PropertyGroup>
 
   <ItemGroup>
@@ -59,10 +67,11 @@
     <ItemGroup>
       <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
       <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeAssets)/**" Condition="'$(LoumBakeAssets)' != ''" />
+      <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeTraitComponents)" Condition="'$(LoumBakeTraitComponents)' != '' and Exists('$(LoumBakeWorkingDirectory)/$(LoumBakeTraitComponents)')" />
       <_LoumBakeTool Include="$([System.IO.Path]::GetDirectoryName('$(_LoumBakeCliDll)'))/*.dll" />
       <!-- The arguments, then which files there are: a changed namespace, or a file deleted or
            renamed (which file times alone miss), changes this list, so the bake reruns. -->
-      <_LoumBakeListLine Include="data=$(LoumBakeData);assets=$(LoumBakeAssets);namespace=$(LoumBakeNamespace)" />
+      <_LoumBakeListLine Include="data=$(LoumBakeData);assets=$(LoumBakeAssets);namespace=$(LoumBakeNamespace);traits=$(LoumBakeTraitComponents)" />
       <_LoumBakeListLine Include="@(_LoumBakeInput->'%(FullPath)')" />
     </ItemGroup>
     <WriteLinesToFile File="$(_LoumBakeList)" Lines="@(_LoumBakeListLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
@@ -88,7 +97,7 @@
          code -1). Only a bake that failed without a LOUMDATA line (a crash) gets an error here.
          UTF-8 always: a message may hold `→` or a key's own letters. -->
     <Exec Condition="Exists('$(_LoumBakeCliDll)')"
-          Command="&quot;$(_LoumBakeDotnet)&quot; &quot;$(_LoumBakeCliDll)&quot; bake &quot;$(LoumBakeData)&quot; &quot;$(LoumBakeFile)&quot; $(LoumBakeNamespace)"
+          Command="&quot;$(_LoumBakeDotnet)&quot; &quot;$(_LoumBakeCliDll)&quot; bake &quot;$(LoumBakeData)&quot; &quot;$(LoumBakeFile)&quot; $(LoumBakeNamespace)$(_LoumBakeTraitsArguments)"
           WorkingDirectory="$(LoumBakeWorkingDirectory)" StandardOutputImportance="normal" IgnoreExitCode="true"
           ConsoleToMSBuild="true" UseUtf8Encoding="Always">
       <Output TaskParameter="ExitCode" PropertyName="_LoumBakeExit" />

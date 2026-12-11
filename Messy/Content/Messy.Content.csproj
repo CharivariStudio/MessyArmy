@@ -15,6 +15,10 @@
     <!-- The assets root Messy.Cli reads (Messy/Cli/Program.cs): the two name the same folder. -->
     <LoumBakeAssets>Messy/Art</LoumBakeAssets>
     <LoumBakeNamespace>Messy.Content</LoumBakeNamespace>
+    <!-- Decision 511: the named traits as components, a committed file of Messy.Game's that the bake writes as it
+         reads the data and checks: a Debug build writes it again and stops once, a Release build or CI refuses it stale. -->
+    <LoumBakeTraitComponents>Messy/Game/Generated/TraitComponents.g.cs</LoumBakeTraitComponents>
+    <LoumBakeTraitNamespace>Messy.Game.TraitComponents</LoumBakeTraitNamespace>
   </PropertyGroup>
 
   <ItemGroup>

@@ -208,8 +208,9 @@ public sealed class TraitComponentsBuildTests : IDisposable
             RedirectStandardError = true,
             WorkingDirectory = _folder.FullName,
         };
-        // The test host's MSBuild settings aren't this build's, nor is a CI runner's `CI`.
-        foreach (var name in start.Environment.Keys.AsValueEnumerable().Where(IsMsBuildVariable).ToArray())
+        // The test host's MSBuild settings aren't this build's, nor is a CI runner's `CI`, nor the sanitizers' runtime
+        // the native library's sanitized run preloads into the tests (Sanitize.cs), which hangs or crashes a build.
+        foreach (var name in start.Environment.Keys.AsValueEnumerable().Where(IsHostOnly).ToArray())
             start.Environment.Remove(name);
         start.Environment["CI"] = ci ? "true" : "false";
         using var process = Process.Start(start)!; // !: null only when a shell reuses a process, not here
@@ -219,8 +220,9 @@ public sealed class TraitComponentsBuildTests : IDisposable
         return (process.ExitCode, output + error.Result);
     }
 
-    private static bool IsMsBuildVariable(string name) =>
-        name.StartsWith("MSBUILD", StringComparison.OrdinalIgnoreCase);
+    private static bool IsHostOnly(string name) =>
+        name.StartsWith("MSBUILD", StringComparison.OrdinalIgnoreCase)
+        || name is "LD_PRELOAD" or "ASAN_OPTIONS" or "UBSAN_OPTIONS" or "LOUM_NATIVE_TESTS_ASAN_OPTIONS";
 
     // The tests' own configuration, as their folder names it (artifacts/bin/Loum.Tests/debug/): the tool's is the same.
     private static string Configuration { get; } =

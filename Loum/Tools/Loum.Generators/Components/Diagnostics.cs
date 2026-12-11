@@ -135,4 +135,13 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor JobShape = new(
+        "LOUM1015",
+        "A job's component is a [State] implementing IJob",
+        "{0} is a [Job], the component a unit holds while on a job: a [State] implementing Loum.Core.IJob, its fields the job's own and its Target what it works on (decision 512)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

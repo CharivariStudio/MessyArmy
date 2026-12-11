@@ -304,7 +304,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   change; CI (`CI` true) refuses a stale committed file. The bake only checks it, a difference an error naming the file
   and the data. By hand: `dotnet run --project Loum/Tools/TraitComponents -- Messy/Data
   Messy/Game/Generated/TraitComponents.g.cs Messy.Game.TraitComponents write` (or `refuse`). A fresh clone needs
-  nothing, the file being committed.
+  nothing, the file being committed. With jobs in the data, the same file holds their handles after the trait
+  components (decision 512, #326): `public static class Jobs { public const string Build = "build"; }`, the constant
+  `[Job(Jobs.Build)]` takes (`Messy.Content.Jobs.Build` is the entry's `EntryKey`, as any section's), written in the
+  same one build; none while the data has no job.
   Every key in the data is snake_case (decision 131). Messy's declarations of the data are in `Messy/Game/Data/`, a file each,
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
@@ -390,7 +393,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decision 506): the sim's state reaches it as
   data through the session (snapshot, the map's state then its changes, query answers), never as the sim's objects, read-only
   or not: the views read the session's copy of the map, `SimSession.Map` (`Loum.Presentation.ClientMap`), and each
-  frame's changes, `Snapshot.Map`; F2's costs come from `SimSession.Costs`, dev builds only. The ban list refuses
+  frame's changes, `Snapshot.Map`; F2's costs come from `SimSession.Costs`, dev builds only. Each unit's job is
+  `Snapshot.Jobs` (a `UnitJob`, its kind and its target's slot; decision 512), its moments `Snapshot.JobsStarted` and
+  `JobsEnded`, each unit's named traits `Snapshot.Traits` (`Of(Traits.Builder)`, then `Has(slot, trait)`), a job's kind
+  `Looks.JobKind(Jobs.Build)` and its look `Looks.JobLook(kind)`. The ban list refuses
   `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in the presenter, but in the smoke
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
@@ -467,6 +473,17 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `SimId` order, its ids given in asking order. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once
   between two ticks. A system's pass sends a unit with `Walking.Send(tick, unit, to)` (decision 513, #326), given on the
   next tick before that tick's player's orders, which replace it, and saved while it waits (`SentWalks`).
+- A unit's job goes through the sim's `Assigning` (decision 512, #326, `Loum/Core/Assigning.cs`; named for what it does,
+  `Jobs` being the bake's handles): a job is an entry of Loum's `jobs:` section (`look`, `requires`, `grants`) and a
+  `[State, Job(Jobs.Build)]` component implementing `IJob` (`SimId Target`), each refused without the other when the sim
+  is built (LOUM1015 for a `[Job]` that isn't a [State] implementing `IJob`). Its system registers it at setup,
+  `setup.Assigning().Register<BuildJob>()`, then its handler checks `CanTake<BuildJob>(unit)` (the entry's `requires`)
+  and asks `Assign(unit, job)`, the old job ending `replaced`; any other order of the player's asks `Cancel(unit)`
+  (Messy's `MoveUnit`), Loum's own `Unassign` command too; the job's system `Complete(unit)` (from a pass, applied at
+  Spawning's second slot). Every ask goes through Spawning's slots, the index (`Of(unit)`, `On(target)`) and the events
+  (`JobStarted`, `JobEnded`) following as it applies; the index is rebuilt by a load, never saved; the entry's `grants`
+  is held while the job is. Loum's console commands are `Loum.LoumCommands.Catalogue` (`unassign`), a game's console
+  taking them with `CommandCatalogue.Combine`.
 - A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
   its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`), at a chunk loop's cost (each column's
   reference taken once a chunk and stepped a row, the step in `Loum/Interop/ChunkMemory.cs` through the hidden

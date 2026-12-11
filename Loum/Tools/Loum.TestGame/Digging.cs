@@ -1,0 +1,93 @@
+using Loum.Core;
+using Loum.Ecs;
+
+namespace Loum.TestGame;
+
+// Decision 512's jobs, as a game writes one: its component tied to its entry in `jobs:`, a command assigning it with
+// its refusals, and the system that registers it, handles its commands and runs its steps.
+
+/// <summary>The data's jobs by key, as the bake writes them into a game's committed file beside its trait components.</summary>
+public static class Jobs
+{
+    /// <summary><c>jobs.dig</c>.</summary>
+    public const string Dig = "dig";
+}
+
+/// <summary>A beast digging a place: the job's own fields, and the place it digs, its target.</summary>
+/// <param name="Place">What it digs.</param>
+/// <param name="Depth">How deep it has dug: the job's step, its system's to write.</param>
+[State, Job(Jobs.Dig)]
+public record struct DigJob(SimId Place, int Depth) : IJob
+{
+    /// <inheritdoc/>
+    public readonly SimId Target => Place;
+}
+
+/// <summary>The player sets <paramref name="Unit"/> digging <paramref name="Place"/>.</summary>
+/// <param name="Unit">The beast.</param>
+/// <param name="Place">What it digs, by its stable id.</param>
+[Refusals(typeof(DigRefusal))]
+public readonly record struct AssignDigger(SimId Unit, SimId Place);
+
+/// <summary>Why an <see cref="AssignDigger"/> was refused.</summary>
+public enum DigRefusal
+{
+    /// <summary>The beast lacks what <c>jobs.dig</c> requires.</summary>
+    CantDig = 1,
+}
+
+/// <summary>
+/// The player says <paramref name="Unit"/>'s dig is done, completing it: a pass completes it once Spawning's second
+/// slot comes (decision 512), a handler until then.
+/// </summary>
+/// <param name="Unit">The beast.</param>
+public readonly record struct FinishDig(SimId Unit);
+
+/// <summary>Every digger's job, written as it digs.</summary>
+[Write<DigJob>]
+internal readonly partial struct DiggerQuery;
+
+/// <summary>
+/// <c>dig</c>'s system: registers <see cref="DigJob"/>, assigns it to a beast that can take it, and has each digger dig a
+/// level deeper each tick, the job's own field.
+/// </summary>
+public sealed class Digging : ISystem, ICommandHandler<AssignDigger>, ICommandHandler<FinishDig>
+{
+    private readonly Assigning _assigning;
+    private readonly CommandRejections _rejections;
+    private readonly DiggerQuery _diggers;
+
+    /// <summary>A system of this game, as <c>sim.Add</c> makes it.</summary>
+    public Digging(SystemSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        _assigning = setup.Assigning();
+        _assigning.Register<DigJob>();
+        _rejections = setup.Rejections();
+        _diggers = DiggerQuery.Build(setup.World);
+        setup.Handle<AssignDigger>(this);
+        setup.Handle<FinishDig>(this);
+    }
+
+    /// <inheritdoc/>
+    public void Handle(in Tick tick, in Command<AssignDigger> command)
+    {
+        var (unit, place) = command.Value;
+        if (!_assigning.CanTake<DigJob>(unit))
+        {
+            _rejections.Reject(command.Stamp, (int)DigRefusal.CantDig);
+            return;
+        }
+        _assigning.Assign(unit, new DigJob(place, 0));
+    }
+
+    /// <inheritdoc/>
+    public void Handle(in Tick tick, in Command<FinishDig> command) => _assigning.Complete(command.Value.Unit);
+
+    /// <inheritdoc/>
+    public void Run(in Tick tick)
+    {
+        foreach (var row in _diggers)
+            row.DigJob.Depth++;
+    }
+}

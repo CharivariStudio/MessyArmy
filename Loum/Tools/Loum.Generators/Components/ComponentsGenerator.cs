@@ -40,6 +40,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         ("Loum.Authoring.HookEventAttribute", GameEvent),
         ("Loum.Ecs.SavedTableAttribute", TableRow),
         ("Loum.Ecs.TraitComponentAttribute", TraitKind),
+        ("Loum.Core.JobAttribute", JobMark),
     ];
 
     // Not a component's kinds: what lists an event kind's fields (decision 392). A game's shape is the
@@ -52,6 +53,10 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
     // A named trait's component, which the bake writes (decision 511): registered as a tag never saved, its bit the truth.
     private const string TraitKind = "Trait";
+
+    // Not a component's kind: a job's mark (decision 512), on a [State] whose registration it adds to. Found alone, so a
+    // struct with no mark beside it is an error on it.
+    private const string JobMark = "Job";
 
     /// <summary>Sets up the pipeline: the marked structs, then the assembly's registration.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -107,6 +112,9 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         public TraitShape? Trait { get; init; }
 
         public EquatableArray<string> Grants { get; init; } = new(ImmutableArray<string>.Empty);
+
+        // Decision 512: the key of the job whose component it is, when it's one.
+        public string? Job { get; init; }
     }
 
     // A named trait's component (decision 511): its key, its stats' names, and where it's declared, the partial the
@@ -285,6 +293,16 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             }
         }
 
+        // Decision 512: a job's component is a [State] implementing IJob, tied to its entry by its key.
+        string? job = null;
+        if (kind != JobMark && JobOf(type) is { } key)
+        {
+            if (kind != "State" || !IsJob(type))
+                problems.Add(new Problem(Diagnostics.JobShape.Id, display));
+            else
+                job = key;
+        }
+
         // Decision 387: what a save holds, a list of its own or a compile error.
         SavedShape? saved = null;
         var version = 1;
@@ -322,8 +340,26 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             Bits = bits && kind == "Tag",
             Trait = trait,
             Grants = new EquatableArray<string>(grants.ToImmutable()),
+            Job = job,
         };
     }
+
+    // A type's [Job] key (decision 512); null when it has none.
+    private static string? JobOf(INamedTypeSymbol type)
+    {
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != "Loum.Core.JobAttribute")
+                continue;
+            return attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string key
+                ? key
+                : "";
+        }
+        return null;
+    }
+
+    private static bool IsJob(INamedTypeSymbol type) =>
+        type.AllInterfaces.Any(candidate => candidate.ToDisplayString() == "Loum.Core.IJob");
 
     // The mark's Storage, as Loum.Ecs.Storage's value: 0, a table, when it says none.
     private static int StorageArgument(GeneratorAttributeSyntaxContext attributed)
@@ -668,6 +704,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.GrantedWithStats,
         Diagnostics.GrantsOnKind,
         Diagnostics.TraitShape,
+        Diagnostics.JobShape,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
@@ -676,8 +713,20 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         var events = new List<Component>();
         var tables = new List<Component>();
         // Ordinal order of the full name: stable whatever the files' order, so ids are too.
+        // Decision 512: a [Job] with no component's mark beside it is an error on it; one with a mark, that mark's to say.
+        foreach (
+            var mark in found
+                .Where(component => component.Kind == JobMark)
+                .GroupBy(component => component.FullName)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+        )
+        {
+            var only = mark.First();
+            if (!found.Any(component => component.FullName == only.FullName && component.Kind != JobMark))
+                output.ReportDiagnostic(Diagnostic.Create(Diagnostics.JobShape, only.Place.ToLocation(), only.Display));
+        }
         var byName = found
-            .Where(component => !IsEvent(component.Kind) && component.Kind != TableRow)
+            .Where(component => !IsEvent(component.Kind) && component.Kind != TableRow && component.Kind != JobMark)
             .GroupBy(component => component.FullName)
             .OrderBy(group => group.Key, StringComparer.Ordinal);
         foreach (
@@ -959,6 +1008,16 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             {
                 code.AppendLine(
                     $"            global::Loum.Ecs.ComponentRegistration.Grants<{component.FullName}, {granted}>(world);"
+                );
+            }
+        }
+        // Decision 512: each job's component tied to its entry's key, once registered as a [State].
+        foreach (var component in components)
+        {
+            if (component.Job is { } job)
+            {
+                code.AppendLine(
+                    $"            global::Loum.Core.JobRegistration.Register<{component.FullName}>(world, {SymbolDisplay.FormatLiteral(job, quote: true)});"
                 );
             }
         }

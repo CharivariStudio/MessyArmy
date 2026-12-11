@@ -1,6 +1,7 @@
 using System.Globalization;
 using Loum.Authoring;
 using Loum.Ecs;
+using Loum.Presentation.Looks;
 
 namespace Loum.Presentation;
 
@@ -17,6 +18,7 @@ public sealed class ContentLooks
 
     private readonly int[] _parents;
     private readonly Dictionary<string, LookColor>[] _colors;
+    private readonly IReadOnlyList<string> _jobs; // decision 512: each job's key, by its kind
 
     /// <summary>The looks of every prefab of <paramref name="data"/>, numbered in <paramref name="prefabs"/>' order.</summary>
     internal ContentLooks(GameData data, List<(string Section, int Index, Entity Prefab, Entity Base)> prefabs)
@@ -26,6 +28,7 @@ public sealed class ContentLooks
             Templates.Add(prefabs[t].Prefab, t);
         _parents = new int[prefabs.Count];
         _colors = new Dictionary<string, LookColor>[prefabs.Count];
+        _jobs = [.. data.Ids<JobEntry>().ToArray().AsValueEnumerable().Select(data.Key)];
         for (var t = 0; t < prefabs.Count; t++)
         {
             var (section, index, _, @base) = prefabs[t];
@@ -56,6 +59,28 @@ public sealed class ContentLooks
     /// <exception cref="ArgumentOutOfRangeException">No template has that number.</exception>
     public bool TryColor(int template, string field, out LookColor color) =>
         _colors[Checked(template)].TryGetValue(field, out color);
+
+    /// <summary>
+    /// The kind of the job <paramref name="job"/> names, what <see cref="Snapshot.Jobs"/> and its moments hold (decision
+    /// 512): <c>JobKind(Jobs.Build)</c>, the bake's handle; <see cref="None"/> when this data has no such job.
+    /// </summary>
+    public int JobKind(EntryKey<JobEntry> job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        for (var kind = 0; kind < _jobs.Count; kind++)
+        {
+            if (_jobs[kind] == job.Key)
+                return kind;
+        }
+        return None;
+    }
+
+    /// <summary>The look of the job of kind <paramref name="kind"/>, its name, description and icon (decision 512): <c>jobs.build</c>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No job has that kind.</exception>
+    public LookId JobLook(int kind) =>
+        (uint)kind < (uint)_jobs.Count
+            ? new LookId(JobEntry.Section.Key, _jobs[kind])
+            : throw new ArgumentOutOfRangeException(nameof(kind), kind, "No job has that kind.");
 
     private int Checked(int template) =>
         (uint)template < (uint)_parents.Length

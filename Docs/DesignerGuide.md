@@ -895,6 +895,37 @@ units:
   modifiers on morale. `run --template factions.orc` shows its value and zone (`own
   morale.value, 66`).
 
+### `jobs:` what a unit is set to do
+
+A **job** is what the player gives a unit to do: build that site, later work at that lumberyard
+(decision 512). A unit holds at most one; a new order replaces it, a move or *Unassign* ends it, and
+the job's own system ends it once it's done. Each job is an entry of `jobs:`, a section of the
+engine's own like `traits:`, its key the job's kind:
+
+```yaml
+jobs:
+  look_schema: { name: text, description: text, icon: texture }
+  types:
+    build:
+      look: { name: "Build", description: "Raise a building from its site.", icon: jobs/build.png }
+      requires: [ builder ]   # who may take it: the UI's list, and the game refusing anyone else
+      grants: building        # held while on the job: its modifiers, `when: { has: building }`
+```
+
+- **`look`** is what the game shows of the job: its name on a clicked site's actions, in a unit's
+  panel, in the log. Translated like every look (section 4).
+- **`requires`** lists the named traits a unit must hold to take it, from its template, its type
+  or play. Left out, any unit may. The UI offers the job only to units holding them, and the game
+  refuses the order for one that doesn't.
+- **`grants`** is a named trait the unit holds while on the job, and loses when it ends: its
+  modifiers apply and `when: { has: building }` reads it, as any trait. Two jobs may grant the same
+  one. A trait with stats, or one that includes such a trait, can't be granted for now: `check`
+  says so at the line.
+- **Each job needs its code.** The game's programmers tie a component to each entry; an entry
+  with no code, or code whose entry is gone, stops the game from starting, naming which. So a
+  new job is asked for first (section 5), like a new trait word.
+- Messy has no job yet: `build` comes with assigning builders.
+
 ### Hooks and effects: what happens when
 
 A hook is a key starting with `on_`, holding a list of effects run once, in order, when its event

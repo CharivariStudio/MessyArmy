@@ -98,6 +98,31 @@ public sealed class LookCommandTests : IDisposable
     }
 
     [Fact]
+    public void A_jobs_look_is_written_as_any_sections_its_name_description_and_icon()
+    {
+        // Decision 512: Loum's `jobs:` section, each job's look the UI's: its name, description and icon.
+        var (exit, output) = RunWith(
+            Data
+                + """
+
+                jobs:
+                  look_schema: { name: text, description: text, icon: texture }
+                  types:
+                    dig: { look: { name: Dig, description: "Dig a hole.", icon: critters/rat.png } }
+                """
+        );
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("public partial class JobLook", Read("Looks/Generated/JobLook.cs"), StringComparison.Ordinal);
+        Assert.Contains("Dig a hole.", Read("Looks/jobs/dig.tres"), StringComparison.Ordinal);
+        Assert.Contains(
+            "EntryKey<global::Loum.Authoring.JobEntry>",
+            Read("Looks/Generated/GameLooks.g.cs"),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public Task A_sections_class_has_a_typed_property_per_slot()
     {
         Assert.Equal(0, Run().Exit);

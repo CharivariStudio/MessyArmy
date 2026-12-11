@@ -47,7 +47,7 @@ internal sealed partial class SimContent
     // type holds through `shared` from load, each level of its chain's; copied to each unit at spawn, owned.
     private void TagPrefab(World world, Entity prefab, Type section, int index)
     {
-        if (_tableTags.Length == 0 && world.Grants.Count == 0)
+        if (_tableTags.Length == 0 && world.Grants.Count == 0 && world.Jobs.Count == 0)
             return;
         var words = new ulong[Bits.Own.Words];
         _templates[prefab].AsSpan(0, words.Length).CopyTo(words);
@@ -130,6 +130,7 @@ internal sealed partial class SimContent
             RefuseStats(name, bit);
             grants.Add((granter, world.IsBitsTag(granterIndex) ? world.BitsTagBitOf(granterIndex) : -1, bit, name));
         }
+        AddJobGrants(grants); // decision 512: a job's `grants`, held as its component is
         if (_tableTags.Length == 0 && grants.Count == 0)
             return null;
         return new HeldData(_tableTags, [.. grants], _prefabHeld);

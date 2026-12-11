@@ -2728,6 +2728,14 @@ public sealed partial class GameData
         return traits;
     }
 
+    /// <summary>A named trait and every trait it includes, through theirs, in the traits' order: what holding it gives.</summary>
+    internal SortedSet<int> Reached(int trait)
+    {
+        var reached = new SortedSet<int>(); // D2: in the traits' order
+        Reach(trait, reached);
+        return reached;
+    }
+
     // A named trait and every trait it includes, through theirs (the load refuses cycles).
     private void Reach(int trait, SortedSet<int> into)
     {

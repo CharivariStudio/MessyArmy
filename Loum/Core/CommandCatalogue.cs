@@ -76,6 +76,34 @@ public sealed class CommandCatalogue
 
     /// <summary>Its commands, by name; a release build's without the dev-only ones.</summary>
     public ReadOnlySpan<CommandInfo> Commands => _commands;
+
+    /// <summary>
+    /// Several assemblies' commands in one catalogue, in the order given: a game's console with Loum's own,
+    /// <c>CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, LoumCommands.Catalogue)</c>, its <c>unassign</c> once a
+    /// system registers a job (decision 512).
+    /// </summary>
+    /// <exception cref="ArgumentException">Two commands share a name: each is typed by its own.</exception>
+    public static CommandCatalogue Combine(params CommandCatalogue[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        var all = new List<CommandInfo>();
+        foreach (var part in parts)
+        {
+            ArgumentNullException.ThrowIfNull(part, nameof(parts));
+            foreach (var command in part.Commands)
+            {
+                if (all.AsValueEnumerable().Any(c => c.Name == command.Name))
+                {
+                    throw new ArgumentException(
+                        $"Two catalogues have a command `{command.Name}`: a console types each by its own name.",
+                        nameof(parts)
+                    );
+                }
+                all.Add(command);
+            }
+        }
+        return new CommandCatalogue([.. all]);
+    }
 }
 
 /// <summary>A command kind as a console shows it: its name, help, fields, rejection reasons, and how it's sent.</summary>

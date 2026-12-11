@@ -181,13 +181,15 @@ internal sealed partial class SimContent
             SectionNumbers(data).Count,
             LinkedOf(data).Count,
             ModifierLines(data).Count,
-            granted: world.Grants.Count > 0 // decision 511: the traits components grant, a source of their own
+            granted: world.Grants.Count > 0 || JobsGrant(world, data) // decision 511: the traits components grant, a source of their own; a job's too (decision 512)
         );
     }
 
     // A named trait is a bundle of traits its includers bake (decision 165), a one-block section a
     // block of settings: neither has prefabs.
-    private static bool HasPrefabs(SectionTable table) => !table.Shape.Single && table.Shape.Type != typeof(TraitEntry);
+    // Decision 512: nor a job, which nothing spawns or inherits from, its entry its kind and its look.
+    private static bool HasPrefabs(SectionTable table) =>
+        !table.Shape.Single && table.Shape.Type != typeof(TraitEntry) && table.Shape.Type != typeof(JobEntry);
 
     // Decision 244: every entry a unit can spawn from or inherit has a companion.
     private static bool HasCompanions(SectionTable table) => HasPrefabs(table);
@@ -433,6 +435,7 @@ internal sealed partial class SimContent
                         : content.Sums(ModifiersOf(data.OwnTraitsOf(typeof(TraitEntry), t)))
                 ),
         ];
+        content.Jobs = LinkJobs(world, data); // decision 512: each job's component and its entry, both ways
         content.FindTableTags(world); // decision 511: before any prefab, each tagged as it's made
         foreach (var table in data.Tables)
         {
@@ -957,6 +960,12 @@ internal sealed partial class SimContent
                 if (index == component && traits.TryIndex(key, out var trait))
                     Reach(trait, given);
             }
+        }
+        var jobs = (SectionTable<JobEntry>)_tables[typeof(JobEntry)];
+        foreach (var job in Jobs)
+        {
+            if (jobs.Entries[job.Entry].Grants is { } granted)
+                Reach(granted.Index, given); // decision 512: what a job grants, as a component's grant
         }
         return given;
     }

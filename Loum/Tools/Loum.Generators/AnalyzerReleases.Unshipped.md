@@ -18,6 +18,7 @@ LOUM1011 | Loum.Components | Error | A grant names a named trait's component
 LOUM1012 | Loum.Components | Error | A granted trait has no stats
 LOUM1013 | Loum.Components | Error | A tag or a state grants a trait
 LOUM1014 | Loum.Components | Error | A trait's component is a top-level readonly partial struct
+LOUM1015 | Loum.Components | Error | A job's component is a [State] implementing IJob
 LOUM1101 | Loum.Queries | Error | A query is a readonly partial struct
 LOUM1102 | Loum.Queries | Error | A query's component is marked
 LOUM1103 | Loum.Queries | Error | A query writes [State] or [Derived] only

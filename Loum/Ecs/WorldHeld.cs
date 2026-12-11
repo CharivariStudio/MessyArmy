@@ -64,6 +64,10 @@ public sealed partial class World
     private readonly HashSet<int> _bitsIndexes = [];
     private readonly HashSet<int> _traitIndexes = []; // looked up only (D2)
 
+    // Decision 512: each job's component, by its ComponentIndex too.
+    private readonly List<(int Index, ulong Id, string Key, object Kind)> _jobs = [];
+    private readonly HashSet<int> _jobIndexes = []; // looked up only (D2)
+
     /// <summary>
     /// The word set of code tags held as bits (decision 511), <c>Loum::Tags</c>, a bit per tag in the order of their
     /// saved names: registered when the components are sealed, null when no tag is held as bits.
@@ -125,6 +129,43 @@ public sealed partial class World
             throw new InvalidOperationException($"{typeof(T).Name}: only a [Tag] or a [State] grants a trait.");
         _grants.Add((Id<T>(), ComponentIndex<T>.Value, SavedLayout.NameOf(typeof(T)), trait));
     }
+
+    /// <summary>
+    /// Every job's component registered (decision 512): its index, id, the job's key, and what Loum.Core keeps of it, a
+    /// typed object this namespace doesn't name. In the order registered, the game's components' full names'.
+    /// </summary>
+    internal IReadOnlyList<(int Index, ulong Id, string Key, object Kind)> Jobs => _jobs;
+
+    /// <summary>Registers <typeparamref name="T"/>, a registered [State], as the component of the job <paramref name="key"/>, <paramref name="kind"/> Loum.Core's.</summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a [State], or another component is the job's, or it's registered as a job already.</exception>
+    internal void RegisterJob<T>(string key, object kind)
+        where T : unmanaged
+    {
+        if (KindOf<T>() != ComponentKind.State)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [State]: a job's component is one, its fields the job's own (decision 512)."
+            );
+        }
+        var index = ComponentIndex<T>.Value;
+        foreach (var (other, _, job, _) in _jobs)
+        {
+            if (job == key || other == index)
+            {
+                throw new InvalidOperationException(
+                    job == key
+                        ? $"{typeof(T).Name} and another component are both the component of jobs.{key}: a job has one (decision 512)."
+                        : $"{typeof(T).Name} is the component of a job already: one job a component (decision 512)."
+                );
+            }
+        }
+        _jobs.Add((index, Id<T>(), key, kind));
+        _jobIndexes.Add(index);
+    }
+
+    /// <summary>True when <typeparamref name="T"/> is a job's component (decision 512).</summary>
+    internal bool IsJob<T>()
+        where T : unmanaged => _jobIndexes.Contains(ComponentIndex<T>.Value);
 
     /// <summary>True when <typeparamref name="T"/> is a code tag held as bits.</summary>
     internal bool IsBitsTag<T>()

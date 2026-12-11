@@ -95,6 +95,13 @@ public sealed class Spawning : ISystem
     [NotSimState("the sim's own service, made with it: derived state lives in the components")]
     internal TraitHolding? Holding { get; set; }
 
+    /// <summary>
+    /// Decision 512's jobs: told each job's change as the slot applies it, and each removal, so its index and events
+    /// follow; set by the sim once it makes them.
+    /// </summary>
+    [NotSimState("the sim's own service, made with it: what it keeps is derived from the components")]
+    internal Assigning? Assigning { get; set; }
+
     /// <summary>The sim's, the start spawned already and written in <paramref name="bySimId"/>.</summary>
     internal Spawning(World world, SimContent content, SimStateCell state, EntitiesBySimId bySimId)
     {
@@ -191,6 +198,7 @@ public sealed class Spawning : ISystem
                 $"{typeof(T).Name} isn't a [State]: Add(id, value) gives an entity a [State] (decision 510), a [Tag] is added with Add<T>(id)."
             );
         }
+        RefuseJob<T>();
         var target = ChangeTarget<T>(id);
         Push(id, RequestKind.Add, target, _world.Id<T>(), MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)));
     }
@@ -216,6 +224,18 @@ public sealed class Spawning : ISystem
             Push(id, RequestKind.SetBit, target, (ulong)_world.HeldOf<T>()!.Bit, []); // !: a code tag held as bits has its bit
         else
             Push(id, RequestKind.Add, target, _world.Id<T>(), []);
+    }
+
+    // Decision 512: a job's component comes and goes through Assigning alone, so its index and events follow each change.
+    private void RefuseJob<T>()
+        where T : unmanaged
+    {
+        if (_world.IsJob<T>())
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is a job's component: Assigning gives and takes it (setup.Assigning(): Assign, Cancel, Complete), so its index and its events follow (decision 512)."
+            );
+        }
     }
 
     // Decision 511: a named trait comes from the data or a component granting it, its bit the one truth; code never
@@ -250,6 +270,7 @@ public sealed class Spawning : ISystem
             );
         }
         RefuseTrait<T>();
+        RefuseJob<T>();
         var target = ChangeTarget<T>(id);
         if (_world.IsBitsTag<T>())
         {
@@ -265,6 +286,40 @@ public sealed class Spawning : ISystem
             );
         }
         Push(id, RequestKind.Remove, target, _world.Id<T>(), []);
+    }
+
+    /// <summary>
+    /// Assigning's (decision 512): <paramref name="value"/>, a job's component, added to <paramref name="id"/> or its
+    /// value replaced, as <see cref="Add{T}(SimId, in T)"/> does.
+    /// </summary>
+    internal void AddJob<T>(SimId id, in T value)
+        where T : unmanaged
+    {
+        CheckAsking();
+        var target = ChangeTarget(id);
+        Push(id, RequestKind.Add, target, _world.Id<T>(), MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)));
+    }
+
+    /// <summary>
+    /// Assigning's (decision 512): the job's component <paramref name="component"/> taken off <paramref name="id"/>, as
+    /// <see cref="Remove{T}"/> does.
+    /// </summary>
+    internal void RemoveJob(SimId id, ulong component)
+    {
+        CheckAsking();
+        var target = ChangeTarget(id);
+        Push(id, RequestKind.Remove, target, component, []);
+    }
+
+    /// <summary>
+    /// Assigning's (decision 512): tells it its ask numbered <paramref name="ask"/>, of <paramref name="id"/>, at the
+    /// slot, right after the changes asked before it of that id, so its index and events follow them in order.
+    /// </summary>
+    internal void Notice(SimId id, int ask)
+    {
+        CheckAsking();
+        var target = ChangeTarget(id);
+        Push(id, RequestKind.Notice, target, (ulong)ask, []);
     }
 
     /// <summary>
@@ -427,6 +482,12 @@ public sealed class Spawning : ISystem
                 $"{typeof(T).Name} is Loum's own: its systems give it and take it off, never a game's handler (decision 510)."
             );
         }
+        return ChangeTarget(id);
+    }
+
+    // As ChangeTarget<T>, for a component Loum gives itself: a job's, through Assigning (decision 512).
+    private Entity ChangeTarget(SimId id)
+    {
         if (Target(id) is not { } target)
         {
             throw new InvalidOperationException(
@@ -498,6 +559,7 @@ public sealed class Spawning : ISystem
         _count = 0;
         _used = 0;
         _despawns = 0;
+        Assigning?.ClearAsks(); // its asks are this tick's, as the requests they ride on
     }
 
     /// <summary>
@@ -557,6 +619,10 @@ public sealed class Spawning : ISystem
                     case RequestKind.Despawn:
                         _world.Delete(entity);
                         _bySimId.Remove(new SimId(request.Id));
+                        Assigning?.Removed(new SimId(request.Id)); // decision 512: its job, if any, goes with it
+                        break;
+                    case RequestKind.Notice:
+                        Assigning!.Applied((int)request.Component); // !: only Assigning asks one
                         break;
                     case RequestKind.Add when request.Size > 0:
                         _world.SetBytes(entity, request.Component, 0, value); // added, or its value replaced
@@ -575,7 +641,7 @@ public sealed class Spawning : ISystem
                             $"A request of kind {request.Kind} has no way to be applied: give it its case in Apply."
                         );
                 }
-                if (Holding is not null && request.Kind != RequestKind.Despawn)
+                if (Holding is not null && request.Kind is not (RequestKind.Despawn or RequestKind.Notice))
                 {
                     var changed = request.Kind == RequestKind.Spawn ? made : entity;
                     if (_touched.Count == 0 || _touched[^1] != changed)
@@ -636,6 +702,7 @@ public sealed class Spawning : ISystem
         Remove,
         SetBit, // decision 511: a code tag held as bits, its bit in Component
         ClearBit,
+        Notice, // decision 512: Assigning told its ask, numbered in Component, once the changes asked before it are applied
     }
 
     private enum SpawnPhase

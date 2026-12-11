@@ -10,13 +10,13 @@ namespace Loum.Authoring;
 public static class DataCommands
 {
     private const string Usage =
-        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> [--traits <trait components .cs file> <namespace> rewrite|refuse] | traits <data folder> <section.key> | serve <data folder> | stamp <stamp file> <source folder, !folder left out, or file>...";
+        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> [--traits <trait components .cs file> <namespace>] | traits <data folder> <section.key> | serve <data folder> | stamp <stamp file> <source folder, !folder left out, or file>...";
 
     // How long the language server waits for the designer to pause before loading (decision 81).
     private static readonly TimeSpan ServeDebounce = TimeSpan.FromMilliseconds(150);
 
     // The MSBuild code of every item the bake prints (decision 124): the message says what's wrong.
-    private const string BuildCode = "LOUMDATA";
+    internal const string BuildCode = "LOUMDATA";
 
     /// <summary>Runs the command in <paramref name="args"/>, writing to the console, with no artist's to-do.</summary>
     /// <param name="game">The game's <c>LoumGame.Definition</c> (decision 111).</param>
@@ -96,8 +96,8 @@ public static class DataCommands
                 return Check(folder, game, assets, output, artistToDo);
             case ["bake", var folder, var file, var ns]:
                 return Bake(folder, file, ns, game, assets, output, traits: null);
-            case ["bake", var folder, var file, var ns, "--traits", var traitFile, var traitNs, "rewrite" or "refuse"]:
-                return Bake(folder, file, ns, game, assets, output, (traitFile, traitNs, args[^1] == "rewrite"));
+            case ["bake", var folder, var file, var ns, "--traits", var traitFile, var traitNs]:
+                return Bake(folder, file, ns, game, assets, output, (traitFile, traitNs));
             case ["traits", var folder, var entry]:
                 return Traits(folder, entry, game, assets, output);
             default:
@@ -242,7 +242,7 @@ public static class DataCommands
         GameDefinition game,
         string assets,
         TextWriter output,
-        (string File, string Namespace, bool Rewrite)? traits
+        (string File, string Namespace)? traits
     )
     {
         if (!Directory.Exists(folder))
@@ -271,7 +271,7 @@ public static class DataCommands
         {
             var code = ContentCode.Write(data, ns, folder.Replace('\\', '/'));
             WriteWhenChanged(file, code);
-            if (traits is { } components && !TraitComponentsWritten(data, components, output))
+            if (traits is { } components && !TraitComponentsChecked(data, folder, components, output))
                 return 1;
         }
         catch (Exception e)
@@ -293,29 +293,22 @@ public static class DataCommands
         File.WriteAllText(file, code);
     }
 
-    // Decision 511: the game's committed trait components are what the data writes. A Debug build (`rewrite`) writes
-    // them again and stops once, since the game's code was compiled with the old ones; a Release build or CI
-    // (`refuse`) refuses a stale file. False when the build stops, the line said.
-    private static bool TraitComponentsWritten(
+    // Decision 511, amended by #327: the game's committed trait components are what the data, read whole, writes. Loum's
+    // tool wrote them from the same data before the game compiled (TraitComponentsCommand), so a difference is its
+    // names-only read and this one disagreeing, a bug, unless the file changed since; never written here. False when
+    // they differ, the line said.
+    private static bool TraitComponentsChecked(
         GameData data,
-        (string File, string Namespace, bool Rewrite) traits,
+        string folder,
+        (string File, string Namespace) traits,
         TextWriter output
     )
     {
-        var code = TraitComponentsCode.Write(data, traits.Namespace);
+        var code = TraitComponentsCode.Write(data.Names!, traits.Namespace); // !: loaded data's, set by its load
         if (File.Exists(traits.File) && File.ReadAllText(traits.File) == code)
             return true;
-        var path = Path.GetFullPath(traits.File);
-        if (!traits.Rewrite)
-        {
-            output.WriteLine(
-                $"{path}: error {BuildCode}: The trait components aren't what the data writes (decision 511): build in Debug, which writes them, and commit the file."
-            );
-            return false;
-        }
-        WriteWhenChanged(traits.File, code);
         output.WriteLine(
-            $"{path}: error {BuildCode}: The trait components changed with the data (decision 511): written; build again, the game's code compiling with them, and commit the file."
+            $"{Path.GetFullPath(traits.File)}: error {BuildCode}: The trait components aren't what {folder} writes (decision 511), though Loum's trait components' tool writes them from it before the game compiles: unless the file changed since, its read of the names and the bake's disagree, a bug of Loum's."
         );
         return false;
     }
@@ -334,7 +327,7 @@ public static class DataCommands
 
     // A message on one line: MSBuild reads each line on its own, so a key holding a line break
     // (a quoted YAML key) could start a line it reads as another error.
-    private static string OneLine(string message) =>
+    internal static string OneLine(string message) =>
         message.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
 
     // A place in the data as a person reads it: the file under the folder, its line and column.

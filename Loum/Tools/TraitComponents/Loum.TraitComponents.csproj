@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Loum's trait components' tool (decision 511, amended by #327): writes a game's committed file of trait components
+       from its data before the game's assembly compiles, run by TraitComponents.targets, which the game's assembly
+       imports. Loum alone, no game's assembly: it reads the data's names with Loum's declarations, so a trait added to
+       the data and named in the game's code in one change builds at once. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Loum.TraitComponents</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum.csproj" />
+  </ItemGroup>
+
+</Project>

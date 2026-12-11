@@ -77,6 +77,9 @@
     <!-- Loum.Presentation.Generators: the console commands of the tests' command classes (#225). -->
     <ProjectReference Include="../Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- The trait components' tool, built before the tests, which build a project running it (#327). -->
+    <ProjectReference Include="../Tools/TraitComponents/Loum.TraitComponents.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>

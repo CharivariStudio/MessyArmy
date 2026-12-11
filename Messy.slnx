@@ -16,6 +16,7 @@
     <Project Path="Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj" />
     <Project Path="Loum/Tools/Loum.TestGame/Loum.TestGame.csproj" />
     <Project Path="Loum/Tools/Loum.TestSupport/Loum.TestSupport.csproj" />
+    <Project Path="Loum/Tools/TraitComponents/Loum.TraitComponents.csproj" />
   </Folder>
   <Folder Name="/Loum/Tests/">
     <Project Path="Loum/Tests/Loum.Tests.csproj" />

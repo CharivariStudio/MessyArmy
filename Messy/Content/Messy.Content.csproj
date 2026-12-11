@@ -3,6 +3,9 @@
   <!-- Generated only: our content, baked from Messy/Data by Messy.Cli before compilation
        (decisions 115 and 123), as Messy.Content.BakedContent.Data. No handwritten code here. -->
 
+  <!-- The data, and the committed trait components the bake checks (decision 511): Messy.Game's too. -->
+  <Import Project="../Bake.props" />
+
   <PropertyGroup>
     <RootNamespace>Messy.Content</RootNamespace>
     <!-- A data warning fails a Release build, as a C# warning does (decisions 116 and 124); in
@@ -10,15 +13,9 @@
          as an error in Release only: MSBuildWarningsNotAsErrors doesn't win over this list. -->
     <MSBuildWarningsAsErrors Condition="'$(Configuration)' != 'Debug'">$(MSBuildWarningsAsErrors);LOUMDATA</MSBuildWarningsAsErrors>
     <LoumBakeCli>$(MSBuildThisFileDirectory)../Cli/Messy.Cli.csproj</LoumBakeCli>
-    <LoumBakeWorkingDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))</LoumBakeWorkingDirectory>
-    <LoumBakeData>Messy/Data</LoumBakeData>
     <!-- The assets root Messy.Cli reads (Messy/Cli/Program.cs): the two name the same folder. -->
     <LoumBakeAssets>Messy/Art</LoumBakeAssets>
     <LoumBakeNamespace>Messy.Content</LoumBakeNamespace>
-    <!-- Decision 511: the named traits as components, a committed file of Messy.Game's that the bake writes as it
-         reads the data and checks: a Debug build writes it again and stops once, a Release build or CI refuses it stale. -->
-    <LoumBakeTraitComponents>Messy/Game/Generated/TraitComponents.g.cs</LoumBakeTraitComponents>
-    <LoumBakeTraitNamespace>Messy.Game.TraitComponents</LoumBakeTraitNamespace>
   </PropertyGroup>
 
   <ItemGroup>

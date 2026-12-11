@@ -108,7 +108,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             // A named trait is written flat (decision 167): its traits are the entry's own keys, read
             // as the `traits:` its struct declares; its `look` stays the entry's.
             typeof(T) == typeof(TraitEntry)
-                ? Flat(fields)
+                ? Flat(fields, reader.NamesOnly)
                 : fields,
             shape.TypedFields,
             shape.Key,
@@ -117,13 +117,17 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         );
 
     // A named trait's own keys (decision 167): its look and its stacks (decision 264); everything
-    // else is its traits, its `stats` among them (decision 304).
-    private static DataNode Flat(DataNode fields)
+    // else is its traits, its `stats` among them (decision 304). Names only (decision 511 amended by #327), its `stats`
+    // alone.
+    private static DataNode Flat(DataNode fields, bool namesOnly)
     {
         if (fields is not DataMap map)
             return fields;
-        var traits = map.Pairs.AsValueEnumerable().Where(static p => !Own(p.Key.Text)).ToArray();
-        var kept = map.Pairs.AsValueEnumerable().Where(static p => Own(p.Key.Text)).ToArray();
+        var traits = map
+            .Pairs.AsValueEnumerable()
+            .Where(p => !Own(p.Key.Text) && (!namesOnly || p.Key.Text == StatData.Trait.Key))
+            .ToArray();
+        var kept = map.Pairs.AsValueEnumerable().Where(p => !namesOnly && Own(p.Key.Text)).ToArray();
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
         return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
 
@@ -260,6 +264,12 @@ internal sealed class DataReader
 
     /// <summary>Where every problem and to-do goes.</summary>
     public Diagnostics Diagnostics { get; }
+
+    /// <summary>
+    /// True for the names-only load (<see cref="GameData.LoadNames"/>, decision 511 amended by #327): a named trait is
+    /// read for its <c>stats:</c> alone, what else it writes possibly naming the game's words, which that load hasn't.
+    /// </summary>
+    public bool NamesOnly { get; init; }
 
     /// <summary><c>sim.ticks_per_second</c>, once read; null before, or when it's wrong (durations then aren't converted).</summary>
     public int? TicksPerSecond { get; set; }

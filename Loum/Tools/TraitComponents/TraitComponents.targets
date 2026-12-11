@@ -1,0 +1,109 @@
+<Project>
+
+  <!-- A game's committed file of trait components (decision 511, amended by #327), written from its data before the
+       game's assembly compiles, so a named trait added to the data and named in the game's code in one change builds
+       in one build, in a terminal, an IDE or an engine's editor alike. Loum's own tool (Loum.TraitComponents), built
+       first and run in a process of its own, reads the data for the names alone, with no game's assembly, and writes
+       the file only when it isn't what the data writes; in CI (`CI` true) it refuses a stale committed file instead.
+       Reruns only when a data file, the tool's code, the file itself, the arguments or this file is newer than its
+       stamp. The bake (Bake.targets) checks the file later, reading the data whole. Imported by the game's assembly
+       (Messy.Game), which sets, before the import, Bake.targets' properties:
+         LoumBakeWorkingDirectory  where the tool runs: the paths below start there
+         LoumBakeData              the data folder
+         LoumBakeTraitComponents   the game's committed file of trait components
+         LoumBakeTraitNamespace    their namespace
+       and may set LoumBakeLock, the lock file an engine's editor holds while it writes into the data (decision 448):
+       `artifacts/data-writes.lock` unless set. -->
+
+  <PropertyGroup>
+    <LoumBakeLock Condition="'$(LoumBakeLock)' == ''">artifacts/data-writes.lock</LoumBakeLock>
+    <_LoumTraitsTool>$(MSBuildThisFileDirectory)Loum.TraitComponents.csproj</_LoumTraitsTool>
+    <_LoumTraitsMode Condition="'$(CI)' == 'true'">refuse</_LoumTraitsMode>
+    <_LoumTraitsMode Condition="'$(_LoumTraitsMode)' == ''">write</_LoumTraitsMode>
+    <_LoumTraitsFile>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(LoumBakeWorkingDirectory)', '$(LoumBakeTraitComponents)'))))</_LoumTraitsFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Built first, never referenced, nothing of it copied (Private): the build runs it. -->
+    <ProjectReference Include="$(_LoumTraitsTool)" ReferenceOutputAssembly="false" Private="false" />
+    <!-- The data is this project's input too: IDE up-to-date checks see a YAML edit. -->
+    <UpToDateCheckInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
+  </ItemGroup>
+
+  <!-- The tool's dll once it's built, the dotnet to run it, and the stamp in obj/, known only once the SDK has set
+       IntermediateOutputPath, so set here, in a target, as absolute paths. -->
+  <Target Name="LoumTraitComponentsPaths" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="$(_LoumTraitsTool)" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" PropertyName="_LoumTraitsToolDll" />
+    </MSBuild>
+    <PropertyGroup>
+      <!-- The dotnet running this build, else the SDK's own, as the bake's (Bake.targets). -->
+      <_LoumTraitsDotnet>$(DOTNET_HOST_PATH)</_LoumTraitsDotnet>
+      <_LoumTraitsDotnet Condition="'$(_LoumTraitsDotnet)' == '' and '$(OS)' == 'Windows_NT'">$(NetCoreRoot)dotnet.exe</_LoumTraitsDotnet>
+      <_LoumTraitsDotnet Condition="'$(_LoumTraitsDotnet)' == ''">$(NetCoreRoot)dotnet</_LoumTraitsDotnet>
+      <_LoumTraitsStamp>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'TraitComponents.stamp'))</_LoumTraitsStamp>
+      <_LoumTraitsList>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'TraitComponents.inputs'))</_LoumTraitsList>
+    </PropertyGroup>
+    <!-- Decision 448, as the bake waits: while an engine's editor writes into the data, it holds the lock; the tool
+         waits for it, at most 5 s, then goes on saying so. Before the data's files and times are read below. -->
+    <Exec Condition="Exists('$(LoumBakeWorkingDirectory)/$(LoumBakeLock)') and Exists('$(_LoumTraitsToolDll)') and '$(DesignTimeBuild)' != 'true'"
+          Command="&quot;$(_LoumTraitsDotnet)&quot; &quot;$(_LoumTraitsToolDll)&quot; wait-for-writes &quot;$(LoumBakeLock)&quot;"
+          WorkingDirectory="$(LoumBakeWorkingDirectory)" StandardOutputImportance="high" UseUtf8Encoding="Always" />
+    <ItemGroup>
+      <_LoumTraitsInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
+      <!-- The file itself: one changed by hand, or by git, is written again. -->
+      <_LoumTraitsInput Include="$(_LoumTraitsFile)" Condition="Exists('$(_LoumTraitsFile)')" />
+      <_LoumTraitsToolFile Include="$([System.IO.Path]::GetDirectoryName('$(_LoumTraitsToolDll)'))/*.dll" />
+      <!-- The arguments, then which files there are: a data file deleted or renamed (which file times alone miss), or
+           the file deleted, changes this list, so the tool reruns. -->
+      <_LoumTraitsListLine Include="data=$(LoumBakeData);file=$(LoumBakeTraitComponents);namespace=$(LoumBakeTraitNamespace);mode=$(_LoumTraitsMode)" />
+      <_LoumTraitsListLine Include="@(_LoumTraitsInput->'%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_LoumTraitsList)" Lines="@(_LoumTraitsListLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- Runs the tool when an input changed. Only a run that succeeded stamps, with the time it started: a data file saved
+       meanwhile is newer than the stamp and reruns it next time, as is the file when the tool wrote it (that rerun
+       finds it written, and writes nothing); a failed run leaves none, so the next build tries again. A design-time
+       build (an IDE's) never stamps; until the tool has been built once, it's skipped rather than failed. -->
+  <Target Name="LoumWriteTraitComponents" DependsOnTargets="LoumTraitComponentsPaths"
+          Inputs="@(_LoumTraitsInput);@(_LoumTraitsToolFile);$(_LoumTraitsList);$(MSBuildThisFileFullPath)"
+          Outputs="$(_LoumTraitsStamp)">
+    <Error Condition="!Exists('$(_LoumTraitsToolDll)') and '$(DesignTimeBuild)' != 'true'"
+           Text="Loum's trait components' tool isn't built: `$(_LoumTraitsToolDll)`." />
+    <PropertyGroup>
+      <_LoumTraitsStart>$([System.DateTime]::Now.ToString("o"))</_LoumTraitsStart>
+    </PropertyGroup>
+    <!-- Its errors come back in MSBuild's format, each at its YAML line or at the file; a run that failed without one (a
+         crash) gets an error here. Either way the build stops here, before the game's code compiles against a file
+         that isn't the data's, which would only add errors of names missing. -->
+    <Exec Condition="Exists('$(_LoumTraitsToolDll)')"
+          Command="&quot;$(_LoumTraitsDotnet)&quot; &quot;$(_LoumTraitsToolDll)&quot; &quot;$(LoumBakeData)&quot; &quot;$(LoumBakeTraitComponents)&quot; $(LoumBakeTraitNamespace) $(_LoumTraitsMode)"
+          WorkingDirectory="$(LoumBakeWorkingDirectory)" StandardOutputImportance="high" IgnoreExitCode="true"
+          ConsoleToMSBuild="true" UseUtf8Encoding="Always">
+      <Output TaskParameter="ExitCode" PropertyName="_LoumTraitsExit" />
+      <Output TaskParameter="ConsoleOutput" ItemName="_LoumTraitsOutput" />
+    </Exec>
+    <PropertyGroup>
+      <_LoumTraitsSaidWhy>@(_LoumTraitsOutput->Contains(' LOUMDATA: '))</_LoumTraitsSaidWhy>
+    </PropertyGroup>
+    <Delete Condition="'$(_LoumTraitsExit)' != '' and '$(_LoumTraitsExit)' != '0'" Files="$(_LoumTraitsStamp)" />
+    <Touch Condition="'$(_LoumTraitsExit)' == '0' and '$(DesignTimeBuild)' != 'true'"
+           Files="$(_LoumTraitsStamp)" Time="$(_LoumTraitsStart)" AlwaysCreate="true" />
+    <Error Condition="'$(_LoumTraitsExit)' != '' and '$(_LoumTraitsExit)' != '0' and !$(_LoumTraitsSaidWhy.Contains('True'))"
+           Text="Loum's trait components' tool crashed (exit code $(_LoumTraitsExit)): its output, the stack trace included, is in the build log (`dotnet build -v n`)." />
+    <Error Condition="'$(_LoumTraitsExit)' != '' and '$(_LoumTraitsExit)' != '0' and $(_LoumTraitsSaidWhy.Contains('True'))"
+           Text="Loum's trait components' tool stopped for the reason above (decision 511): the game's code isn't compiled." />
+  </Target>
+
+  <!-- Before the game's code compiles, design-time builds included, the file compiled once whether or not it was
+       there when the project was read (the default glob takes it when it's under the project). -->
+  <Target Name="LoumAddTraitComponents" BeforeTargets="BeforeCompile;CoreCompile" DependsOnTargets="LoumWriteTraitComponents">
+    <ItemGroup>
+      <Compile Remove="@(Compile)" Condition="'%(Compile.FullPath)' == '$(_LoumTraitsFile)'" />
+      <Compile Include="$(_LoumTraitsFile)" Condition="Exists('$(_LoumTraitsFile)')" />
+      <FileWrites Include="$(_LoumTraitsStamp);$(_LoumTraitsList)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

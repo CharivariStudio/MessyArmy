@@ -517,6 +517,7 @@ public class IterationTests
         // relationship's target's value when they hold neither; nothing for what nobody holds.
         using var world = NewWorld(out var hunger, out var thirst);
         var type = world.CreateRelationship("Test::Type");
+        world.Register<Scored>(ComponentKind.Sparse);
         var goblins = Goblins(world, hunger, thirst, 3);
         var companion = world.CreateEntity();
         var other = world.CreateEntity();
@@ -567,6 +568,13 @@ public class IterationTests
             );
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_columns(handle, query.Id, null, 0, 0, null, null));
             Assert.Equal(
+                LoumStatus.BadArgument, // an entity that isn't a relationship
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, companion.Id, columns, self)
+            );
+            Refused(LoumStatus.BadArgument, world.Pair(type, companion)); // a relationship's pair: no data
+            Refused(LoumStatus.BadArgument, world.Pair<Scored>(other)); // sparse: a value a row, in no table
+            Refused(LoumStatus.UnknownComponent, 0);
+            Assert.Equal(
                 LoumStatus.Ok,
                 RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, type.Entity.Id, columns, self)
             );
@@ -577,8 +585,28 @@ public class IterationTests
         Assert.Equal(2_000, ((NeedLimits*)columns[1])->Max); // the prefab's
         Assert.Equal(7, ((NeedValue*)columns[2])->Value); // the companion's
         Assert.True(columns[3] == null); // nobody's
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+        Assert.Equal(0, more);
+        fixed (ulong* id = ids)
+        {
+            Assert.Equal(
+                LoumStatus.NotIterating, // past its last chunk
+                RawNative.loum_ecs_iter_columns(handle, query.Id, id, ids.Length, 0, columns, self)
+            );
+        }
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_end(handle, query.Id));
+
+        // One id, while the loop's chunk is there: refused with `expected`.
+        void Refused(LoumStatus expected, ulong bad)
+        {
+            void* column;
+            byte held;
+            Assert.Equal(expected, RawNative.loum_ecs_iter_columns(handle, query.Id, &bad, 1, 0, &column, &held));
+        }
     }
+
+    // A sparse component (decision 259): a value a row, never one a chunk's columns give.
+    private readonly record struct Scored(int Value);
 
     [Fact]
     public unsafe void The_native_loop_is_checked()

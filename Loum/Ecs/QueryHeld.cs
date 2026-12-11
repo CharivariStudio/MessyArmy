@@ -121,6 +121,12 @@ public sealed partial class Query
             if (term.Held.Storage == Storage.Bits && term.Use != HeldUse.Optional)
                 filters.Add(k);
         }
+        if (ids.Count > Native.MaxColumns)
+        {
+            throw new InvalidOperationException(
+                $"A query's named traits read {ids.Count} columns besides its terms, past the {Native.MaxColumns} a chunk gives (decision 511): split it."
+            );
+        }
         _heldIds = [.. ids];
         _filters = [.. filters];
         _heldColumns = new nint[_heldIds.Length];
@@ -317,8 +323,11 @@ public sealed partial class Query
         if (ReadOnly || _heldTerms[held].Access != Access.ReadWrite)
             throw new InvalidOperationException("This query reads the trait's stats only: write them with Write<T>.");
         CheckLoop(loop);
+        ArgumentOutOfRangeException.ThrowIfNegative(part);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(part, 4);
         var at = _heldFirst[held];
-        if ((_heldColumns[at] != 0 && _heldSelf[at] != 1) || _heldSelf[at] == 2)
+        var place = at + (stat * 5) + part;
+        if ((_heldColumns[place] != 0 && _heldSelf[place] != 1) || _heldSelf[at] == 2)
         {
             throw new InvalidOperationException(
                 $"{_heldTerms[held].Held.Name}'s stats here are its type's, held through `shared`: the type's own stats change in the types' pass, never through a unit's row (decision 334)."

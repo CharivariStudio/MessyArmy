@@ -106,7 +106,7 @@ public static class WriteLock
         if (!free)
         {
             output.WriteLine(
-                $"The editor still holds `{path}` after {seconds} s, writing into the data: baking on without its writes; build again once they're done."
+                $"The editor still holds `{path}` after {seconds} s, writing into the data: going on without its writes; build again once they're done."
             );
         }
         else if (waited >= Retry)

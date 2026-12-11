@@ -108,7 +108,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             // A named trait is written flat (decision 167): its traits are the entry's own keys, read
             // as the `traits:` its struct declares; its `look` stays the entry's.
             typeof(T) == typeof(TraitEntry)
-                ? Flat(fields)
+                ? Flat(fields, reader.NamesOnly)
                 : fields,
             shape.TypedFields,
             shape.Key,
@@ -117,12 +117,16 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         );
 
     // A named trait's own keys (decision 167): its look and its stacks (decision 264); everything
-    // else is its traits, its `stats` among them (decision 304).
-    private static DataNode Flat(DataNode fields)
+    // else is its traits, its `stats` among them (decision 304). Names only (decision 511 amended by #327), of its
+    // traits its `stats` alone: its own keys are Loum's, read alike either way.
+    private static DataNode Flat(DataNode fields, bool namesOnly)
     {
         if (fields is not DataMap map)
             return fields;
-        var traits = map.Pairs.AsValueEnumerable().Where(static p => !Own(p.Key.Text)).ToArray();
+        var traits = map
+            .Pairs.AsValueEnumerable()
+            .Where(p => !Own(p.Key.Text) && (!namesOnly || p.Key.Text == StatData.Trait.Key))
+            .ToArray();
         var kept = map.Pairs.AsValueEnumerable().Where(static p => Own(p.Key.Text)).ToArray();
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
         return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
@@ -260,6 +264,13 @@ internal sealed class DataReader
 
     /// <summary>Where every problem and to-do goes.</summary>
     public Diagnostics Diagnostics { get; }
+
+    /// <summary>
+    /// True for the names-only load (<see cref="GameData.LoadNames"/>, decision 511 amended by #327): of a named trait's
+    /// traits, its <c>stats:</c> alone are read, the others possibly naming the game's words, which that load hasn't;
+    /// its own keys, Loum's, are read as a full load reads them.
+    /// </summary>
+    public bool NamesOnly { get; init; }
 
     /// <summary><c>sim.ticks_per_second</c>, once read; null before, or when it's wrong (durations then aren't converted).</summary>
     public int? TicksPerSecond { get; set; }
@@ -1509,7 +1520,7 @@ internal sealed class DataReader
             return null;
         }
         if (kind == UnitKind.TilesPerSecond && TicksPerSecond is null)
-            return null; // `sim:` is wrong, and reported
+            return null; // `sim:` wrong and reported, or not read (the names-only load, which needs no duration)
         if (!DesignUnits.TryConvert(value, kind, TicksPerSecond ?? 1, out var sim))
         {
             Diagnostics.Error(
@@ -1535,7 +1546,7 @@ internal sealed class DataReader
             return null;
         }
         if (TicksPerSecond is not { } tps)
-            return null; // `sim:` is wrong, and reported
+            return null; // `sim:` wrong and reported, or not read (the names-only load, which needs no duration)
         if (!DesignUnits.TryToTicks(seconds, tps, out var ticks))
         {
             Diagnostics.Error(

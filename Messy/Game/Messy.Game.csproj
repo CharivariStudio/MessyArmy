@@ -20,4 +20,9 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- Decision 511, amended by #327: the named traits as components, Generated/TraitComponents.g.cs, written from the
+       data by Loum's tool before this compiles, so a trait added to the data and named here builds at once. -->
+  <Import Project="../Bake.props" />
+  <Import Project="../../Loum/Tools/TraitComponents/TraitComponents.targets" />
+
 </Project>

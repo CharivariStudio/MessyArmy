@@ -105,7 +105,7 @@ public sealed class WriteLockTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains("still holds", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("baking on", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("going on without its writes", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

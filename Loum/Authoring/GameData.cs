@@ -83,6 +83,12 @@ public sealed partial class GameData
 
     internal Looks Looks { get; }
 
+    /// <summary>
+    /// What a game's code names in Loum's sections, as this load read them: what the bake checks the game's committed
+    /// trait components with (decision 511). Null for baked data.
+    /// </summary>
+    internal DataNames? Names { get; private init; }
+
     /// <summary>Where each entry's key is written, by section, in the order of the ids: for the handles' summaries (decision 129). Empty for baked data.</summary>
     internal IReadOnlyDictionary<Type, SourceRange[]> Places { get; private init; } =
         new Dictionary<Type, SourceRange[]>();
@@ -108,6 +114,38 @@ public sealed partial class GameData
         return Read(DataSet.Load(files, Layouts(all), diagnostics), game, all, assets, diagnostics);
     }
 
+    /// <summary>
+    /// The names a game's code takes from Loum's own sections (decision 511, amended by #327), read from
+    /// <paramref name="folder"/> with no game: Loum's declarations alone, so a game's sections and traits are new and
+    /// never read, <c>sim:</c> too (a stat's rates, unconverted, change no name); of each named trait's traits its
+    /// <c>stats:</c> alone, so nothing else it writes (a scope, a template, an effect's verb, which may be the game's)
+    /// is read either, its own keys, Loum's, read as a full load reads them. The one reader, every file merged and
+    /// every zone split as a full load does them: an error it reports, a full load reports too.
+    /// <see cref="NamesLoad.Names"/> is null when it reported one.
+    /// </summary>
+    internal static NamesLoad LoadNames(string folder)
+    {
+        var diagnostics = new Diagnostics();
+        var shapes = DataShapes.Combine(LoumData.Shapes);
+        var set = DataSet.LoadFolder(folder, Layouts(shapes), diagnostics);
+        var tables = CreateTables(shapes, set);
+        var reader = new DataReader(diagnostics, tables, shapes.TraitShapes, shapes.Effects, shapes.Events)
+        {
+            NamesOnly = true,
+        };
+        // No `sim:`: a stat's rates, unconverted, change no name.
+        var traits = reader.Table(typeof(TraitEntry));
+        var entries = set.Entries(traits.Shape.Key);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            reader.BeginEntry(traits.Shape.Type, i, entries[i].Shown);
+            traits.Read(i, entries[i].Key, entries[i].Fields, entries[i].Shown, reader);
+        }
+        reader.BeginEntry(typeof(void), -1);
+        var stats = StatData.Trait.NumberKeys(reader.TraitsOf(StatData.Trait));
+        return new NamesLoad(diagnostics.HasErrors ? null : DataNames.Read(tables, reader, stats), diagnostics);
+    }
+
     /// <summary>The game's declarations with Loum's own: what the data is read, and built, with.</summary>
     internal static DataShapes Combined(GameDefinition game)
     {
@@ -127,18 +165,7 @@ public sealed partial class GameData
         Diagnostics diagnostics
     )
     {
-        var tables = new List<SectionTable>();
-        foreach (var shape in shapes.Sections)
-        {
-            tables.Add(
-                shape.CreateTable(
-                    shape.Single
-                        ? [shape.Key]
-                        : [.. set.Entries(shape.Key).AsValueEnumerable().Select(static entry => entry.Id)]
-                )
-            );
-        }
-
+        var tables = CreateTables(shapes, set);
         var reader = new DataReader(diagnostics, tables, shapes.TraitShapes, shapes.Effects, shapes.Events);
         var looks = new Looks(diagnostics, assets);
         var blocks = new Dictionary<Type, TraitsData>();
@@ -179,7 +206,8 @@ public sealed partial class GameData
         var traitKeys = new Dictionary<Type, TraitKeys>();
         foreach (var trait in shapes.TraitShapes)
             traitKeys.Add(trait.Type, trait.NumberKeys(reader.TraitsOf(trait)));
-        var declared = DeclaredStats(tables, reader, traitKeys[typeof(StatData)]);
+        var names = DataNames.Read(tables, reader, traitKeys[typeof(StatData)]);
+        var declared = names.Declared();
         foreach (var (stat, at, leftOut) in reader.Stats)
             ResolveStat(stat, at, leftOut, traitKeys, declared, diagnostics);
 
@@ -197,6 +225,7 @@ public sealed partial class GameData
             reader.TicksPerSecond ?? 0
         )
         {
+            Names = names,
             Places = tables
                 .AsValueEnumerable()
                 .Where(static table => !table.Shape.Single)
@@ -328,23 +357,21 @@ public sealed partial class GameData
             diagnostics.Warning(at, $"`{stat}` isn't a stat: {why} {leftOut} is left out (decision 281).");
     }
 
-    // Decision 304: the stats named traits declare, by key: a key only a tune wrote isn't one (a
-    // tune of a stat its trait doesn't declare is left out, decision 306), so nothing names it.
-    private static HashSet<string> DeclaredStats(IReadOnlyList<SectionTable> tables, DataReader reader, TraitKeys keys)
+    // Each section's table, its entries' keys as the files write them; a one-block section's one key its own.
+    private static List<SectionTable> CreateTables(DataShapes shapes, DataSet set)
     {
-        var declared = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
-        var traits = tables.AsValueEnumerable().First(static t => t.Shape.Type == typeof(TraitEntry));
-        for (var t = 0; t < traits.Keys.Count; t++)
+        var tables = new List<SectionTable>();
+        foreach (var shape in shapes.Sections)
         {
-            if (reader.EntryTraits.GetValueOrDefault((typeof(TraitEntry), t))?.Find<StatData>() is not { } stats)
-                continue;
-            foreach (var (key, _) in stats.Items)
-            {
-                if (TraitOfStat(keys.Names[key.Index]) == traits.Keys[t])
-                    declared.Add(keys.Names[key.Index]);
-            }
+            tables.Add(
+                shape.CreateTable(
+                    shape.Single
+                        ? [shape.Key]
+                        : [.. set.Entries(shape.Key).AsValueEnumerable().Select(static entry => entry.Id)]
+                )
+            );
         }
-        return declared;
+        return tables;
     }
 
     // Decision 285: a section's own block, read as its entries' traits are. Decision 291: named traits

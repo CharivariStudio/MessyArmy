@@ -16,17 +16,16 @@
          LoumBakeLock              the lock file an engine's editor holds while it writes into the data,
                                    relative to the working directory (decision 448): Loum's
                                    `WriteLock.LockFile`, `artifacts/data-writes.lock`, unless set
-         LoumBakeTraitComponents   the game's committed file of trait components (decision 511), relative to
-                                   the working directory, which the bake checks is what the data writes: a
-                                   Debug build writes it again and stops once, a Release build or CI (`CI`
-                                   true) refuses a stale one; none unless set
+         LoumBakeTraitComponents   the game's committed file of trait components (decision 511, amended by
+                                   #327), relative to the working directory, which Loum's tool writes before the
+                                   game's assembly compiles (TraitComponents.targets, imported by that assembly
+                                   with these same properties) and the bake, reading the data whole, checks: a
+                                   difference fails the build, never written here; none unless set
          LoumBakeTraitNamespace    their namespace -->
 
   <PropertyGroup>
     <LoumBakeLock Condition="'$(LoumBakeLock)' == ''">artifacts/data-writes.lock</LoumBakeLock>
-    <_LoumBakeTraitsMode Condition="'$(Configuration)' == 'Debug' and '$(CI)' != 'true'">rewrite</_LoumBakeTraitsMode>
-    <_LoumBakeTraitsMode Condition="'$(_LoumBakeTraitsMode)' == ''">refuse</_LoumBakeTraitsMode>
-    <_LoumBakeTraitsArguments Condition="'$(LoumBakeTraitComponents)' != ''"> --traits &quot;$(LoumBakeTraitComponents)&quot; $(LoumBakeTraitNamespace) $(_LoumBakeTraitsMode)</_LoumBakeTraitsArguments>
+    <_LoumBakeTraitsArguments Condition="'$(LoumBakeTraitComponents)' != ''"> --traits &quot;$(LoumBakeTraitComponents)&quot; $(LoumBakeTraitNamespace)</_LoumBakeTraitsArguments>
   </PropertyGroup>
 
   <ItemGroup>

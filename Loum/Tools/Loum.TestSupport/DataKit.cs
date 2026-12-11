@@ -57,9 +57,8 @@ public static class DataKit
 
     /// <summary>
     /// Bakes <paramref name="folder"/> as <see cref="Bake(string, string, string, GameDefinition, string)"/> does, checking the game's committed trait components in
-    /// <paramref name="traits"/> under <paramref name="traitNamespace"/> against what the data writes (decision 511): with
-    /// <paramref name="rewrite"/>, as a Debug build does, a stale file written again and the bake stopping once; without,
-    /// as a Release build or CI does, a stale file refused.
+    /// <paramref name="traits"/> under <paramref name="traitNamespace"/> against what the data, read whole, writes
+    /// (decision 511, amended by #327): never written, one that differs refused.
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static (int Code, string Output) Bake(
@@ -69,8 +68,7 @@ public static class DataKit
         GameDefinition game,
         string assets,
         string traits,
-        string traitNamespace,
-        bool rewrite
+        string traitNamespace
     )
     {
         ArgumentNullException.ThrowIfNull(folder);
@@ -81,7 +79,7 @@ public static class DataKit
         ArgumentNullException.ThrowIfNull(traits);
         ArgumentNullException.ThrowIfNull(traitNamespace);
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        string[] args = ["bake", folder, file, ns, "--traits", traits, traitNamespace, rewrite ? "rewrite" : "refuse"];
+        string[] args = ["bake", folder, file, ns, "--traits", traits, traitNamespace];
         var code = DataCommands.Run(args, game, assets, output, artistToDo: null);
         return (code, output.ToString());
     }

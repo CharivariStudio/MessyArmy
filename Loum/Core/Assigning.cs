@@ -196,8 +196,9 @@ public sealed class Assigning : ICommandHandler<Unassign>
 
     /// <summary>
     /// Ends <paramref name="unit"/>'s job <c>completed</c>: its system saw it done (a site built). Asked from its pass,
-    /// applied at Spawning's second slot, after the systems (decision 512); until that slot comes, from a command's
-    /// handler alone, at the first. Nothing when it holds none, as <see cref="Cancel"/>.
+    /// on the sim's thread, applied at Spawning's second slot, after the game's systems and before Loum's passes, so its
+    /// grant goes on that tick (decision 512); from a command's handler, at the first. Nothing when it holds none, as
+    /// <see cref="Cancel"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">Spawning refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, the job held has a target other than the one it was given (decision 512).</exception>
     public void Complete(SimId unit) => End(unit, JobEnd.Completed);

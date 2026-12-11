@@ -8889,8 +8889,7 @@ back into C# everywhere.
       giving the same units and checksum at 1 and 4 threads, and the continuation across a load (`SaveKit.Continuation`).
       `AllocationTests`: ticks whose pass asks changes, spawns and removals allocate no managed byte once their tables
       exist.
-  - **Built in #326, its second part** (the task layer, PR 2 of 4; Spawning's second slot is the first part's, so
-    `Complete` from a pass waits for it):
+  - **Built in #326, its second part** (the task layer, PR 2 of 4, on the first part's second slot):
     - **Names:** the service is `Assigning` (`Loum/Core/Assigning.cs`, `setup.Assigning()`), an activity as CSharpRules
       A6 has a system's name, since `Jobs` is the bake's handles' class: `Messy.Content.Jobs.Build`, an `EntryKey`, and
       the committed file's `Jobs.Build`, a constant `[Job]` takes (an attribute takes no `EntryKey`).
@@ -8939,19 +8938,25 @@ back into C# everywhere.
       command catalogue, `Loum.LoumCommands`, lists `unassign`; a game's console takes it with
       `CommandCatalogue.Combine` (by name), Messy's once it has a job (#282's step 2), as a game's UI would send it
       then.
+    - **`Complete` from a pass:** asked on the sim's thread, as every ask of a pass, its notice applied at the second
+      slot, after the game's systems and before Loum's passes, so its event is published and its grant taken on that
+      tick. The slots' asks are numbered apart, each slot clearing the last's with its requests. A crew read through
+      `On` in a pass and completed from it is the tick's index, none of its asks applied before the second slot. The
+      test game's `Digging` completes a dig `Deepest` deep in its pass.
     - **Messy:** `Walking`'s `MoveUnit` handler cancels the unit's job after its own checks, before the pass checks the
       unit and its route: a move refused there is still the last order.
-    - **Tested:** `AssigningTests` (assign, replace, cancel, complete from a handler and refused from a pass, each with
-      its event; another kind's job taking the old one's component off; a tick's asks seeing each other; crews by id;
-      `CanTake` from the unit, its template and its type; the grant given and taken; a removal, and a cancel or an
-      `Unassign` beside one; the index after a load and a hot reload, and the continuation at 1 and 4 threads; an entry
-      or a component missing; a grant with stats at its line; Spawning's refusal; an unregistered job, a late
+    - **Tested:** `AssigningTests` (assign, replace, cancel, complete from a handler and from a pass at the second slot,
+      its grant gone on that tick, a dig completed by its system's pass, and one asked off the sim's thread refused,
+      each with its event; another kind's job taking the old one's component off; a tick's asks seeing each other; crews
+      by id; `CanTake` from the unit, its template and its type; the grant given and taken; a removal, and a cancel or
+      an `Unassign` beside one; the index after a load and a hot reload, and the continuation at 1 and 4 threads; an
+      entry or a component missing; a grant with stats at its line; Spawning's refusal; an unregistered job, a late
       registration, a failed setup's; a target changed behind it, in a dev build; a sim with no job publishing none and
       handling no `Unassign`), `JobDataTests` (a scope naming a job refused), `SnapshotJobsTests` (a target with no
       slot), `UnassignConsoleTests`, LOUM1015's and LOUM1016's snapshots, a `jobs:` look in `LookCommandTests`, Messy's
       `MoveCancelsJobTests` (Loum's test game lending its `dig`; a move its handler refuses keeps the job, one the walk
       refuses later has cancelled it), and `AllocationTests`' jobs cases (`AllocationTests.Jobs.cs`: assign, replace
-      and cancel ticks, and the index, no managed byte once grown).
+      and cancel ticks, a pass completing crews read through `On`, and the index, no managed byte once grown).
     - **Measured:** `JobsBenchmarks`, the tick assigning 10,000 jobs among 1M units against a tick with none; and needs,
       the stats pass, zones, the masked decay and decision 305's mass change, master against the branch back to back,
       each run with its load average: the tables in PR #328.

@@ -210,7 +210,7 @@ public sealed class AssigningTests
     [Fact]
     public void A_complete_from_a_handler_ends_the_job_completed()
     {
-        // Decision 512: a pass completes, at Spawning's second slot; until it comes, a handler at the first.
+        // Decision 512: a handler's complete, applied at Spawning's first slot.
         using var sim = New();
         var moments = Watch(sim);
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
@@ -224,16 +224,54 @@ public sealed class AssigningTests
     }
 
     [Fact]
-    public void A_complete_from_a_pass_is_refused_until_the_second_slot_comes()
+    public void A_complete_from_a_pass_ends_the_job_at_the_second_slot_its_grant_gone_on_that_tick()
+    {
+        // Decision 512: given at the first slot, completed in the Finisher's pass, ended at the second, before Loum's
+        // passes, which take digging's 5 off grit on the same tick.
+        using var sim = New();
+        var moments = Watch(sim);
+        sim.Add(static setup => new Finisher(setup));
+        sim.Step();
+
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+
+        Assert.True(sim.Assigning.Of(Id(1)).IsNone);
+        Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
+        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9))], moments.Started);
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed)], moments.Ended);
+        Assert.Equal(2_000, Grit(sim, 1));
+    }
+
+    [Fact]
+    public void A_dig_deep_enough_is_completed_by_its_systems_pass()
     {
         using var sim = New();
-        sim.Add(static setup => new Finisher(setup));
+        var moments = Watch(sim);
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        for (var tick = 1; tick < Digging.Deepest; tick++)
+            sim.Step(); // one level a tick: Deepest - 1 deep
+
+        var digging = sim.Assigning.Of(Id(1));
+        sim.Step();
+
+        Assert.Equal(new JobRef(Dig, Id(9)), digging);
+        Assert.True(sim.Assigning.Of(Id(1)).IsNone);
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed)], moments.Ended);
+    }
+
+    [Fact]
+    public void A_complete_asked_off_the_sims_thread_during_a_pass_is_refused()
+    {
+        using var sim = New();
+        sim.Add(static setup => new OffThread(setup));
         sim.Step();
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
 
-        var refused = Assert.Throws<InvalidOperationException>(sim.Step); // given at the slot, completed in the pass
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
 
-        Assert.Contains("A system's pass can't spawn, remove or change an entity yet", refused.Message);
+        Assert.Contains("A system's pass asks on the sim's thread", refused.Message);
     }
 
     [Fact]
@@ -641,7 +679,7 @@ public sealed class AssigningTests
         public void Watch(in Tick tick) => Seen.AddRange(_rejected.Read().ToArray());
     }
 
-    // Completes every digger's job in its pass, which Spawning refuses until its second slot.
+    // Completes unit 1's job in its pass, applied at Spawning's second slot.
     private sealed class Finisher(SystemSetup setup) : ISystem
     {
         private readonly Assigning _assigning = setup.Assigning();
@@ -650,6 +688,34 @@ public sealed class AssigningTests
         {
             if (!_assigning.Of(new SimId(1)).IsNone)
                 _assigning.Complete(new SimId(1));
+        }
+    }
+
+    // Completes unit 1's job from another thread during its pass, which Spawning refuses.
+    private sealed class OffThread(SystemSetup setup) : ISystem
+    {
+        private readonly Assigning _assigning = setup.Assigning();
+
+        public void Run(in Tick tick)
+        {
+            if (_assigning.Of(new SimId(1)).IsNone)
+                return;
+            Exception? refused = null;
+            var other = new Thread(() =>
+            {
+                try
+                {
+                    _assigning.Complete(new SimId(1));
+                }
+                catch (InvalidOperationException error)
+                {
+                    refused = error;
+                }
+            });
+            other.Start();
+            other.Join();
+            if (refused is not null)
+                throw refused;
         }
     }
 

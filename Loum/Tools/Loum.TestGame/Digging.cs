@@ -40,22 +40,26 @@ public enum DigRefusal
 }
 
 /// <summary>
-/// The player says <paramref name="Unit"/>'s dig is done, completing it: a pass completes it once Spawning's second
-/// slot comes (decision 512), a handler until then.
+/// The player says <paramref name="Unit"/>'s dig is done, completing it from a handler, at Spawning's first slot; a dig
+/// deep enough its system completes in its pass, at the second (decision 512).
 /// </summary>
 /// <param name="Unit">The beast.</param>
 public readonly record struct FinishDig(SimId Unit);
 
 /// <summary>Every digger's job, written as it digs.</summary>
-[Write<DigJob>]
+[Write<DigJob>, Read<SimId>]
 internal readonly partial struct DiggerQuery;
 
 /// <summary>
 /// <c>dig</c>'s system: registers <see cref="DigJob"/>, handles <see cref="AssignDigger"/>, assigning it to a beast that
-/// can take it, and <see cref="FinishDig"/>, completing it; each tick each digger digs a level deeper, the job's own field.
+/// can take it, and <see cref="FinishDig"/>, completing it; each tick each digger digs a level deeper, the job's own field,
+/// and its pass completes a dig <see cref="Deepest"/> deep, applied at Spawning's second slot (decision 512).
 /// </summary>
 public sealed class Digging : ISystem, ICommandHandler<AssignDigger>, ICommandHandler<FinishDig>
 {
+    /// <summary>How deep a dig goes: done once dug that deep, its job completed by the pass.</summary>
+    public const int Deepest = 40;
+
     private readonly Assigning _assigning;
     private readonly CommandRejections _rejections;
     private readonly DiggerQuery _diggers;
@@ -90,8 +94,12 @@ public sealed class Digging : ISystem, ICommandHandler<AssignDigger>, ICommandHa
     /// <inheritdoc/>
     public void Run(in Tick tick)
     {
+        // In the rows' order, each unit asked of once: what it holds after the slot is the same whatever that order.
         foreach (var row in _diggers)
-            row.DigJob.Depth++;
+        {
+            if (++row.DigJob.Depth == Deepest)
+                _assigning.Complete(row.SimId);
+        }
     }
 }
 

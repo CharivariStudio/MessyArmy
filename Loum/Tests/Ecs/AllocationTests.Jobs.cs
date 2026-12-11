@@ -32,10 +32,11 @@ public partial class AllocationTests
     private static SimId JobSite(long unit, int turn) => JobId(1_000 + ((unit + turn) % JobSites));
 
     // Every digger on a job, replaced, then off it, twice: Flecs' tables made, the index and crews grown to the most.
-    private static Sim WarmJobs()
+    private static Sim WarmJobs(Action<Sim>? more = null)
     {
         var sim = new Sim(1, JobsData, SimStart.Empty.Spawn(JobsData.Find<BeastEntry>("digger"), Diggers), threads: 1);
         sim.Add(static setup => new Digging(setup));
+        more?.Invoke(sim);
         for (var round = 0; round < 2; round++)
         {
             for (var unit = 1; unit <= Diggers; unit++)
@@ -142,5 +143,50 @@ public partial class AllocationTests
         );
 
         Assert.True(seen > 1_000);
+    }
+
+    [Fact]
+    public void Ticks_completing_jobs_from_a_pass_allocate_no_managed_byte()
+    {
+        // Decision 512: a pass completing a site's crew, read through On, applied at Spawning's second slot.
+        var completed = 0;
+        using var sim = WarmJobs(s => s.Add(setup => new Finishing(setup, () => completed++)));
+        for (var unit = 1; unit <= Diggers; unit++)
+            sim.Send(0, new AssignDigger(JobId(unit), JobSite(unit, 0)));
+        sim.Step(); // every crew completed in this tick's pass
+        var next = 0;
+        var before = completed;
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                for (var i = 0; i < 10; i++, next++)
+                    sim.Send(0, new AssignDigger(JobId(1 + (next % Diggers)), JobSite(next, 0)));
+                sim.Step();
+            },
+            times: 20
+        );
+
+        Assert.Equal(0, managedBytes);
+        Assert.Equal(next, completed - before); // each job given was completed on its tick
+        Assert.True(sim.Assigning.On(JobSite(0, 0)).IsEmpty);
+    }
+
+    // Completes every job on each site in its pass, the crew read through Assigning.On, counting each.
+    private sealed class Finishing(Loum.Core.SystemSetup setup, Action counted) : Loum.Core.ISystem
+    {
+        private readonly Assigning _assigning = setup.Assigning();
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            for (var site = 0; site < JobSites; site++)
+            {
+                foreach (var unit in _assigning.On(JobId(1_000 + site)))
+                {
+                    _assigning.Complete(unit);
+                    counted();
+                }
+            }
+        }
     }
 }

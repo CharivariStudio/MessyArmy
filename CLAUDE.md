@@ -448,8 +448,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   commands, in id order, one id's requests in the order asked; a system's pass asking is refused until a second slot
   exists. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once between two ticks.
 - A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
-  its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`); by chunk, for a pass that needs a
-  term's span at once, `foreach (var chunk in query.Chunks)`.
+  its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`), at a chunk loop's cost (each column's
+  reference taken once a chunk and stepped a row, the step in `Loum/Interop/ChunkMemory.cs` through the hidden
+  `RowWalk`); by chunk, for a pass that needs a term's span at once, `foreach (var chunk in query.Chunks)`.
 
 - `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
   includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.

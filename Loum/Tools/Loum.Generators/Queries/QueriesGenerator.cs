@@ -427,28 +427,59 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         {
             if (attribute.AttributeClass?.ToDisplayString() != "Loum.Core.JobAttribute")
                 continue;
+            var handle =
+                attribute.ApplicationSyntaxReference?.GetSyntax(token) is AttributeSyntax syntax
+                    ? HandleNamed(syntax, compilation, token)
+                // A job of a referenced assembly: its handle among that assembly's `Jobs`, by the key its [Job] holds.
+                : attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string key
+                    ? HandleOf(component.ContainingAssembly.GlobalNamespace, key)
+                : null;
+            return handle is null ? null : HeldOn(handle);
+        }
+        return null;
+    }
+
+    // The constant a [Job]'s argument names, `Jobs.Build`; null for a literal.
+    private static IFieldSymbol? HandleNamed(AttributeSyntax syntax, Compilation compilation, CancellationToken token)
+    {
+        if (syntax.ArgumentList is not { Arguments.Count: 1 } arguments)
+            return null;
+        var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+        return model.GetSymbolInfo(arguments.Arguments[0].Expression, token).Symbol as IFieldSymbol;
+    }
+
+    // The handle of the job `key` among the `Jobs` classes the bake writes in `scope`, marked with its layer; null for none.
+    private static IFieldSymbol? HandleOf(INamespaceSymbol scope, string key)
+    {
+        foreach (var type in scope.GetTypeMembers("Jobs"))
+        {
+            foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+            {
+                if (field.IsConst && field.ConstantValue is string value && value == key && HeldOn(field) is not null)
+                    return field;
+            }
+        }
+        foreach (var inner in scope.GetNamespaceMembers())
+        {
+            if (HandleOf(inner, key) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    // The layer's bit a job's handle is marked with, [HeldOn(typeof(Active.Task))]; null for none.
+    private static ITypeSymbol? HeldOn(IFieldSymbol handle)
+    {
+        foreach (var held in handle.GetAttributes())
+        {
             if (
-                attribute.ApplicationSyntaxReference?.GetSyntax(token) is not AttributeSyntax syntax
-                || syntax.ArgumentList is not { Arguments.Count: 1 } arguments
+                held.AttributeClass?.ToDisplayString() == "Loum.Core.HeldOnAttribute"
+                && held.ConstructorArguments.Length == 1
+                && held.ConstructorArguments[0].Value is ITypeSymbol layer
             )
             {
-                return null;
+                return layer;
             }
-            var model = compilation.GetSemanticModel(syntax.SyntaxTree);
-            if (model.GetSymbolInfo(arguments.Arguments[0].Expression, token).Symbol is not IFieldSymbol handle)
-                return null;
-            foreach (var held in handle.GetAttributes())
-            {
-                if (
-                    held.AttributeClass?.ToDisplayString() == "Loum.Core.HeldOnAttribute"
-                    && held.ConstructorArguments.Length == 1
-                    && held.ConstructorArguments[0].Value is ITypeSymbol layer
-                )
-                {
-                    return layer;
-                }
-            }
-            return null;
         }
         return null;
     }

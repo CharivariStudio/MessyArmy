@@ -368,6 +368,32 @@ public sealed class JobLayersTests
         }
     }
 
+#if LOUM_NAMES
+    [Fact]
+    public void A_hot_reload_moving_a_kind_to_another_layer_sets_the_bits_from_the_jobs()
+    {
+        // Decision 513: the bits are saved by name, the layers the data's; a reload across a data edit sets them again.
+        using var sim = New();
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+        var moved = Load(
+            AssigningTests
+                .Text.Replace("layer: task, requires", "layer: urge, requires", StringComparison.Ordinal)
+                .Replace(
+                    "rest: { look: { name: \"Rest\" }, layer: urge",
+                    "rest: { look: { name: \"Rest\" }, layer: task",
+                    StringComparison.Ordinal
+                )
+        );
+
+        using var reloaded = sim.Reload(moved, AddSystems).Sim!; // !: a dev load of data close enough
+
+        Assert.Equal([Task], Bits(sim, 1));
+        Assert.Equal([Urge], Bits(reloaded, 1));
+        Assert.Equal(Urge, reloaded.Assigning.ActiveLayer(Id(1)));
+    }
+#endif
+
     [Fact]
     public void Jobs_on_both_layers_carry_on_across_a_load_as_in_the_run_that_saved_them_at_1_and_4_threads()
     {

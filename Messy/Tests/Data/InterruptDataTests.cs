@@ -58,7 +58,11 @@ public sealed class InterruptDataTests
     public void A_level_the_data_doesnt_have_is_an_error_at_its_line()
     {
         var load = MovementTests.LoadText(
-            NeedLayerTests.Text.Replace("interrupts: order", "interrupts: often", StringComparison.Ordinal)
+            NeedLayerTests.Text.Replace(
+                "exhausted: { from: 0, interrupts: order }",
+                "exhausted: { from: 0, interrupts: often }",
+                StringComparison.Ordinal
+            )
         );
 
         var error = Assert.Single(load.Diagnostics, static d => d.Severity == Severity.Error);

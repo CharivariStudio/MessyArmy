@@ -39,7 +39,7 @@ public sealed class NeedLayerTests
         units:
           traits: { placed: {} }
           types:
-            walker: { is: band, traits: { include: [ sleep ], mobile: { speed: 2.5 } } }
+            walker: { is: band, traits: { include: [ sleep, thirst ], mobile: { speed: 2.5 } } }
             lazy_walker: { is: band, traits: { include: [ sleep, lazy ], mobile: { speed: 2.5 } } }
             diligent_walker: { is: band, traits: { include: [ sleep, diligent ], mobile: { speed: 2.5 } } }
             sitter: { is: band, traits: {} }
@@ -54,6 +54,14 @@ public sealed class NeedLayerTests
                     exhausted: { from: 0, interrupts: order }
                     tired: { from: 30, interrupts: work }
                     rested: { from: 60 }
+            thirst:
+              stats:
+                value:
+                  start: 100
+                  max: 100
+                  zones:
+                    parched: { from: 0, interrupts: order }
+                    quenched: { from: 50 }
             lazy: { interrupts_at: { sleep: { order: tired } } }
             diligent: { interrupts_at: { sleep: { work: exhausted } } }
         """;
@@ -98,7 +106,15 @@ public sealed class NeedLayerTests
             rowsPerWorker: 1,
             pathWorkers: threads - 1
         );
-        AddSystems(sim);
+        try
+        {
+            AddSystems(sim);
+        }
+        catch
+        {
+            sim.Dispose(); // a test of a refusal: the world freed
+            throw;
+        }
         Jobs? jobs = null;
         sim.Watch(setup => jobs = new Jobs(setup));
         return (sim, jobs!, MovementTests.Look.On(sim)); // !: Watch ran the factory
@@ -263,6 +279,62 @@ public sealed class NeedLayerTests
         sim.Step();
 
         Assert.Equal([new JobEnded(walker, Move, default, JobEnd.Replaced, Task)], jobs.Ended);
+    }
+
+    [Fact]
+    public void Two_needs_interrupting_on_one_tick_give_one_need_job()
+    {
+        // One need at a time: the second sees the first's job asked that tick, not yet in the index.
+        var (sim, jobs, _) = New(Data);
+        using var _ = sim;
+        var walker = Unit(sim, "walker");
+        sim.Step();
+
+        SimStats.Set(sim, walker, Sleep, 1_000);
+        SimStats.Set(sim, walker, new StatKey("thirst", "value"), 1_000);
+        Steps(sim, 3);
+
+        Assert.Equal([new JobStarted(walker, Improve, walker, Need)], jobs.Started);
+        Assert.Empty(jobs.Ended);
+    }
+
+    [Fact]
+    public void A_unit_gone_before_its_need_is_checked_is_passed_over()
+    {
+        var (sim, jobs, _) = New(Data);
+        using var _ = sim;
+        var walker = Unit(sim, "walker");
+        sim.Step();
+        SimStats.Set(sim, walker, Sleep, 1_000);
+        sim.Step(); // the zone changed, read next tick
+
+        SimUnits.Delete(sim, walker);
+        sim.Step();
+
+        Assert.Empty(jobs.Started);
+    }
+
+    [Fact]
+    public void A_move_resumed_whose_walk_is_refused_ends_cancelled()
+    {
+        // Its point walled off while it waited under the need: sent on, refused, it went nowhere.
+        var (sim, jobs, look) = New(Data);
+        using var _ = sim;
+        var walker = Unit(sim, "walker");
+        sim.Step();
+        SetSleep(sim, walker, 10);
+        sim.Step();
+        sim.Send(0, new MoveUnit(walker, Far)); // waits
+        sim.Send(0, SetTerrain.Of(Data, new EntryKey<TerrainEntry>("rock"), 5, 0, 1, 6));
+        sim.Send(0, SetTerrain.Of(Data, new EntryKey<TerrainEntry>("rock"), 0, 5, 5, 1));
+        Steps(sim, 3);
+
+        SetSleep(sim, walker, 90);
+        Steps(sim, 3);
+
+        Assert.Contains(new JobEnded(walker, Move, default, JobEnd.Cancelled, Task), jobs.Ended);
+        Assert.DoesNotContain(jobs.Ended, e => e.Kind == Move && e.How == JobEnd.Completed);
+        Assert.NotEqual(Far, At(look, walker).At);
     }
 
     [Fact]

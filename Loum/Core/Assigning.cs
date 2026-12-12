@@ -265,6 +265,19 @@ public sealed class Assigning : ICommandHandler<Unassign>
     }
 
     /// <summary>
+    /// True when <paramref name="unit"/> holds a <typeparamref name="T"/> job, active or paused, as this tick's asks before
+    /// leave it, else as the last slot did: what a system asks before it gives one, so two asks of one tick see each
+    /// other (decision 513: one need seen to at a time).
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component.</exception>
+    public bool Holds<T>(SimId unit)
+        where T : unmanaged, IJob
+    {
+        var kind = KindOf<T>();
+        return Current(unit, kind.Layer) == kind.Entry;
+    }
+
+    /// <summary>
     /// The layer of <paramref name="unit"/>'s active job (decision 513), as this tick's asks before leave it, else as the
     /// last slot did: what a handler asks before it starts a walk a job above would pause. -1 when it holds none.
     /// </summary>
@@ -396,6 +409,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
             Free(crew);
         }
         var holders = new List<(SimId Unit, SimId Target)>();
+        var held = new List<(SimId Unit, int Layer, SimId Target)>(); // by kind, then each kind's rows: no dictionary walked (D2)
         foreach (var kind in _kinds)
         {
             holders.Clear();
@@ -407,11 +421,35 @@ public sealed class Assigning : ICommandHandler<Unassign>
                 _active[unit.Value] = _active.TryGetValue(unit.Value, out var active)
                     ? Math.Min(active, kind.Layer)
                     : kind.Layer;
+                held.Add((unit, kind.Layer, target));
             }
         }
-        foreach (var ((unit, layer), (_, target)) in _held)
-            Join(target, new JobHolder(new SimId(unit), layer, Active: _active[unit] == layer));
+        foreach (var (unit, layer, target) in held)
+        {
+            var active = _active[unit.Value] == layer;
+            Join(target, new JobHolder(unit, layer, active));
+            if (active)
+                SetBits(unit, layer);
+        }
         return true;
+    }
+
+    // Decision 513: the unit's layer bits set from the index, its active layer's alone, as a load fills it: a save's bits
+    // are its own, but a tolerant load or a hot reload across a data edit (a kind moved to another layer, the layers
+    // reordered) would leave them out of step with the jobs.
+    private void SetBits(SimId unit, int layer)
+    {
+        var entity = _spawning.Find(unit);
+        var tags = _world.TagWords!.Value; // !: a layer's bit is a tag held as bits, which comes with the word set
+        Span<ulong> words = stackalloc ulong[tags.Words];
+        if (_world.HasWords(entity, tags))
+            _world.GetWords(entity, tags, words);
+        else
+            words.Clear();
+        foreach (var bit in _bits)
+            TraitBits.Clear(words, bit);
+        TraitBits.Set(words, _bits[layer]);
+        _world.SetWords(entity, tags, words);
     }
 
     private JobKind KindOf<T>()

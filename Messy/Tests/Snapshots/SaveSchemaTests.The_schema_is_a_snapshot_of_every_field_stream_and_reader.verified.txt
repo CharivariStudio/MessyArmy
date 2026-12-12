@@ -89,10 +89,11 @@ component Loum::WhileHolds v1 State words
 component Messy::Game::ImproveNeedJob v1 State 16 bytes
   Target.Value I64 @0 8
   Need Ref Loum.Authoring.TraitEntry @8 4
-component Messy::Game::MoveJob v1 State 16 bytes
+component Messy::Game::MoveJob v1 State 24 bytes
   To.X I32 @0 4
   To.Y I32 @4 4
   Seen I64 @8 8
+  Sent I64 @16 8
 component Messy::Game::Position v1 State 8 bytes
   X I32 @0 4
   Y I32 @4 4

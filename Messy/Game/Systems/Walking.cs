@@ -16,8 +16,10 @@ namespace Messy.Game.Systems;
 /// many ticks before reaching it, so the answer is there as it arrives and no turn costs it time. It stops exactly on
 /// its goal. No route is kept: a load asks again, of the same map, the save's (decision 449), and takes each answer on
 /// the tick it was due; one asked before an edit and due after it is the edited map's either way (decision 450).
-/// Nothing weighs an order against a unit's own goals (decision 413); a move ends the job its unit holds, whatever it is,
-/// cancelled, through Loum's <see cref="Assigning"/> (decision 512): the last order wins. A load across a data edit moves a unit
+/// Nothing weighs an order against a unit's own goals (decision 413); a move is a job of its own, a <see cref="MoveJob"/>
+/// on the task layer through Loum's <see cref="Assigning"/> (decision 513), replacing the unit's task as the last order
+/// wins, waiting under a job above (a need seen to), sent on again once that ends, completed once its walk ends and
+/// cancelled when the walk refuses it. A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
 /// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
 /// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
@@ -106,6 +108,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     // Decision 513: the walks systems' passes asked, each given on the tick after it was asked; saved as their table.
     private readonly SentWalks _sent = new();
 
+    [NotSimState("scratch: the units whose walk a pass sent was refused this tick, empty between ticks")]
+    private readonly HashSet<long> _refused = [];
+
     [NotSimState(
         "whether the path workers were handed what the units have in flight: when a search starts, never what it answers (decision 450)"
     )]
@@ -193,7 +198,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         {
             var active = _assigning.ActiveLayer(unit);
             var waits = active >= 0 && active < _moveLayer;
-            _assigning.Assign(unit, new MoveJob(command.Value.To, waits ? 0 : tick.Number - 1)); // seen: its walk given now
+            _assigning.Assign(unit, new MoveJob(command.Value.To, waits ? 0 : tick.Number - 1, 0)); // seen: its walk given now
             if (waits)
                 return;
         }
@@ -260,8 +265,15 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
                 var last = byUnit.Length > 0 ? LastOf(byUnit, units[row].Value) : -1;
                 // Decision 513: a walk a pass asked, given as an order of this tick's before the player's, which replace
                 // it. Refused, it changes nothing, and no one is told: no command was sent.
-                if (last < 0 && sent > 0 && _sent.LastFor(units[row]) is { } to)
-                    _ = Order(units[row], positions[row], ref walks[row], mobiles[row].Kind, now, to);
+                if (
+                    last < 0
+                    && sent > 0
+                    && _sent.LastFor(units[row]) is { } to
+                    && Order(units[row], positions[row], ref walks[row], mobiles[row].Kind, now, to) != Taken
+                )
+                {
+                    _refused.Add(units[row].Value); // decision 513: a move job it was sent for ends cancelled
+                }
                 if (last >= 0)
                     Give(byUnit, last, units[row], positions[row], ref walks[row], mobiles[row].Kind, now);
             }
@@ -276,22 +288,34 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     }
 
     // Decision 513: each move order running sent on when fresh, just resumed from under a job above it (or given while
-    // one ran), its walk given on the next tick; and completed once the walk it sent ends, arrived or stopped where its
-    // way ended. A refused order was cancelled already (`RejectRefused`). After the walkers, so a walk given this tick is
-    // seen under way. Allocation-free: a pass over the move orders running, a few units.
+    // one ran), its walk given on the next tick; completed once the walk it sent ends, arrived or stopped where its way
+    // ended; cancelled when the walk's pass refused the walk it sent (no route left), its unit going on as it was. A
+    // player's order refused was cancelled already (`RejectRefused`). After the walkers, so a walk given this tick is
+    // seen under way. Allocation-free once the refused set has grown: a pass over the move orders running, a few units.
     private void Move(in Tick tick)
     {
         var now = tick.Number;
         foreach (var row in _movers)
         {
             ref var job = ref row.MoveJob;
+            if (job.Sent == now - 1 && _refused.Contains(row.SimId.Value))
+            {
+                _assigning.Cancel<MoveJob>(row.SimId); // the walk it sent was refused, no route left: it goes nowhere
+                continue;
+            }
             var fresh = job.Seen != now - 1;
             job.Seen = now;
             if (fresh)
+            {
                 Send(tick, row.SimId, job.To);
-            else if (row.Walk.Goal == row.Position)
-                _assigning.Complete<MoveJob>(row.SimId);
+                job.Sent = now;
+                continue;
+            }
+            if (row.Walk.Goal != row.Position)
+                continue; // under way
+            _assigning.Complete<MoveJob>(row.SimId); // its walk ended, arrived or stopped where its way ended
         }
+        _refused.Clear();
     }
 
     // A unit spawned in play placed as a starting unit is (decision 412, #108): on the centre of one of the two tiles

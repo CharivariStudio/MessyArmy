@@ -26,6 +26,8 @@ internal sealed class SeeingToNeeds : ISystem
     private readonly Assigning _assigning;
     private readonly Spawning _spawning;
     private readonly Walking _walking;
+
+    // S1: a seam fixed at setup, pure (#326's PR 4 puts the building picked behind it); it holds no state of its own.
     private readonly NeedTarget _targets;
     private readonly EventReader<ZoneChanged>? _zones; // none when no need's zone interrupts anything
     private readonly int _needLayer; // decision 513: the improve_need job's layer, from its entry
@@ -37,12 +39,12 @@ internal sealed class SeeingToNeeds : ISystem
     [NotSimState(
         "fixed at setup, by gauge and level: the highest zone that interrupts it as the need's zones say, -1 none"
     )]
-    private readonly int[] _from;
+    private readonly ZoneRef[] _from;
 
     [NotSimState(
         "fixed at setup, by gauge: each trait moving it, in the data's order of traits, the level and its zone"
     )]
-    private readonly (Ref<TraitEntry> Trait, Interruption Level, int Zone)[][] _moves;
+    private readonly (Ref<TraitEntry> Trait, Interruption Level, ZoneRef Zone)[][] _moves;
 
     [NotSimState(
         "derived from the need jobs, filled from them on a sim's first tick (a load's too): each unit seeing to a need, its gauge; looked up only (D2)"
@@ -67,14 +69,12 @@ internal sealed class SeeingToNeeds : ISystem
         var data = setup.Data;
         var gauges = data.Gauges;
         _needs = new Ref<TraitEntry>[gauges.Length];
-        _from = new int[gauges.Length * 2];
-        _moves = new (Ref<TraitEntry>, Interruption, int)[gauges.Length][];
+        _from = new ZoneRef[gauges.Length * 2]; // none unless a zone says
+        _moves = new (Ref<TraitEntry>, Interruption, ZoneRef)[gauges.Length][];
         var any = false;
         for (var gauge = 0; gauge < gauges.Length; gauge++)
         {
             var zones = data.Zones(gauges[gauge])!.Items; // !: a gauge's stat has zones
-            _from[(gauge * 2) + 0] = -1;
-            _from[(gauge * 2) + 1] = -1;
             for (var zone = 0; zone < zones.Length; zone++)
             {
                 if (!data.TryFind<TraitEntry>(zones[zone].Name, out var trait))
@@ -82,10 +82,10 @@ internal sealed class SeeingToNeeds : ISystem
                 if (data.NamedTrait<InterruptData>(trait) is not { } interrupt)
                     continue;
                 for (var level = Interruption.Work; level <= interrupt.Level; level++)
-                    _from[Place(gauge, level)] = zone; // zones lowest first: the highest one written is where it starts
+                    _from[Place(gauge, level)] = new ZoneRef(zone); // zones lowest first: the highest one written is where it starts
             }
             _moves[gauge] = [];
-            if (_from[Place(gauge, Interruption.Work)] >= 0)
+            if (!_from[Place(gauge, Interruption.Work)].IsNone)
             {
                 any = true;
                 _needs[gauge] = NeedOf(data, gauges[gauge]);
@@ -113,7 +113,7 @@ internal sealed class SeeingToNeeds : ISystem
                     if (zone is null)
                         continue;
                     var at = ZoneOf(data, gauges[gauge], data.Key(zone));
-                    if (at < 0)
+                    if (at.IsNone)
                     {
                         throw new InvalidOperationException(
                             $"`traits.{data.Key(trait)}.interrupts_at.{need}` names `{data.Key(zone)}`, which is no zone of `{need}` (decision 513)."
@@ -144,6 +144,8 @@ internal sealed class SeeingToNeeds : ISystem
                 continue;
             if (changed.To.IsNone)
                 continue; // its need gone with its trait (decisions 282 and 305): nothing to see to
+            if (!_spawning.IsAlive(changed.Unit) || _spawning.DespawnAsked(changed.Unit))
+                continue; // gone since its zone changed, or going: nothing to see to
             Check(tick, changed.Unit, gauge, changed.To.Index);
         }
     }
@@ -156,9 +158,9 @@ internal sealed class SeeingToNeeds : ISystem
         var interrupts = zone <= From(unit, gauge, level);
         if (_seeing.TryGetValue(unit.Value, out var seen))
         {
-            if (_assigning.Of(unit, _needLayer).IsNone)
+            if (!_assigning.Holds<ImproveNeedJob>(unit))
             {
-                _seeing.Remove(unit.Value); // ended otherwise: the unit removed
+                _seeing.Remove(unit.Value); // ended otherwise: the unit removed and its id never given again
             }
             else
             {
@@ -193,13 +195,13 @@ internal sealed class SeeingToNeeds : ISystem
     // it says, else the need's zones; an order interrupted from a zone interrupts work from there too.
     private int From(SimId unit, int gauge, Interruption level)
     {
-        var order = Moved(unit, gauge, Interruption.Order) ?? _from[Place(gauge, Interruption.Order)];
+        var order = (Moved(unit, gauge, Interruption.Order) ?? _from[Place(gauge, Interruption.Order)]).Index;
         if (level == Interruption.Order)
             return order;
-        return Math.Max(order, Moved(unit, gauge, Interruption.Work) ?? _from[Place(gauge, Interruption.Work)]);
+        return Math.Max(order, (Moved(unit, gauge, Interruption.Work) ?? _from[Place(gauge, Interruption.Work)]).Index);
     }
 
-    private int? Moved(SimId unit, int gauge, Interruption level)
+    private ZoneRef? Moved(SimId unit, int gauge, Interruption level)
     {
         foreach (var (trait, moved, zone) in _moves[gauge])
         {
@@ -246,15 +248,15 @@ internal sealed class SeeingToNeeds : ISystem
         return -1;
     }
 
-    // The place of the zone named `name` in its gauge's, lowest first; -1 for none.
-    private static int ZoneOf(GameData data, TraitKey<StatData> stat, string name)
+    // The zone named `name` of the gauge of `stat`, by its place, lowest first; none for none.
+    private static ZoneRef ZoneOf(GameData data, TraitKey<StatData> stat, string name)
     {
         var zones = data.Zones(stat)!.Items; // !: a gauge's stat has zones
         for (var zone = 0; zone < zones.Length; zone++)
         {
             if (zones[zone].Name == name)
-                return zone;
+                return new ZoneRef(zone);
         }
-        return -1;
+        return default;
     }
 }

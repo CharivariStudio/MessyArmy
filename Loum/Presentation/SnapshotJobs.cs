@@ -57,7 +57,7 @@ internal sealed class JobSource(IReadOnlyList<JobKind> kinds, SnapshotSlots slot
         if (kinds.Count > MostKinds)
         {
             throw new InvalidOperationException(
-                $"The data has {kinds.Count} jobs, and the snapshot reads each unit's in one query of at most {MostKinds} job terms (decision 512): fewer jobs, or the channel split."
+                $"A job layer has {kinds.Count} jobs, and the snapshot reads each unit's job on a layer in one query of at most {MostKinds} job terms (decisions 512 and 513): fewer jobs on that layer, or the channel split."
             );
         }
         foreach (var kind in kinds)

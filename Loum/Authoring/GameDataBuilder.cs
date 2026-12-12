@@ -32,6 +32,7 @@ public sealed class GameDataBuilder
     private readonly HashSet<(Type Section, int Index)> _given = [];
     private readonly HashSet<(Type Section, int Index)> _looked = [];
     private readonly Looks _looks = Looks.Baked();
+    private string[] _jobLayers = [];
     private bool _built;
 
     /// <summary>A builder for data of <paramref name="game"/>, as <see cref="GameData.LoadFolder"/> loads with it.</summary>
@@ -154,6 +155,22 @@ public sealed class GameDataBuilder
             _traits[(typeof(T), id.Index)] = traits;
         if (shared is not null)
             _shared[(typeof(T), id.Index)] = shared;
+    }
+
+    /// <summary>The job layers, <c>jobs.layers</c>, top first (decision 513), as the load read them.</summary>
+    /// <exception cref="ArgumentException">A layer isn't snake_case, or is given twice.</exception>
+    public void JobLayers(IReadOnlyList<string> layers)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        Open();
+        foreach (var layer in layers)
+        {
+            if (!DataKeys.IsSnakeCase(layer))
+                throw new ArgumentException(DataKeys.Refusal(layer), nameof(layers));
+        }
+        if (layers.AsValueEnumerable().Distinct().Count() != layers.Count)
+            throw new ArgumentException("Each job layer is given once (decision 513).", nameof(layers));
+        _jobLayers = [.. layers];
     }
 
     /// <summary>A section's own block of traits (decision 285), which each of its entries holds.</summary>
@@ -992,7 +1009,10 @@ public sealed class GameDataBuilder
             _sharedBlocks,
             _looks,
             (int)sim.TicksPerSecond
-        );
+        )
+        {
+            JobLayers = _jobLayers,
+        };
         data.LinkZones(static (_, message) => throw new InvalidOperationException(message));
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
         data.CheckBuiltHooks();

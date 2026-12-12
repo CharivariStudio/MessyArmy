@@ -9050,6 +9050,79 @@ back into C# everywhere.
       needless); a threshold stat per need moved by modifiers (designers reasoning in numbers, not the zones the
       player sees); a movement interface now (later, for a second game or the test game, which gets a mover of its
       own).
+    - **Built in #326, its third part** (the layers and Messy's need layer; `Walking` before `Constructing` is in the
+      note below):
+      - **Write `[Active<BuildJob>]`:** a query term naming the job alone, which Loum.Generators expands into
+        `Read<BuildJob>` (`Write = true`: `Write<BuildJob>`, its steps written) and `With<Active.Task>`, the bit of the
+        layer its kind's `layer:` names. The bake writes each job's handle with its layer's bit beside it,
+        `[HeldOn(typeof(Active.Task))] const string Build`, and the generator follows `[Job(Jobs.Build)]` to it: moving
+        a kind to another layer in the data changes no code, and it costs the two terms written by hand. A `T` that
+        isn't a job (`[Job]` and `IJob`) is LOUM1115; a job whose `[Job]` names no handle marked with its layer (a
+        literal key, a file the data changed since) is LOUM1116. `With<Active.Task>` stays for a pass that means the
+        layer itself.
+      - **The data:** `layers:` beside `types:` in `jobs:` alone (`DataSet.Layers`), a list of snake_case keys, each
+        once and nameable (`active.equals` refused); `JobEntry.Layer` is required and one of them, else an error at its
+        line. Read by the names-only load too, so the trait components' tool writes `Active` (a `[Tag]` held as bits per
+        layer, `[JobLayer("task")]`, top first) and each handle's `[HeldOn]` before the game compiles; a trait named
+        `active` is refused by the tool. The baked content carries the layers (`GameDataBuilder.JobLayers`).
+      - **The tie:** `[JobLayer(key)]` on a `[Tag(Storage = Storage.Bits)]`, else LOUM1017, its key snake_case, else
+        LOUM1018; registered after the tag (`JobRegistration.RegisterLayer`). When the sim is built each layer of the
+        data is tied to its tag and each tag to its layer, either missing refused naming it.
+      - **`Assigning`:** a job's layer is its kind's. The index holds a job per unit and layer and each unit's active
+        layer; each ask computes the unit's active layer as the tick's asks leave it and asks Spawning to clear the old
+        bit and set the new one (`SetLayerBit`, `ClearLayerBit`), before its notice, so exactly one bit is set on a unit
+        holding a job; Spawning refuses `Add` and `Remove` of a layer's bit asked by code. `Of(unit)` is the active job,
+        `Of(unit, layer)` the one on a layer, `ActiveLayer(unit)` the active layer as this tick's asks leave it (what a
+        handler asks before it starts a walk a job above would pause), `LayerOf<T>()` a job's or a bit's layer.
+      - **Settled here, Cancel, Complete and Unassign:** `Cancel<T>(unit)` and `Complete<T>(unit)` name the job's
+        component and end that job wherever it is, active or paused (a site finished while its builder eats completes
+        the paused job, which walks nowhere); nothing when the unit holds no `T`. `Unassign` ends the bottom layer's
+        job, the player's order, a job above being the unit's own, refused `NoJob` when there's none there. The
+        untyped `Cancel(unit)` and `Complete(unit)` are gone: with layers they named no job.
+      - **`On(target)`** lists `JobHolder(Unit, Layer, Active)`, by unit then layer, each flag set again as the unit's
+        active layer changes; a job on no target (`default`, a move order's) is in no crew, so a thousand moves don't
+        share one.
+      - **Events and snapshot:** `JobStarted` and `JobEnded` carry the layer (version 2); `Snapshot.Jobs(layer)` is a
+        channel per layer (`JobLayers` of them), `ActiveLayer(slot)` the highest holding one, `JobMoment.Layer`.
+      - **Loum's test game** declares `[ urge, task ]`, a `rest` on `urge` and a mover of its own, `Trot` (`Trotting`):
+        `Digging` and `Resting` query `[Active<…>]` and send their beast to its spot when it stands elsewhere and isn't
+        trotting, the first walk and the way back alike; `PlaceDug` completes every dig of a place, paused ones too.
+      - **Messy:** `jobs.yaml` declares `[ need, task ]`, `improve_need` on `need` and `move` on `task`.
+        - **`interrupts`** is a `[TraitData(ReadByGame = true)]`: the game's code reads it from the data
+          (`GameData.NamedTrait<T>` and `NamedTraitItems<T>`, a named trait's value with what it includes), never
+          baked, so it's in the sim with no `Bake` and a zone's trait may hold it, decision 154's rule being about what
+          comes and goes in play. A trait of one field takes it alone, `interrupts: order` (`TraitShape.Read`, as a
+          line's scalar is its first field). Messy's zones say `starving`/`exhausted` interrupt an order,
+          `hungry`/`tired` work. `interrupts_at` is keyed by need, each level a zone of that need, checked when the sim
+          is built (no need, or another need's zone, refused naming it); written on a named trait, allowed where one is
+          included (units, factions, families), read from the named traits alone.
+        - **`SeeingToNeeds`**, added last, reads `ZoneChanged` (only when some zone interrupts or some trait moves a
+          need). A unit whose need enters a zone checks it: what it does is an order when it holds a job on a layer
+          under the need's, else work (idle included, automatic work coming with PR 5); a zone interrupts from where
+          the need's zones start a level, or where the first trait the unit holds (`Spawning.Holds`, in the data's order
+          of traits) moves it, an order's start counting for work too. Interrupted and seeing to no need, it asks the
+          seam (`NeedTarget`, PR 4's to fill, none in the game, a test's in tests) and is given `ImproveNeedJob(Target,
+          Need)` and sent to the seam's spot through `Walking.Send`; one need at a time; that need back in a zone that
+          no longer interrupts what's under it completes the job. Its index of who sees to which need is derived, filled
+          from the jobs on a sim's first tick (a load's).
+        - **`MoveUnit`** gives a `MoveJob(To, Seen)` on the task layer, replacing the task, unless the unit isn't alive
+          (no job, refused as before); with a job above active, it waits, no walk queued. `Walking`'s pass runs
+          `[Active<MoveJob>(Write = true)]` after the walkers: a job it didn't see the tick before (given under a need,
+          or resumed) sends its unit on (`Send`), one it did completes once the unit stands on its walk's goal, arrived
+          or stopped where its way ended. An order the pass refuses (`NotMobile`, `Unreachable`) cancels its move job.
+        - **Small doors:** `SystemSetup.Data` (a system reads the data as it's made), `Spawning.IsAlive` and
+          `Spawning.Holds(unit, trait)`.
+      - **Tested:** `JobLayersTests` (a job above pausing the task, its grant kept; the task resuming; the walk back
+        from the dig's own pass; replacing on one layer only; `On` with its flags and a paused job completed; a rest
+        over no task; `Unassign` of the bottom layer; Spawning's refusal of the bits; a layer or a bit missing; the
+        index and bits after a load; the continuation at 1 and 4 threads; `IsAlive` and `Holds`), `JobDataTests`
+        (layers read, unwritten or unknown or undeclared refused, malformed lists, layers beside another section, the
+        tool's `Active` and `[HeldOn]`, a trait named `active`), `SnapshotJobsTests` (both layers and the active one),
+        `AllocationTests` (ticks pausing and resuming), `FieldMergeTests` (the one-field short form), LOUM1015 to 1018's
+        and `Active<T>`'s generator snapshots; Messy's `NeedLayerTests` (a need job given and sent, none for a zone
+        that interrupts nothing done, an order paused and resumed, lazy and diligent, a move waiting under a need and
+        one replacing it, the checksum at 1 and 4 threads, the continuation across a load), `MoveJobTests`,
+        `InterruptDataTests`.
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

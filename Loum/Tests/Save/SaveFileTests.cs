@@ -427,6 +427,7 @@ public sealed partial class SaveFileTests : IDisposable
         {
             var unit = Cub(sim, id);
             Holds(nameof(Nest), 0, id, Fields(layouts[nameof(Nest)], sim.World.Get<Nest>(unit)));
+            Holds("Tags", 0, id, [0]); // decision 513: the test game's job layers' bits, held as bits, none set
         }
         Holds(nameof(Pace), 0, CellOf(first), Fields(layouts[nameof(Pace)], sim.World.Get<Pace>(first)));
         Holds(nameof(Couples), 0, CellOf(second), Fields(layouts[nameof(Couples)], sim.World.Get<Couples>(second)));

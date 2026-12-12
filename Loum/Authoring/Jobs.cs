@@ -33,13 +33,30 @@ public partial struct JobEntry
     /// </summary>
     public Id<TraitEntry>? Grants;
 
+    /// <summary>
+    /// The layer the job is held on (decision 513), one of <c>jobs.layers</c> (<c>layer: task</c>): a unit holds at most
+    /// one job per layer, the highest it holds active, those under it paused; an assignment replaces the job on its own
+    /// layer only.
+    /// </summary>
+    public string Layer;
+
     // Decision 511's rule for a granted trait, said at the data's line: the data's own rule, which the sim doesn't check
     // again (decision 512).
     private static void Check(in JobEntry job, Id<JobEntry> self, DataCheck check)
     {
+        var data = check.Data;
+        // Decision 513: a job is held on one of the layers `jobs.layers` declares.
+        if (!data.JobLayers.AsValueEnumerable().Contains(job.Layer))
+        {
+            check.Error(
+                nameof(Layer),
+                data.JobLayers.Count == 0
+                    ? $"`jobs.{data.Key(self)}` is held on the layer `{job.Layer}`, but `jobs:` declares no layers: write them beside `types:`, top first, `jobs: {{ layers: [ need, task ] }}` (decision 513)."
+                    : $"`jobs.{data.Key(self)}` is held on the layer `{job.Layer}`, which `jobs.layers` doesn't declare: one of {data.JobLayers.AsValueEnumerable().Select(static l => $"`{l}`").JoinToString(", ")} (decision 513)."
+            );
+        }
         if (job.Grants is not { } granted)
             return;
-        var data = check.Data;
         foreach (var trait in data.Reached(granted.Index))
         {
             if (data.DeclaredStats(trait).Count == 0)
@@ -54,5 +71,80 @@ public partial struct JobEntry
             );
             return;
         }
+    }
+}
+
+/// <summary>
+/// The job layers (decision 513): <c>jobs: { layers: [ need, task ] }</c>, each a layer a unit holds at most one job
+/// on, top first, the highest it holds active. Each game orders its own; the handles' tool writes a bit tag per layer,
+/// <c>Active.Task</c>, which a job system's query takes.
+/// </summary>
+internal static class JobLayerKeys
+{
+    /// <summary>The class of the layers' handles, the tags a job system's query takes: <c>Active.Task</c>.</summary>
+    public const string HandlesClass = "Active";
+
+    /// <summary>
+    /// Each job's <c>layer</c> as written, in the order of the jobs' ids, empty for one that writes none or not a key:
+    /// what the handles' tool marks each job's handle with (<c>[HeldOn]</c>), read before the game compiles. The full
+    /// load says what's wrong at its line.
+    /// </summary>
+    public static string[] OfKinds(DataSet set) =>
+        [
+            .. set.Entries(JobEntry.Section.Key)
+                .AsValueEnumerable()
+                .Select(static entry =>
+                    entry.Fields.Get(LayerKey) is DataValue { IsNull: false } layer ? layer.Text : ""
+                ),
+        ];
+
+    // A job entry's own key naming its layer.
+    private const string LayerKey = "layer";
+
+    /// <summary>
+    /// The layers <paramref name="layers"/> writes, top first, each said wrong at its place: a list of snake_case
+    /// keys, each once, each a handle C# can name. The others are kept.
+    /// </summary>
+    public static string[] Read(DataValue key, DataNode layers, Diagnostics diagnostics)
+    {
+        if (layers is DataValue { IsNull: true })
+            return [];
+        if (layers is not DataList list)
+        {
+            diagnostics.Error(
+                layers.Range,
+                $"`{JobEntry.Section.Key}.{key.Text}` is a list of the layers, top first: `{key.Text}: [ need, task ]` (decision 513)."
+            );
+            return [];
+        }
+        var read = new List<string>(list.Items.Count);
+        foreach (var item in list.Items)
+        {
+            if (item is not DataValue { IsNull: false } layer)
+            {
+                diagnostics.Error(item.Range, "A job layer is a key, `task` (decision 513).");
+                continue;
+            }
+            if (!DataKeys.IsSnakeCase(layer.Text))
+            {
+                diagnostics.Error(layer.Range, DataKeys.Refusal(layer.Text));
+                continue;
+            }
+            if (DataKeys.HandleRefusal("active", layer.Text, "layer") is { } refusal)
+            {
+                diagnostics.Error(layer.Range, refusal);
+                continue;
+            }
+            if (read.Contains(layer.Text))
+            {
+                diagnostics.Error(
+                    layer.Range,
+                    $"The job layer `{layer.Text}` is declared twice: each layer once (decision 513)."
+                );
+                continue;
+            }
+            read.Add(layer.Text);
+        }
+        return [.. read];
     }
 }

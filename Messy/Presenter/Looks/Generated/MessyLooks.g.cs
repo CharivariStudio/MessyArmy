@@ -52,6 +52,13 @@ internal sealed class MessyLooks : global::Loum.GodotKit.LookService
         new("families", "worker"),
     ];
 
+    /// <summary>Every look of <c>jobs:</c>, in the data's order: what a loading screen preloads.</summary>
+    public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Presentation.Looks.LookId> Jobs { get; } =
+    [
+        new("jobs", "improve_need"),
+        new("jobs", "move"),
+    ];
+
     /// <summary>Every look of <c>map_objects:</c>, in the data's order: what a loading screen preloads.</summary>
     public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Presentation.Looks.LookId> MapObjects { get; } =
     [
@@ -141,6 +148,12 @@ internal static class MessyLooksExtensions
         this global::Loum.GodotKit.ILooks looks,
         global::Loum.Authoring.EntryKey<global::Messy.Game.FamilyEntry> entry
     ) => looks.Of<FamilyLook>(global::Loum.Presentation.Looks.LookId.Of(entry));
+
+    /// <summary>The look of an entry of <c>jobs:</c>: a <see cref="JobLook"/>, or for an entry adding slots, its class deriving it.</summary>
+    public static JobLook Of(
+        this global::Loum.GodotKit.ILooks looks,
+        global::Loum.Authoring.EntryKey<global::Loum.Authoring.JobEntry> entry
+    ) => looks.Of<JobLook>(global::Loum.Presentation.Looks.LookId.Of(entry));
 
     /// <summary>The look of an entry of <c>map_objects:</c>: a <see cref="MapObjectLook"/>, or for an entry adding slots, its class deriving it.</summary>
     public static MapObjectLook Of(

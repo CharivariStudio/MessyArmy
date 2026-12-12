@@ -63,7 +63,7 @@ public sealed class UnassignConsoleTests : IDisposable
     [Fact]
     public async Task Unassign_typed_ends_a_units_job_and_says_why_it_refuses_one()
     {
-        var assigned = _console.Submit("assign_digger 1 2");
+        var assigned = _console.Submit("assign_digger 1 2 0");
         Step();
         Assert.Equal(ConsoleStatus.Done, await assigned);
 
@@ -85,7 +85,7 @@ public sealed class UnassignConsoleTests : IDisposable
         foreach (var command in combined.Commands)
             names.Add(command.Name);
 
-        Assert.Equal(["assign_digger", "assign_hauler", "finish_dig", "unassign"], names);
+        Assert.Equal(["assign_digger", "assign_hauler", "finish_dig", "go_rest", "place_dug", "unassign"], names);
     }
 
     [Fact]

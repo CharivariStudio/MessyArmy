@@ -19,6 +19,7 @@ public sealed class Snapshot
     private readonly List<Channel> _channels = [];
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
     private readonly JobMoments _moments; // decision 512: the job events since the snapshot before
+    private readonly Channel<UnitJob>[] _jobs; // decision 513: each layer's, top first
     private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
     private bool _previousTaken;
     private bool _built;
@@ -29,7 +30,14 @@ public sealed class Snapshot
         _sim = sim;
         _perSecond = sim.Content.Data.TicksPerSecond;
         Templates = Add(new TemplateSource(looks.Templates));
-        Jobs = Add(new JobSource(sim.Assigning.Kinds, _slots));
+        var layers = new Channel<UnitJob>[sim.Assigning.Layers];
+        for (var layer = 0; layer < layers.Length; layer++)
+        {
+            var on = layer;
+            JobKind[] kinds = [.. sim.Assigning.Kinds.AsValueEnumerable().Where(kind => kind.Layer == on)];
+            layers[layer] = Add(new JobSource(kinds, _slots));
+        }
+        _jobs = layers;
         JobMoments? moments = null;
         sim.Watch(setup => moments = new JobMoments(setup));
         _moments = moments!; // !: Watch made it, or threw
@@ -44,11 +52,36 @@ public sealed class Snapshot
     /// <summary>Each unit's template (#104): its number in <see cref="ContentLooks"/>, for its look.</summary>
     public Channel<int> Templates { get; }
 
+    /// <summary>How many job layers the data declares (decision 513): <see cref="Jobs"/> takes one below it.</summary>
+    public int JobLayers => _jobs.Length;
+
     /// <summary>
-    /// Each unit's job (decision 512), its kind and its target's slot: <see cref="Channel{T}.Has"/> false for a unit with
-    /// none, an available one; <see cref="Channel{T}.Changed"/> the units whose job started, ended or changed.
+    /// Each unit's job on <paramref name="layer"/> (decisions 512 and 513), its place in <c>jobs.layers</c> from 0, the
+    /// top one: its kind and its target's slot, <see cref="Channel{T}.Has"/> false for a unit with none there;
+    /// <see cref="Channel{T}.Changed"/> the units whose job there started, ended or changed. Which of a unit's jobs is
+    /// active is <see cref="ActiveLayer"/>.
     /// </summary>
-    public Channel<UnitJob> Jobs { get; }
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is no layer of the data.</exception>
+    public Channel<UnitJob> Jobs(int layer)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(layer);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _jobs.Length);
+        return _jobs[layer];
+    }
+
+    /// <summary>
+    /// The layer of the active job of the unit at <paramref name="slot"/> (decision 513), the highest it holds: "eating at
+    /// kitchen 9" above "then: build warehouse 40". -1 when it holds none, an available unit.
+    /// </summary>
+    public int ActiveLayer(int slot)
+    {
+        for (var layer = 0; layer < _jobs.Length; layer++)
+        {
+            if (_jobs[layer].Has(slot))
+                return layer;
+        }
+        return -1;
+    }
 
     /// <summary>
     /// Each unit's named traits (decision 512), for the UI's filters: who may take a job. Made when first asked, filled

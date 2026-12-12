@@ -17,9 +17,10 @@ public sealed class JobDataTests
             strong: {}
             building: {}
         jobs:
+          layers: [ task ]
           types:
-            build: { requires: [ builder, strong ], grants: building }
-            haul: {}
+            build: { layer: task, requires: [ builder, strong ], grants: building }
+            haul: { layer: task }
         """;
 
     [Fact]
@@ -49,8 +50,130 @@ public sealed class JobDataTests
 
         var warning = Assert.Single(load.Diagnostics);
         Assert.Equal(Severity.Warning, warning.Severity); // decision 281: what doesn't bind is left out
-        Assert.Equal(9, warning.Range.Line);
+        Assert.Equal(10, warning.Range.Line);
         Assert.Contains("`bulding` isn't in `traits`", warning.Message, StringComparison.Ordinal);
+    }
+
+    private static DataLoad LoadText(string text) =>
+        GameData.Load([("data.yaml", text)], LoumGame.Definition, Path.Combine(Path.GetTempPath(), "loum-no-assets"));
+
+    [Fact]
+    public void The_layers_are_read_top_first_and_each_job_names_its_own()
+    {
+        // Decision 513: `jobs.layers`, top first, beside `types:`; each kind's `layer` one of them.
+        var data = TestSims.Load(
+            Text.Replace("layers: [ task ]", "layers: [ need, task ]", StringComparison.Ordinal)
+                .Replace("haul: { layer: task }", "haul: { layer: need }", StringComparison.Ordinal)
+        );
+
+        Assert.Equal(["need", "task"], data.JobLayers);
+        Assert.Equal("task", data.Entry(data.Find<JobEntry>("build")).Layer);
+        Assert.Equal("need", data.Entry(data.Find<JobEntry>("haul")).Layer);
+    }
+
+    [Fact]
+    public void A_job_naming_no_layer_or_one_the_data_doesnt_declare_is_an_error_at_its_line()
+    {
+        var none = LoadText(Text.Replace("haul: { layer: task }", "haul: {}", StringComparison.Ordinal));
+        var unknown = LoadText(
+            Text.Replace("haul: { layer: task }", "haul: { layer: tsak }", StringComparison.Ordinal)
+        );
+        var undeclared = LoadText(Text.Replace("  layers: [ task ]\n", "", StringComparison.Ordinal));
+
+        var missing = Assert.Single(none.Diagnostics);
+        Assert.Equal((Severity.Error, 11), (missing.Severity, missing.Range.Line));
+        Assert.Contains("`jobs.haul` needs `layer`", missing.Message, StringComparison.Ordinal);
+        var wrong = Assert.Single(unknown.Diagnostics);
+        Assert.Equal((Severity.Error, 11), (wrong.Severity, wrong.Range.Line));
+        Assert.Contains(
+            "the layer `tsak`, which `jobs.layers` doesn't declare: one of `task`",
+            wrong.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(2, undeclared.Diagnostics.Count); // each job's, at its line
+        Assert.All(
+            undeclared.Diagnostics,
+            error => Assert.Contains("but `jobs:` declares no layers", error.Message, StringComparison.Ordinal)
+        );
+    }
+
+    [Theory]
+    [InlineData("layers: task", "is a list of the layers, top first")]
+    [InlineData("layers: [ task, task ]", "The job layer `task` is declared twice")]
+    [InlineData("layers: [ Task ]", "`Task` isn't snake_case")]
+    [InlineData("layers: [ task, active ]", "`active.active` can't have a handle")]
+    [InlineData("layers: [ task, equals ]", "`active.equals` can't have a handle")]
+    [InlineData("layers: [ task, { a: 1 } ]", "A job layer is a key")]
+    public void Layers_that_arent_a_list_of_keys_each_once_and_nameable_are_errors_at_their_place(
+        string layers,
+        string said
+    )
+    {
+        var load = LoadText(Text.Replace("layers: [ task ]", layers, StringComparison.Ordinal));
+
+        var error = load.Diagnostics.AsValueEnumerable().First(d => d.Message.Contains(said, StringComparison.Ordinal));
+        Assert.Equal((Severity.Error, 8), (error.Severity, error.Range.Line));
+    }
+
+    [Fact]
+    public void Layers_beside_another_sections_entries_are_an_error()
+    {
+        var load = LoadText(
+            Text.Replace("traits:\n  types:", "traits:\n  layers: [ task ]\n  types:", StringComparison.Ordinal)
+        );
+
+        Assert.Contains(
+            load.Diagnostics,
+            d => d.Message.Contains("`traits.layers`: a section's entries go under `types:`", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void The_tool_writes_each_layers_bit_in_Active_top_first_and_each_jobs_layer_beside_its_handle()
+    {
+        var code = TraitComponentsCode.Write(
+            Names(
+                Text.Replace("layers: [ task ]", "layers: [ need, task ]", StringComparison.Ordinal)
+                    .Replace("haul: { layer: task }", "haul: { layer: need }", StringComparison.Ordinal)
+            ),
+            "Game.Traits"
+        );
+
+        Assert.Contains(
+            """
+            public static class Active
+            {
+                /// <summary><c>jobs.layers</c>' <c>need</c>, the top one: set on a unit whose active job is on it.</summary>
+                [global::Loum.Ecs.Tag(Storage = global::Loum.Ecs.Storage.Bits), global::Loum.Core.JobLayer("need")]
+                public struct Need;
+
+                /// <summary><c>jobs.layers</c>' <c>task</c>, under <c>need</c>: set on a unit whose active job is on it.</summary>
+                [global::Loum.Ecs.Tag(Storage = global::Loum.Ecs.Storage.Bits), global::Loum.Core.JobLayer("task")]
+                public struct Task;
+            }
+            """.ReplaceLineEndings("\n"),
+            code,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "[global::Loum.Core.HeldOn(typeof(global::Game.Traits.Active.Need))]\n    public const string Haul",
+            code,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_trait_named_as_the_layers_handles_is_refused_by_the_tool()
+    {
+        var data = Names(Text.Replace("building: {}", "building: {}\n    active: {}", StringComparison.Ordinal));
+
+        var refused = Assert.Throws<InvalidOperationException>(() => TraitComponentsCode.Write(data, "Game.Traits"));
+
+        Assert.Contains(
+            "The trait `active` is named as the job layers' handles",
+            refused.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -130,9 +253,11 @@ public sealed class JobDataTests
             public static class Jobs
             {
                 /// <summary><c>jobs.build</c>.</summary>
+                [global::Loum.Core.HeldOn(typeof(global::Game.Traits.Active.Task))]
                 public const string Build = "build";
 
                 /// <summary><c>jobs.haul</c>.</summary>
+                [global::Loum.Core.HeldOn(typeof(global::Game.Traits.Active.Task))]
                 public const string Haul = "haul";
             }
             """.ReplaceLineEndings("\n"),
@@ -160,7 +285,7 @@ public sealed class JobDataTests
     public void A_job_whose_handle_cant_be_named_is_refused_by_the_tool(string key, string why)
     {
         // Decision 131: the names-only load runs no handle check, so the tool says it before the game compiles.
-        var names = Names(Text.Replace("haul: {}", $"{key}: {{}}", StringComparison.Ordinal));
+        var names = Names(Text.Replace("haul: { layer: task }", $"{key}: {{ layer: task }}", StringComparison.Ordinal));
 
         var refused = Assert.Throws<InvalidOperationException>(() => TraitComponentsCode.Write(names, "Game.Traits"));
 

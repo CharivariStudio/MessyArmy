@@ -434,6 +434,7 @@ internal sealed partial class SimContent
                 ),
         ];
         content.Jobs = LinkJobs(world, data); // decision 512: each job's component and its entry, both ways
+        content.JobLayers = LinkLayers(world, data); // decision 513: each layer and its bit, both ways
         content.FindTableTags(world); // decision 511: before any prefab, each tagged as it's made
         foreach (var table in data.Tables)
         {

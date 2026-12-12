@@ -39,11 +39,18 @@ internal sealed class DataSet
     /// <summary>The key of a type's shared block (decisions 271 and 327): a section's beside `types:`, an entry's beside `traits:`.</summary>
     public const string Shared = "shared";
 
+    /// <summary>
+    /// The key of the job layers (decision 513), top first: beside `types:` in Loum's `jobs:` alone,
+    /// `jobs: { layers: [ need, task ], types: {...} }`.
+    /// </summary>
+    public const string Layers = "layers";
+
     private readonly Dictionary<string, List<DataEntry>> _entries;
     private readonly Dictionary<string, (DataValue Key, DataMap? Fields)> _singles;
     private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
     private readonly Dictionary<string, (DataValue Key, DataNode Traits)> _blocks;
     private readonly Dictionary<string, (DataValue Key, DataNode Traits)> _sharedBlocks;
+    private readonly Dictionary<string, (DataValue Key, DataNode Layers)> _layers;
     private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(
@@ -52,6 +59,7 @@ internal sealed class DataSet
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
         Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
         Dictionary<string, (DataValue Key, DataNode Traits)> sharedBlocks,
+        Dictionary<string, (DataValue Key, DataNode Layers)> layers,
         Dictionary<string, SectionLayout> shapes
     )
     {
@@ -60,6 +68,7 @@ internal sealed class DataSet
         _lookSchemas = lookSchemas;
         _blocks = blocks;
         _sharedBlocks = sharedBlocks;
+        _layers = layers;
         _shapes = shapes;
     }
 
@@ -153,6 +162,7 @@ internal sealed class DataSet
         var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
         var blocks = new Dictionary<string, (DataValue Key, DataNode Traits)>(StringComparer.Ordinal);
         var sharedBlocks = new Dictionary<string, (DataValue Key, DataNode Traits)>(StringComparer.Ordinal);
+        var layers = new Dictionary<string, (DataValue Key, DataNode Layers)>(StringComparer.Ordinal);
 
         foreach (var (file, text) in ordered)
         {
@@ -183,6 +193,7 @@ internal sealed class DataSet
                         lookSchemas,
                         blocks,
                         sharedBlocks,
+                        layers,
                         diagnostics
                     );
                 }
@@ -198,7 +209,7 @@ internal sealed class DataSet
                 entries[shape.Name].Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
         }
 
-        return new DataSet(entries, singles, lookSchemas, blocks, sharedBlocks, shapes)
+        return new DataSet(entries, singles, lookSchemas, blocks, sharedBlocks, layers, shapes)
         {
             FirstFile = ordered.Count > 0 ? ordered[0].File : "",
             Unreadable = unreadable,
@@ -254,6 +265,10 @@ internal sealed class DataSet
     public (DataValue Key, DataNode Traits)? SectionShared(string section) =>
         _sharedBlocks.TryGetValue(section, out var block) ? block : null;
 
+    /// <summary>A section's job layers (decision 513) and their key, or null if no file writes them: `jobs:`'s alone.</summary>
+    public (DataValue Key, DataNode Layers)? SectionLayers(string section) =>
+        _layers.TryGetValue(section, out var written) ? written : null;
+
     private ArgumentException Undeclared(string section, bool single) =>
         new(
             _shapes.TryGetValue(section, out var shape)
@@ -303,6 +318,7 @@ internal sealed class DataSet
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
         Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
         Dictionary<string, (DataValue Key, DataNode Traits)> sharedBlocks,
+        Dictionary<string, (DataValue Key, DataNode Layers)> layers,
         Diagnostics diagnostics
     )
     {
@@ -332,12 +348,16 @@ internal sealed class DataSet
                 case Types:
                     AddTypes(section, fields, into, firstAt, diagnostics);
                     break;
+                case Layers when section.Text == JobEntry.Section.Key:
+                    AddOnce(section, key, fields, layers, diagnostics);
+                    break;
                 default:
                     // Decision 291: named traits have no block, so only their look schema goes beside.
                     var beside =
-                        section.Text == TraitEntry.Section.Key
-                            ? $"`{DataReader.LookSchema}`"
-                            : $"`{Block}`, `{Shared}` and `{DataReader.LookSchema}`";
+                        section.Text == TraitEntry.Section.Key ? $"`{DataReader.LookSchema}`"
+                        : section.Text == JobEntry.Section.Key
+                            ? $"`{Layers}`, `{Block}`, `{Shared}` and `{DataReader.LookSchema}`"
+                        : $"`{Block}`, `{Shared}` and `{DataReader.LookSchema}`";
                     diagnostics.Error(
                         key.Range,
                         $"`{section.Text}.{key.Text}`: a section's entries go under `{Types}:` (decision 285), `{section.Text}: {{ {Types}: {{ {key.Text}: {{...}} }} }}`; beside it, only {beside}."

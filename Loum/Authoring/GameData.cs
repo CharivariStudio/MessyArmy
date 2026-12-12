@@ -94,6 +94,12 @@ public sealed partial class GameData
         new Dictionary<Type, SourceRange[]>();
 
     /// <summary>
+    /// The job layers (decision 513), <c>jobs.layers</c>, top first: a unit holds at most one job on each, the highest
+    /// it holds active. Empty when the data declares none.
+    /// </summary>
+    public IReadOnlyList<string> JobLayers { get; internal init; } = [];
+
+    /// <summary>
     /// Reads every <c>*.yaml</c> under <paramref name="folder"/> (decision 70) with the game's
     /// declarations, checks it, and returns the data, or null with the errors.
     /// </summary>
@@ -142,8 +148,14 @@ public sealed partial class GameData
             traits.Read(i, entries[i].Key, entries[i].Fields, entries[i].Shown, reader);
         }
         reader.BeginEntry(typeof(void), -1);
+        var layers = set.SectionLayers(JobEntry.Section.Key) is { } written
+            ? JobLayerKeys.Read(written.Key, written.Layers, diagnostics)
+            : [];
         var stats = StatData.Trait.NumberKeys(reader.TraitsOf(StatData.Trait));
-        return new NamesLoad(diagnostics.HasErrors ? null : DataNames.Read(tables, reader, stats), diagnostics);
+        return new NamesLoad(
+            diagnostics.HasErrors ? null : DataNames.Read(tables, reader, stats, layers, JobLayerKeys.OfKinds(set)),
+            diagnostics
+        );
     }
 
     /// <summary>The game's declarations with Loum's own: what the data is read, and built, with.</summary>
@@ -201,12 +213,15 @@ public sealed partial class GameData
             if (set.SectionShared(table.Shape.Key) is { } shared)
                 ReadSharedBlock(table.Shape, shared.Key, shared.Traits, reader, sharedBlocks);
         }
+        var layers = set.SectionLayers(JobEntry.Section.Key) is { } written
+            ? JobLayerKeys.Read(written.Key, written.Layers, diagnostics)
+            : [];
         reader.BeginEntry(typeof(void), -1);
 
         var traitKeys = new Dictionary<Type, TraitKeys>();
         foreach (var trait in shapes.TraitShapes)
             traitKeys.Add(trait.Type, trait.NumberKeys(reader.TraitsOf(trait)));
-        var names = DataNames.Read(tables, reader, traitKeys[typeof(StatData)]);
+        var names = DataNames.Read(tables, reader, traitKeys[typeof(StatData)], layers, JobLayerKeys.OfKinds(set));
         var declared = names.Declared();
         foreach (var (stat, at, leftOut) in reader.Stats)
             ResolveStat(stat, at, leftOut, traitKeys, declared, diagnostics);
@@ -226,6 +241,7 @@ public sealed partial class GameData
         )
         {
             Names = names,
+            JobLayers = layers,
             Places = tables
                 .AsValueEnumerable()
                 .Where(static table => !table.Shape.Single)
@@ -1578,6 +1594,34 @@ public sealed partial class GameData
     internal TraitsData? OwnTraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
 
     /// <summary>
+    /// The game's trait <typeparamref name="T"/> as the named trait <paramref name="trait"/> gives it to what holds it
+    /// (decision 513's thresholds: a zone's <c>interrupts</c>, a quirk's <c>interrupts_at</c>), what it includes merged
+    /// in: one value, or none when it gives none. What a game's code reads of a named trait, which is no template and
+    /// has no bake of its own.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is keyed (<see cref="NamedTraitItems{T}"/>), or <paramref name="trait"/> comes from another load.</exception>
+    public T? NamedTrait<T>(Id<TraitEntry> trait)
+        where T : struct, ITraitData<T>
+    {
+        if (T.Shape.KeyedBy is not null)
+            throw new InvalidOperationException($"`{T.Shape.Key}` is keyed: read it with NamedTraitItems.");
+        return TraitsOf(typeof(TraitEntry), Own(trait))?.Find<T>() is { } values ? values.Value : null;
+    }
+
+    /// <summary>
+    /// The keyed trait <typeparamref name="T"/> as the named trait <paramref name="trait"/> gives it, each key's value,
+    /// what it includes merged in; empty when it gives none.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't keyed (<see cref="NamedTrait{T}"/>), or <paramref name="trait"/> comes from another load.</exception>
+    public ReadOnlySpan<(TraitKey<T> Key, T Data)> NamedTraitItems<T>(Id<TraitEntry> trait)
+        where T : struct, ITraitData<T>
+    {
+        if (T.Shape.KeyedBy is null)
+            throw new InvalidOperationException($"`{T.Shape.Key}` holds one value: read it with NamedTrait.");
+        return TraitsOf(typeof(TraitEntry), Own(trait))?.Find<T>() is { } values ? values.Items : default;
+    }
+
+    /// <summary>
     /// A section's own block of traits as written (decision 285), its includes not expanded; null
     /// when it has none. Every entry of the section holds it, just above the entry in its chain,
     /// unless an entry of its own section up its chain holds it.
@@ -2159,6 +2203,8 @@ public sealed partial class GameData
                 continue;
             foreach (var shape in TraitShapes)
             {
+                if (shape.ReadByGame)
+                    continue; // decision 513: read from the data by the game's code, never baked, so nothing comes and goes
                 if (shape.Writes(traits).AsValueEnumerable().Any())
                 {
                     error(

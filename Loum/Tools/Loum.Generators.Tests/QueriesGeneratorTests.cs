@@ -143,6 +143,89 @@ public class QueriesGeneratorTests
             )
         );
 
+    // Decision 513: a game's jobs and its layers' bits, as the bake writes them: each job's handle marked with its layer.
+    private const string Jobs = """
+        using Loum.Core;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        public static class Jobs
+        {
+            [HeldOn(typeof(Active.Task))] public const string Build = "build";
+            [HeldOn(typeof(Active.Need))] public const string Eat = "eat";
+            public const string Loose = "loose";
+        }
+        public static class Active
+        {
+            [Tag(Storage = Storage.Bits), JobLayer("need")] public struct Need;
+            [Tag(Storage = Storage.Bits), JobLayer("task")] public struct Task;
+        }
+        [State, Job(Jobs.Build)] public record struct BuildJob(SimId To, int Step) : IJob { public readonly SimId Target => To; }
+        [State, Job(Jobs.Eat)] public record struct EatJob(SimId At) : IJob { public readonly SimId Target => At; }
+        """;
+
+    // Decision 513: Active<T> is its job read, or written, and the bit of the layer its handle is marked with.
+    [Fact]
+    public Task Active_names_a_job_and_takes_its_layers_bit_from_its_handle() =>
+        Verify(
+            Generate.Run(
+                new QueriesGenerator(),
+                Components,
+                Jobs,
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [Active<BuildJob>, Read<Speed>]
+                public readonly partial struct BuildersQuery;
+
+                [Active<EatJob>(Write = true, Name = "Meal")]
+                public readonly partial struct EatersQuery;
+                """
+            )
+        );
+
+    [Fact]
+    public void The_generated_queries_naming_active_jobs_compile_with_their_components()
+    {
+        const string Game = """
+            using Loum.Ecs;
+            namespace Game.Rules;
+            [Fixed] public struct Speed { public long Value; }
+            [Active<BuildJob>, Read<Speed>] public readonly partial struct BuildersQuery;
+            [Active<EatJob>(Write = true)] public readonly partial struct EatersQuery;
+            """;
+        var (files, problems) = Generate.CompileWithOutput(
+            [new QueriesGenerator(), new Loum.Generators.Components.ComponentsGenerator()],
+            Jobs,
+            Game
+        );
+
+        Assert.Equal(3, files); // two queries; the components' registration
+        Assert.Empty(problems);
+    }
+
+    // Decision 513: Active<T> of what isn't a job, or of a job whose [Job] names no handle marked with its layer.
+    [Fact]
+    public Task Active_of_what_isnt_a_job_or_of_a_job_without_a_layer_is_an_error() =>
+        Verify(
+            Generate.Run(
+                new QueriesGenerator(),
+                Components,
+                Jobs,
+                """
+                using Loum.Core;
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [State, Job("build")] public record struct LiteralJob(SimId To) : IJob { public readonly SimId Target => To; }
+                [State, Job(Jobs.Loose)] public record struct LooseJob(SimId To) : IJob { public readonly SimId Target => To; }
+                [State] public record struct NotAJob(SimId To) : IJob { public readonly SimId Target => To; }
+                [Active<Speed>] public readonly partial struct ActiveSpeed;
+                [Active<NotAJob>] public readonly partial struct ActiveUnmarked;
+                [Active<LiteralJob>] public readonly partial struct ActiveLiteral;
+                [Active<LooseJob>] public readonly partial struct ActiveLoose;
+                """
+            )
+        );
+
     [Fact]
     public Task Each_broken_rule_is_an_error_on_its_query() =>
         Verify(

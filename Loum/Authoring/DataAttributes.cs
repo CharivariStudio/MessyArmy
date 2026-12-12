@@ -107,6 +107,13 @@ public sealed class TraitDataAttribute(string key) : Attribute
     /// not said yet (the default, the developer's to-do there), yes, or never.
     /// </summary>
     public Sharing Sharing { get; set; }
+
+    /// <summary>
+    /// True for a trait the game's code reads from the data itself (<c>GameData.NamedTrait</c>, decision 513: a need's
+    /// zone's <c>interrupts</c>), never baked onto a prefab: it's in the sim with no <c>Bake</c>, and a zone's trait may
+    /// hold it, nothing of it coming or going in play. It has no <c>Bake</c>.
+    /// </summary>
+    public bool ReadByGame { get; set; }
 }
 
 /// <summary>

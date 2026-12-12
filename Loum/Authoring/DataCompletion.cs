@@ -53,6 +53,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         "scope",
     ];
     private static readonly string[] StatParts = ["decay", "min", "max"];
+    private const string LayersDetail = "the job layers, top first: a job on each, the highest active (decision 513)";
     private const string SharedDetail =
         "the traits the section's types share, read for what's below them (decision 327)";
 
@@ -127,6 +128,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                     items.Add(Keyword(DataSet.Block, "the traits every entry of the section holds (decision 285)"));
                 if (shape.HoldsShared)
                     items.Add(Keyword(DataSet.Shared, SharedDetail));
+                if (shape.Type == typeof(JobEntry))
+                    items.Add(Keyword(DataSet.Layers, LayersDetail));
             }
             return;
         }

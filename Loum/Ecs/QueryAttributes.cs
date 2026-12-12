@@ -84,3 +84,22 @@ public sealed class WithoutAttribute<T> : Attribute
     /// <summary>The pair's target as declared, or null for the component alone.</summary>
     public string? Target { get; }
 }
+
+/// <summary>
+/// A job's component on the units whose running job it is (decision 513): <c>[Active&lt;BuildJob&gt;]</c> is
+/// <c>Read&lt;BuildJob&gt;</c> and <c>With&lt;Active.Task&gt;</c>, its layer's bit, the layer taken from its kind's
+/// <c>layer:</c> in the data through the handle its <c>[Job(Jobs.Build)]</c> names in the file the bake writes. A job
+/// system names its job alone, so moving a kind to another layer in the data changes no code; it costs what the two
+/// terms written by hand cost. <typeparamref name="T"/> is a [State] implementing <c>IJob</c> whose <c>[Job]</c> names a
+/// handle of the bake's.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
+public sealed class ActiveAttribute<T> : Attribute
+    where T : unmanaged
+{
+    /// <summary>True to write the job's fields, its steps: <c>Write&lt;T&gt;</c> in place of <c>Read&lt;T&gt;</c>.</summary>
+    public bool Write { get; init; }
+
+    /// <summary>The row property's name, when the component's own would clash.</summary>
+    public string? Name { get; init; }
+}

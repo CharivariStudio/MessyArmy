@@ -137,6 +137,9 @@ public sealed class DataGenerator : IIncrementalGenerator
     )
     {
         public bool IsTrait => Kind == Mark.Trait;
+
+        // Decision 513: a trait the game's code reads from the data itself, never baked.
+        public bool ReadByGame { get; init; }
     }
 
     private sealed record Problem(string Id, EquatableArray<string> Arguments, Place Place);
@@ -185,6 +188,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         string? keyedBy = null;
         string? scope = null;
         string? sharing = null;
+        var readByGame = false;
         var on = new List<INamedTypeSymbol>();
         foreach (var named in attribute.NamedArguments)
         {
@@ -198,6 +202,8 @@ public sealed class DataGenerator : IIncrementalGenerator
                 lines = listed;
             else if (named.Key == "Sharing")
                 sharing = EnumMember(named.Value);
+            else if (named.Key == "ReadByGame" && named.Value.Value is bool read)
+                readByGame = read;
             else if (named.Key == "Scope")
                 scope = named.Value.Value as string;
             else if (named.Key == "On" && !named.Value.IsNull)
@@ -402,7 +408,10 @@ public sealed class DataGenerator : IIncrementalGenerator
             hasBake,
             place,
             new EquatableArray<Problem>([.. problems])
-        );
+        )
+        {
+            ReadByGame = readByGame,
+        };
     }
 
     // `{ get; set; }`: data the reader would never fill. Roslyn hides the backing field, so it's read
@@ -1122,7 +1131,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{check}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Sharing is null ? "" : $", sharing: {Ns}Sharing.{d.Sharing}")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
+            $"{indent}    ]{check}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.ReadByGame ? ", readByGame: true" : "")}{(d.Sharing is null ? "" : $", sharing: {Ns}Sharing.{d.Sharing}")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

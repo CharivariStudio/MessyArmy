@@ -107,8 +107,9 @@ public sealed class LookCommandTests : IDisposable
 
                 jobs:
                   look_schema: { name: text, description: text, icon: texture }
+                  layers: [ task ]
                   types:
-                    dig: { look: { name: Dig, description: "Dig a hole.", icon: critters/rat.png } }
+                    dig: { layer: task, look: { name: Dig, description: "Dig a hole.", icon: critters/rat.png } }
                 """
         );
 

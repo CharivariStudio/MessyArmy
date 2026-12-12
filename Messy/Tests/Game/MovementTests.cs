@@ -1578,6 +1578,15 @@ public sealed class MovementTests
         try
         {
             File.WriteAllText(Path.Combine(folder.FullName, "messy.yaml"), text);
+            // Decision 513: Messy's code ties its jobs to their entries, so a sim of its data has them; Messy's own,
+            // unless the text writes its own.
+            if (
+                !text.StartsWith("jobs:", StringComparison.Ordinal)
+                && !text.Contains("\njobs:", StringComparison.Ordinal)
+            )
+            {
+                File.WriteAllText(Path.Combine(folder.FullName, "jobs.yaml"), GameDataFileTests.Text("jobs.yaml"));
+            }
             return GameData.LoadFolder(folder.FullName, LoumGame.Definition, folder.FullName);
         }
         finally

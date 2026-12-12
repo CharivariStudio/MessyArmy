@@ -1,14 +1,14 @@
 ﻿save format 5
-content hash 844d8d98317370b3
+content hash f46a5afd967da96a
 data version 0
 mods none
 compression blosc2 zstd 1 bitshuffle
 seed 1
 tick 82
-checksum b6fb85979fee1741
+checksum 7b9207262c5127f5
 map tables none
 dead references 0
-keys 34
+keys 35
   #0 = beasts
   #1 = beasts.cub
   #2 = traits
@@ -43,6 +43,7 @@ keys 34
   #31 = jobs
   #32 = jobs.dig
   #33 = jobs.haul
+  #34 = jobs.rest
 names 25
   sim
   prefab beasts.cub
@@ -92,7 +93,7 @@ effects 12
   clans.wolves.shared.on_enter_traits.uneasy add traits [traits.alarmed]
 keys of Loum.TestGame.BeastEntry: beasts.cub, beasts.pup
 keys of Loum.TestGame.ClanEntry: clans.bears, clans.wolves
-keys of Loum.Authoring.JobEntry: jobs.dig, jobs.haul
+keys of Loum.Authoring.JobEntry: jobs.dig, jobs.haul, jobs.rest
 keys of Loum.TestGame.PlaceEntry: places.cave, places.den
 keys of Loum.Authoring.TraitEntry: traits.alarmed, traits.brave, traits.calm, traits.edgy, traits.fearful, traits.fed, traits.grit, traits.howling, traits.pride, traits.quiet, traits.scarred, traits.serene, traits.shaggy, traits.steady, traits.uneasy, traits.wary
 keys of Loum.Authoring.StatData: traits.calm.value, traits.grit.value, traits.pride.value, traits.wary.value
@@ -177,6 +178,8 @@ component Loum::SeenTraits v1 State, 8 bytes
   traits+evaluated: Bits at 0 for 8
 component Loum::StartedStats v1 State, 8 bytes
   stats: Bits at 0 for 8
+component Loum::Tags v1 State, 8 bytes
+  tags: Bits at 0 for 8
 component Loum::TemplateView v1 State, 16 bytes
   view: Bits at 0 for 8
   flipped: Bits at 8 for 8
@@ -192,6 +195,7 @@ component Loum::TestGame::Couples v1 State, 32 bytes
 component Loum::TestGame::DigJob v1 State, 16 bytes
   Place.Value: I64 at 0 for 8
   Depth: I32 at 8 for 4
+  Spot: I32 at 12 for 4
 component Loum::TestGame::Grudge v1 Sparse, 8 bytes
   Against: Entity at 0 for 8
 component Loum::TestGame::HaulJob v1 State, 8 bytes
@@ -213,8 +217,15 @@ component Loum::TestGame::Pace v3 State, 32 bytes
   Stride.Length: I16 at 8 for 2
   Stride.Worn: I64 at 16 for 8
   Santé: I32 at 24 for 4
+component Loum::TestGame::RestJob v1 State, 16 bytes
+  Den.Value: I64 at 0 for 8
+  Spot: I32 at 8 for 4
+  Rested: I32 at 12 for 4
 component Loum::TestGame::Scent v2 Sparse, 4 bytes
   Strength: I32 at 0 for 4
+component Loum::TestGame::Trot v1 State, 8 bytes
+  At: I32 at 0 for 4
+  To: I32 at 4 for 4
 component Loum::Traits v1 State, 8 bytes
   traits: Bits at 0 for 8
 component Loum::TypeEffectTraits v1 State, 8 bytes
@@ -285,6 +296,7 @@ templates 1
     Loum::EffectTraits
     Loum::SeenTraits
     Loum::StartedStats
+    Loum::Tags
     Loum::TestGame::Nest
     Loum::Traits
     Loum::WhileHolds
@@ -409,6 +421,10 @@ column Loum::StartedStats: 3 rows
   unit 1: stats=[]
   unit 2: stats=[]
   unit 3: stats=[]
+column Loum::Tags: 3 rows
+  unit 1: tags=[]
+  unit 2: tags=[]
+  unit 3: tags=[]
 column Loum::TemplateView: 6 rows
   companion beasts.cub: view=[traits.alarmed, traits.calm, traits.fearful, traits.grit, traits.howling, traits.pride, traits.shaggy, traits.uneasy, beasts.cub, clans.wolves, clans] flipped=[]
   companion beasts.pup: view=[traits.calm, traits.grit, traits.shaggy, beasts.pup, clans.bears, clans] flipped=[]

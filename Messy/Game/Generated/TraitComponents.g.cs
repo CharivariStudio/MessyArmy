@@ -140,3 +140,27 @@ public readonly partial struct Tired;
 /// <summary><c>traits.warm</c> as a component: <c>With&lt;Warm&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("warm")]
 public readonly partial struct Warm;
+
+/// <summary>The data's jobs by key (decision 512): what <c>[Job]</c> ties a job's component to its entry by.</summary>
+public static class Jobs
+{
+    /// <summary><c>jobs.improve_need</c>.</summary>
+    [global::Loum.Core.HeldOn(typeof(global::Messy.Game.TraitComponents.Active.Need))]
+    public const string ImproveNeed = "improve_need";
+
+    /// <summary><c>jobs.move</c>.</summary>
+    [global::Loum.Core.HeldOn(typeof(global::Messy.Game.TraitComponents.Active.Task))]
+    public const string Move = "move";
+}
+
+/// <summary>The data's job layers, top first (decision 513): each one's bit, set on a unit whose active job is on it: what a job system's query takes through its job, <c>[Active&lt;BuildJob&gt;]</c>, or by hand, <c>With&lt;Active.Task&gt;</c>.</summary>
+public static class Active
+{
+    /// <summary><c>jobs.layers</c>' <c>need</c>, the top one: set on a unit whose active job is on it.</summary>
+    [global::Loum.Ecs.Tag(Storage = global::Loum.Ecs.Storage.Bits), global::Loum.Core.JobLayer("need")]
+    public struct Need;
+
+    /// <summary><c>jobs.layers</c>' <c>task</c>, under <c>need</c>: set on a unit whose active job is on it.</summary>
+    [global::Loum.Ecs.Tag(Storage = global::Loum.Ecs.Storage.Bits), global::Loum.Core.JobLayer("task")]
+    public struct Task;
+}

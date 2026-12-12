@@ -153,4 +153,22 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor LayerShape = new(
+        "LOUM1017",
+        "A job layer's bit is a [Tag] held as bits",
+        "{0} is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor LayerKey = new(
+        "LOUM1018",
+        "A job layer's key is a snake_case word",
+        "{0}'s [JobLayer] names `{1}`, which no layer of `jobs.layers` can be: a layer's key is snake_case (decisions 131 and 513)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

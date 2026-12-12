@@ -312,9 +312,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   named by its key: `Sections/` (`[SectionData]`, `BuildingEntry` in `Buildings.cs`; namespace `Messy.Game`), `Traits/`
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
   `Docs/DesignerGuide.md` is the designers' guide to writing the data. The rest of `Messy/Game/` is sorted by kind of
-  code (#314), a type a file, with its refusal enum or small helpers: `Components/` (`Position`, `Walk`, `Mobile`),
+  code (#314), a type a file, with its refusal enum or small helpers: `Components/` (`Position`, `Walk`, `Mobile`,
+  the jobs `MoveJob` and `ImproveNeedJob`),
   `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`), `Queries/`, `Systems/` (`Mapping`,
-  `Walking`, `Constructing`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
+  `Walking`, `Constructing`, `SeeingToNeeds`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
   `Tables/` and `Models/` (the sim's state outside the components: `MessyMap`'s files, `MessyTerrains`,
   `MessyObjects`, `SentWalks`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
   its namespace (`Messy.Game`, `Messy.Game.Commands`, `Messy.Game.Systems`, `Messy.Game.Tables`), since saves name

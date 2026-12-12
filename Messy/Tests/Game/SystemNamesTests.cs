@@ -23,7 +23,12 @@ public sealed class SystemNamesTests
             .ToArray();
 
         Assert.Equal(
-            ["Messy.Game.Systems.Constructing", "Messy.Game.Systems.Mapping", "Messy.Game.Systems.Walking"],
+            [
+                "Messy.Game.Systems.Constructing",
+                "Messy.Game.Systems.Mapping",
+                "Messy.Game.Systems.SeeingToNeeds",
+                "Messy.Game.Systems.Walking",
+            ],
             systems
         );
     }

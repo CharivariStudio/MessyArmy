@@ -20,6 +20,8 @@ LOUM1013 | Loum.Components | Error | A tag or a state grants a trait
 LOUM1014 | Loum.Components | Error | A trait's component is a top-level readonly partial struct
 LOUM1015 | Loum.Components | Error | A job's component is a [State] implementing IJob
 LOUM1016 | Loum.Components | Error | A job's key is a snake_case word
+LOUM1017 | Loum.Components | Error | A job layer's bit is a [Tag] held as bits
+LOUM1018 | Loum.Components | Error | A job layer's key is a snake_case word
 LOUM1101 | Loum.Queries | Error | A query is a readonly partial struct
 LOUM1102 | Loum.Queries | Error | A query's component is marked
 LOUM1103 | Loum.Queries | Error | A query writes [State] or [Derived] only
@@ -34,6 +36,8 @@ LOUM1111 | Loum.Queries | Error | A stat is read or written, with its target
 LOUM1112 | Loum.Queries | Error | A query never names a sparse component
 LOUM1113 | Loum.Queries | Error | A named trait or a tag held as bits is one term with no target
 LOUM1114 | Loum.Queries | Error | A trait with no stats has no data to read
+LOUM1115 | Loum.Queries | Error | Active<T> names a job's component
+LOUM1116 | Loum.Queries | Error | Active<T> takes its job's layer from the handle its [Job] names
 LOUM1201 | Loum.Data | Error | A data declaration is a partial struct
 LOUM1202 | Loum.Data | Error | A data declaration is a top-level, non-generic, public struct
 LOUM1203 | Loum.Data | Error | A data declaration is named after its key

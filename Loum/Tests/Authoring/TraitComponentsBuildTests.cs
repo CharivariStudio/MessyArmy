@@ -108,7 +108,7 @@ public sealed class TraitComponentsBuildTests : IDisposable
     public void A_job_added_to_the_data_and_named_in_code_builds_in_one_build()
     {
         // Decision 512: a job's key, the constant `[Job(Jobs.Dig)]` takes, is written with the components.
-        WriteData(Brave + "jobs: { types: { dig: {} } }\n");
+        WriteData(Brave + "jobs: { layers: [ task ], types: { dig: { layer: task } } }\n");
         File.WriteAllText(
             Path.Combine(_folder.FullName, "Uses.cs"),
             Code.Replace(

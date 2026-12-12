@@ -94,7 +94,7 @@ public partial class AllocationTests
 
         Assert.Equal(0, managedBytes);
         Assert.Equal(
-            new JobRef(JobsData.Find<JobEntry>("dig").AsRef, JobSite(1, turn - 1)),
+            new JobRef(JobsData.Find<JobEntry>("dig").AsRef, JobSite(1, turn - 1), 1),
             sim.Assigning.Of(JobId(1))
         );
     }
@@ -120,6 +120,39 @@ public partial class AllocationTests
 
         Assert.Equal(0, managedBytes);
         Assert.True(sim.Assigning.Of(JobId(Diggers)).IsNone);
+    }
+
+    [Fact]
+    public void Ticks_pausing_jobs_under_a_job_above_and_resuming_them_allocate_no_managed_byte()
+    {
+        // Decision 513: a rest above each dig, its bits flipped, the dig paused; the rest done in its pass, the dig
+        // resuming at the second slot; every tick some starting and some ending.
+        using var sim = WarmJobs(static s => s.Add(static setup => new Resting(setup)));
+        for (var unit = 1; unit <= Diggers; unit++)
+            sim.Send(0, new AssignDigger(JobId(unit), JobSite(unit, 0)));
+        sim.Step();
+        for (var round = 0; round < 2; round++)
+        {
+            for (var unit = 1; unit <= Diggers; unit++)
+                sim.Send(0, new GoRest(JobId(unit), JobSite(unit, 1), 0));
+            for (var tick = 0; tick < Resting.Restful; tick++)
+                sim.Step(); // every rest done, every dig resumed
+        }
+        var next = 0;
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
+            () =>
+            {
+                for (var i = 0; i < 10; i++, next++)
+                    sim.Send(0, new GoRest(JobId(1 + (next % Diggers)), JobSite(next, 1), 0));
+                sim.Step();
+            },
+            times: 30
+        );
+
+        Assert.Equal(0, managedBytes);
+        Assert.Equal(1, sim.Assigning.Of(JobId(1)).Layer); // its rest done, its dig active again
+        Assert.Equal(0, sim.Assigning.Of(JobId(300 % Diggers)).Layer); // given last: resting
     }
 
     [Fact]
@@ -181,9 +214,9 @@ public partial class AllocationTests
         {
             for (var site = 0; site < JobSites; site++)
             {
-                foreach (var unit in _assigning.On(JobId(1_000 + site)))
+                foreach (var holder in _assigning.On(JobId(1_000 + site)))
                 {
-                    _assigning.Complete(unit);
+                    _assigning.Complete<DigJob>(holder.Unit);
                     counted();
                 }
             }

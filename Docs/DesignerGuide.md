@@ -897,20 +897,32 @@ units:
 
 ### `jobs:` what a unit is set to do
 
-A **job** is what the player gives a unit to do: build that site, later work at that lumberyard
-(decision 512). A unit holds at most one; a new order replaces it, a move or *Unassign* ends it, and
-the job's own system ends it once it's done. Each job is an entry of `jobs:`, a section of the
-engine's own like `traits:`, its key the job's kind:
+A **job** is what a unit is set to do: build that site, later work at that lumberyard, see to its
+hunger (decisions 512 and 513). Jobs sit on **layers**, which `jobs:` lists top first: Messy's are
+`need` above `task`. A unit holds at most one job on each layer, and does the highest one it holds;
+the ones under it wait, paused, still holding what they grant, and carry on once the one above
+ends. A new order replaces the job on its own layer only: a new `build` replaces the old task while
+the unit's meal stays above it. A move is a job too, `move` on the task layer: it waits under a
+need and completes when the unit gets there. The job's own system ends a job once it's done, and
+*Unassign* ends the job on the bottom layer, the player's order. Each job is an entry of `jobs:`, a
+section of the engine's own like `traits:`, its key the job's kind:
 
 ```yaml
 jobs:
   look_schema: { name: text, description: text, icon: texture }
+  layers: [ need, task ]      # top first: a need seen to goes above the task
   types:
     build:
+      layer: task             # the layer it's held on, one of `layers`
       look: { name: "Build", description: "Raise a building from its site.", icon: jobs/build.png }
       requires: [ builder ]   # who may take it: the UI's list, and the game refusing anyone else
       grants: building        # held while on the job: its modifiers, `when: { has: building }`
 ```
+
+- **`layers`** lists the layers, top first, each a snake_case word written once. **`layer`** says
+  which one a job is held on: a job that names none, or one `layers` doesn't list, is an error at
+  its line. The game's code names a job's layer by the job alone, so moving a job to another
+  layer is a data edit.
 
 - **`look`** is what the game shows of the job: its name on a clicked site's actions, in a unit's
   panel, in the log. Translated like every look (section 4).
@@ -924,7 +936,37 @@ jobs:
 - **Each job needs its code.** The game's programmers tie a component to each entry; an entry
   with no code, or code whose entry is gone, stops the game from starting, naming which. So a
   new job is asked for first (section 5), like a new trait word.
-- Messy has no job yet: `build` comes with assigning builders.
+- Messy's jobs: `improve_need` (seeing to a need, on `need`) and `move` (a move order, on `task`);
+  `build` comes with assigning builders.
+
+#### A need's thresholds: what it interrupts
+
+A need's zones say when a unit leaves what it's doing to see to it (decision 513). A zone writes
+**`interrupts: work`** or **`interrupts: order`**, and it counts from that zone down: once a unit's
+need is in it or a worse zone, the unit leaves its work (or its idling) for `work`, and even the
+player's order for `order`, and goes to see to the need, the order waiting under it. Once the need
+is back in a zone that wouldn't interrupt what's waiting, the unit goes back to it:
+
+```yaml
+traits:
+  types:
+    sleep:
+      stats:
+        value:
+          zones:
+            exhausted: { from: 0, interrupts: order }   # even the player's order
+            tired: { from: 20, interrupts: work }       # its work, not an order
+            rested: { from: 50 }
+    lazy: { interrupts_at: { sleep: { order: tired } } }        # leaves an order once tired
+    diligent: { interrupts_at: { sleep: { work: exhausted } } } # works on until exhausted
+```
+
+- **`interrupts_at`**, written on a named trait, moves where a level starts for the units holding
+  that trait, need by need: `order:` and `work:` each name one of that need's zones. A unit holds it
+  as any trait: included by its template, its type, or granted in play. A need or a zone it names
+  that isn't one stops the game from starting, naming which.
+- What a need is seen to *at* (which building, and using it) comes next: until then no unit leaves
+  its work for a need in the game.
 
 ### Hooks and effects: what happens when
 

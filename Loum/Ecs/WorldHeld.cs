@@ -68,6 +68,10 @@ public sealed partial class World
     private readonly List<(int Index, ulong Id, string Key, object Kind)> _jobs = [];
     private readonly HashSet<int> _jobIndexes = []; // looked up only (D2)
 
+    // Decision 513: each job layer's bit tag, by its ComponentIndex too.
+    private readonly List<(int Index, string Key, Type Type)> _jobLayers = [];
+    private readonly HashSet<int> _jobLayerIndexes = []; // looked up only (D2)
+
     /// <summary>
     /// The word set of code tags held as bits (decision 511), <c>Loum::Tags</c>, a bit per tag in the order of their
     /// saved names: registered when the components are sealed, null when no tag is held as bits.
@@ -162,6 +166,43 @@ public sealed partial class World
         _jobs.Add((index, Id<T>(), key, kind));
         _jobIndexes.Add(index);
     }
+
+    /// <summary>
+    /// Every job layer's bit tag registered (decision 513): its index, the layer's key and its type. In the order
+    /// registered, the game's components' full names'.
+    /// </summary>
+    internal IReadOnlyList<(int Index, string Key, Type Type)> JobLayers => _jobLayers;
+
+    /// <summary>Registers <typeparamref name="T"/>, a registered code tag held as bits, as the bit of the job layer <paramref name="key"/>.</summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a [Tag] held as bits, or another tag is the layer's, or it's a layer's already.</exception>
+    internal void RegisterJobLayer<T>(string key)
+        where T : unmanaged
+    {
+        if (!IsBitsTag<T>())
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [Tag] held as bits: a job layer's bit is one, [Tag(Storage = Storage.Bits)] (decision 513)."
+            );
+        }
+        var index = ComponentIndex<T>.Value;
+        foreach (var (other, layer, _) in _jobLayers)
+        {
+            if (layer == key || other == index)
+            {
+                throw new InvalidOperationException(
+                    layer == key
+                        ? $"{typeof(T).Name} and another tag are both the bit of the job layer `{key}`: a layer has one (decision 513)."
+                        : $"{typeof(T).Name} is the bit of a job layer already: one layer a tag (decision 513)."
+                );
+            }
+        }
+        _jobLayers.Add((index, key, typeof(T)));
+        _jobLayerIndexes.Add(index);
+    }
+
+    /// <summary>True when <typeparamref name="T"/> is a job layer's bit (decision 513).</summary>
+    internal bool IsJobLayer<T>()
+        where T : unmanaged => _jobLayerIndexes.Contains(ComponentIndex<T>.Value);
 
     /// <summary>True when <typeparamref name="T"/> is a job's component (decision 512).</summary>
     internal bool IsJob<T>()

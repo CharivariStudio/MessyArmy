@@ -66,6 +66,8 @@ component Loum::SeenTraits v1 State words
   traits+evaluated Bits
 component Loum::StartedStats v1 State words
   stats Bits
+component Loum::Tags v1 State words
+  tags Bits
 component Loum::TemplateView v1 State words
   view Bits
   flipped Bits
@@ -81,6 +83,7 @@ component Loum::TestGame::Couples v1 State 32 bytes
 component Loum::TestGame::DigJob v1 State 16 bytes
   Place.Value I64 @0 8
   Depth I32 @8 4
+  Spot I32 @12 4
 component Loum::TestGame::Grudge v1 Sparse 8 bytes
   Against Entity @0 8
 component Loum::TestGame::HaulJob v1 State 8 bytes
@@ -102,8 +105,15 @@ component Loum::TestGame::Pace v3 State 32 bytes
   Stride.Length I16 @8 2
   Stride.Worn I64 @16 8
   Santé I32 @24 4
+component Loum::TestGame::RestJob v1 State 16 bytes
+  Den.Value I64 @0 8
+  Spot I32 @8 4
+  Rested I32 @12 4
 component Loum::TestGame::Scent v2 Sparse 4 bytes
   Strength I32 @0 4
+component Loum::TestGame::Trot v1 State 8 bytes
+  At I32 @0 4
+  To I32 @4 4
 component Loum::Traits v1 State words
   traits Bits
 component Loum::TypeEffectTraits v1 State words

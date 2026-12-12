@@ -27,6 +27,12 @@ internal sealed class DataNames
                 $"{typeof(T).Name} isn't among the sections the names were read from."
             );
 
+    /// <summary>The job layers, <c>jobs.layers</c>, top first (decision 513): what the handles' tool writes a tag of each for.</summary>
+    public IReadOnlyList<string> JobLayers { get; init; } = [];
+
+    /// <summary>Each job's layer as written, by the jobs' keys' order (decision 513): empty for one that writes none.</summary>
+    public IReadOnlyList<string> KindLayers { get; init; } = [];
+
     /// <summary>The stats the named trait at <paramref name="trait"/> declares (decision 304), each by its own name (<c>rate</c>), in ordinal order.</summary>
     public IReadOnlyList<string> StatsOf(int trait) => _stats[trait];
 
@@ -45,9 +51,15 @@ internal sealed class DataNames
 
     /// <summary>
     /// The names in <paramref name="tables"/> as <paramref name="reader"/> read them, <paramref name="stats"/> the stats'
-    /// keys numbered: a stat a named trait declares is its own, keyed by it (a tune's key alone isn't one, decision 306).
+    /// keys numbered, <paramref name="layers"/> the job layers: a stat a named trait declares is its own, keyed by it (a tune's key alone isn't one, decision 306).
     /// </summary>
-    public static DataNames Read(IReadOnlyList<SectionTable> tables, DataReader reader, TraitKeys stats)
+    public static DataNames Read(
+        IReadOnlyList<SectionTable> tables,
+        DataReader reader,
+        TraitKeys stats,
+        IReadOnlyList<string>? layers = null,
+        IReadOnlyList<string>? kindLayers = null
+    )
     {
         var keys = tables.AsValueEnumerable().ToDictionary(static t => t.Shape.Type, static t => t.Keys);
         var traits = keys[typeof(TraitEntry)];
@@ -65,7 +77,7 @@ internal sealed class DataNames
             }
             declared[t].Sort(StringComparer.Ordinal); // D5: a trait's stats are distinct
         }
-        return new DataNames(keys, declared);
+        return new DataNames(keys, declared) { JobLayers = layers ?? [], KindLayers = kindLayers ?? [] };
     }
 }
 

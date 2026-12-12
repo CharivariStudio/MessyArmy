@@ -9118,7 +9118,8 @@ back into C# everywhere.
       - **Tested:** `JobLayersTests` (a job above pausing the task, its grant kept; the task resuming; the walk back
         from the dig's own pass; replacing on one layer only; `On` with its flags and a paused job completed; a rest
         over no task; `Unassign` of the bottom layer; Spawning's refusal of the bits; a layer or a bit missing; the
-        index and bits after a load; the continuation at 1 and 4 threads; `IsAlive` and `Holds`), `JobDataTests`
+        index and bits after a load and a hot reload moving a kind; the continuation at 1 and 4 threads; `IsAlive` and
+        `Holds`; a crew read by unit after swaps; a crew's time growing as its size does), `JobDataTests`
         (layers read, unwritten or unknown or undeclared refused, malformed lists, layers beside another section, the
         tool's `Active` and `[HeldOn]`, a trait named `active`), `SnapshotJobsTests` (both layers and the active one),
         `AllocationTests` (ticks pausing and resuming), `FieldMergeTests` (the one-field short form), LOUM1015 to 1018's
@@ -9126,6 +9127,12 @@ back into C# everywhere.
         that interrupts nothing done, an order paused and resumed, lazy and diligent, a move waiting under a need and
         one replacing it, the checksum at 1 and 4 threads, the continuation across a load), `MoveJobTests`,
         `InterruptDataTests`.
+      - **Measured** (BenchmarkDotNet's medium job, master against the branch back to back, the tables in PR #333):
+        `JobLayersBenchmarks`, a tick of 1M beasts each running a dig, 5.9 ms, against each running a rest above its
+        paused dig, 9.0 ms (the dig's query walking every paused row's bits). `JobsBenchmarks`' tick of 10,000
+        assignments among 1M, 12.4 ms on master and 16.2 ms here, twice: each assignment now flips its unit's layer bit
+        at the slot and settles its layers. Needs, the stats pass, zones and decision 305's mass change: unchanged
+        beyond run-to-run noise (zones flipping sign case by case, up to 13 %, as before).
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

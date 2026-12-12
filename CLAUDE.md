@@ -14,7 +14,7 @@ The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The
 exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
-on Linux with 95 % floors for each, decision 126). `Loum/Authoring/` holds
+on Linux with 95 % floors for each on master pushes, not on PRs, decision 126 and 473's note). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[SectionData]` and `[TraitData]` structs,
 decisions 88 to 103, and of the `[BlockData]` blocks nested in them, decision 501; a word is now a trait declared in
 C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
@@ -168,8 +168,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (CI checks it with `-- --check`). After any change to its C++ (sources, headers, CMake files),
   run the `cpp-reviewer` agent and fix what it reports before calling the change done, and on Linux
   the tests under AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs`
-  (CI runs it). A change to its MSBuild files alone (`Native.targets`, `Native.props`) is C#'s
-  side: the `csharp-reviewer` reviews it.
+  (CI runs it on master pushes, not on PRs). A change to its MSBuild files alone (`Native.targets`,
+  `Native.props`) is C#'s side: the `csharp-reviewer` reviews it.
 - Build: `dotnet build Legacy/Messy.sln` (net11.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used, then the artist's

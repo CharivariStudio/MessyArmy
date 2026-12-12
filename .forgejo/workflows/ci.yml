@@ -2,8 +2,9 @@
 # machine and a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs its part.
 # Linux's work is split into jobs that share only the checkout (decision 473): `fast`, the gate, answers in about
 # 3 minutes; `coverage`, `native-debug`, `release` and `sanitize` follow, two jobs at a time on this machine (the
-# runner's capacity, .forgejo/runners/linux.sh), and every one must be green before a merge. A new push to a PR
-# cancels every job of its older run (Forgejo's own).
+# runner's capacity, .forgejo/runners/linux.sh), and every one must be green before a merge. `coverage` and `sanitize`
+# run on master pushes only, not on PRs (the user, 2026-12-12): a break they find is fixed by a follow-up PR. A new
+# push to a PR cancels every job of its older run (Forgejo's own).
 #
 # Normal runs reuse the repo's .NET SDK (cached), the native toolchain (the runner's own cache) and
 # the dependencies' mirrors, so they download next to nothing. Every Monday, or by hand with "fresh"
@@ -142,10 +143,12 @@ jobs:
           path: artifacts/checksums
 
   # Coverage of C# and of our C++, each against its floor (decision 126): a run that leaves either below 95 % of its
-  # lines fails. Linux only: the native coverage is the pinned clang's. On every PR, its floors gating (decision 473).
-  # Listed second: it's the longest job, so it starts beside `fast` and the run's wall time is about its own.
+  # lines fails. Linux only: the native coverage is the pinned clang's. On master pushes only, not on PRs, since
+  # 2026-12-12 (decision 473's note): its floors are checked after a merge, a drop fixed by a follow-up PR. Listed
+  # second: it's the longest job, so it starts beside `fast` and the run's wall time is about its own.
   coverage:
     name: coverage${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    if: github.event_name != 'pull_request'
     runs-on: linux
     steps:
       - uses: actions/checkout@v4
@@ -276,9 +279,11 @@ jobs:
 
   # The tests against the library built with AddressSanitizer and UBSan, Flecs included (decision 53): an out-of-bounds
   # access, a use after free, an overflow or a misaligned access aborts the run with its stack. Linux only: the
-  # sanitizers barely exist for llvm-mingw. And RandN's ChaCha on its other paths.
+  # sanitizers barely exist for llvm-mingw. And RandN's ChaCha on its other paths. On master pushes only, as `coverage`
+  # (decision 473's note): a C++ change's worker runs it locally first, as CLAUDE.md says.
   sanitize:
     name: sanitize${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    if: github.event_name != 'pull_request'
     runs-on: linux
     steps:
       - uses: actions/checkout@v4

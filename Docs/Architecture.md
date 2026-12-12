@@ -7670,7 +7670,8 @@ back into C# everywhere.
   Debug build, tests and checksums: the gate a reviewer reads), `release`, `native-debug`, `sanitize` and `coverage`,
   two at a time on this machine (the two-heavy-builders rule), every job green before a merge as today, a new push
   cancelling all of an older run's jobs. Windows leaves PR runs until its VM is back (ignored since 2026-11-14), staying
-  on master pushes and the weekly fresh run. Coverage stays on every PR, its floors gating.
+  on master pushes and the weekly fresh run. Coverage stays on every PR, its floors gating (until 2026-12-12: the
+  note below).
   Built in (2026-11-19, #179): `ci.yml`'s `push` and `pull_request` triggers take a `paths:` list, everything (`**`)
   but `!Docs/**` and `!**/*.md`, then the Markdown a build reads taken back, the last pattern a file matches deciding
   (Forgejo's `paths-ignore` has no exceptions): `THIRD_PARTY_NOTICES.md` (every Release build checks it, #57),
@@ -7692,6 +7693,10 @@ back into C# everywhere.
   `fast` 3.9 min, `coverage` 11.1, `native-debug` 8.8, `release` 7.0, `sanitize` 4.9 (setup about 1 min of each);
   a failing C# test failed `fast` in 3.2 min, a leak only LeakSanitizer sees failed `sanitize` alone, and a push
   cancelled every job of the older run.
+  Amended (the user, 2026-12-12): `coverage` and `sanitize` run on master pushes only, no longer on PRs, the weekly
+  fresh run and a run by hand keeping them. CI shares this machine with the work, and with several PRs at once their
+  runs held it for hours (#326). A coverage floor or a sanitizer finding is then seen after the merge, fixed by a
+  follow-up PR; a C++ change's worker still runs the sanitizers locally first.
 - **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
   2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
   (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point

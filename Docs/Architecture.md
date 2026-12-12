@@ -9037,9 +9037,9 @@ back into C# everywhere.
     - **Events and snapshot by layer:** `JobStarted` and `JobEnded` carry the layer; each unit's snapshot holds its
       job on each layer and which is active ("Eating at kitchen 9, then: build warehouse 40").
     - **A need's thresholds are its zones:** a zone says what it interrupts (`exhausted: { interrupts: order }`,
-      `tired: { interrupts: work }`), and a trait moves them: `diligent: { interrupts_at: { sleep: { work: exhausted } } }`
-      and `lazy: { interrupts_at: { sleep: { order: tired } } }`.
-      `NeedId` is the need's named trait, saved by key.
+      `tired: { interrupts: work }`), and a trait moves them:
+      `diligent: { interrupts_at: { sleep: { work: exhausted } } }` and
+      `lazy: { interrupts_at: { sleep: { order: tired } } }`. `NeedId` is the need's named trait, saved by key.
     - **A move order is a job on the task layer** (`move`, look "Moving"): it replaces the task as a move cancels a
       job already, waits under a need as any task, resumes once it ends, and completes on arrival; `MoveUnit` assigns
       it, the walk following it.

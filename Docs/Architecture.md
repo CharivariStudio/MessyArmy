@@ -9019,6 +9019,36 @@ back into C# everywhere.
       move first, so a builder arriving starts building on that tick. The pinned checksums move with it, on purpose.
     - **Set aside:** a movement interface Loum would call (Loum's need system sending units through the game), and
       everything in Messy (the next game writing the priorities and the chooser again).
+  - **Job layers, ordered by each game** (the user, 2026-12-12, from #326's third part's questions; generalises "the
+    layer above" just before):
+    - **Each game declares its layers, top first,** in `jobs:` (`layers: [ need, task ]`; another game's
+      `[ fleeing, need, task ]`), and each kind names its own (`build: { layer: task, ... }`). The bake writes a handle
+      per layer beside `Jobs.Build`.
+    - **A unit holds at most one job per layer.** The highest one held is active; those under it are paused, each
+      keeping its granted trait. Assigning replaces the job on its own layer only (a new `build` replaces the old
+      task, a unit's meal staying above it); when the active job ends, the next one down resumes.
+    - **Systems run only the active job:** one bit per layer, held as bits, Loum keeping exactly one set on a unit
+      holding a job, its active layer's. A job system's query takes it, `[Read<BuildJob>, With<Active.Task>]`, so no
+      system names another's kinds.
+    - **A unit does one thing at a time, and still holds its paused job:** `On(target)` lists every holder with
+      whether its job is active. Progress counts the active ones (the builders working); a crew counts every holder,
+      so a site doesn't take more builders while one eats; a site finished while a builder eats completes its paused
+      job, which doesn't walk back.
+    - **Events and snapshot by layer:** `JobStarted` and `JobEnded` carry the layer; each unit's snapshot holds its
+      job on each layer and which is active ("Eating at kitchen 9, then: build warehouse 40").
+    - **A need's thresholds are its zones:** a zone says what it interrupts (`exhausted: { interrupts: order }`,
+      `tired: { interrupts: work }`), and a trait moves them,
+      `diligent: { interrupts_at: { sleep: { work: exhausted } } }`, `lazy: { interrupts_at: { sleep: { order: tired } } }`. `NeedId` is the need's named trait, saved by key.
+    - **A move order is a job on the task layer** (`move`, look "Moving"): it replaces the task as a move cancels a
+      job already, waits under a need as any task, resumes once it ends, and completes on arrival; `MoveUnit` assigns
+      it, the walk following it.
+    - **Later, asked then:** using a building (the best one's score, when the unit stops, a full building, the spot
+      beside it) and choices spread over ticks. Until then a need job's target is a test's.
+    - **Set aside:** decision 513's fixed "layer above" (one game's two layers); `Without<ImproveNeedJob>` in each task
+      system (the coupling decision 512 set aside); a `QueuedMove` beside the jobs (a special case the layers make
+      needless); a threshold stat per need moved by modifiers (designers reasoning in numbers, not the zones the
+      player sees); a movement interface now (later, for a second game or the test game, which gets a mover of its
+      own).
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

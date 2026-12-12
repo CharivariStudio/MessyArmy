@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Loum.Authoring;
 using Loum.Ecs;
 
@@ -75,9 +76,9 @@ public sealed class Assigning : ICommandHandler<Unassign>
     private CommandRejections? _rejections;
 
     [NotSimState(
-        "derived from the job components, filled again by a load: each unit's job on each layer, its kind and target; looked up only (D2)"
+        "derived from the job components, filled again by a load: each unit's job on each layer, its kind, target and place in its crew; looked up only (D2)"
     )]
-    private readonly Dictionary<(long Unit, int Layer), (int Kind, SimId Target)> _held = [];
+    private readonly Dictionary<(long Unit, int Layer), Held> _held = [];
 
     [NotSimState("derived: each unit holding a job, its active layer, the highest it holds; looked up only (D2)")]
     private readonly Dictionary<long, int> _active = [];
@@ -85,8 +86,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
     [NotSimState("derived: who works on each target, by its crew's number; looked up only (D2)")]
     private readonly Dictionary<long, int> _crewOf = [];
 
-    [NotSimState("derived: each crew's holders by SimId then layer, reused once emptied")]
+    [NotSimState("derived: each crew's holders, by SimId then layer once sorted (when it's read), reused once emptied")]
     private JobHolder[][] _crews = [];
+
+    [NotSimState("derived: whether each crew's holders are out of order since it was last read")]
+    private bool[] _unsorted = [];
 
     [NotSimState("derived: how many holders each crew has")]
     private int[] _sizes = [];
@@ -304,10 +308,23 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// The units holding a job on <paramref name="target"/>, by <see cref="SimId"/> then layer, each saying whether that
     /// job is its active one (decision 513), as the last Spawning slot left them: valid until the next slot changes a
     /// job, so a pass loops over it and asks <see cref="Complete{T}"/> of each. Progress counts the active ones, a crew
-    /// every holder. A job on no target, <c>default</c> (a move order's), is in no crew.
+    /// every holder. A job on no target, <c>default</c> (a move order's), is in no crew. A crew changed since it was last
+    /// read is sorted as it's read: joining and leaving one cost the same whatever its size.
     /// </summary>
-    public ReadOnlySpan<JobHolder> On(SimId target) =>
-        _crewOf.TryGetValue(target.Value, out var crew) ? _crews[crew].AsSpan(0, _sizes[crew]) : default;
+    public ReadOnlySpan<JobHolder> On(SimId target)
+    {
+        if (!_crewOf.TryGetValue(target.Value, out var crew))
+            return default;
+        var holders = _crews[crew].AsSpan(0, _sizes[crew]);
+        if (_unsorted[crew])
+        {
+            holders.Sort(ByUnit); // D5: a unit holds one job a layer, so no two holders tie
+            for (var slot = 0; slot < holders.Length; slot++)
+                Place(holders[slot], slot);
+            _unsorted[crew] = false;
+        }
+        return holders;
+    }
 
     /// <summary>The kind of <typeparamref name="T"/>, a job's component, as events and <see cref="Of(SimId)"/> carry it.</summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component.</exception>
@@ -343,13 +360,15 @@ public sealed class Assigning : ICommandHandler<Unassign>
         var (unit, kind, layer, target, starts, how) = _asks[ask];
         if (_held.Remove((unit.Value, layer), out var held))
         {
-            Leave(held.Target, unit, layer);
+            Leave(held.Target, held.Slot);
             _ended?.Publish(new JobEnded(unit, _kinds[held.Kind].Ref, held.Target, how, layer)); // an assignment's: replaced
         }
         if (starts)
         {
-            _held.Add((unit.Value, layer), (kind, target));
-            Join(target, new JobHolder(unit, layer, Active: false)); // settled below
+            _held.Add(
+                (unit.Value, layer),
+                new Held(kind, target, Join(target, new JobHolder(unit, layer, Active: false)))
+            ); // settled below
             _started?.Publish(new JobStarted(unit, _kinds[kind].Ref, target, layer));
         }
         Settle(unit);
@@ -363,7 +382,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         for (var layer = 0; layer < _bits.Length; layer++)
         {
             if (_held.Remove((unit.Value, layer), out var held))
-                Leave(held.Target, unit, layer);
+                Leave(held.Target, held.Slot);
         }
     }
 
@@ -406,6 +425,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         for (var crew = 0; crew < _sizes.Length; crew++)
         {
             _sizes[crew] = 0;
+            _unsorted[crew] = false;
             Free(crew);
         }
         var holders = new List<(SimId Unit, SimId Target)>();
@@ -416,7 +436,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
             kind.Holders(_world, holders);
             foreach (var (unit, target) in holders)
             {
-                if (!_held.TryAdd((unit.Value, kind.Layer), (kind.Entry, target)))
+                if (!_held.TryAdd((unit.Value, kind.Layer), new Held(kind.Entry, target, -1)))
                     return false;
                 _active[unit.Value] = _active.TryGetValue(unit.Value, out var active)
                     ? Math.Min(active, kind.Layer)
@@ -427,7 +447,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         foreach (var (unit, layer, target) in held)
         {
             var active = _active[unit.Value] == layer;
-            Join(target, new JobHolder(unit, layer, active));
+            Place(new JobHolder(unit, layer, active), Join(target, new JobHolder(unit, layer, active)));
             if (active)
                 SetBits(unit, layer);
         }
@@ -539,7 +559,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         for (var layer = top; layer < _bits.Length; layer++)
         {
             if (_held.TryGetValue((unit.Value, layer), out var held))
-                Mark(held.Target, unit, layer, layer == top);
+                Mark(held.Target, held.Slot, layer == top);
         }
     }
 
@@ -579,11 +599,13 @@ public sealed class Assigning : ICommandHandler<Unassign>
         _asks[_asked++] = ask;
     }
 
-    // The holder added to the target's crew, kept in SimId then layer order (D5).
-    private void Join(SimId target, JobHolder holder)
+    // The holder added at the end of the target's crew, its place returned; -1 for no target (a move order's), in no
+    // crew. Constant time whatever the crew's size: a crew is sorted when it's read (`On`), and marked out of order
+    // when a holder comes after one that sorts later.
+    private int Join(SimId target, JobHolder holder)
     {
         if (target == default)
-            return; // a job on no target (a move order's) is in no crew
+            return -1;
         if (!_crewOf.TryGetValue(target.Value, out var crew))
         {
             crew = Crew();
@@ -596,60 +618,52 @@ public sealed class Assigning : ICommandHandler<Unassign>
             Array.Resize(ref holders, holders.Length * 2);
             _crews[crew] = holders;
         }
-        var at = size;
-        while (at > 0 && Before(holder, holders[at - 1]))
-        {
-            holders[at] = holders[at - 1];
-            at--;
-        }
-        holders[at] = holder;
+        if (size > 0 && ByUnit(holder, holders[size - 1]) < 0)
+            _unsorted[crew] = true;
+        holders[size] = holder;
         _sizes[crew] = size + 1;
+        return size;
     }
 
-    private static bool Before(in JobHolder a, in JobHolder b) =>
-        a.Unit.Value < b.Unit.Value || (a.Unit.Value == b.Unit.Value && a.Layer < b.Layer);
+    // D5: a crew's order, by SimId then layer; a unit holds one job a layer, so no two holders tie.
+    private static int ByUnit(JobHolder a, JobHolder b) =>
+        a.Unit.Value != b.Unit.Value ? a.Unit.Value.CompareTo(b.Unit.Value) : a.Layer.CompareTo(b.Layer);
 
-    // The unit's holding on that layer taken out of the target's crew, the crew freed once empty.
-    private void Leave(SimId target, SimId unit, int layer)
+    // The holder at `slot` of the target's crew taken out, the crew's last moved into its place (its own place told to
+    // the index) and the crew marked out of order, or the crew freed once empty. Constant time.
+    private void Leave(SimId target, int slot)
     {
-        if (target == default)
-            return;
-        if (!_crewOf.TryGetValue(target.Value, out var crew))
+        if (slot < 0 || !_crewOf.TryGetValue(target.Value, out var crew))
             return;
         var holders = _crews[crew];
-        var size = _sizes[crew];
-        var at = Find(holders, size, unit, layer);
-        if (at < 0)
-            return;
-        Array.Copy(holders, at + 1, holders, at, size - at - 1);
-        _sizes[crew] = --size;
-        if (size > 0)
+        var last = --_sizes[crew];
+        if (slot != last)
+        {
+            holders[slot] = holders[last];
+            Place(holders[slot], slot);
+            _unsorted[crew] = true;
+        }
+        if (last > 0)
             return;
         _crewOf.Remove(target.Value);
+        _unsorted[crew] = false;
         Free(crew);
     }
 
-    // The unit's holding on that layer in the target's crew told whether it's active.
-    private void Mark(SimId target, SimId unit, int layer, bool active)
+    // The holder at `slot` of the target's crew told whether its job is its unit's active one.
+    private void Mark(SimId target, int slot, bool active)
     {
-        if (target == default)
-            return;
-        if (!_crewOf.TryGetValue(target.Value, out var crew))
+        if (slot < 0 || !_crewOf.TryGetValue(target.Value, out var crew))
             return;
         var holders = _crews[crew];
-        var at = Find(holders, _sizes[crew], unit, layer);
-        if (at >= 0)
-            holders[at] = holders[at] with { Active = active };
+        holders[slot] = holders[slot] with { Active = active };
     }
 
-    private static int Find(JobHolder[] holders, int size, SimId unit, int layer)
+    // The index told `holder`'s place in its crew, its unit's job on its layer.
+    private void Place(JobHolder holder, int slot)
     {
-        for (var at = 0; at < size; at++)
-        {
-            if (holders[at].Unit == unit && holders[at].Layer == layer)
-                return at;
-        }
-        return -1;
+        var key = (holder.Unit.Value, holder.Layer);
+        _held[key] = _held[key] with { Slot = slot };
     }
 
     // A crew's number, an emptied one first, else a new one.
@@ -660,6 +674,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         var crew = _crews.Length;
         Array.Resize(ref _crews, Math.Max(8, crew * 2));
         Array.Resize(ref _sizes, _crews.Length);
+        Array.Resize(ref _unsorted, _crews.Length);
         for (var made = crew; made < _crews.Length; made++)
             _crews[made] = new JobHolder[4];
         for (var made = _crews.Length - 1; made > crew; made--)
@@ -677,4 +692,9 @@ public sealed class Assigning : ICommandHandler<Unassign>
     // One ask of this tick on one layer: a job started, `Kind` its entry, `Target` what it works on, the one held there
     // before ending replaced; or the job held there ending `How`.
     private readonly record struct Asked(SimId Unit, int Kind, int Layer, SimId Target, bool Starts, JobEnd How);
+
+    // A unit's job on one layer as the index holds it: its kind, its target, and its place in that target's crew, -1
+    // for no target.
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct Held(int Kind, SimId Target, int Slot);
 }

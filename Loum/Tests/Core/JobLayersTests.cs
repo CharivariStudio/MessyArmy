@@ -280,6 +280,82 @@ public sealed class JobLayersTests
     }
 
     [Fact]
+    public void A_crew_joined_and_left_in_any_order_reads_by_unit_its_flags_following_each_unit()
+    {
+        // Holders join at a crew's end and leave by their place, the last moved into it; the crew sorted as it's read.
+        using var sim = New();
+        sim.Step(); // the vole strong through its clan from the first tick's passes
+        sim.Send(0, new AssignDigger(Id(3), Id(9)));
+        sim.Send(0, new AssignDigger(Id(5), Id(9)));
+        sim.Step();
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Send(0, new AssignDigger(Id(2), Id(9)));
+        sim.Send(0, new GoRest(Id(3), Id(9), 0)); // on the crew twice, its dig paused under its rest
+        sim.Step();
+        var all = sim.Assigning.On(Id(9)).ToArray();
+
+        sim.Send(0, new Unassign(Id(5))); // the crew's second, the last moved into its place
+        sim.Send(0, new AssignDigger(Id(1), Id(8))); // a dig elsewhere replacing its dig: it leaves, its holder moved
+        sim.Step();
+
+        Assert.Equal(
+            [
+                new JobHolder(Id(1), Task, true),
+                new JobHolder(Id(2), Task, true),
+                new JobHolder(Id(3), Urge, true),
+                new JobHolder(Id(3), Task, false),
+                new JobHolder(Id(5), Task, true),
+            ],
+            all
+        );
+        Assert.Equal(
+            [new JobHolder(Id(2), Task, true), new JobHolder(Id(3), Urge, true), new JobHolder(Id(3), Task, false)],
+            sim.Assigning.On(Id(9)).ToArray()
+        );
+        Assert.Equal([new JobHolder(Id(1), Task, true)], sim.Assigning.On(Id(8)).ToArray());
+    }
+
+    [Fact]
+    public void A_crew_of_many_takes_its_jobs_in_time_that_grows_as_its_size_does()
+    {
+        // A den every beast rests at, each rest given again on every tick: joining and leaving a crew cost the same
+        // whatever its size, where a crew kept sorted as it changed was quadratic (100,000 rests at one den, hours).
+        // Eight times the beasts take about eight times as long; a quadratic crew sixty-four (the code before: 37 times
+        // as long). The best of three each.
+        static long Ticks(int beasts)
+        {
+            var best = long.MaxValue;
+            for (var run = 0; run < 3; run++)
+            {
+                using var sim = new Sim(
+                    1,
+                    Data,
+                    SimStart.Empty.Spawn(Data.Find<BeastEntry>("digger"), beasts),
+                    threads: 1
+                );
+                sim.Add(static setup => new Resting(setup));
+                sim.Step();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                for (var tick = 0; tick < 2; tick++)
+                {
+                    for (var beast = 1; beast <= beasts; beast++)
+                        sim.Send(0, new GoRest(Id(beast), Id(beasts + 1), 0));
+                    sim.Step();
+                }
+                best = Math.Min(best, clock.ElapsedTicks);
+            }
+            return best;
+        }
+
+        var (few, many) = (Ticks(2_000), Ticks(16_000));
+
+        Assert.True(
+            many < few * 20,
+            $"2,000 beasts: {few} ticks; 16,000: {many}, {(double)many / few:F1} times as long."
+        );
+    }
+
+    [Fact]
     public void Spawning_says_whether_a_unit_lives_and_holds_a_named_trait_as_conditions_read_it()
     {
         // What a game's system asks of one unit (decision 513): a quirk moving its thresholds, a grant among them.

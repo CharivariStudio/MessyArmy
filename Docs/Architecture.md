@@ -9080,8 +9080,11 @@ back into C# everywhere.
         job, the player's order, a job above being the unit's own, refused `NoJob` when there's none there. The
         untyped `Cancel(unit)` and `Complete(unit)` are gone: with layers they named no job.
       - **`On(target)`** lists `JobHolder(Unit, Layer, Active)`, by unit then layer, each flag set again as the unit's
-        active layer changes; a job on no target (`default`, a move order's) is in no crew, so a thousand moves don't
-        share one.
+        active layer changes. A holder joins at its crew's end and leaves by its place, which the index keeps, the last
+        moved into it, and a crew changed since it was last read is sorted as it's read: joining and leaving cost the
+        same whatever the crew's size (a crew kept sorted as it changed, each holder found by a scan, was quadratic:
+        1M beasts resting at one den, hours a tick); a job on no target (`default`, a move order's) is in no
+        crew, so a thousand moves don't share one.
       - **Events and snapshot:** `JobStarted` and `JobEnded` carry the layer (version 2); `Snapshot.Jobs(layer)` is a
         channel per layer (`JobLayers` of them), `ActiveLayer(slot)` the highest holding one, `JobMoment.Layer`.
       - **Loum's test game** declares `[ urge, task ]`, a `rest` on `urge` and a mover of its own, `Trot` (`Trotting`):

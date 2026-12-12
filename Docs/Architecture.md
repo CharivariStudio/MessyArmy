@@ -8994,6 +8994,26 @@ back into C# everywhere.
   - **A walk from a system's pass:** a resumed task walks back, so `Walking` takes a walk asked during a pass, applied
     the next tick as an order is (decision 512's open point, needed for building too).
   - **No "manual only" mode for the player;** a dev-only console command turns a unit's own choice off.
+  - **Where each part lives** (the user, 2026-12-12, before #326's third part). Loum knows no need: a need is a named
+    trait's stat with zones, which Loum runs as any other, and `needs`, `restores` and the unit AI are `Messy.Game`'s
+    (the split above, "`Loum.Core` never references `Messy.Game`"). So:
+    - **Loum, the layer above:** `Assigning` holds a job above a unit's task, for any game (a need, fleeing a fight).
+      The task stays held, paused with its granted trait, and resumes when the job above ends. `JobStarted` and
+      `JobEnded` say the layer.
+    - **Messy, the need layer:** `ImproveNeedJob`, the thresholds (`interrupts:`, moved by traits), `restores:` and
+      the building picked, the walk there and its use. Its system calls `Walking` itself, added after it.
+    - **The walk back is the task's:** a job system's pass sends its unit walking when it holds the job, nothing
+      above it, isn't at its spot and isn't walking. One rule for the first walk and the way back, so the layer above
+      walks no one back.
+    - **Loum chooses the work, the game finds it:** each unit's priorities per job kind and their command, the
+      chooser (a free unit asks the kinds in its order, choices spread over ticks) and the dev command are Loum's;
+      each kind's giver is the game's system, registered for that kind (`Constructing` for `Jobs.Build`: the nearest
+      site still needing builders), Loum never reading inside a kind. Default priorities come from a block Loum reads
+      on any entry, so Loum needs no family.
+    - **`Walking` before `Constructing`** in `MessySystems`, so `Constructing` holds it and sends its builders; units
+      move first, so a builder arriving starts building on that tick. The pinned checksums move with it, on purpose.
+    - **Set aside:** a movement interface Loum would call (Loum's need system sending units through the game), and
+      everything in Messy (the next game writing the priorities and the chooser again).
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

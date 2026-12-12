@@ -9043,6 +9043,16 @@ back into C# everywhere.
       unit's last walk given; one no route answers, or of no unit, changing nothing and rejecting nothing; one off the
       map refused; the same walks and checksum at 1 and 4 threads; the continuation across a load with walks waiting;
       and ticks whose passes send units allocating nothing.
+  - **Built in #326, its third part: `Walking` before `Constructing`** (the layer above and the need layer come later
+    in that part): `MessySystems` adds `Walking`, then `Constructing`, so `Constructing` can be handed `Walking` to send
+    its builders and, once it builds (#282), one arriving builds on that tick, units having moved first.
+    - **No checksum moved:** commands run in their own order whichever system handles them (decision 507), and
+      `Constructing`'s pass does nothing yet, so nothing a tick computes changes. CI's runs (1,200 ticks with a move,
+      an edit and a placed warehouse, at 1 and 4 threads) give the same checksums before and after, and no pinned
+      checksum or route of the tests moved. They move once `Constructing`'s pass does something (#282), as its own
+      results do.
+    - **The save's schema:** `Constructing`'s stream is listed after `Walking`'s
+      (`SaveSchemaTests`' snapshot); a save of before loads and runs on.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

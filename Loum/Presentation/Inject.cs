@@ -38,23 +38,30 @@ public sealed class InjectAttribute(object? tag = null, int ordinal = 0) : Attri
 }
 
 /// <summary>
-/// The presenter's composition (decision 477), the class a game's Pure.DI setup names: the constructors generated for
-/// injected nodes reach its one instance, <c>Shared</c>, which the generator writes into it. One per assembly.
+/// Names the game's composition, the partial class whose Pure.DI setup binds the services the nodes'
+/// <see cref="InjectAttribute"/> members receive: <c>[assembly: LoumComposition(typeof(Composition))]</c>, once in
+/// the game's assembly. The constructors written for injected nodes take the services from its one instance,
+/// <c>Shared</c>, which the generator adds to the class.
 /// </summary>
+/// <remarks>Decision 477.</remarks>
 /// <param name="composition">The composition: a partial class of the same assembly.</param>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class LoumCompositionAttribute(Type composition) : Attribute
 {
-    /// <summary>The composition.</summary>
+    /// <summary>The composition the attribute names.</summary>
     public Type Composition { get; } = composition;
 }
 
 /// <summary>
-/// What a node provides to its scene (decision 486): itself, as <paramref name="service"/>, to the nodes below its
-/// scene's root that mark a property <see cref="InjectFromSceneAttribute"/>, while it's in the tree. The node
-/// implements the service, checked at build; Loum.Godot.Generators writes the hooks in its constructor. Several for
-/// several services; a subclass keeps its base's.
+/// Offers a node to its scene as a service, while it's in the tree: the nodes below its scene's root find it through
+/// a property marked <see cref="InjectFromSceneAttribute"/>. Use it for a service only some scenes have, a time
+/// manager the game's scene has and the menu's hasn't, say. The node implements the service, checked at build. Put
+/// several for several services; a subclass keeps its base's.
 /// </summary>
+/// <remarks>
+/// Decision 486. Loum.Godot.Generators writes the hooks in the node's constructor: on its own <c>TreeEntered</c> and
+/// <c>TreeExiting</c>, so its <c>_EnterTree</c> stays free. LOUM1410 when the node doesn't implement the service.
+/// </remarks>
 /// <param name="service">The interface or class it's provided as.</param>
 /// <example>
 /// A service of the game's scene, provided by a node of it and found by another:
@@ -68,15 +75,25 @@ public sealed class ProvideToSceneAttribute(Type service) : Attribute
 }
 
 /// <summary>
-/// A node's partial get-only property filled from its scene (decision 486): the nearest node above it providing the
-/// property's type (<see cref="ProvideToSceneAttribute"/>), looked up once the node is in the tree, from <c>_Ready</c>
-/// on, and kept once found. A nullable one gives null in a scene without one; a non-nullable one throws there. Not
-/// <see cref="InjectAttribute"/>: nothing is filled in the constructor, and the build can't see whether a scene has
-/// one.
+/// Marks a node's partial get-only property to be filled from its scene: the node that provides the property's type
+/// to the scene (<see cref="ProvideToSceneAttribute"/>), anywhere in it, found on the nearest scene root above the
+/// node it's offered to. It's looked up once the node is in the tree, so read it from <c>_Ready</c> on, and kept once
+/// found. A nullable one gives null in a scene without one; a non-nullable one throws
+/// there. Unlike <see cref="InjectAttribute"/>, nothing is filled in the constructor, and the build can't see whether a
+/// scene has one.
 /// </summary>
+/// <remarks>
+/// Decision 486. The property is <c>partial</c> and get-only, its type an interface or a plain class, never a Godot
+/// class (LOUM1411). Its getter walks up the tree on each read until it finds one: in a scene that may have none, read
+/// it once in <c>_Ready</c> into a field.
+/// </remarks>
 /// <example>
 /// A service of the game's scene, provided by a node of it and found by another:
 /// <code source="Docs/Presenter/Snippets/Kit/Injection.cs" region="SceneServices" lang="csharp"/>
 /// </example>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class InjectFromSceneAttribute : Attribute;
+public sealed class InjectFromSceneAttribute : Attribute
+{
+    /// <summary>Marks the property: <c>[InjectFromScene]</c>, with no argument.</summary>
+    public InjectFromSceneAttribute() { }
+}

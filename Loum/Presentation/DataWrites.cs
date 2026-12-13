@@ -3,15 +3,22 @@ using System.Collections.Concurrent;
 namespace Loum.Presentation;
 
 /// <summary>
-/// An editor's writes into the data, in turn, off its thread (decisions 443 and 448): each write, read on the editor's
-/// thread when it's added, runs on one thread-pool task at a time in the order they came, so the last one added is the
-/// one the data keeps and two never run at once. While any is queued, the lock the bake waits for is held
-/// (<see cref="WriteLock.Hold"/>): taken on the adding thread as the first is added, so a build started straight after
-/// waits, and let go of on the writes' thread once the last one is done, as the editor's thread may then be blocked in
-/// that build. Godot's kit runs a scene's footprint through it on save. Added to, polled and drained from one thread,
-/// the editor's: what's finished is taken there (<see cref="Finished"/>), and said there.
+/// An editor tool's writes into the game's data, run off the editor's thread one at a time, in the order they came:
+/// the last one added is the one the data keeps, and two never run at once. While any is waiting or running, it holds
+/// the lock a build's bake waits for (<see cref="WriteLock"/>), so a build started meanwhile waits for them before it
+/// reads the data, at most <see cref="WriteLock.MostWait"/>.
+/// Use it from one thread, the editor's: add the writes, poll <see cref="Finished"/> for what they said and say it
+/// there, and <see cref="Drain"/> it before what mustn't run beside them. Godot's kit writes a scene's footprint
+/// through it when the scene is saved.
 /// </summary>
-/// <param name="lockPath">The lock file's whole path; null for none.</param>
+/// <remarks>
+/// Decisions 443 and 448. Each write runs on one thread-pool task at a time. The lock (<see cref="WriteLock.Hold"/>) is
+/// taken on the adding thread as the first is added, so a build started straight after waits, and let go of on the
+/// writes' thread once the last one is done, as the editor's thread may then be blocked in that build.
+/// </remarks>
+/// <param name="lockPath">
+/// The lock file: the project's <see cref="WriteLock.LockFile"/>, made absolute; null for no lock.
+/// </param>
 public sealed class DataWrites(string? lockPath)
 {
     // Guards the queue, the worker and the lock between the adding thread and the writes'.
@@ -35,7 +42,10 @@ public sealed class DataWrites(string? lockPath)
     /// </summary>
     internal Action? Idled { get; set; }
 
-    /// <summary>Whether a write is waiting, running, or finished and not taken yet.</summary>
+    /// <summary>
+    /// Whether a write is waiting, running, or finished and not taken yet: while it's true, keep polling
+    /// <see cref="Finished"/>.
+    /// </summary>
     public bool Busy
     {
         get
@@ -46,9 +56,16 @@ public sealed class DataWrites(string? lockPath)
     }
 
     /// <summary>
-    /// Adds <paramref name="write"/> after the others: what it does, its lines and false when it failed, run on the
-    /// writes' thread, so it calls no engine API. Started at once when none runs, the lock taken first.
+    /// Adds <paramref name="write"/> after the others, started at once when none runs, the lock taken first. It runs on
+    /// the writes' thread, so it calls no engine API: read what it needs from the engine before adding it. When the
+    /// lock can't be taken, the writes go on unheld, and a warning, counted done, comes among the finished before them.
+    /// Taking the lock may block the calling thread for about a fifth of a second at most, while a bake looks at it.
     /// </summary>
+    /// <param name="write">
+    /// The write: it returns whether it was done and the lines to say of it. An exception it throws is said as its one
+    /// line, the write counted failed, and the writes after it still run.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="write"/> is null.</exception>
     public void Add(Func<(bool Done, IReadOnlyList<string> Lines)> write)
     {
         ArgumentNullException.ThrowIfNull(write);
@@ -72,7 +89,10 @@ public sealed class DataWrites(string? lockPath)
         }
     }
 
-    /// <summary>The writes finished since last asked, in the order they came; empty when none has.</summary>
+    /// <summary>
+    /// What the writes finished since last asked said, each whether it was done and its lines, in the order they came;
+    /// empty when none has. Poll it from the editor's thread, on each frame or a timer, while <see cref="Busy"/>.
+    /// </summary>
     public List<(bool Done, IReadOnlyList<string> Lines)> Finished()
     {
         var finished = new List<(bool Done, IReadOnlyList<string> Lines)>();
@@ -82,10 +102,11 @@ public sealed class DataWrites(string? lockPath)
     }
 
     /// <summary>
-    /// Every write waited for, the calling thread blocked until the last one finishes (a worker not started yet may
-    /// run on it, as a task waited for does): what each said, in the order they came. Before what mustn't run beside
-    /// them.
+    /// Waits for every write, the calling thread blocked until the last one finishes, and gives what each said that
+    /// wasn't taken yet, in the order they came. Call it before what mustn't run beside them: a tool writing the same
+    /// data, the plugin disabled or its code unloaded.
     /// </summary>
+    /// <remarks>A worker not started yet may run on the calling thread, as a task waited for does.</remarks>
     public List<(bool Done, IReadOnlyList<string> Lines)> Drain()
     {
         while (true)

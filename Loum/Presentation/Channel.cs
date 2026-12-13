@@ -4,10 +4,17 @@ using Loum.Ecs;
 namespace Loum.Presentation;
 
 /// <summary>
-/// A view channel ("Channels and bindings", "Reading the snapshot" in Docs/Architecture.md): one value per entity
-/// slot, at the last snapshot and at the one before, with the slots whose value changed between the two. The
-/// snapshot copies every channel generically; a channel never knows what its value means.
+/// One kind of value the snapshot holds for each entity, by its slot: what every <see cref="Channel{T}"/> is, the
+/// type a presenter reads. Only Loum makes channels: take them from the session's snapshot
+/// (<see cref="Snapshot.Templates"/>, <see cref="Snapshot.Component{T}"/>, <see cref="Snapshot.Jobs"/>,
+/// <see cref="Snapshot.Traits"/>).
 /// </summary>
+/// <remarks>
+/// "Channels and bindings" and "Reading the snapshot" in Docs/Architecture.md. One value per entity slot, at the last
+/// snapshot and at the one before, with the slots whose value changed between the two. The snapshot copies every
+/// channel generically; a channel never knows what its value means. Its constructor is <c>private protected</c>, so
+/// only Loum's channels derive from it.
+/// </remarks>
 public abstract class Channel
 {
     /// <summary>Only Loum's channels derive from it.</summary>
@@ -45,11 +52,21 @@ internal interface IChannelSource<T>
 }
 
 /// <summary>
-/// A view channel of <typeparamref name="T"/> values (#104): flat columns indexed by an entity's slot, the value of
-/// the last snapshot (<see cref="Current"/>) and of the tick before it (<see cref="Previous"/>, for interpolation),
-/// and the slots whose value differs from the snapshot before (<see cref="Changed"/>), worked out during the copy.
-/// Copying allocates nothing, but for its columns growing when the sim holds more entities than ever before.
+/// One <typeparamref name="T"/> value for each entity of the snapshot, by its slot: its value at the last snapshot
+/// (<see cref="Current"/>), its value at the tick before (<see cref="Previous"/>), to draw it between the two, and the
+/// slots whose value changed since the snapshot before (<see cref="Changed"/>), so a view redraws only those. An entity
+/// may have no value here (<see cref="Has"/>): it doesn't hold it, or it's gone. Take one from the session's snapshot,
+/// <see cref="Snapshot.Component{T}"/> for a component of the game, and keep it: each step fills it again, never
+/// replaces it.
 /// </summary>
+/// <remarks>
+/// #104. Flat columns indexed by an entity's slot, the change list worked out during the copy. Copying allocates
+/// nothing, but for its columns growing when the sim holds more entities than ever before.
+/// </remarks>
+/// <typeparam name="T">
+/// The value: a component of the game (Messy's <c>Position</c>), a unit's job (<see cref="UnitJob"/>,
+/// <see cref="Snapshot.Jobs"/>), or a number (a template's).
+/// </typeparam>
 public sealed class Channel<T> : Channel
     where T : unmanaged, IEquatable<T>
 {
@@ -73,26 +90,35 @@ public sealed class Channel<T> : Channel
     }
 
     /// <summary>
-    /// The slots whose value differs from the snapshot before, each once: a slot first seen among them, and a slot whose
-    /// entity no longer holds the value (gone, or its component removed), whose <see cref="Has"/> is then false. Empty
-    /// after a frame that ran no tick (<see cref="SimSession.Step"/> of 0), so a presenter reads it every frame. A
-    /// channel's first list, every entity new as the session starts or as the channel is added, is the presenter's to
-    /// read before its first frame (in Godot's <c>_Ready</c>, say): that frame's step empties or replaces it.
+    /// The slots whose value changed since the snapshot before, each once: an entity that has a value for the first
+    /// time, one whose value differs, and one that no longer has it (gone, or its component removed), whose
+    /// <see cref="Has"/> is then false. Empty after a frame that ran no tick (<see cref="SimSession.Step"/> of 0), so
+    /// read it every frame, after the frame's step. The first list, as the session starts or as the channel is first
+    /// asked for, holds every entity that has a value: read it before the next frame's step (in Godot's
+    /// <c>_Ready</c>, say), which empties or replaces it.
     /// </summary>
     public ReadOnlySpan<int> Changed => _changed.AsSpan(0, _changes);
 
-    /// <summary>Whether the entity in <paramref name="slot"/> has this channel's value.</summary>
+    /// <summary>
+    /// Whether the entity in <paramref name="slot"/> has a value in this channel: false for a slot no entity has yet,
+    /// for an entity that doesn't hold it, and for one that's gone. Ask it before <see cref="Current"/> and
+    /// <see cref="Previous"/>.
+    /// </summary>
+    /// <param name="slot">The entity's slot in the snapshot.</param>
     public bool Has(int slot) => (uint)slot < (uint)_has.Length && _has[slot];
 
-    /// <summary>The entity's value at the last snapshot.</summary>
+    /// <summary>The value of the entity in <paramref name="slot"/> at the last snapshot.</summary>
+    /// <param name="slot">The entity's slot in the snapshot.</param>
     /// <exception cref="ArgumentOutOfRangeException">The entity in that slot has no value here (<see cref="Has"/>).</exception>
     public T Current(int slot) => _current[Checked(slot)];
 
     /// <summary>
-    /// The entity's value at the tick before the last snapshot's, for interpolation: its value then, even when several
-    /// ticks ran since the snapshot before; its current one when it had none then, first seen at the last snapshot or
-    /// regained in its last tick.
+    /// The value of the entity in <paramref name="slot"/> at the tick before the last snapshot's, to draw it between
+    /// the two by the clock's <see cref="TickClock.Alpha"/>: its value then, even when several ticks ran since the
+    /// snapshot before; its current one when it had none then, first seen at the last snapshot or regained in its last
+    /// tick.
     /// </summary>
+    /// <param name="slot">The entity's slot in the snapshot.</param>
     /// <exception cref="ArgumentOutOfRangeException">The entity in that slot has no value here (<see cref="Has"/>).</exception>
     public T Previous(int slot) => _previous[Checked(slot)];
 

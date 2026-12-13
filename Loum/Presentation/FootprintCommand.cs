@@ -7,32 +7,41 @@ using Loum.Values;
 namespace Loum.Presentation;
 
 /// <summary>
-/// <c>footprints &lt;data folder&gt; &lt;shapes&gt;</c> (#143, decisions 437, 441, 444 and 445): the door an engine's
-/// editor tool writes footprints through, a game's program running it. The tool hands each element's shapes as plain
-/// vertices, already in the sim's grid; this writes them into the game's footprint section, one entry an element keyed
-/// by its id, beside the rows <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> gives them standing at a
-/// tile's centre, a tile cut into the sub-tiles the data's map sets, into a file of its own in the data folder it's
-/// given (<c>Generated/footprints.yaml</c>), rewritten whole: never a file a person writes. It knows no engine: Godot's tool
-/// (<c>addons/loum_godot/</c>) and a Unity one write the same JSON, read from a file or from standard input:
+/// The <c>footprints &lt;data folder&gt; &lt;shapes&gt;</c> command: the one way an engine's editor tool writes the map
+/// objects' footprints, what each blocks on the map, into the game's data. The game's program offers it
+/// (<see cref="Run(IReadOnlyList{string}, GameDefinition, string, string, ValueTuple{string, string}, TextReader, TextWriter)"/>),
+/// and the tool runs that program, handing each element's collision shapes as plain vertices, already in the sim's
+/// grid, as JSON in a file or on standard input:
 /// <code>
 /// { "elements": [ { "name": "map_objects.tree", "shapes": [ [ [ [-250, -250], [0, -250], [0, 0] ] ] ] } ] }
 /// </code>
-/// each shape a list of rings, each ring a list of <c>[x, y]</c>, whole milli-tiles from the element's origin, the point
-/// it stands on (decisions 439 and 444). An element given with no shape, <c>"shapes": []</c>, has its footprint
-/// removed: its colliders all gone or disabled, the shapes are the truth (decision 443). The file keeps the entries of
-/// elements not given, their rows made again at the map's sub-tiles, so a change of them is written by one run
-/// (decision 445); it's sorted by key,
-/// LF, no byte order mark, no time in it, so the same footprints write the same bytes on every machine, and it's
-/// written only when its text changes. It prints a line an element, written or unchanged, and writes nothing when
-/// one can't be made.
+/// each element named by its entry in the data, each shape a list of rings, each ring a list of <c>[x, y]</c>, whole
+/// milli-tiles from the element's origin, the point it stands on. An element given with no shape,
+/// <c>"shapes": []</c>, has its footprint removed. The command writes each element's shapes, and the sub-tiles they
+/// block standing at a tile's centre, into a file of its own in the data folder, <see cref="GeneratedFile"/>, rewritten
+/// whole: never a file a person writes. It knows no engine: Godot's kit and a Unity tool write the same JSON.
 /// </summary>
+/// <remarks>
+/// #143; decisions 437, 439, 441, 443, 444 and 445. The command is the editor's door into the data: one entry an
+/// element in the game's footprint section, keyed by its id, beside the rows
+/// <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> gives standing at a tile's centre, a tile cut into
+/// the sub-tiles the data's map sets. An element with no shape has its colliders all gone or disabled: the shapes are
+/// the truth (decision 443). The file keeps the entries of elements not given, their rows made again at the map's
+/// sub-tiles, so a change of them is written by one run (decision 445). It's sorted by key, LF, no byte order mark, no
+/// time in it, so the same footprints write the same bytes on every machine, and it's written only when its text
+/// changes.
+/// </remarks>
 // D7: a tool's text, never the sim's: every number in the invariant culture.
 public static class FootprintCommand
 {
-    /// <summary>The command's line in a program's usage.</summary>
+    /// <summary>The command's line in the usage the game's program prints.</summary>
     public const string Usage = "footprints <data folder> <shapes .json, or - for standard input>";
 
-    /// <summary>Where, in a data folder, the generated file is (decision 441).</summary>
+    /// <summary>
+    /// Where the command writes the footprints, from the data folder: read it to know what the data holds of an
+    /// element (<see cref="Current"/>).
+    /// </summary>
+    /// <remarks>Decision 441.</remarks>
     public const string GeneratedFile = "Generated/footprints.yaml";
 
     private const string Header = """
@@ -41,14 +50,41 @@ public static class FootprintCommand
         """;
 
     /// <summary>
-    /// Runs it on <paramref name="args"/>, the data folder and where the shapes are, writing to
-    /// <paramref name="output"/>; 0 when every element was written or was already so.
+    /// Runs the command, for a game's program to offer: reads the shapes, checks each element against the data, and
+    /// writes <see cref="GeneratedFile"/>. It prints on <paramref name="output"/> a line an element given (written,
+    /// unchanged, removed or refused) and one an entry of the file it drops or makes again, then a count; when one
+    /// can't be made, it writes nothing and ends saying so. A wrong use, shapes or data it can't read, or a generated
+    /// file holding what it doesn't write, is refused before any element, in one message.
     /// </summary>
+    /// <remarks>
+    /// The data is read and merged, never checked (decision 441): a missing footprint is a check's error, the one a run
+    /// is to fix. A program built from other sources than the repository's says so first (decision 233's stamp).
+    /// </remarks>
+    /// <param name="args">
+    /// The command's arguments after its name: the data folder, then the shapes' JSON file, or <c>-</c> for
+    /// <paramref name="input"/>.
+    /// </param>
     /// <param name="game">The game's <c>LoumGame.Definition</c>: what the data is read with.</param>
-    /// <param name="objects">The section an element is an entry of (<c>map_objects</c>): its names are <c>objects.key</c>.</param>
-    /// <param name="section">The game's footprint section (<c>footprints</c>), keyed by the elements' ids, its entries their <c>shapes</c>, a <c>from</c> tile and <c>rows</c> of sub-tiles.</param>
-    /// <param name="subTiles">Where the data says how many sub-tiles a side a tile has (decision 445): a single section and its field, <c>("map", "sub_tiles")</c>.</param>
-    /// <param name="input">Where <c>-</c> reads the shapes from.</param>
+    /// <param name="objects">
+    /// The section whose entries the elements are (<c>map_objects</c>): an element is named <c>map_objects.key</c>.
+    /// </param>
+    /// <param name="section">
+    /// The game's footprint section (<c>footprints</c>), keyed by the elements' keys, its entries their <c>shapes</c>,
+    /// a <c>from</c> tile and <c>rows</c> of sub-tiles.
+    /// </param>
+    /// <param name="subTiles">
+    /// Where the data says how many sub-tiles a side a tile has: a single section and its field,
+    /// <c>("map", "sub_tiles")</c>.
+    /// </param>
+    /// <param name="input">Where <c>-</c> reads the shapes from: the program's standard input.</param>
+    /// <param name="output">Where it says what it did: the program's standard output.</param>
+    /// <returns>
+    /// 0 when every element was written or was already so; 1 otherwise, nothing then written: a wrong use, data that
+    /// can't be read, an element refused, or the file that couldn't be written.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// An argument, or a part of <paramref name="subTiles"/>, is null.
+    /// </exception>
     public static int Run(
         IReadOnlyList<string> args,
         GameDefinition game,
@@ -431,15 +467,28 @@ public static class FootprintCommand
     }
 
     /// <summary>
-    /// Whether <paramref name="generated"/>, the text of a data folder's <see cref="GeneratedFile"/> (null when there's
-    /// none), holds for the element keyed <paramref name="key"/> exactly what a run given <paramref name="shapes"/> would
-    /// write at <paramref name="subTiles"/> a side: its entry as this writes it, or none when it has no shape (decision
-    /// 443). What an engine's editor warns of, a scene's colliders and its footprint apart (#149), read from the file
-    /// itself, so a save, a run of the tool, an edit by hand or a checkout each count. Shapes no run would write (refused,
-    /// or covering no centre) are said by what refuses them, and counted current here. The entry must be the run's text
-    /// exactly, followed by the file's end or another key: one with a line added by hand (a blank, a comment) isn't
-    /// current, though a run, comparing shapes, says it unchanged as it writes the file whole again, without the line.
+    /// Whether the data's footprint of one element is up to date with its shapes: true when
+    /// <paramref name="generated"/> holds for it exactly what a run given <paramref name="shapes"/> would write, or no
+    /// entry when it has no shape. What an engine's editor warns of when a scene's colliders and its footprint differ.
+    /// It reads the file's text, so a save, a run of the command, an edit by hand and a checkout each count. Shapes the
+    /// command would refuse, or that cover no sub-tile's centre, count as current: the command says what's wrong with
+    /// them.
     /// </summary>
+    /// <remarks>
+    /// #149; decision 443. The entry must be the run's text exactly, followed by the file's end or another key: one
+    /// with a line added by hand (a blank, a comment) isn't current, though a run, comparing shapes, says it unchanged
+    /// as it writes the file whole again, without the line.
+    /// </remarks>
+    /// <param name="generated">
+    /// The text of the data folder's <see cref="GeneratedFile"/>; null when there's none.
+    /// </param>
+    /// <param name="key">The element's key in the footprint section, as <see cref="Key"/> gives it.</param>
+    /// <param name="shapes">
+    /// The element's shapes as the tool hands them to the command: each shape its rings, each ring its vertices, in
+    /// milli-tiles from the element's origin.
+    /// </param>
+    /// <param name="subTiles">How many sub-tiles a side the data's map cuts a tile into.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="shapes"/> is null.</exception>
     public static bool Current(
         string? generated,
         string key,
@@ -471,9 +520,12 @@ public static class FootprintCommand
     }
 
     /// <summary>
-    /// The key in the footprint section of the element named <paramref name="element"/> (<c>map_objects.tree</c>): what
-    /// follows its section's name and the dot, as a run reads it; the whole name when it has no dot.
+    /// The key in the footprint section of the element named <paramref name="element"/>: <c>tree</c> for
+    /// <c>map_objects.tree</c>, what follows the section's name and the dot, as a run reads it; the whole name when it
+    /// has no dot.
     /// </summary>
+    /// <param name="element">The element's name, as the tool hands it to the command: <c>map_objects.tree</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> is null.</exception>
     public static string Key(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -544,13 +596,21 @@ public static class FootprintCommand
     }
 
     /// <summary>
-    /// The files a run writes beside the generated file before it replaces it, deleted from <paramref name="folder"/>,
-    /// the data folder, when written since <paramref name="since"/> (UTC, less a second for the file system's coarser
-    /// clock), the stopped run's start: what a run stopped at its time limit left (decision 448), its own cleanup never
-    /// run; how many there were. The editor runs one at a time; a run in another process at once (a headless one, one
-    /// by hand) isn't guarded against, its file deleted under it when written since then, which it then says it
-    /// couldn't write.
+    /// Cleans up after a run the editor stopped at its time limit: deletes the files a run writes beside
+    /// <see cref="GeneratedFile"/> before it replaces it, those written since <paramref name="since"/>, which the
+    /// stopped run never got to delete. Only for a run the editor started itself: a run in another process at once (a
+    /// headless one, one by hand) would have its file deleted under it, and say it couldn't write.
     /// </summary>
+    /// <remarks>
+    /// Decision 448. A file counts as written since <paramref name="since"/> up to a second before it, for the file
+    /// system's coarser clock. The editor runs one at a time.
+    /// </remarks>
+    /// <param name="folder">The data folder.</param>
+    /// <param name="since">When the stopped run started, in UTC.</param>
+    /// <returns>How many files it deleted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="folder"/> is null.</exception>
+    /// <exception cref="IOException">A file couldn't be listed or deleted.</exception>
+    /// <exception cref="UnauthorizedAccessException">This user may not list the folder or delete a file.</exception>
     public static int DeleteLeftovers(string folder, DateTime since)
     {
         ArgumentNullException.ThrowIfNull(folder);

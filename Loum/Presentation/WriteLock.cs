@@ -4,27 +4,40 @@ using System.Globalization;
 namespace Loum.Presentation;
 
 /// <summary>
-/// The editor's writes into the data, held off the build by an OS lock (decision 448): while an engine's editor has
-/// footprints to write after a save, it holds <see cref="LockFile"/>, opened alone (<see cref="Hold"/>), and the bake waits
-/// for it before it reads the data (<c>wait-for-writes</c>, which <c>Loum/Tools/Bake/Bake.targets</c> runs), at most
-/// <see cref="MostWait"/>, then bakes on saying so. A lock the system holds, never the file's being there: an editor
-/// that crashed lets go of it with its process, so a file left behind holds nothing.
+/// The lock that keeps a build from baking the data while an editor tool is writing into it. While an engine's editor
+/// has writes to make (a footprint after a scene's save, say), it holds the lock (<see cref="Hold"/>), and the bake
+/// waits for it before it reads the data, at most <see cref="MostWait"/>, then bakes on saying so. It's a lock the
+/// system holds, never the file's being there: an editor that crashed lets go of it with its process, so a file left
+/// behind holds nothing. An editor tool rarely calls it itself: <see cref="DataWrites"/> holds it for its writes.
 /// </summary>
+/// <remarks>
+/// Decision 448. The editor holds <see cref="LockFile"/>, opened alone; the bake waits through the game's program,
+/// <c>wait-for-writes</c> (<see cref="Run(IReadOnlyList{string}, TextWriter)"/>), which
+/// <c>Loum/Tools/Bake/Bake.targets</c> runs.
+/// </remarks>
 // D3, D7: a tool's clock and text, never the sim's.
 public static class WriteLock
 {
-    /// <summary>The command's line in a program's usage.</summary>
+    /// <summary>
+    /// The command's line in the usage the game's program prints: <c>wait-for-writes &lt;lock file&gt;</c>, what
+    /// <see cref="Run(IReadOnlyList{string}, TextWriter)"/> runs.
+    /// </summary>
     public const string Usage = "wait-for-writes <lock file>";
 
     /// <summary>
     /// The lock file, from the project's folder (the bake's working directory, the Godot project's <c>res://</c>):
     /// under <c>artifacts/</c>, which git ignores and nothing reads as data, so neither the data's watchers (the
-    /// language server, <c>run --watch</c>) nor Godot's import ever see it come and go. <c>Bake.targets</c> names
-    /// the same path (<c>LoumBakeLock</c>).
+    /// language server, <c>run --watch</c>) nor Godot's import ever see it come and go. An editor, whose working
+    /// directory may be another, makes it absolute before it hands it to <see cref="Hold"/> or
+    /// <see cref="DataWrites"/>: in Godot, <c>ProjectSettings.GlobalizePath($"res://{WriteLock.LockFile}")</c>.
     /// </summary>
+    /// <remarks><c>Bake.targets</c> names the same path (<c>LoumBakeLock</c>).</remarks>
     public const string LockFile = "artifacts/data-writes.lock";
 
-    /// <summary>How long the bake waits for the editor's writes before it bakes on: a save's write has 5 s.</summary>
+    /// <summary>
+    /// How long the bake waits for the editor's writes before it bakes on without them, 5 s: as long as an editor gives
+    /// a save's write.
+    /// </summary>
     public static readonly TimeSpan MostWait = TimeSpan.FromSeconds(5);
 
     // How often a held lock is tried again.
@@ -35,10 +48,14 @@ public static class WriteLock
     private static readonly TimeSpan MostToHold = TimeSpan.FromMilliseconds(200);
 
     /// <summary>
-    /// The lock at <paramref name="path"/> taken, for as long as the stream it gives is open, the file deleted when it's
-    /// closed; null when it couldn't be taken within a fifth of a second (another editor holds it, or the folder can't
-    /// be written), the writes then going on unheld. It never throws: whatever failed, a save goes on.
+    /// Takes the lock at <paramref name="path"/>, held for as long as the stream it gives is open: dispose it once the
+    /// writes are done, and the file is deleted as it closes. Null when it couldn't be taken within a fifth of a second
+    /// (another editor holds it, or the folder can't be written): write on unheld then. It never throws but for a null
+    /// path: whatever else failed, a save goes on.
     /// </summary>
+    /// <param name="path">The lock file: <see cref="LockFile"/>, made absolute.</param>
+    /// <returns>The open lock file, or null when the lock couldn't be taken.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     public static FileStream? Hold(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -67,9 +84,16 @@ public static class WriteLock
     }
 
     /// <summary>
-    /// Waits until nothing holds the lock at <paramref name="path"/>, at most <paramref name="most"/>: true when it's
-    /// free (or there's none), false when it's still held then; and how long it waited.
+    /// Waits until nothing holds the lock at <paramref name="path"/>, at most <paramref name="most"/>, the calling
+    /// thread blocked meanwhile: what the bake does before it reads the data.
     /// </summary>
+    /// <param name="path">The lock file's path.</param>
+    /// <param name="most">The longest to wait: <see cref="TimeSpan.Zero"/> only looks.</param>
+    /// <returns>
+    /// Whether the lock is free (or there's no file), false when it's still held after <paramref name="most"/>; and how
+    /// long it waited.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     public static (bool Free, TimeSpan Waited) Wait(string path, TimeSpan most)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -85,10 +109,16 @@ public static class WriteLock
     }
 
     /// <summary>
-    /// Runs it on <paramref name="args"/>, the lock file: waits for it at most <see cref="MostWait"/>, saying on
-    /// <paramref name="output"/> how long when it waited, and that it bakes on when the lock is still held; 0 either
-    /// way, the bake never failed by it; 1 for a wrong use.
+    /// Runs the <c>wait-for-writes</c> command, for a game's program to offer: waits for the lock file at most
+    /// <see cref="MostWait"/>, saying on <paramref name="output"/> how long when it waited, and that the bake goes on
+    /// without the writes when the lock is still held.
     /// </summary>
+    /// <param name="args">The command's arguments after its name: the lock file, alone.</param>
+    /// <param name="output">Where it says what it waited for.</param>
+    /// <returns>0 whether or not the lock was let go of, so the bake never fails by it; 1 for a wrong use.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="args"/> or <paramref name="output"/> is null.
+    /// </exception>
     public static int Run(IReadOnlyList<string> args, TextWriter output) => Run(args, output, MostWait);
 
     /// <summary><see cref="Run(IReadOnlyList{string}, TextWriter)"/>, a test giving the wait.</summary>

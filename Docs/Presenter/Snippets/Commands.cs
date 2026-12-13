@@ -1,6 +1,8 @@
 using Loum.Presentation;
 using Loum.Presentation.Console;
+using Messy.Content;
 using Messy.Game;
+using Messy.Game.Commands;
 
 namespace Messy.Snippets;
 
@@ -17,6 +19,54 @@ internal static class CommandsSnippets
 
 #region Rejection
 /// <summary>
+/// The player's orders the sim refused, read once a frame after the session's step: every one said in one loop, a
+/// move's own reaction in it, and a building's ghost taken back when its order is refused.
+/// </summary>
+internal sealed class OrderFeedback(SimSession session)
+{
+    private long _placing; // the ghost's order, as Send returned it; 0 for none
+
+    // A building shown at once where the player put it, before the sim has answered.
+    public void Place(int x, int y)
+    {
+        _placing = session.Send(PlaceBuilding.Of(BakedContent.Data, Buildings.Warehouse, x, y));
+        ShowGhost(x, y);
+    }
+
+    // Once a frame, after the session's step.
+    public void Frame()
+    {
+        var snapshot = session.Snapshot;
+
+        // Any rejection, said by its name ("Unreachable") or a message keyed by its refusal: no code per command.
+        foreach (var rejection in snapshot.Rejections)
+        {
+            Log($"order {rejection.Sequence} refused: {rejection.Name}");
+            if (rejection.Is(out MoveRefusal why) && why == MoveRefusal.Unreachable)
+                Flash("no way there"); // a move's own reaction: false for any other command's rejection
+        }
+
+        // The answer to one order, by the number Send returned: false while it waits for its tick, or once it ran.
+        if (_placing != 0 && snapshot.Rejected(_placing, out PlaceRefusal refusal))
+        {
+            HideGhost();
+            Log($"can't build there: {refusal}");
+            _placing = 0;
+        }
+    }
+
+    private static void ShowGhost(int x, int y) => _ = (x, y);
+
+    private static void HideGhost() { }
+
+    private static void Log(string line) => _ = line;
+
+    private static void Flash(string message) => _ = message;
+}
+#endregion
+
+#region Console
+/// <summary>
 /// The sim's commands in the console, for as long as a session runs: each typed by its name and its fields, answered
 /// once its tick has run, "ran", or "rejected: " and its reason by its command's refusals (MoveRefusal.NoSuchUnit).
 /// </summary>
@@ -31,11 +81,12 @@ internal sealed class ConsoleSession : IDisposable
     {
         (_session, _console) = (session, console);
         console.Context.Parsers.Add(new TilesParser()); // move_unit's Position
-        _commands = new SimCommands(LoumCommands.Catalogue, session, console); // one per session
+        _commands = new SimCommands(LoumCommands.Catalogue, session, console);
         console.Add(_commands);
     }
 
-    // Once a frame: the ticks, then the answers to the lines whose tick has run.
+    // Once a frame: the ticks, then the answers to the lines whose tick has run, read in the step's snapshot. Answer
+    // after every step: the next step's snapshot holds only its own rejections.
     public void Frame(int ticks)
     {
         _session.Step(ticks);

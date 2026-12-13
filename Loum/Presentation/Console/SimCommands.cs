@@ -1,21 +1,32 @@
-using System.Globalization;
 using Loum.Core;
 
 namespace Loum.Presentation.Console;
 
 /// <summary>
-/// The game's commands in the console (#226), from its catalogue (<c>LoumCommands.Catalogue</c>, which Loum.Generators
-/// writes into the game's assembly): each typed as its name and its fields, sent through the session. A command's line
-/// stays pending until the tick it runs on has ended, then says <c>rejected: Unreachable</c>, the reason by its
-/// <c>[Refusals]</c> name, or <c>ran</c>: the console knows no more than that it ran. A rejection that comes later, a
-/// move whose route search finds no way, is logged on its own line, naming the line typed, for the last
-/// <see cref="Remembered"/> commands that ran. A command sent another way, by a click, is no line's: nothing is said.
-/// The presenter calls <see cref="Answer"/> after each step of the session. One per session at a time: a second is
-/// refused until the first is abandoned.
+/// The game's own commands in a console, the orders a player gives (<c>move_unit</c>), each typed as its name and its
+/// fields and sent through the game's session as its player. Make it once the session has started, with the game's
+/// command list, add it to the console, call <see cref="Answer"/> after every step of the session, and
+/// <see cref="Abandon"/> it when the session ends. A typed command's line stays pending until the tick it runs on has
+/// ended, then says <c>ran</c>, or <c>rejected: Unreachable</c>, the reason by its name in the command's refusal enum.
+/// A rejection a game gives after the command's tick is a line of its own naming the line typed; Messy refuses its
+/// commands on their tick. A command sent another way, by a click, is no line's: nothing is said of it. In Godot,
+/// the kit's <c>SimHost</c> does all this for the game's <c>Commands</c>.
 /// </summary>
+/// <remarks>
+/// #226. It reads the rejections in the session's snapshot, <see cref="Snapshot.Rejections"/>, as any presenter does
+/// (decision 515), keeping those of the commands it sent: several on one session each answer their own lines. A late
+/// rejection is said for the last <see cref="Remembered"/> commands that ran.
+/// </remarks>
+/// <example>
+/// The game's commands in a console for as long as a session runs, answered after every step:
+/// <code source="Docs/Presenter/Snippets/Commands.cs" region="Console" lang="csharp"/>
+/// </example>
 public sealed class SimCommands : IConsoleCommands
 {
-    /// <summary>How many commands that ran are kept, for a rejection that comes after their tick.</summary>
+    /// <summary>
+    /// How many of the last commands that ran it still names when the sim refuses one after its tick: an older one's
+    /// late rejection is said nowhere.
+    /// </summary>
     public const int Remembered = 64;
 
     private readonly CommandCatalogue _catalogue;
@@ -28,21 +39,26 @@ public sealed class SimCommands : IConsoleCommands
     private readonly List<Sent> _waiting = [];
     private readonly Queue<Sent> _ran = new();
 
-    // The rejections taken from the session, and the answers due, given once the lists are settled: an answer may run
-    // a command's continuation, which may send, step and answer again.
-    private readonly List<CommandRejected> _rejected = [];
+    // The answers due, given once the lists are settled: an answer may run a command's continuation, which may send,
+    // step and answer again.
     private readonly List<(TaskCompletionSource<ConsoleResult> Answer, ConsoleResult Result)> _due = [];
 
-    /// <summary>The catalogue's commands, sent through <paramref name="session"/>, their late rejections logged in <paramref name="console"/>.</summary>
-    /// <param name="catalogue">The game's commands: <c>LoumCommands.Catalogue</c> of its assembly.</param>
-    /// <param name="session">The session they're sent through, as its player.</param>
-    /// <param name="console">The console they're added to, where a late rejection is written.</param>
+    // The snapshot's frame whose rejections were read last: a second answer for one step reads none again.
+    private long _answered = -1;
+
+    /// <summary>
+    /// The game's commands for <paramref name="console"/>, sent through <paramref name="session"/>: add it to the
+    /// console next. Make one per session; another on the same session answers its own lines.
+    /// </summary>
+    /// <param name="catalogue">The game's command list, <c>LoumCommands.Catalogue</c> of its assembly.</param>
+    /// <param name="session">The game's session, which sends them as its player.</param>
+    /// <param name="console">The console they're typed in, where a late rejection is written.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public SimCommands(CommandCatalogue catalogue, SimSession session, IConsole console)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(console);
-        session.TakeRejectionsAs(this); // one per session: a second would take this one's rejections
         _catalogue = catalogue;
         _session = session;
         _console = console;
@@ -78,37 +94,26 @@ public sealed class SimCommands : IConsoleCommands
         }
 
         var answer = new TaskCompletionSource<ConsoleResult>();
-        _waiting.Add(new Sent(sequence, runsOn, command, arguments.Line, answer));
+        _waiting.Add(new Sent(sequence, runsOn, arguments.Line, answer));
         return new ValueTask<ConsoleResult>(answer.Task);
     }
 
     /// <summary>
-    /// Answers the console's commands whose tick has run, after the session's steps (one or several since the last
-    /// call): each one the sim refused says why, each other one that it ran; a rejection of one that ran before is a
-    /// line of its own.
+    /// Answers the console's commands whose tick has run: each one the sim refused says why, each other one that it
+    /// ran; a later rejection of one that ran before is a line of its own. Call it after every step of the session,
+    /// 0 ticks included: it reads the rejections of the snapshot the last step built, so a step it didn't follow
+    /// leaves its rejections unread, and their commands said to have run. Calling it twice after one step answers
+    /// once.
     /// </summary>
+    /// <remarks>Decision 515: the snapshot's list is rebuilt by each step, as every change list is.</remarks>
     public void Answer()
     {
-        _session.TakeRejections(_rejected);
-        foreach (var rejected in _rejected)
+        var snapshot = _session.Snapshot;
+        if (snapshot.Frame != _answered)
         {
-            var waiting = IndexOf(_waiting, rejected.Sequence);
-            if (waiting >= 0)
-            {
-                var sent = _waiting[waiting];
-                _waiting.RemoveAt(waiting);
-                _due.Add((sent.Answer, ConsoleResult.Failed($"rejected: {Reason(sent, rejected.Reason)}")));
-                continue;
-            }
-
-            foreach (var ran in _ran)
-            {
-                if (ran.Sequence == rejected.Sequence)
-                {
-                    _console.Write($"{ran.Line}: rejected: {Reason(ran, rejected.Reason)}", ConsoleStatus.Failed);
-                    break;
-                }
-            }
+            _answered = snapshot.Frame;
+            foreach (var rejected in snapshot.Rejections)
+                Refused(rejected);
         }
 
         var tick = _session.Tick;
@@ -129,19 +134,18 @@ public sealed class SimCommands : IConsoleCommands
         }
 
         _waiting.RemoveRange(kept, _waiting.Count - kept);
-        _rejected.Clear();
         Give();
     }
 
     /// <summary>
-    /// Fails every command still waiting for its tick, saying <paramref name="why"/>: the session is going, disposed or
-    /// replaced by a reload, so no tick will answer them; or the console's commands are made again. The session's
-    /// rejections are then free for other <see cref="SimCommands"/>.
+    /// Fails every command still waiting for its tick, its line saying <paramref name="why"/>: call it when the session
+    /// ends, disposed or replaced by a reload, since no tick will answer them, then take this out of the console.
     /// </summary>
+    /// <param name="why">What the waiting lines say, "the game ended".</param>
+    /// <exception cref="ArgumentNullException"><paramref name="why"/> is null.</exception>
     public void Abandon(string why)
     {
         ArgumentNullException.ThrowIfNull(why);
-        _session.TakeRejectionsAs(null);
         foreach (var sent in _waiting)
             _due.Add((sent.Answer, ConsoleResult.Failed(why)));
         _waiting.Clear();
@@ -159,6 +163,29 @@ public sealed class SimCommands : IConsoleCommands
             answer.TrySetResult(result);
     }
 
+    // A rejection: the answer of the line waiting for it, or a line of its own for one that ran; nothing for a command
+    // another sent.
+    private void Refused(in Rejection rejected)
+    {
+        var waiting = IndexOf(_waiting, rejected.Sequence);
+        if (waiting >= 0)
+        {
+            var sent = _waiting[waiting];
+            _waiting.RemoveAt(waiting);
+            _due.Add((sent.Answer, ConsoleResult.Failed($"rejected: {rejected.Refusal}")));
+            return;
+        }
+
+        foreach (var ran in _ran)
+        {
+            if (ran.Sequence == rejected.Sequence)
+            {
+                _console.Write($"{ran.Line}: rejected: {rejected.Refusal}", ConsoleStatus.Failed);
+                return;
+            }
+        }
+    }
+
     private static int IndexOf(List<Sent> sent, long sequence)
     {
         for (var i = 0; i < sent.Count; i++)
@@ -170,19 +197,8 @@ public sealed class SimCommands : IConsoleCommands
         return -1;
     }
 
-    // A rejection's reason by its [Refusals] name, or its code when it has none.
-    private string Reason(Sent sent, int code) =>
-        _catalogue.Commands[sent.Command].Reason(code) ?? code.ToString(CultureInfo.InvariantCulture);
-
-    // A command the console sent: its sequence, the tick it runs on, its place in the catalogue, the line typed, and
-    // where its answer goes.
-    private sealed record Sent(
-        long Sequence,
-        long RunsOn,
-        int Command,
-        string Line,
-        TaskCompletionSource<ConsoleResult> Answer
-    );
+    // A command the console sent: its sequence, the tick it runs on, the line typed, and where its answer goes.
+    private sealed record Sent(long Sequence, long RunsOn, string Line, TaskCompletionSource<ConsoleResult> Answer);
 
     // A command's values, read from the console's arguments while it's made.
     private sealed class Values : ICommandValues

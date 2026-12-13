@@ -9417,6 +9417,22 @@ back into C# everywhere.
       reason as an `int` alone (the presenter digs for what it means); letting `CommandRejected` through the ban
       (moving a saved event's type changes what saves hold).
   - Its step: #350.
+  - Built in #350. The struct is `Rejection` (`Sequence`, `Refusal`, `Name`, `Is<TRefusal>`), its refusal a
+    `CommandRefusal` (`Value`, `Name`, `Is<TRefusal>`), equal for the same reason of the same kind of command, so it
+    keys a table of messages; `Snapshot.Rejections` and `Snapshot.Rejected<TRefusal>(sequence, out reason)` beside it,
+    in `Loum/Presentation/SnapshotRejections.cs`. The session notes each command's kind as it sends it, in a slot per
+    sequence modulo 1024, so a rejection finds its kind for the last 1024 commands sent; the kind's enum and names are
+    read once per command type from its `[Refusals]` (the one reflection, at a kind's first send). A command the
+    session didn't send (sent to the sim another way, or before a load, though a command not yet run isn't saved, so
+    only a rejection given after its tick could name one) has its sequence and value, no kind: `Is` false, `Name`
+    empty. Loum can't record the kind as it rejects without changing what it saves or the handlers' call:
+    `CommandRejections.Reject` takes the command's stamp alone, which a rejection after the command's tick would have
+    kept, the command gone. Messy gives none after the tick: a move no route answers is refused `Unreachable` on the
+    order's tick, reachability being known at once (`Walking.Order`), as `SessionTests` checks; Loum's tests give
+    one with a command of their own. The console reads each snapshot's list once (a second
+    `Answer` after one step says nothing again), the reason by `CommandRefusal`'s name or, for a code its enum lacks,
+    its value. Bug #351 (the console's `step` then the frame's `Step(0)`) empties `Rejections` for the views as it
+    does every change list; the console, answered inside the step, is unaffected.
 - **A system is named `<Responsibility>System`** (decided 2026-12-13, decision 516; #335, found in #282; replaces
   CSharpRules A6's activity names of 2026-12-09). A6 named a system by its activity (`Mapping`, `Walking`,
   `Constructing`), but the `-ing` names read as confusing next to the rest, and Loum already had `DecaySystem`,
@@ -10627,7 +10643,7 @@ runs and answers `CommandRejected` if it no longer holds.
 | `FactionRecruited`, `FactionLeft` | faction | |
 | `Unlocked` | def | |
 | `GameOver` | | |
-| `CommandRejected` | player, sequence, reason | |
+| `CommandRejected` | player, sequence, reason | reaches a presenter as `Snapshot.Rejections` (decision 515): the session player's, each a `Rejection`, its reason typed by its command's `[Refusals]` |
 
 ### In the snapshot, not in events
 

@@ -6,9 +6,10 @@ namespace Loum.Presentation;
 /// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
 /// player's orders. Each frame, call <see cref="Step"/> once with the ticks the frame's clock gives, then read
 /// <see cref="Snapshot"/> for the units, <see cref="Map"/> for the map and <see cref="Looks"/> for what each entry of
-/// the data shows, and send the player's orders with <see cref="Send{T}"/>. The session owns the sim it's given:
-/// dispose the session, never the sim. Use it from the sim's thread, the one that made it. In Godot, the kit's
-/// <c>SimHost</c> holds the game's session and steps it every frame.
+/// the data shows, and send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
+/// <see cref="Snapshot.Rejections"/>. The session owns the sim it's given: dispose the session, never the sim. Use it
+/// from the sim's thread, the one that made it. In Godot, the kit's <c>SimHost</c> holds the game's session and steps
+/// it every frame.
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md. It builds the snapshot once after a frame's steps, and hands out
@@ -22,8 +23,7 @@ namespace Loum.Presentation;
 public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly Sim _sim;
-    private readonly RejectionWatcher _rejections;
-    private object? _rejectionTaker; // the one SimCommands taking them, null for none
+    private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
     private bool _disposed;
 
     /// <summary>
@@ -62,10 +62,7 @@ public sealed class SimSession : IDisposable, ICommandSink
             var data = sim.Content.Data;
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
-            RejectionWatcher? rejections = null;
-            sim.Watch(setup => rejections = new RejectionWatcher(setup, player));
-            _rejections = rejections!; // !: Watch made it, or threw
-            snapshot = new Snapshot(sim, Looks);
+            snapshot = new Snapshot(sim, Looks, player, _sent);
             snapshot.Build();
             Map.Apply(snapshot.Map);
             Snapshot = snapshot;
@@ -159,33 +156,6 @@ public sealed class SimSession : IDisposable, ICommandSink
         }
     }
 
-    /// <summary>
-    /// Moves the commands of <see cref="Player"/>'s the sim refused since the last call into <paramref name="into"/>,
-    /// as it refused them (#226): what a console answers its commands from, however many steps ran in between. The
-    /// last <see cref="KeptRejections"/> are kept meanwhile, the oldest dropped first.
-    /// </summary>
-    internal void TakeRejections(List<CommandRejected> into) => _rejections.Take(into);
-
-    /// <summary>
-    /// Makes <paramref name="taker"/> the one taking the rejections, a session's <c>SimCommands</c>: a second would take
-    /// what the first needs, and say "ran" of a refused command. Null lets another take them.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">Another takes them.</exception>
-    internal void TakeRejectionsAs(object? taker)
-    {
-        if (taker is not null && _rejectionTaker is not null && !ReferenceEquals(taker, _rejectionTaker))
-        {
-            throw new InvalidOperationException(
-                "This session's commands are in a console already: abandon those (SimCommands.Abandon) before making others"
-            );
-        }
-
-        _rejectionTaker = taker;
-    }
-
-    /// <summary>How many rejections are kept until taken: with no console taking them, no more than this.</summary>
-    internal const int KeptRejections = 1024;
-
     /// <summary>The player this presenter sends commands as: 0, the one player of a game on one machine.</summary>
     public int Player { get; }
 
@@ -195,24 +165,32 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <see cref="Snapshot.IdOf"/> and a point in milli-tiles (<see cref="Space"/>).
     /// </summary>
     /// <remarks>
-    /// Decision 374, #104: the command goes in an envelope (tick, player, sequence) the sim stamps.
+    /// Decision 374, #104: the command goes in an envelope (tick, player, sequence) the sim stamps. Decision 515: the
+    /// session notes the command's kind by its sequence, for its last 1024 commands, so a rejection names the
+    /// command's own refusal; that costs nothing per send once a kind has been sent once.
     /// </remarks>
     /// <typeparam name="T">One of the game's command types: Messy's <c>MoveUnit</c>, say.</typeparam>
     /// <param name="command">The command, naming what it acts on.</param>
-    /// <returns>The command's sequence number for its player: what a rejection names.</returns>
+    /// <returns>
+    /// The command's number among the player's: keep it to find the command's rejection, if the sim refuses it, in
+    /// <see cref="Snapshot.Rejections"/> or with <see cref="Snapshot.Rejected{TRefusal}"/>.
+    /// </returns>
     /// <exception cref="InvalidOperationException">No system of the game handles that kind of command.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <example>
     /// A move order sent for a unit the snapshot holds, by its slot:
     /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Send" lang="csharp"/>
-    /// A rejection is read where the command was typed: the console says it, by the command's refusal.
+    /// Its rejection read in the snapshot once its tick has run, by the number it returned, beside every other
+    /// rejection said in one loop:
     /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Rejection" lang="csharp"/>
     /// </example>
     public long Send<T>(in T command)
         where T : unmanaged
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _sim.Send(Player, command).Sequence;
+        var sequence = _sim.Send(Player, command).Sequence;
+        _sent.Add(sequence, RefusalNames.Of<T>());
+        return sequence;
     }
 
 #if LOUM_NAMES
@@ -381,36 +359,6 @@ public sealed class SimSession : IDisposable, ICommandSink
     // The piece of the leaf a point in milli-tiles is on.
     private static int PieceAt(MapStructure structure, (int X, int Y) point) => structure.PieceAt(point.X, point.Y);
 #endif
-
-    // The player's rejections until taken, the last KeptRejections: a watcher, so it changes nothing of the sim
-    // (decision 406). A sim none of whose systems rejects has none to read.
-    private sealed class RejectionWatcher(WatchSetup setup, int player) : IWatcher
-    {
-        private readonly WatchReader<CommandRejected>? _reader = setup.Publishes<CommandRejected>()
-            ? setup.Events<CommandRejected>()
-            : null;
-        private readonly Queue<CommandRejected> _rejected = new(); // grown once, then reused: no allocation a tick
-
-        public void Take(List<CommandRejected> into)
-        {
-            while (_rejected.TryDequeue(out var rejected))
-                into.Add(rejected);
-        }
-
-        public void Watch(in Tick tick)
-        {
-            if (_reader is null)
-                return;
-            foreach (var rejected in _reader.Read())
-            {
-                if (rejected.Player != player)
-                    continue;
-                if (_rejected.Count == KeptRejections)
-                    _rejected.Dequeue();
-                _rejected.Enqueue(rejected);
-            }
-        }
-    }
 
     /// <summary>
     /// Ends the session: frees the snapshot's queries, then the sim it owns. Calling it again does nothing.

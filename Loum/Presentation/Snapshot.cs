@@ -8,7 +8,8 @@ namespace Loum.Presentation;
 /// from the live sim. Each entity it has seen has a slot, a number from 0 below <see cref="Count"/>, kept for the whole
 /// session. Its values come in channels, one value per slot (<see cref="Templates"/>, <see cref="Component{T}"/>,
 /// <see cref="Jobs"/>), each with the slots whose value changed since the snapshot before, so a view updates only
-/// those; the map's changes come in <see cref="Map"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
+/// those; the map's changes come in <see cref="Map"/>, the player's orders the sim refused in
+/// <see cref="Rejections"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
 /// after the frame's last <see cref="SimSession.Step"/>: a second step in a frame leaves only its own changes.
 /// </summary>
 /// <remarks>
@@ -34,13 +35,17 @@ public sealed class Snapshot
     private readonly List<Channel> _channels = [];
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
     private readonly JobMoments _moments; // decision 512: the job events since the snapshot before
+    private readonly SnapshotRejections _rejections; // decision 515: the player's, since the snapshot before
     private readonly Channel<UnitJob>[] _jobs; // decision 513: each layer's, top first
     private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
     private bool _previousTaken;
     private bool _built;
 
-    /// <summary>The snapshot of <paramref name="sim"/>, with its template channel; built by its session.</summary>
-    internal Snapshot(Sim sim, ContentLooks looks)
+    /// <summary>
+    /// The snapshot of <paramref name="sim"/>, with its template channel, and <paramref name="player"/>'s rejections,
+    /// their commands' kinds from <paramref name="sent"/>; built by its session.
+    /// </summary>
+    internal Snapshot(Sim sim, ContentLooks looks, int player, SentKinds sent)
     {
         _sim = sim;
         _perSecond = sim.Content.Data.TicksPerSecond;
@@ -56,6 +61,9 @@ public sealed class Snapshot
         JobMoments? moments = null;
         sim.Watch(setup => moments = new JobMoments(setup));
         _moments = moments!; // !: Watch made it, or threw
+        SnapshotRejections? rejections = null;
+        sim.Watch(setup => rejections = new SnapshotRejections(setup, player, sent));
+        _rejections = rejections!; // !: Watch made it, or threw
     }
 
     /// <summary>
@@ -156,6 +164,57 @@ public sealed class Snapshot
     public ReadOnlySpan<JobMoment> JobsEnded => _moments.Ended;
 
     /// <summary>
+    /// The player's commands the sim refused during the ticks this snapshot covers, in the order it refused them: each
+    /// says which order it answers, the number <see cref="SimSession.Send{T}"/> returned, and why. Read it every frame,
+    /// after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead of
+    /// the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the one
+    /// it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
+    /// come in a later frame's list, by the same number. For one order of your own, <see cref="Rejected{TRefusal}"/>.
+    /// </summary>
+    /// <remarks>
+    /// Decision 515: the sim's <c>CommandRejected</c> events of the session's player, another player's never. Between
+    /// two snapshots the last 1024 are kept, the oldest dropped first. Building it allocates nothing, but for the list
+    /// growing past the most a snapshot took.
+    /// </remarks>
+    /// <example>
+    /// Every rejection said in one loop, a move's own reaction in it, and the answer to one order its sender kept:
+    /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Rejection" lang="csharp"/>
+    /// </example>
+    public ReadOnlySpan<Rejection> Rejections => _rejections.Taken;
+
+    /// <summary>
+    /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}"/> returned, was
+    /// refused during the ticks this snapshot covers, and why, as its command's refusal enum: for the code that sent
+    /// it, <c>Rejected(order, out PlaceRefusal why)</c>, the enum inferred from the variable. False for an order that
+    /// ran, that waits for its tick, or that was refused in another frame. Allocates nothing for a reason its enum
+    /// declares.
+    /// </summary>
+    /// <remarks>Decision 515: a search of <see cref="Rejections"/>, a frame's few.</remarks>
+    /// <typeparam name="TRefusal">The order's refusal enum, Messy's <c>PlaceRefusal</c> say.</typeparam>
+    /// <param name="sequence">The order's number, as <see cref="SimSession.Send{T}"/> returned it.</param>
+    /// <param name="reason">Why it was refused, when it was; its default otherwise.</param>
+    /// <returns>
+    /// True when this snapshot holds the order's rejection, its reason a <typeparamref name="TRefusal"/>.
+    /// </returns>
+    public bool Rejected<TRefusal>(long sequence, out TRefusal reason)
+        where TRefusal : struct, Enum
+    {
+        foreach (var rejection in _rejections.Taken)
+        {
+            if (rejection.Sequence == sequence)
+                return rejection.Is(out reason);
+        }
+        reason = default;
+        return false;
+    }
+
+    /// <summary>
+    /// How many times the snapshot has been built or emptied, one more each step of its session: a reader of the
+    /// change lists called twice for one step tells it has read them.
+    /// </summary>
+    internal long Frame { get; private set; }
+
+    /// <summary>
     /// What changed on the game's map: the whole map in the first snapshot, if the game shows one, then the changes
     /// since the snapshot before (a terrain edited, an object placed or taken off). Built with the
     /// channels, so the units and the map always come from the same tick. The map itself, as of this snapshot, is the
@@ -234,7 +293,9 @@ public sealed class Snapshot
         foreach (var channel in _channels)
             channel.ClearChanges();
         _moments.Clear();
+        _rejections.Clear();
         Map.Take();
+        Frame++;
     }
 
     /// <summary>Copies every channel from the sim, with what changed: after a frame's steps.</summary>
@@ -243,12 +304,14 @@ public sealed class Snapshot
         foreach (var channel in _channels)
             channel.Copy(_slots, _previousTaken);
         _moments.Take(_slots);
+        _rejections.Take();
         if (_built)
             Map.Take();
         else
             Map.Open(_sim); // decision 506: the first snapshot holds the whole map, as it is now
         _previousTaken = false;
         _built = true;
+        Frame++;
         Time = new SimTime(_sim.Tick, _perSecond);
     }
 

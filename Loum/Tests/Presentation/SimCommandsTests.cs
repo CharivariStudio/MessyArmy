@@ -188,16 +188,53 @@ public sealed class SimCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_rejection_is_kept_however_many_steps_run_before_the_console_answers()
+    public async Task A_step_the_console_doesnt_answer_after_leaves_its_rejections_unread_so_it_answers_after_each()
     {
-        var run = _console.Submit("nudge 4 -1 left walker");
-
+        // Answered after each step, it says "rejected: TooFar" (A_command_refused_in_its_tick_...); skipping one:
+        var unread = _console.Submit("nudge 4 -1 left walker");
         _session.Step(1);
-        _session.Step(1);
+        _session.Step(1); // a second step's snapshot holds only its own rejections: the first's are gone unread
         _commands.Answer();
 
-        Assert.Equal(ConsoleStatus.Failed, await run);
+        Assert.Equal((ConsoleStatus.Done, "ran"), (await unread, LastText));
+    }
+
+    [Fact]
+    public async Task An_answer_called_twice_after_one_step_says_a_late_rejection_once()
+    {
+        var run = _console.Submit("nudge 4 0 left walker");
+        Step();
+        Assert.Equal(ConsoleStatus.Done, await run);
+        Step(2);
+        Assert.Equal("nudge 4 0 left walker: rejected: Late", LastText);
+        var said = _console.Log.Count;
+
+        _commands.Answer();
+
+        Assert.Equal(said, _console.Log.Count);
+    }
+
+    [Fact]
+    public async Task Two_sim_commands_on_one_session_each_answer_their_own_commands()
+    {
+        var other = new CommandConsole();
+        other.Context.Data = Loaded;
+        var second = new SimCommands(LoumCommands.Catalogue, _session, other);
+        other.Add(second);
+        var mine = _console.Submit("nudge 4 -1 left walker");
+        var theirs = other.Submit("nudge 4 3 left walker");
+        var theirsRefused = other.Submit("nudge 4 9 left walker");
+
+        _session.Step(1);
+        _commands.Answer();
+        second.Answer();
+
+        Assert.Equal(ConsoleStatus.Failed, await mine);
         Assert.Equal("rejected: TooFar", LastText);
+        Assert.Equal((ConsoleStatus.Done, ConsoleStatus.Failed), (await theirs, await theirsRefused));
+        var said = new List<ConsoleEntry>();
+        other.Log.CopyTo(said);
+        Assert.Equal(["ran", "rejected: 9"], [said[1].Text, said[3].Text]);
     }
 
     [Fact]
@@ -242,18 +279,6 @@ public sealed class SimCommandsTests : IDisposable
     }
 
     [Fact]
-    public void A_second_sim_commands_on_a_session_is_refused_until_the_first_is_abandoned()
-    {
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            new SimCommands(LoumCommands.Catalogue, _session, new CommandConsole())
-        );
-        Assert.Contains("SimCommands.Abandon", error.Message, StringComparison.Ordinal);
-
-        _commands.Abandon("the console was made again");
-        _ = new SimCommands(LoumCommands.Catalogue, _session, new CommandConsole());
-    }
-
-    [Fact]
     public void A_command_sent_another_way_is_no_lines_and_nothing_is_said_of_it()
     {
         _session.Send(new Nudge(new SimId(4), -1, NudgeWay.Left, Loaded.Find<UnitEntry>("walker").AsRef));
@@ -281,28 +306,6 @@ public sealed class SimCommandsTests : IDisposable
         Step(2);
 
         Assert.Equal(said, _console.Log.Count); // the late one was dropped: nothing to name
-    }
-
-    [Fact]
-    public void The_session_keeps_its_own_players_rejections_until_taken_the_last_ones_only()
-    {
-        var walker = Loaded.Find<UnitEntry>("walker").AsRef;
-        _session.Send(new Nudge(new SimId(4), -1, NudgeWay.Left, walker));
-        _session.Sim.Send(1, new Nudge(new SimId(4), -1, NudgeWay.Left, walker));
-        _session.Step(1);
-
-        var taken = new List<CommandRejected>();
-        _session.TakeRejections(taken);
-        Assert.Equal(0, Assert.Single(taken).Player);
-        taken.Clear();
-        _session.TakeRejections(taken);
-        Assert.Empty(taken);
-
-        for (var i = 0; i < SimSession.KeptRejections + 1; i++)
-            _session.Send(new Nudge(new SimId(4), -1, NudgeWay.Left, walker));
-        _session.Step(1);
-        _session.TakeRejections(taken);
-        Assert.Equal(SimSession.KeptRejections, taken.Count);
     }
 
     [Fact]
@@ -403,7 +406,10 @@ public sealed class SimCommandsTests : IDisposable
     }
 }
 
-/// <summary>A step whose rejections the session keeps allocates nothing once its lists have grown (#226, decision 49).</summary>
+/// <summary>
+/// A step whose rejections the snapshot holds, and the console's answers, allocate nothing once their lists have grown
+/// (#226, decisions 49 and 515); nor does reading a rejection.
+/// </summary>
 [Collection(AllocationGuardCollection.Name)]
 public sealed class SimCommandsAllocationTests
 {
@@ -431,8 +437,53 @@ public sealed class SimCommandsAllocationTests
             },
             times: 100
         );
-        var taken = new List<CommandRejected>();
-        session.TakeRejections(taken);
-        Assert.Empty(taken); // each step's was taken by the console's answers
+        Assert.Equal(1, session.Snapshot.Rejections.Length); // each step's own, read by the console's answers
+    }
+
+    [Fact]
+    public void A_frame_with_no_rejection_allocates_nothing()
+    {
+        var sim = new Sim(1, SimCommandsTests.Loaded, SimStart.Empty);
+        sim.Add(setup => new SimCommandsTests.Nudging(setup));
+        using var session = new SimSession(sim);
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                session.Step(1);
+                session.Step(0);
+            },
+            times: 100
+        );
+        Assert.Equal(0, session.Snapshot.Rejections.Length);
+    }
+
+    [Fact]
+    public void Reading_a_rejection_its_name_and_its_typed_reason_allocates_nothing()
+    {
+        var sim = new Sim(1, SimCommandsTests.Loaded, SimStart.Empty);
+        sim.Add(setup => new SimCommandsTests.Nudging(setup));
+        using var session = new SimSession(sim);
+        var walker = SimCommandsTests.Loaded.Find<UnitEntry>("walker").AsRef;
+        var order = session.Send(new Nudge(new SimId(4), -1, NudgeWay.Left, walker));
+        session.Step(1);
+        var (named, typed, found) = (0, 0, 0);
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                var snapshot = session.Snapshot;
+                foreach (var rejection in snapshot.Rejections)
+                {
+                    named += rejection.Name.Length;
+                    if (rejection.Is(out NudgeRefusal why) && why == NudgeRefusal.TooFar)
+                        typed++;
+                }
+                if (snapshot.Rejected(order, out NudgeRefusal _))
+                    found++;
+            },
+            times: 100
+        );
+        Assert.Equal((101 * "TooFar".Length, 101, 101), (named, typed, found)); // the guard's run, then its 100
     }
 }

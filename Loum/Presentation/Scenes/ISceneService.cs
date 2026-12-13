@@ -3,11 +3,14 @@ using System.Diagnostics.CodeAnalysis;
 namespace Loum.Presentation.Scenes;
 
 /// <summary>
-/// A scene, neutral between engines: a name each engine maps to its scene (Godot: its res:// or uid:// path).
+/// One of the game's screens, or of what goes over them, by a name each engine maps to its scene: what
+/// <see cref="ISceneService"/> loads, shows and removes. A game lists its own once, a static field each (Messy's
+/// <c>MessyScenes</c>), as the kit lists its own in <c>KitScenes</c>.
 /// </summary>
+/// <param name="Name">The scene's name: in Godot, its <c>res://</c> or <c>uid://</c> path.</param>
 public readonly record struct SceneKey(string Name)
 {
-    /// <summary>False for <c>default</c>: no scene named.</summary>
+    /// <summary>Whether the key names a scene: false for <c>default</c>.</summary>
     public bool IsValid => !string.IsNullOrEmpty(Name);
 }
 

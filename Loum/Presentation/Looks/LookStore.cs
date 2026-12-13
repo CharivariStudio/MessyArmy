@@ -1,40 +1,54 @@
 namespace Loum.Presentation.Looks;
 
 /// <summary>
-/// An engine's side of a <see cref="LookStore{T}"/> (decision 504): how a look's resource loads, now or in the
-/// background. Godot's kit loads each look's <c>.tres</c> through its <c>ResourceLoader</c>. Called on the engine's main
-/// thread only.
+/// How an engine loads a look's resource, now or in the background: the engine's side of a
+/// <see cref="LookStore{T}"/>. Implement it to bring looks to an engine other than Godot, whose kit has its own; the
+/// store calls it on the engine's main thread only.
 /// </summary>
 /// <typeparam name="T">What the engine's looks are: Godot's <c>Resource</c>.</typeparam>
+/// <remarks>Decision 504: Godot's kit loads each look's <c>.tres</c> through its <c>ResourceLoader</c>.</remarks>
 public interface ILookLoader<T>
     where T : class
 {
-    /// <summary>The look's resource, loaded now; null when it has none, or it can't load.</summary>
+    /// <summary>Loads the look's resource now.</summary>
+    /// <param name="id">The look.</param>
+    /// <returns>The resource; null when the look has none, or it can't load.</returns>
     T? Load(LookId id);
 
-    /// <summary>The look's resource starting to load in the background; false when it can't start (it has none).</summary>
+    /// <summary>Starts loading the look's resource in the background.</summary>
+    /// <param name="id">The look.</param>
+    /// <returns>False when the load can't start: the look has no resource.</returns>
     bool Start(LookId id);
 
-    /// <summary>How far a load <see cref="Start"/> began has come, from 0 to 1; null once it has ended, done or failed.</summary>
+    /// <summary>How far a load <see cref="Start"/> began has come.</summary>
+    /// <param name="id">The look.</param>
+    /// <returns>From 0 to 1 while it runs; null once it has ended, done or failed.</returns>
     float? Progress(LookId id);
 
-    /// <summary>What a load <see cref="Start"/> began brought, waited for while it still runs; null when it failed.</summary>
+    /// <summary>Takes what a load <see cref="Start"/> began brought, waiting for it while it still runs.</summary>
+    /// <param name="id">The look.</param>
+    /// <returns>The resource; null when the load failed.</returns>
     T? Finish(LookId id);
 
-    /// <summary>Done at the engine's next frame: what a preload waits on between two looks at its loads.</summary>
+    /// <summary>Waits for the engine's next frame: what a preload waits on between two looks at its loads.</summary>
+    /// <returns>Done at the engine's next frame.</returns>
     Task NextFrame();
 }
 
 /// <summary>
-/// The looks a presenter asked for (decision 504), the engine's loading apart (<see cref="ILookLoader{T}"/>): each loaded
-/// the first time it's asked for (<see cref="Of{TLook}"/>) and kept for the store's life, or loaded beforehand in the
-/// background for a loading screen (<see cref="Preload"/>, decision 480), a later <see cref="Of{TLook}"/> taking it
-/// whether its load is done or not. A look with no resource, or of another type than asked, is said once and given
-/// empty: the presenter shows nothing there rather than stop, as for an asset slot the artist hasn't set yet. Godot's
-/// kit wraps one (<c>LookService</c>). The engine's main thread only.
+/// Gives the game's looks, each loaded the first time it's asked for and kept, or beforehand, in the background, for a
+/// loading screen. The engine's loading is apart, an <see cref="ILookLoader{T}"/>. A look that can't load, or that's
+/// of another type than asked, is reported once and given empty: the game shows nothing there rather than stop, as for
+/// an asset slot the artist hasn't set yet. Godot's kit wraps one (<c>LookService</c>); build one only to bring looks
+/// to another engine. Use it from the engine's main thread.
 /// </summary>
+/// <typeparam name="T">What the engine's looks are: Godot's <c>Resource</c>.</typeparam>
+/// <remarks>
+/// Decision 504; the preload, decision 480. Each look is kept for the store's life, and a later
+/// <see cref="Of{TLook}"/> takes a preloaded look whether its load is done or not.
+/// </remarks>
 /// <param name="loader">The engine's loading.</param>
-/// <param name="say">Where a look that's missing, or of another type, is said, once each.</param>
+/// <param name="say">Where a look that's missing, or of another type, is reported, once each.</param>
 public sealed class LookStore<T>(ILookLoader<T> loader, Action<string> say)
     where T : class
 {
@@ -48,10 +62,14 @@ public sealed class LookStore<T>(ILookLoader<T> loader, Action<string> say)
     private readonly HashSet<LookId> _said = [];
 
     /// <summary>
-    /// The look <paramref name="id"/> names, as a <typeparamref name="TLook"/>: kept from before, or taken from a preload
-    /// (waited for while it runs), or loaded now and kept. One it can't load is said once, and an empty
-    /// <typeparamref name="TLook"/> kept in its place; one of another type is said once, and an empty one given.
+    /// The look <paramref name="id"/> names, as a <typeparamref name="TLook"/>: kept from before, or taken from a
+    /// preload, waiting for it while it still runs, or loaded now and kept. One it can't load is reported once, and an
+    /// empty <typeparamref name="TLook"/> kept in its place; one of another type is reported once, and an empty one
+    /// given.
     /// </summary>
+    /// <typeparam name="TLook">The look's class: its section's, or an entry's own deriving it.</typeparam>
+    /// <param name="id">The look, by its section and key.</param>
+    /// <returns>The look, or an empty one when it can't be had.</returns>
     /// <exception cref="ArgumentException"><paramref name="id"/> names no look (<c>default</c>).</exception>
     public TLook Of<TLook>(LookId id)
         where TLook : class, T, new()
@@ -72,11 +90,19 @@ public sealed class LookStore<T>(ILookLoader<T> loader, Action<string> say)
     }
 
     /// <summary>
-    /// The looks <paramref name="ids"/> name loaded in the background, those not kept or loading already, the task done
-    /// once every one has ended, kept then, its progress reported as it grows, the average of theirs, up to 1. One that
-    /// can't start is said, and left for <see cref="Of{TLook}"/>.
+    /// Loads the looks <paramref name="ids"/> name in the background, so that a later <see cref="Of{TLook}"/> gives
+    /// each at once: what a loading screen waits on. Those kept or loading already aren't loaded again. One that can't
+    /// start is reported, and left for <see cref="Of{TLook}"/>.
     /// </summary>
-    /// <exception cref="ArgumentException">One of <paramref name="ids"/> names no look (<c>default</c>).</exception>
+    /// <param name="ids">The looks.</param>
+    /// <param name="progress">
+    /// Told how far the loads are, from 0 to 1, the average of theirs, as it grows: a loading screen's bar.
+    /// </param>
+    /// <returns>Done once every load has ended, its look kept.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="ids"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// One of <paramref name="ids"/> names no look (<c>default</c>): none is loaded.
+    /// </exception>
     public async Task Preload(IReadOnlyList<LookId> ids, IProgress<float>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(ids);

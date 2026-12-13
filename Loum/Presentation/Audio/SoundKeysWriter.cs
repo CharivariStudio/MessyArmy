@@ -5,22 +5,41 @@ using System.Text;
 namespace Loum.Presentation.Audio;
 
 /// <summary>
-/// Writes a game's sound keys as C#, from its sounds' paths (<c>music/MX-main-menu</c>, an FMOD event's path below
-/// <c>event:/</c>): one <see cref="SoundKey{TChannel}"/> a sound, nested in a class a folder, named in PascalCase, and
-/// <c>All</c>, every key, for <see cref="ISoundPlayer{TChannel}.Missing"/>. Each name C# refuses or that meets another
-/// is settled and said. The same paths give the same text, whatever their order, its lines ended by \n alone (as
-/// .gitattributes keeps them), so the generated file is rewritten only when its sounds change.
+/// Writes the C# file of a game's sound keys from the paths of its sounds: a <see cref="SoundKey{TChannel}"/> for
+/// each sound, in a static class <c>Sounds</c> with a nested class for each folder, and <c>All</c>, every key, for
+/// <see cref="ISoundPlayer{TChannel}.Missing"/>. The editor's Write sounds runs it; a game only says, through a
+/// <see cref="Target"/>, where its keys go and which channel each sound plays on.
 /// </summary>
+/// <remarks>
+/// A path is a sound's below its engine's root (<c>music/MX-main-menu</c>, an FMOD event's path below
+/// <c>event:/</c>). Each name is put in PascalCase from its letters and digits, an underscore before a digit first; one
+/// that meets another in its class (<c>All</c> and the class's own name among them) is given a number, and said. The
+/// same paths give the same text, whatever their order, its lines ended by \n alone (as .gitattributes keeps them), so
+/// the generated file is rewritten only when its sounds change.
+/// </remarks>
 public static class SoundKeysWriter
 {
-    /// <summary>What to write, and where in the game's code.</summary>
+    /// <summary>Where the game's sound keys go in its code, and the channel each sound plays on.</summary>
     /// <param name="Namespace">The generated class's namespace.</param>
     /// <param name="ChannelType">The channels' enum, fully qualified (<c>global::Game.AudioChannel</c>).</param>
-    /// <param name="ChannelOf">A sound's channel, a member of that enum, from its path's first folder.</param>
-    /// <param name="Source">Where the paths came from, said at the file's top.</param>
+    /// <param name="ChannelOf">
+    /// A sound's channel from its path's first folder (<c>music</c>): the name of a member of that enum.
+    /// </param>
+    /// <param name="Source">Where the paths came from (a bank's file), said at the generated file's top.</param>
     public sealed record Target(string Namespace, string ChannelType, Func<string, string> ChannelOf, string Source);
 
-    /// <summary>The file's text, and a line for each name it had to settle.</summary>
+    /// <summary>Writes the sound keys of <paramref name="paths"/>' sounds.</summary>
+    /// <param name="paths">
+    /// The sounds' paths, each below the engine's root (<c>music/MX-main-menu</c>), in any order.
+    /// </param>
+    /// <param name="target">Where the keys go, and each sound's channel.</param>
+    /// <returns>
+    /// The file's text, and a line for each name taken already in its class, given a number: for the tool to show as a
+    /// warning.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="paths"/> or <paramref name="target"/> is null.
+    /// </exception>
     public static (string Text, IReadOnlyList<string> Notes) Write(IEnumerable<string> paths, Target target)
     {
         ArgumentNullException.ThrowIfNull(paths);

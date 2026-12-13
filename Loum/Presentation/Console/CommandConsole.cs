@@ -3,65 +3,134 @@ using System.Text;
 namespace Loum.Presentation.Console;
 
 /// <summary>
-/// The in-game console, engine-agnostic (#225): commands added and removed by whoever holds them, lines typed into it
-/// run, their answers and anything logged in <see cref="Log"/>. A presenter shows it (the kit's console node) and a
-/// node reaches it by <c>[Inject]</c>.
+/// The in-game console: the commands typed into it, run by name, and its log of what was typed and answered. Add an
+/// object's commands (<see cref="ConsoleCommandAttribute"/>) while it's there with <see cref="Add"/>, remove them when
+/// it goes with <see cref="Remove"/>; log a line of your own with <see cref="Write"/>. A view shows it, types into it
+/// with <see cref="Submit"/>, and reads <see cref="Log"/>. In Godot, a node takes the kit's by <c>[Inject]</c>, and
+/// the kit's console view shows it. Use it from the engine's main thread, but for <see cref="Write"/>.
 /// </summary>
+/// <remarks>#225: engine-agnostic. The kit binds Loum's <see cref="CommandConsole"/>.</remarks>
 public interface IConsole
 {
-    /// <summary>The parsers and the data its commands' arguments are read with.</summary>
+    /// <summary>
+    /// What the commands' arguments are read with: the parsers, to which a game adds its own before the commands that
+    /// use them, and the game's data.
+    /// </summary>
     ConsoleContext Context { get; }
 
-    /// <summary>Its log: lines typed, answers, lines logged.</summary>
+    /// <summary>
+    /// The console's log: the lines typed, the answers, and the lines logged. Safe to read from any thread.
+    /// </summary>
     ConsoleLog Log { get; }
 
-    /// <summary>The lines typed, for the up and down keys.</summary>
+    /// <summary>The lines typed, for a view's up and down keys.</summary>
     ConsoleHistory History { get; }
 
-    /// <summary>Adds <paramref name="commands"/>' commands, until it's removed.</summary>
-    /// <exception cref="InvalidOperationException">A name is taken, or a parameter's type has no parser.</exception>
+    /// <summary>
+    /// Adds an object's commands, until it's removed: call it when the object is there, <c>console.Add(this)</c>, and
+    /// <see cref="Remove"/> when it goes. Every check is made before any command is added, so a refused object adds
+    /// none.
+    /// </summary>
+    /// <param name="commands">
+    /// The object: a class with <see cref="ConsoleCommandAttribute"/> methods, which the generator makes one, or the
+    /// sim's commands.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="commands"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A command's name is the console's own or taken already (the object itself added already among them), or a
+    /// parameter's type has no parser in <see cref="Context"/>.
+    /// </exception>
     void Add(IConsoleCommands commands);
 
-    /// <summary>Removes <paramref name="commands"/>' commands; nothing when they aren't there.</summary>
+    /// <summary>Removes an object's commands; does nothing for those it hasn't added.</summary>
+    /// <param name="commands">The object <see cref="Add"/> was given.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="commands"/> is null.</exception>
     void Remove(IConsoleCommands commands);
 
     /// <summary>
-    /// Runs a typed line: logs it, then what came of it, its status the result, once its command answers.
+    /// Runs a line typed, as a view does when Enter is pressed: logs it and keeps it in <see cref="History"/>, runs its
+    /// command, then logs the answer. An answer that comes later shows as a pending line until it comes. A blank line
+    /// does nothing.
     /// </summary>
+    /// <param name="line">
+    /// The line: the command's name, then its arguments, split at spaces, a word in double quotes keeping its spaces.
+    /// </param>
+    /// <returns>
+    /// How it went, once its command has answered: <see cref="ConsoleStatus.Failed"/> for an unknown command, arguments
+    /// that don't fit, or a command that threw.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is null.</exception>
     ValueTask<ConsoleStatus> Submit(string line);
 
-    /// <summary>Logs a line that's no command's answer: Godot's output, the sim's.</summary>
+    /// <summary>
+    /// Logs a line that's no command's answer: Godot's output, the sim's news. Safe to call from any thread.
+    /// </summary>
+    /// <param name="text">What it says, lines split by <c>\n</c>.</param>
+    /// <param name="status">What it's coloured by: <see cref="ConsoleStatus.Done"/> unless said.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     void Write(string text, ConsoleStatus status = ConsoleStatus.Done);
 
-    /// <summary>What the word at <paramref name="caret"/> may be completed to: a command's name, or an argument.</summary>
+    /// <summary>
+    /// What the word at the caret may be completed to, as a view's Tab key asks: a command's name, or an argument its
+    /// parameter's parser offers.
+    /// </summary>
+    /// <param name="line">The line typed so far.</param>
+    /// <param name="caret">Where the caret is in it, from 0 to its length.</param>
+    /// <returns>The word's place in the line and what may replace it; no item when there's nothing to offer.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="caret"/> is outside the line.</exception>
     ConsoleCompletions Complete(string line, int caret);
 
-    /// <summary>The command being typed and the parameter at <paramref name="caret"/>, for a hint; null for none.</summary>
+    /// <summary>
+    /// The command being typed and the parameter at the caret, for a view's hint under the line: how the command is
+    /// typed, its parameter there picked out.
+    /// </summary>
+    /// <param name="line">The line typed so far.</param>
+    /// <param name="caret">Where the caret is in it, from 0 to its length.</param>
+    /// <returns>
+    /// The hint; null when the line names none of the commands added (the console's own among them), or its
+    /// parameters' types can't be named.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="caret"/> is outside the line.</exception>
     ConsoleHint? Hint(string line, int caret);
 }
 
 /// <summary>
-/// What a word may be completed to: the word's place in the line, its quotes included, to be replaced by one of
-/// <see cref="Items"/>: names in order, an argument's in its parser's.
+/// What the word at the caret may be completed to, from <see cref="IConsole.Complete"/>: the word's place in the line,
+/// its quotes included, to replace by one of <see cref="Items"/>.
 /// </summary>
-/// <param name="Start">Where the word starts.</param>
+/// <param name="Start">Where the word starts in the line.</param>
 /// <param name="Length">Its length; 0 at a new word.</param>
-/// <param name="Items">What it may be; valid until the next completion.</param>
+/// <param name="Items">
+/// What it may be, names in order, an argument's in its parser's order, quoted when it holds a space: valid until the
+/// next completion, so copy it to keep it.
+/// </param>
 public readonly record struct ConsoleCompletions(int Start, int Length, IReadOnlyList<string> Items);
 
-/// <summary>The command being typed, and which of its parameters the caret is on.</summary>
+/// <summary>
+/// The command being typed, and which of its parameters the caret is on, from <see cref="IConsole.Hint"/>: what a view
+/// shows under the line.
+/// </summary>
 /// <param name="Command">The command.</param>
-/// <param name="Parameter">The parameter's place; -1 on the name, its count past the last.</param>
-/// <param name="Signature">How it's typed, <c>camera.zoom &lt;zoom: float&gt;</c>.</param>
+/// <param name="Parameter">
+/// The parameter's place, from 0; -1 on the command's name; the count of its parameters or more past the last.
+/// </param>
+/// <param name="Signature">How the command is typed: <c>camera.zoom &lt;zoom: float&gt;</c>.</param>
 public readonly record struct ConsoleHint(ConsoleCommandInfo Command, int Parameter, string Signature);
 
 /// <summary>
-/// The console (#225). Lines split into words at spaces, a quoted word keeping its spaces (<c>say "hello there"</c>);
-/// the first names the command, the rest are its arguments, each checked by its parameter's parser before the command
-/// runs. Its own commands: <c>help</c>, <c>help &lt;command&gt;</c>, <c>commands</c>, <c>clear</c>. Single-threaded
-/// but for <see cref="Write"/> and its log: a command answering later answers on the thread that awaited, the
-/// presenter's.
+/// Loum's console, the <see cref="IConsole"/> a game uses: the kit binds one for the whole game. Its own commands are
+/// <c>help</c>, <c>help &lt;command&gt;</c>, <c>commands</c> and <c>clear</c>.
 /// </summary>
+/// <remarks>
+/// #225. A line splits into words at spaces, a quoted word keeping its spaces (<c>say "hello there"</c>); the first
+/// names the command, the rest are its arguments, each checked by its parameter's parser before the command runs. An
+/// unknown name a typo away from a command's is answered "did you mean" it. Single-threaded but for
+/// <see cref="Write"/> and its log: a command answering later answers on the thread that awaited, the presenter's. What
+/// a command throws is its failure: in a dev build, said with each exception of the chain and where it was thrown; in
+/// a release build, its message alone.
+/// </remarks>
 public sealed class CommandConsole : IConsole
 {
     private const string Help = ConsoleOwnNames.Help;
@@ -79,7 +148,7 @@ public sealed class CommandConsole : IConsole
     private readonly List<Range> _whole = [];
     private readonly List<string> _completions = [];
 
-    /// <summary>A console with Loum's parsers, no command of a game's yet.</summary>
+    /// <summary>A console with Loum's parsers and its own commands, none of a game's yet.</summary>
     public CommandConsole() => _byName = _commands.GetAlternateLookup<ReadOnlySpan<char>>();
 
     /// <inheritdoc/>

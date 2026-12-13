@@ -8934,9 +8934,10 @@ back into C# everywhere.
       to cancel). `CanTake<T>` reads what conditions read: the unit's own bits, its template's, its type's passed down.
     - **The grant** is a source of the `Granted` words beside `[Grants]`: the job's component the granter, its entry's
       trait the bit, among what the stats' second pass sums in play; the inspector says `granted by` the component.
-    - **The index:** a dictionary from unit to (kind, target), and crews by target, each a pooled array sorted by
-      `SimId`; `Fill` rebuilds it after a load (a unit holding two jobs refused `BlockCorrupt`), a hot reload going
-      through the same load.
+    - **The index:** a record per unit holding a job, found by an array by `SimId` − 1 as the SimId lookup (no hash;
+      decision 513's note, the speed-up after #333), and crews by target, each a pooled array sorted by `SimId`;
+      `Fill` rebuilds it after a load (a unit holding two jobs refused `BlockCorrupt`), a hot reload going through the
+      same load.
     - **The presenter:** `Snapshot.Jobs`, a `Channel<UnitJob>` (kind, the target's slot) read from the job components,
       one optional term a job, its chunks without one skipped (`IChannelSource.Holds`), at most 15 jobs; the moments,
       `Snapshot.JobsStarted` and `JobsEnded` (`JobMoment`, `JobHow`), taken by a watcher from the two streams, each in

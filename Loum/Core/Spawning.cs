@@ -78,6 +78,9 @@ public sealed class Spawning : ISystem
     [NotSimState("scratch: how many of _requests are removals, so a tick with none asks DespawnAsked with no scan")]
     private int _despawns;
 
+    [NotSimState("scratch: whether a request was asked of an id below the one asked before it, so the slot sorts them")]
+    private bool _unsorted;
+
     [NotSimState("the part of the tick the sim is in, set by the sim: what may ask")]
     private SpawnPhase _phase;
 
@@ -296,54 +299,46 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// Assigning's (decision 512): <paramref name="value"/>, a job's component, added to <paramref name="id"/> or its
-    /// value replaced, as <see cref="Add{T}(SimId, in T)"/> does.
+    /// Assigning's (decisions 512 and 513): the entity an ask of <paramref name="id"/> changes, checked once for all its
+    /// requests (<see cref="AddJob"/>, <see cref="RemoveJob"/>, the layer bits, <see cref="Notice"/>): something may ask
+    /// now, and the living entity, or none for one asked this tick, as <see cref="Add{T}(SimId, in T)"/> checks it.
     /// </summary>
-    internal void AddJob<T>(SimId id, in T value)
-        where T : unmanaged
+    /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s: nothing may ask now; no entity alive or asked for has that id, or its removal is asked.</exception>
+    internal Entity JobTarget(SimId id)
     {
         CheckAsking();
-        var target = ChangeTarget(id);
+        return ChangeTarget(id);
+    }
+
+    /// <summary>
+    /// Assigning's (decision 512): <paramref name="value"/>, a job's component, added to <paramref name="id"/>, its entity
+    /// <paramref name="target"/> as <see cref="JobTarget"/> gave it, or its value replaced, as
+    /// <see cref="Add{T}(SimId, in T)"/> does.
+    /// </summary>
+    internal void AddJob<T>(SimId id, Entity target, in T value)
+        where T : unmanaged =>
         Push(id, RequestKind.Add, target, _world.Id<T>(), MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)));
-    }
 
     /// <summary>
-    /// Assigning's (decision 512): the job's component <paramref name="component"/> taken off <paramref name="id"/>, as
-    /// <see cref="Remove{T}"/> does.
+    /// Assigning's (decision 512): the job's component <paramref name="component"/> taken off <paramref name="id"/>, its
+    /// entity <paramref name="target"/> as <see cref="JobTarget"/> gave it, as <see cref="Remove{T}"/> does.
     /// </summary>
-    internal void RemoveJob(SimId id, ulong component)
-    {
-        CheckAsking();
-        var target = ChangeTarget(id);
+    internal void RemoveJob(SimId id, Entity target, ulong component) =>
         Push(id, RequestKind.Remove, target, component, []);
-    }
 
-    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> set on <paramref name="id"/>, as <see cref="Add{T}(SimId)"/> sets a tag held as bits.</summary>
-    internal void SetLayerBit(SimId id, int bit)
-    {
-        CheckAsking();
-        var target = ChangeTarget(id);
-        Push(id, RequestKind.SetBit, target, (ulong)bit, []);
-    }
+    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> set on <paramref name="id"/>, its entity <paramref name="target"/> as <see cref="JobTarget"/> gave it, as <see cref="Add{T}(SimId)"/> sets a tag held as bits.</summary>
+    internal void SetLayerBit(SimId id, Entity target, int bit) => Push(id, RequestKind.SetBit, target, (ulong)bit, []);
 
-    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> cleared on <paramref name="id"/>, as <see cref="Remove{T}"/> clears a tag held as bits.</summary>
-    internal void ClearLayerBit(SimId id, int bit)
-    {
-        CheckAsking();
-        var target = ChangeTarget(id);
+    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> cleared on <paramref name="id"/>, its entity <paramref name="target"/> as <see cref="JobTarget"/> gave it, as <see cref="Remove{T}"/> clears a tag held as bits.</summary>
+    internal void ClearLayerBit(SimId id, Entity target, int bit) =>
         Push(id, RequestKind.ClearBit, target, (ulong)bit, []);
-    }
 
     /// <summary>
-    /// Assigning's (decision 512): tells it its ask numbered <paramref name="ask"/>, of <paramref name="id"/>, at the
-    /// slot, right after the changes asked before it of that id, so its index and events follow them in order.
+    /// Assigning's (decision 512): tells it its ask numbered <paramref name="ask"/>, of <paramref name="id"/>, its entity
+    /// <paramref name="target"/> as <see cref="JobTarget"/> gave it, at the slot, right after the changes asked before it
+    /// of that id, so its index and events follow them in order.
     /// </summary>
-    internal void Notice(SimId id, int ask)
-    {
-        CheckAsking();
-        var target = ChangeTarget(id);
-        Push(id, RequestKind.Notice, target, (ulong)ask, []);
-    }
+    internal void Notice(SimId id, Entity target, int ask) => Push(id, RequestKind.Notice, target, (ulong)ask, []);
 
     /// <summary>
     /// True when the living entity of <paramref name="id"/> holds the named trait <paramref name="trait"/> as conditions
@@ -598,6 +593,8 @@ public sealed class Spawning : ISystem
     {
         if (_count == _requests.Length)
             Array.Resize(ref _requests, _requests.Length * 2);
+        if (_count > 0 && request.Id < _requests[_count - 1].Id)
+            _unsorted = true;
         _requests[_count++] = request;
         if (request.Kind == RequestKind.Despawn)
             _despawns++;
@@ -609,6 +606,7 @@ public sealed class Spawning : ISystem
         _count = 0;
         _used = 0;
         _despawns = 0;
+        _unsorted = false;
         Assigning?.ClearAsks(); // its asks are this tick's, as the requests they ride on
     }
 
@@ -648,7 +646,8 @@ public sealed class Spawning : ISystem
         if (_count == 0)
             return;
         var requests = _requests.AsSpan(0, _count);
-        requests.Sort(static (a, b) => a.Id != b.Id ? a.Id.CompareTo(b.Id) : a.Order.CompareTo(b.Order));
+        if (_unsorted) // asked in id order, commands sent so or a pass over rows in id order: already the slot's
+            requests.Sort(static (a, b) => a.Id != b.Id ? a.Id.CompareTo(b.Id) : a.Order.CompareTo(b.Order));
         try
         {
             _bySimId.Reserve(requests[^1].Id); // the highest id asked: room before any entity is made, so none lacks a slot

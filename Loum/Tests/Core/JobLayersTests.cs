@@ -132,13 +132,18 @@ public sealed class JobLayersTests
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Step();
         sim.Send(0, new GoRest(Id(1), Id(7), 0));
-        for (var tick = 0; tick < Resting.Restful; tick++)
+        sim.Step();
+        var paused = sim.Assigning.On(Id(9)).ToArray();
+        for (var tick = 1; tick < Resting.Restful; tick++)
             sim.Step(); // rested at its spot: completed in the last tick's pass, at the second slot
         var (rested, bits, depth, grit) = (sim.Assigning.Of(Id(1)), Bits(sim, 1), DigOf(sim, 1).Depth, Grit(sim, 1));
+        var resumed = sim.Assigning.On(Id(9)).ToArray();
 
         sim.Step();
 
         Assert.Equal((new JobRef(Dig, Id(9), Task), 1, 2_500), (rested, depth, grit)); // resting's grant gone
+        Assert.Equal([new JobHolder(Id(1), Task, false)], paused);
+        Assert.Equal([new JobHolder(Id(1), Task, true)], resumed); // its crew told its dig is active again
         Assert.Equal([Task], bits);
         Assert.Equal(2, DigOf(sim, 1).Depth); // digging again
         Assert.Equal([new JobEnded(Id(1), Rest, Id(7), JobEnd.Completed, Urge)], moments.Ended);

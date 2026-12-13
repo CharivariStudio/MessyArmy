@@ -919,9 +919,9 @@ jobs:
       grants: building        # held while on the job: its modifiers, `when: { has: building }`
 ```
 
-- **`layers`** lists the layers, top first, each a snake_case word written once. **`layer`** says
-  which one a job is held on: a job that names none, or one `layers` doesn't list, is an error at
-  its line. The game's code names a job's layer by the job alone, so moving a job to another
+- **`layers`** lists the layers, top first, each a snake_case word written once, 64 at most.
+  **`layer`** says which one a job is held on: a job that names none, or one `layers` doesn't list,
+  is an error at its line. The game's code names a job's layer by the job alone, so moving a job to another
   layer is a data edit.
 
 - **`look`** is what the game shows of the job: its name on a clicked site's actions, in a unit's

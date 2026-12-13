@@ -116,6 +116,21 @@ public sealed class JobDataTests
     }
 
     [Fact]
+    public void More_layers_than_a_units_mask_holds_are_an_error_at_the_list()
+    {
+        static string Layers(int count) =>
+            $"layers: [ task, {string.Join(", ", ValueEnumerable.Range(1, count - 1).Select(static l => $"l{l}").ToArray())} ]";
+
+        var most = LoadText(Text.Replace("layers: [ task ]", Layers(64), StringComparison.Ordinal));
+        var over = LoadText(Text.Replace("layers: [ task ]", Layers(65), StringComparison.Ordinal));
+
+        Assert.Empty(most.Diagnostics);
+        var error = Assert.Single(over.Diagnostics);
+        Assert.Equal((Severity.Error, 8), (error.Severity, error.Range.Line));
+        Assert.Contains("declares 65 layers: 64 at most", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Layers_beside_another_sections_entries_are_an_error()
     {
         var load = LoadText(

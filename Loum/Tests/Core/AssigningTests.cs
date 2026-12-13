@@ -320,6 +320,39 @@ public sealed class AssigningTests
     }
 
     [Fact]
+    public void A_job_ended_by_an_ask_is_held_by_none_of_the_ticks_later_asks()
+    {
+        // The second Unassign sees the first's: the job given this tick, then the one held before, gone either way.
+        using var sim = New();
+        var rejected = Rejected.Watch(sim);
+        var moments = Watch(sim);
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Step();
+
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Send(0, new AssignDigger(Id(2), Id(9)));
+        sim.Send(0, new Unassign(Id(2)));
+        sim.Send(0, new Unassign(Id(2)));
+        sim.Step();
+
+        Assert.Equal(
+            [
+                new CommandRejected(0, 3, (int)UnassignRefusal.NoJob),
+                new CommandRejected(0, 6, (int)UnassignRefusal.NoJob),
+            ],
+            rejected.Seen
+        );
+        Assert.Equal(
+            [
+                new JobEnded(Id(1), Dig, Id(9), JobEnd.Cancelled, 1),
+                new JobEnded(Id(2), Dig, Id(9), JobEnd.Cancelled, 1),
+            ],
+            moments.Ended
+        );
+    }
+
+    [Fact]
     public void A_unit_with_no_job_given_one_and_unassigned_on_one_tick_ends_holding_none()
     {
         using var sim = New();

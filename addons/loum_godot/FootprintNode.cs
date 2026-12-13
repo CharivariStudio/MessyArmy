@@ -14,7 +14,7 @@ namespace Loum.GodotKit;
 /// </summary>
 /// <remarks>
 /// #149, decision 443. A save writes the footprint through the same door as Write footprints
-/// (<c>addons/loum_godot/README.md</c>, "Writing an editor tool").
+/// (the Manual's <c>Docs/Presenter/manual/editor-tools.md</c>, "How a footprint's save works").
 /// </remarks>
 [Tool]
 public abstract partial class FootprintNode : Node2D

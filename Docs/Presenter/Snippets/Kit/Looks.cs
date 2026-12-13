@@ -21,3 +21,13 @@ internal sealed partial class WarehouseView : Node2D
     }
 }
 #endregion
+
+#region Preload
+/// <summary>A loading screen's wait for the looks the next scene shows.</summary>
+internal static class BuildingLooks
+{
+    // Every building's look, in the background: the generated service lists each section's. A later Of gives each at
+    // once; one still loading when asked is finished then.
+    public static Task Preload(ILooks looks, IProgress<float> screen) => looks.Preload(MessyLooks.Buildings, screen);
+}
+#endregion

@@ -11,8 +11,8 @@ namespace Loum.GodotKit.Editor;
 /// it.
 /// </summary>
 /// <remarks>
-/// #143; <c>addons/loum_godot/README.md</c>, "Writing an editor tool". No tool knows a game: a tool needing more of
-/// one adds an abstract member here.
+/// #143; the Manual's <c>Docs/Presenter/manual/editor-tools.md</c>, "Write a tool of your own". No tool knows a game:
+/// a tool needing more of one adds an abstract member here.
 /// </remarks>
 public abstract partial class EditorGame : RefCounted
 {

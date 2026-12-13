@@ -1,8 +1,9 @@
-# The site's top bar. "Scripting API" opens the reference generated from the assemblies (docfx.json's metadata),
-# whose own sidebar is the namespaces it lists; "Editor tools" opens the kit's editor namespace in it.
-# The Manual's pages come with #340, under manual/.
+# The site's top bar. "Manual" opens the Manual's pages (manual/toc.yml, its sidebar), from its first; "Scripting
+# API" opens the reference generated from the assemblies (docfx.json's metadata), whose own sidebar is the namespaces
+# it lists; "Editor tools" opens the kit's editor namespace in it.
 - name: Manual
-  href: index.md
+  href: manual/
+  homepage: manual/getting-started.md
 - name: Scripting API
   topicUid: Loum.Presentation
 - name: Editor tools

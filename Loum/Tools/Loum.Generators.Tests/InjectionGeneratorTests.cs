@@ -396,7 +396,7 @@ public class InjectionGeneratorTests
                     [Inject("loud")] public IAudio? Bell;
                     public string? Opened;
                     [Inject] public void Open(IAudio audio) => Opened = audio.Name;
-                    // What the README recommends: an internal member, and private storage assigned by an internal method.
+                    // What the Manual recommends: an internal member, and private storage assigned by an internal method.
                     [Inject("loud")] internal IAudio? Knocker { get; set; }
                     private IAudio? _hinge;
                     [Inject] internal void Inject(IAudio hinge) => _hinge = hinge;

@@ -26,3 +26,23 @@ internal sealed partial class Campfire : Node2D
     public void Clicked() => Player.PlayOneShot(Sounds.Ui.SFXUIButtonClicked); // plays out on its own
 }
 #endregion
+
+#region MusicAndChannels
+/// <summary>The menu's music, and the settings' volumes.</summary>
+internal sealed partial class AudioSettings : Control
+{
+    [Inject]
+    internal IMusicPlayer Music { get; set; } = null!; // !: filled by the composition, in the constructor
+
+    [Inject]
+    internal ISoundPlayer Player { get; set; } = null!; // !: filled by the composition, in the constructor
+
+    // One music at a time: the menu's fades out whatever played before; asked again while it plays, it goes on.
+    public override void _Ready() => Music.Play(Sounds.Music.MXMainMenu);
+
+    // A channel is a bus, everything playing on it together. Its volume is linear, 0 to 1, and kept while it's muted.
+    public void SetMusicVolume(float volume) => Player.Channel(MessyAudioChannel.Music).Volume = volume;
+
+    public void MuteInterface(bool muted) => Player.Channel(MessyAudioChannel.Ui).Muted = muted;
+}
+#endregion

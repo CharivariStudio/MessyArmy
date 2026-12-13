@@ -1,0 +1,110 @@
+# Commands and rejections
+
+The presenter changes the game only by sending commands: a unit sent somewhere, a building placed, a tile's terrain
+edited. The sim runs each at its tick, where it checks it again, and runs it or rejects it with a reason the
+presenter can show.
+
+## Send a command
+
+[SimSession.Send](xref:Loum.Presentation.SimSession.Send*) sends one of the game's commands as the session's player.
+It runs first in the next tick, before that tick's systems. A command names an entity by its id, the snapshot's
+[IdOf](xref:Loum.Presentation.Snapshot.IdOf*) its slot, and a point in milli-tiles, a thousandth of a tile
+([Space](xref:Loum.Presentation.Space)). `Send` returns the command's **sequence**, the number a rejection of it
+names.
+
+[!code-csharp[](../Snippets/Commands.cs#Send)]
+
+Messy's commands, each with the reasons it may be refused:
+
+| Command | What it does | Its refusals |
+|---|---|---|
+| [MoveUnit](xref:Messy.Game.MoveUnit) | sends a unit to a point, by the cheapest route there | [MoveRefusal](xref:Messy.Game.MoveRefusal) |
+| [PlaceBuilding](xref:Messy.Game.Commands.PlaceBuilding) | places a building, its footprint's centre on a tile | [PlaceRefusal](xref:Messy.Game.Commands.PlaceRefusal) |
+| [RemoveBuilding](xref:Messy.Game.Commands.RemoveBuilding) | removes a building | [RemoveRefusal](xref:Messy.Game.Commands.RemoveRefusal) |
+| [SetTerrain](xref:Messy.Game.SetTerrain) | turns a rectangle of tiles to a terrain | [TerrainRefusal](xref:Messy.Game.TerrainRefusal) |
+
+A command that names a data entry takes it by its handle, through its `Of`:
+`PlaceBuilding.Of(data, Buildings.Warehouse, 30, 30)`.
+
+## A command's way
+
+```mermaid
+sequenceDiagram
+    participant Presenter
+    participant Session as SimSession
+    participant Sim as The sim
+
+    Presenter->>Session: Send(command)
+    Session-->>Presenter: its sequence, 41
+    Presenter->>Session: Step, a later frame
+    Session->>Sim: the next tick, its commands first
+    alt accepted
+        Sim->>Sim: it runs
+    else refused
+        Sim-->>Session: 41 rejected, and why
+    end
+    Session->>Session: Snapshot.Build
+    Presenter->>Session: Snapshot.Rejections
+    opt a game's option, not Messy's
+        Sim-->>Session: 41 rejected some ticks later
+        Presenter->>Session: a later frame's Rejections
+    end
+```
+
+- **Sent**: the command is stamped with the next tick and the session's player; `Send` returns its sequence.
+- **Run**: in the next tick the sim runs its commands first, in the order sent, and checks each again. A refused one
+  changes nothing.
+- **Answered**: the snapshot built after that step lists the frame's rejections. A command whose tick has run and
+  that isn't in them ran.
+
+Messy refuses every command on its own tick: a move no route answers is rejected `Unreachable` at once, whether a
+route exists being known when the order runs. Loum lets a game refuse a command some ticks later; that rejection then
+comes in a later frame's list, by the same sequence.
+
+## Read the rejections
+
+Each frame, after the frame's last step, [Snapshot.Rejections](xref:Loum.Presentation.Snapshot.Rejections) lists the
+session player's commands the sim refused during the frame's ticks, in the order it refused them; another player's
+never show. It's empty after a frame that ran no tick. Each is a [Rejection](xref:Loum.Presentation.Rejection):
+
+- [Sequence](xref:Loum.Presentation.Rejection.Sequence), the number `Send` returned, which pairs it with its order;
+- [Refusal](xref:Loum.Presentation.Rejection.Refusal), why, in the command's own terms, a
+  [CommandRefusal](xref:Loum.Presentation.CommandRefusal): equal for the same reason of the same kind of command, so it
+  keys a table of messages, its [Value](xref:Loum.Presentation.CommandRefusal.Value) the reason as a number;
+- [Name](xref:Loum.Presentation.Rejection.Name), the reason's name in the command's refusal enum (`Unreachable`), for a
+  log line, the console or a message table: showing any rejection is one loop, and no code per command;
+- [Is(out reason)](xref:Loum.Presentation.Rejection.Is*), the reason typed: `rejection.Is(out MoveRefusal why)` is
+  true with the reason for a `MoveUnit`'s rejection, false for another command's, so a command needing a reaction of
+  its own is an `if` in that one loop;
+- its `ToString()`, `"41: Unreachable"`, for a log line.
+
+The code that sent an order asks for its answer directly, with no loop:
+[Rejected(sequence, out reason)](xref:Loum.Presentation.Snapshot.Rejected*), `snapshot.Rejected(order, out
+PlaceRefusal why)`, true in the frame its order was refused, false while it waits for its tick or once it ran. Any
+number of readers may read the list: the console is one, a building's ghost another.
+
+[!code-csharp[](../Snippets/Commands.cs#Rejection)]
+
+`Name` is empty when the session doesn't know the command, when the command declares no refusal enum, or when the
+reason isn't one of its members. The session knows the commands it sent itself, its last 1024: for one sent before a
+save was loaded, or sent to the sim another way, `Is` is false whatever the enum.
+
+A command the presenter knows will be refused needn't be sent: Messy checks a building's placement on the client,
+from the session's map, with the same rule the sim runs on its tick
+([Placement](xref:Messy.Game.Commands.Placement) and [PlacementRules](xref:Messy.Game.PlacementRules)). The
+console's `can_place` answers so. The sim's answer still wins: a ghost drawn as placed is taken back when its
+`PlaceBuilding` is rejected.
+
+In the console, a sim command typed waits for its tick, then says `ran`, or `rejected:` and its reason by name
+([The console](console.md)).
+
+## Design notes
+
+- The command envelope (tick, player, sequence) and the first command, `MoveUnit`: decision 374.
+- The rejections in the snapshot, any number of readers, each refusal typed by its command's enum: decision 515 and
+  its amendment, [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349), built in
+  [#350](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/350).
+- The placement checked on the client, the command's answer winning: decision 506,
+  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302); `can_place`,
+  [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280).
+- A move's route searched on the path workers, its first waypoint later: decision 415; `Unreachable`, decision 425.

@@ -320,8 +320,8 @@ public sealed class JobLayersTests
     {
         // A den every beast rests at, each rest given again on every tick: joining and leaving a crew cost the same
         // whatever its size, where a crew kept sorted as it changed was quadratic (100,000 rests at one den, hours).
-        // Eight times the beasts take about eight times as long; a quadratic crew sixty-four (the code before: 37 times
-        // as long). The best of three each.
+        // Sixty-four times the beasts take about seventy times as long here, the code before about 2,850 times: a gap
+        // wide enough that a loaded machine, a CI runner beside other jobs, can't close it. The best of three each.
         static long Ticks(int beasts)
         {
             var best = long.MaxValue;
@@ -347,11 +347,11 @@ public sealed class JobLayersTests
             return best;
         }
 
-        var (few, many) = (Ticks(2_000), Ticks(16_000));
+        var (few, many) = (Ticks(1_000), Ticks(64_000));
 
         Assert.True(
-            many < few * 20,
-            $"2,000 beasts: {few} ticks; 16,000: {many}, {(double)many / few:F1} times as long."
+            many < few * 500,
+            $"1,000 beasts: {few} ticks; 64,000: {many}, {(double)many / few:F1} times as long."
         );
     }
 

@@ -223,6 +223,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
     reference reads the Debug build;
   - an override of Godot's says what this node does there, never `<inheritdoc/>`, which comes out empty: no
     GodotSharp XML sits beside the assemblies;
+  - a constructor C# would write itself is written out, empty, to carry its summary: the reference lists it all the
+    same;
   - the why and the history go to `<remarks>`, the numbers with them;
   - an `<example>`, a compiled snippet, wherever the use isn't plain from the signature.
 

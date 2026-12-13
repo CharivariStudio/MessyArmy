@@ -9288,9 +9288,12 @@ back into C# everywhere.
       with Messy's presenter: `Directory.Build.props` leaves that project out of its `NoWarn`, which would win over
       any file's severity, its `Messy.globalconfig` takes CS1591 off for the whole project, generated code included,
       and `.editorconfig`'s section for `addons/loum_godot/` puts it back as an error, a file's section winning over a
-      global config. Every public member of the kit had its comment already. The sample, for the user's review of the
-      tone before the rest is written: `SimSession`, `Snapshot`, `ILooks`, `ISceneService` and `[Inject]`, every fact
-      their comments held kept, the maintainers' in `<remarks>`.
+      global config. Every public member of the kit had its comment already. What CS1591 can't see, #337's site found:
+      X8 has a dev-only member start its summary "Dev builds only:", an override of Godot's say what the node does
+      there (`<inheritdoc/>` comes out empty, no GodotSharp XML beside the assemblies), and a constructor C# would
+      write written out to carry its summary; the kit's public nodes are so written. The sample, for the user's review
+      of the tone before the rest is written: `SimSession`, `Snapshot`, `ILooks`, `ISceneService` and `[Inject]`, every
+      fact their comments held kept, the maintainers' in `<remarks>`.
   - **Diagrams wherever an order or a flow is explained**, in Mermaid: text in the pages, rendered by the site and by
     Forgejo, reviewed in a diff as code is. The first: a frame (the sim's steps, `Snapshot.Build`, the views), a
     command's way (sent, run at its tick, `ran` or rejected, a later rejection), the Bootstrap's sequence and a scene

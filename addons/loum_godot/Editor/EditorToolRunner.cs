@@ -16,8 +16,8 @@ public sealed partial class EditorToolRunner : Node
 
     /// <summary>
     /// Runs the tool named on the command line after <c>--</c> (<c>footprints</c>, <c>sounds</c> or <c>looks</c>),
-    /// prints what it said, and quits Godot: 0 when the tool did what it says, 1 when it didn't, failed, or no tool was
-    /// named.
+    /// prints what it said, and quits Godot: 0 when the tool did what it says, 1 when it didn't or failed, or when the
+    /// command line names none of them alone.
     /// </summary>
     public override void _Ready()
     {

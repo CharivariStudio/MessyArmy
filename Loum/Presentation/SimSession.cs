@@ -118,8 +118,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// frame with the ticks the frame's clock gives (<see cref="TickClock.Advance"/>), 0 included: then no tick runs,
     /// the snapshot keeps its values, and only its change lists are emptied, so a view never sees a frame before's
     /// changes again. However many ticks ran, each value's previous one is that of the tick before the last, for
-    /// interpolation, and the change lists cover every tick run. A second call in a frame empties the first's changes,
-    /// so a view reads them after the frame's last call.
+    /// interpolation, and the change lists cover every tick run. A second call in a frame replaces the first's changes
+    /// with its own: a view reading after the frame's last call never sees the first's.
     /// </summary>
     /// <remarks>The map's change the copy can't follow is one its door couldn't take (decision 506).</remarks>
     /// <param name="ticks">How many ticks to run: 0 on most frames, between two ticks or while paused.</param>

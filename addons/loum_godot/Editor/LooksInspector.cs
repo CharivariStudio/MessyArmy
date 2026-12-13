@@ -24,7 +24,10 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
     // them, which then leaves it to Godot (else each ask asks again, until the editor's stack overflows).
     private bool _making;
 
-    /// <summary>Made by the kit's editor plugin as it enters the editor.</summary>
+    /// <summary>
+    /// Made by the kit's editor plugin as it enters the editor, and made anew after each C# build reloads the editor's
+    /// assemblies, as the plugin is.
+    /// </summary>
     public LooksInspector() { }
 
     /// <summary>True for a look Write looks wrote, whose slots it then shows; false for anything else.</summary>

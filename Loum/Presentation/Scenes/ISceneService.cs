@@ -35,8 +35,8 @@ public interface ISceneService
     /// </summary>
     /// <param name="scene">The scene, by its key.</param>
     /// <param name="progress">
-    /// Told how far the load is, from 0 to 1. A second preload of a scene not shown yet gives the first one's load,
-    /// and its own progress isn't told.
+    /// Told how far the load is, from 0 to 1. A second preload of a scene whose first preload no <see cref="Load"/>
+    /// or <see cref="Switch"/> has taken yet gives that first one's load, and its own progress isn't told.
     /// </param>
     /// <returns>Done once the scene is loaded, or couldn't be.</returns>
     /// <exception cref="ArgumentException"><paramref name="scene"/> names no scene (<c>default</c>).</exception>

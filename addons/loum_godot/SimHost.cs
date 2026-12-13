@@ -71,8 +71,8 @@ public abstract partial class SimHost : Node
     /// <summary>
     /// Starts the game: makes its session through <see cref="Start"/>, with the command line's <c>--seed</c> or else
     /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds to the console the host's commands, the
-    /// sim's and the game's. A start that fails stops the game, saying why. The host processes before every other
-    /// node from then on, so the presenter's nodes read the frame's snapshot.
+    /// sim's and the game's. A start that fails quits Godot with exit code 1, the error in its output. The host
+    /// processes before every other node from then on, so the presenter's nodes read the frame's snapshot.
     /// </summary>
     /// <remarks>
     /// It tells <c>LoumNative</c> where <c>loum_native</c> is first, beside the game's assemblies: Godot loads them
@@ -103,9 +103,10 @@ public abstract partial class SimHost : Node
     }
 
     /// <summary>
-    /// Runs the ticks the frame's real time gives at the data's tick rate, none while <see cref="Paused"/>, builds the
-    /// snapshot, and answers the console's commands whose tick has run. Every frame steps, 0 ticks included, so a
-    /// node reading the change lists never sees a frame before's again. A tick that fails stops the game, saying why.
+    /// Runs the ticks the frame's real time gives at the data's tick rate, none while <see cref="Paused"/> and 5 at
+    /// most, a slower frame dropping the rest, then builds the snapshot and answers the console's commands whose tick
+    /// has run. Every frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's
+    /// again. A tick that fails quits Godot with exit code 1, the error in its output.
     /// </summary>
     public override void _Process(double delta)
     {

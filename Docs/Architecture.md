@@ -9045,6 +9045,11 @@ back into C# everywhere.
       it, the walk following it.
     - **Later, asked then:** using a building (the best one's score, when the unit stops, a full building, the spot
       beside it) and choices spread over ticks. Until then a need job's target is a test's.
+    - **Later, its own step: the player's orders queued** (the user, 2026-12-13), an RTS's shift-click, "build A, then
+      B, then C". A unit's pending orders are data beside the task layer, in order, saved; only the head is its job
+      component, the next one assigned when it ends. A plain order empties the queue and replaces the task; the UI shows
+      the queue. Layers stay one job each: the queue sits on top of them, changing nothing they do. Automatic work is
+      never queued, chosen when the unit is free (a queued target goes stale as the world changes).
     - **Set aside:** decision 513's fixed "layer above" (one game's two layers); `Without<ImproveNeedJob>` in each task
       system (the coupling decision 512 set aside); a `QueuedMove` beside the jobs (a special case the layers make
       needless); a threshold stat per need moved by modifiers (designers reasoning in numbers, not the zones the

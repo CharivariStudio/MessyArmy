@@ -1,0 +1,65 @@
+using System.Text.RegularExpressions;
+using Messy.Tests.Data;
+
+namespace Messy.Tests.Presenter;
+
+/// <summary>
+/// The doc comments' examples (decision 514, #339): each <c>&lt;code source&gt;</c> names a file of the repo, and its
+/// <c>region</c>, when it has one, a region of it, as DocFX reads them from the repo's root (its
+/// <c>codeSourceBasePath</c>). DocFX says a missing file, but renders a missing region as an empty block, saying nothing:
+/// this says it.
+/// </summary>
+public sealed partial class DocExamplesTests
+{
+    // Where the presenter's surface is documented: Loum's, the kit's, Messy's presenter's and its commands'.
+    private static readonly string[] Folders = ["Loum", "addons", "Messy"];
+
+    // A <code ...> element, its attributes in any order, over several /// lines if it's wrapped.
+    [GeneratedRegex(@"<code\b[^>]*>")]
+    private static partial Regex CodeElement();
+
+    [GeneratedRegex(@"\b(?<name>source|region)\s*=\s*""(?<value>[^""]*)""")]
+    private static partial Regex CodeAttribute();
+
+    [Fact]
+    public void Every_example_names_a_region_of_a_file_of_the_repo()
+    {
+        var examples = 0;
+        foreach (var folder in Folders)
+        {
+            foreach (
+                var file in Directory.EnumerateFiles(
+                    Path.Combine(GameDataFileTests.Root, folder),
+                    "*.cs",
+                    SearchOption.AllDirectories
+                )
+            )
+            {
+                foreach (Match code in CodeElement().Matches(File.ReadAllText(file)))
+                {
+                    var (source, region) = ((string?)null, (string?)null);
+                    foreach (Match attribute in CodeAttribute().Matches(code.Value))
+                    {
+                        if (attribute.Groups["name"].Value == "source")
+                            source = attribute.Groups["value"].Value;
+                        else
+                            region = attribute.Groups["value"].Value;
+                    }
+
+                    if (source is null)
+                        continue; // code written inline
+                    examples++;
+                    var where = $"{Path.GetRelativePath(GameDataFileTests.Root, file)}'s example {source}#{region}";
+                    var path = Path.Combine(GameDataFileTests.Root, source);
+                    Assert.True(File.Exists(path), $"{where}: no such file.");
+                    if (region is null)
+                        continue; // the whole file
+                    var lines = File.ReadAllLines(path).AsValueEnumerable().Select(static line => line.Trim());
+                    Assert.True(lines.Contains($"#region {region}"), $"{where}: the file has no such region.");
+                }
+            }
+        }
+
+        Assert.True(examples > 0, "No doc comment has an example: the search looks in the wrong place.");
+    }
+}

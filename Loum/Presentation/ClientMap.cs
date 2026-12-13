@@ -12,6 +12,12 @@ namespace Loum.Presentation;
 /// Nothing in it is an engine's or a game's: a Unity presenter, or a session filled over a network, keeps the same.
 /// Empty, 0 tiles a side, while the game shows no map.
 /// </summary>
+/// <example>
+/// A tile's terrain, named by the bake's handle:
+/// <code source="Docs/Presenter/Snippets/Map.cs" region="Terrain" lang="csharp"/>
+/// A view drawing the map again where a frame's ticks edited it:
+/// <code source="Docs/Presenter/Snippets/Map.cs" region="Changes" lang="csharp"/>
+/// </example>
 public sealed class ClientMap
 {
     private string[] _terrains = [];

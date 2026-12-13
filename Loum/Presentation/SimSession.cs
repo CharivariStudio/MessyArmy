@@ -8,6 +8,10 @@ namespace Loum.Presentation;
 /// <see cref="Map"/>, decision 506). It owns the sim, which a presenter only passes to it, never uses: the presenter
 /// profile refuses <c>Loum.Core</c>'s members. One thread, the sim's.
 /// </summary>
+/// <example>
+/// A session started from a new game, stepped once a frame by a fixed-step clock, its snapshot read after the steps:
+/// <code source="Docs/Presenter/Snippets/Session.cs" region="StartAndStep" lang="csharp"/>
+/// </example>
 public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly Sim _sim;
@@ -161,6 +165,12 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <returns>The command's sequence number for its player: what a rejection names.</returns>
     /// <exception cref="InvalidOperationException">No system of the game handles that kind of command.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <example>
+    /// A move order sent for a unit the snapshot holds, by its slot:
+    /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Send" lang="csharp"/>
+    /// A rejection is read where the command was typed: the console says it, by the command's refusal.
+    /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Rejection" lang="csharp"/>
+    /// </example>
     public long Send<T>(in T command)
         where T : unmanaged
     {

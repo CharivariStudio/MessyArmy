@@ -18,6 +18,10 @@ public readonly record struct SceneKey(string Name)
 /// awaits. A scene that can't load is said, and changes nothing; a key that names none (<c>default</c>), or a switch
 /// naming a scene twice, is an ArgumentException. An engine's to implement, on its main thread.
 /// </summary>
+/// <example>
+/// The game preloaded behind the menu, then switched to under the loading screen, bound to the switch's progress:
+/// <code source="Docs/Presenter/Snippets/Kit/Scenes.cs" region="PreloadAndSwitch" lang="csharp"/>
+/// </example>
 public interface ISceneService
 {
     /// <summary>Loads the scene in the background, without showing it: a later Load or Switch doesn't wait.</summary>

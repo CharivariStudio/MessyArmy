@@ -4,6 +4,10 @@ namespace Loum.Presentation.Audio;
 /// Plays sounds by their key, on the channels <typeparamref name="TChannel"/> names: an engine's to implement, on its
 /// main thread.
 /// </summary>
+/// <example>
+/// A sound kept while its node lives, and one that plays out, each by its generated key:
+/// <code source="Docs/Presenter/Snippets/Kit/Audio.cs" region="PlayByKey" lang="csharp"/>
+/// </example>
 public interface ISoundPlayer<TChannel>
     where TChannel : struct, Enum
 {

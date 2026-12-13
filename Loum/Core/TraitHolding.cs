@@ -68,13 +68,13 @@ internal sealed class TraitHolding : ISystem
     /// </summary>
     public void Grant(Entity unit)
     {
-        if (_bits.Granted is not { } granted || !_world.HasWords(unit, granted))
-            return;
+        if (_bits.Granted is not { } granted || !_world.TryGetWords(unit, granted, _was))
+            return; // else what it was granted, read with the check: one native call
         _granted.AsSpan().Clear();
         if (_data.Grants.Length > 0)
         {
-            if (_tags.Length > 0 && _world.TagWords is { } tags && _world.HasWords(unit, tags))
-                _world.GetWords(unit, tags, _tags);
+            if (_tags.Length > 0 && _world.TagWords is { } tags && !_world.TryGetWords(unit, tags, _tags))
+                _tags.AsSpan().Clear();
             foreach (var (granter, tagBit, trait, _) in _data.Grants)
             {
                 var holds = tagBit >= 0 ? TraitBits.Test(_tags, tagBit) : _world.HasId(unit, granter);
@@ -82,7 +82,6 @@ internal sealed class TraitHolding : ISystem
                     TraitBits.Set(_granted, trait);
             }
         }
-        _world.GetWords(unit, granted, _was);
         if (_granted.AsSpan().SequenceEqual(_was))
             return; // nothing it holds grants otherwise: most changes
         _world.SetWords(unit, granted, _granted);

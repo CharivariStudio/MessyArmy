@@ -300,7 +300,7 @@ public sealed class Spawning : ISystem
 
     /// <summary>
     /// Assigning's (decisions 512 and 513): the entity an ask of <paramref name="id"/> changes, checked once for all its
-    /// requests (<see cref="AddJob"/>, <see cref="RemoveJob"/>, the layer bits, <see cref="Notice"/>): something may ask
+    /// requests (<see cref="AddJob"/>, <see cref="RemoveJob"/>, <see cref="Notice"/>): something may ask
     /// now, and the living entity, or none for one asked this tick, as <see cref="Add{T}(SimId, in T)"/> checks it.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s: nothing may ask now; no entity alive or asked for has that id, or its removal is asked.</exception>
@@ -325,13 +325,6 @@ public sealed class Spawning : ISystem
     /// </summary>
     internal void RemoveJob(SimId id, Entity target, ulong component) =>
         Push(id, RequestKind.Remove, target, component, []);
-
-    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> set on <paramref name="id"/>, its entity <paramref name="target"/> as <see cref="JobTarget"/> gave it, as <see cref="Add{T}(SimId)"/> sets a tag held as bits.</summary>
-    internal void SetLayerBit(SimId id, Entity target, int bit) => Push(id, RequestKind.SetBit, target, (ulong)bit, []);
-
-    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> cleared on <paramref name="id"/>, its entity <paramref name="target"/> as <see cref="JobTarget"/> gave it, as <see cref="Remove{T}"/> clears a tag held as bits.</summary>
-    internal void ClearLayerBit(SimId id, Entity target, int bit) =>
-        Push(id, RequestKind.ClearBit, target, (ulong)bit, []);
 
     /// <summary>
     /// Assigning's (decision 512): tells it its ask numbered <paramref name="ask"/>, of <paramref name="id"/>, its entity
@@ -671,7 +664,7 @@ public sealed class Spawning : ISystem
                         Assigning?.Removed(new SimId(request.Id)); // decision 512: its job, if any, goes with it
                         break;
                     case RequestKind.Notice:
-                        Assigning!.Applied((int)request.Component); // !: only Assigning asks one
+                        Assigning!.Applied((int)request.Component, entity); // !: only Assigning asks one
                         break;
                     case RequestKind.Add when request.Size > 0:
                         _world.SetBytes(entity, request.Component, 0, value); // added, or its value replaced
@@ -717,9 +710,7 @@ public sealed class Spawning : ISystem
     {
         var tags = _world.TagWords!.Value; // !: a code tag held as bits comes with the word set
         Span<ulong> words = stackalloc ulong[tags.Words];
-        if (_world.HasWords(entity, tags))
-            _world.GetWords(entity, tags, words);
-        else
+        if (!_world.TryGetWords(entity, tags, words))
             words.Clear(); // an entity of no prefab: given the words now, once
         if (held)
             TraitBits.Set(words, bit);

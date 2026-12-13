@@ -54,6 +54,22 @@ public sealed class WordsComponentTests
     }
 
     [Fact]
+    public void TryGetWords_reads_words_held_owned_or_inherited_and_says_false_for_none()
+    {
+        var (world, own, shared, _, units) = NewWorld(words: 2, count: 1);
+        using var _ = world;
+        var bare = world.CreateEntity();
+        var (read, inherited, none) = (new ulong[2], new ulong[2], new ulong[] { 3, 4 });
+
+        Assert.True(world.TryGetWords(units[0], own, read));
+        Assert.True(world.TryGetWords(units[0], shared, inherited));
+        Assert.False(world.TryGetWords(bare, own, none));
+        Assert.Equal([0b101UL, 0], read);
+        Assert.Equal([0b101UL, 1UL << 63], inherited);
+        Assert.Equal([3UL, 4], none); // left as it was
+    }
+
+    [Fact]
     public void A_query_reads_each_rows_words_one_row_after_another_and_a_shared_value_once()
     {
         var (world, own, shared, _, units) = NewWorld(words: 2, count: 3);

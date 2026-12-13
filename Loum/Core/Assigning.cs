@@ -249,7 +249,6 @@ public sealed class Assigning : ICommandHandler<Unassign>
         asked.Touched |= bit;
         asked.View = held | bit;
         _jobs[(record * _bits.Length) + layer].Pending = kind.Entry;
-        Flip(unit, entity, Top(held), Top(asked.View));
         Ask(unit, entity, new Asked(unit, kind.Entry, layer, job.Target, Starts: true, JobEnd.Replaced));
     }
 
@@ -390,11 +389,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
     internal IReadOnlyList<JobKind> Kinds => _kinds;
 
     /// <summary>
-    /// Spawning's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed and its bits
-    /// flipped. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c> by an assignment), then the
-    /// assigned one starts; then the unit's active layer is settled again.
+    /// Spawning's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed, on the unit's
+    /// <paramref name="entity"/>. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c> by an
+    /// assignment), then the assigned one starts; then the unit's active layer is settled again, its bits flipped with it.
     /// </summary>
-    internal void Applied(int ask)
+    internal void Applied(int ask, Entity entity)
     {
         var (unit, kind, layer, target, starts, how) = _asks[ask];
         var record = RecordOf(unit); // made by the ask, freed only once the asks are cleared
@@ -422,6 +421,8 @@ public sealed class Assigning : ICommandHandler<Unassign>
             Mark(record, was, active: false);
         if (top >= 0 && top != was && top != layer)
             Mark(record, top, active: true);
+        if (top != was)
+            Flip(entity, was, top);
     }
 
     /// <summary>Spawning's, at its slot: the entity of <paramref name="unit"/> removed, its jobs, if any, with it.</summary>
@@ -527,9 +528,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         var entity = _spawning.Find(unit);
         var tags = _world.TagWords!.Value; // !: a layer's bit is a tag held as bits, which comes with the word set
         Span<ulong> words = stackalloc ulong[tags.Words];
-        if (_world.HasWords(entity, tags))
-            _world.GetWords(entity, tags, words);
-        else
+        if (!_world.TryGetWords(entity, tags, words))
             words.Clear();
         foreach (var bit in _bits)
             TraitBits.Clear(words, bit);
@@ -592,16 +591,19 @@ public sealed class Assigning : ICommandHandler<Unassign>
         return (held.Held & bit) != 0 ? job.Kind : -1;
     }
 
-    // The bits follow the unit's active layer, `before` the ask just made and `after` it: the old one's cleared, the new
-    // one's set, so exactly one is set on a unit holding a job.
-    private void Flip(SimId unit, Entity entity, int before, int after)
+    // The bits follow the unit's active layer, `was` before the ask applied and `top` after it, on its entity at the
+    // slot: the old one's cleared, the new one's set, so exactly one is set on a unit holding a job. Read and written once.
+    private void Flip(Entity entity, int was, int top)
     {
-        if (after == before)
-            return;
-        if (before >= 0)
-            _spawning.ClearLayerBit(unit, entity, _bits[before]);
-        if (after >= 0)
-            _spawning.SetLayerBit(unit, entity, _bits[after]);
+        var tags = _world.TagWords!.Value; // !: a layer's bit is a tag held as bits, which comes with the word set
+        Span<ulong> words = stackalloc ulong[tags.Words];
+        if (!_world.TryGetWords(entity, tags, words))
+            words.Clear(); // an entity of no prefab: given the words now, once
+        if (was >= 0)
+            TraitBits.Clear(words, _bits[was]);
+        if (top >= 0)
+            TraitBits.Set(words, _bits[top]);
+        _world.SetWords(entity, tags, words);
     }
 
     private void End(SimId unit, JobKind kind, JobEnd how)
@@ -620,7 +622,6 @@ public sealed class Assigning : ICommandHandler<Unassign>
         ref var asked = ref _records[record];
         asked.Touched |= bit;
         asked.View = held & ~bit;
-        Flip(unit, entity, Top(held), Top(asked.View));
         Ask(unit, entity, new Asked(unit, -1, layer, default, Starts: false, how));
     }
 

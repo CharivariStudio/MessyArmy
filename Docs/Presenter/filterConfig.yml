@@ -72,6 +72,8 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.Commands\.Placement$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.PlacementRules$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceAnswer$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceTile$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.TileStatus$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.IPlacementGround$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.BuildingEntry$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.TerrainEntry$, type: Type }

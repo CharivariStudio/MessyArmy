@@ -5,8 +5,8 @@ using Loum.Presentation.Audio;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// Where a game's sound keys come from and where they're written, for Write sounds: what the game gives in
-/// <see cref="EditorGame.Sounds"/>. Only the editor's builds have it.
+/// Editor only: where a game's sound keys come from and where they're written, for Write sounds: what the game gives
+/// in <see cref="EditorGame.Sounds"/>.
 /// </summary>
 /// <param name="File">The generated file, a <c>res://</c> path: never edited by hand.</param>
 /// <param name="Target">Its namespace and its channels' enum: a sound's channel is its first folder.</param>
@@ -14,11 +14,10 @@ namespace Loum.GodotKit.Editor;
 public sealed record SoundsSource(string File, SoundKeysWriter.Target Target, Func<IReadOnlyList<string>> Paths);
 
 /// <summary>
-/// Write sounds, the editor tool that writes the game's sound keys from its sounds (an FMOD strings bank, a folder:
-/// <see cref="EditorGame.Sounds"/> says), a key each, nested by folder, with <c>All</c>. It writes only when the text
-/// changes, and says what it did. The editor runs it when a bank is reimported, unless unticked in the Loum dock; the
-/// menu, the dock or a headless run (<see cref="EditorToolRunner"/>) runs it whenever. Only the editor's builds have
-/// it.
+/// Editor only: Write sounds, the editor tool that writes the game's sound keys from its sounds (an FMOD strings bank,
+/// a folder: <see cref="EditorGame.Sounds"/> says), a key each, nested by folder, with <c>All</c>. It writes only when
+/// the text changes, and says what it did. The editor runs it when a bank is reimported, unless unticked in the Loum
+/// dock; the menu, the dock or a headless run (<see cref="EditorToolRunner"/>) runs it whenever.
 /// </summary>
 public static class SoundsTool
 {

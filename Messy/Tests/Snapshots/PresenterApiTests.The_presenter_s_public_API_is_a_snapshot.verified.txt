@@ -938,6 +938,13 @@ namespace Messy.Game.Commands
         NoSuchBuilding = 4,
         ReadOnlyMap = 5,
     }
+    public readonly struct PlaceTile : System.IEquatable<Messy.Game.Commands.PlaceTile>
+    {
+        public PlaceTile(int X, int Y, Messy.Game.Commands.TileStatus Status) { }
+        public Messy.Game.Commands.TileStatus Status { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+    }
     public static class Placement
     {
         public static void Check(Messy.Game.Commands.IPlacementGround ground, Messy.Game.PlacementRules rules, Loum.Authoring.Ref<Messy.Game.BuildingEntry> building, int x, int y, Messy.Game.Commands.PlaceAnswer into) { }
@@ -952,6 +959,13 @@ namespace Messy.Game.Commands
     {
         NoSuchBuilding = 1,
         ReadOnlyMap = 2,
+    }
+    public enum TileStatus : byte
+    {
+        Free = 0,
+        OffMap = 1,
+        NotBuildable = 2,
+        Blocked = 3,
     }
 }
 // Messy

@@ -4,10 +4,10 @@ using Godot;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// What Godot's inspector shows of a look the editor's Write looks wrote: each slot the game's data sets is shown
-/// read-only, with where it's set under it ("set in buildings.yaml:24") and an Edit in YAML button that opens that
-/// line; each slot the data leaves out keeps Godot's own editor, for the artist to set. The kit's editor plugin
-/// (<see cref="LoumEditorPlugin"/>) adds it: a game never makes one. Only the editor's builds have it.
+/// Editor only: what Godot's inspector shows of a look the editor's Write looks wrote: each slot the game's data sets
+/// is shown read-only, with where it's set under it ("set in buildings.yaml:24") and an Edit in YAML button that opens
+/// that line; each slot the data leaves out keeps Godot's own editor, for the artist to set. The kit's editor plugin
+/// (<see cref="LoumEditorPlugin"/>) adds it: a game never makes one.
 /// </summary>
 /// <remarks>
 /// Decision 504; the data owns the slots it sets, decision 100. Read through the kit's <c>LookInspection</c>. Its

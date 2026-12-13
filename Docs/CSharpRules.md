@@ -221,6 +221,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
     inside, and reads alone: no issue or decision number;
   - a member that exists in dev builds only says so first, its summary starting "Dev builds only:", since the
     reference reads the Debug build;
+  - a type that exists in the editor's builds only (`#if TOOLS`) says so first the same way, its summary starting
+    "Editor only:";
+  - a member that returns a value has a `<returns>` only when its summary doesn't already say what it returns;
   - an override of Godot's says what this node does there, never `<inheritdoc/>`, which comes out empty: no
     GodotSharp XML sits beside the assemblies;
   - a constructor C# would write itself is written out, empty, to carry its summary: the reference lists it all the

@@ -5,10 +5,9 @@ using Loum.Presentation;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// What the kit's editor tools need to know of a game: its data folder, its program, its map's projection and its map
-/// objects. A game derives it once, as a <c>[Tool]</c> script, and names that script in the project's settings under
-/// <see cref="Setting"/>; every tool finds it there, in the editor and headless alike. Only the editor's builds have
-/// it.
+/// Editor only: what the kit's editor tools need to know of a game: its data folder, its program, its map's projection
+/// and its map objects. A game derives it once, as a <c>[Tool]</c> script, and names that script in the project's
+/// settings under <see cref="Setting"/>; every tool finds it there, in the editor and headless alike.
 /// </summary>
 /// <remarks>
 /// #143; the Manual's <c>Docs/Presenter/manual/editor-tools.md</c>, "Write a tool of your own". No tool knows a game:

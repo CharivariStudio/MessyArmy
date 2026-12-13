@@ -9307,6 +9307,21 @@ back into C# everywhere.
     - the docs built on their own in CI, or on PRs: a build, or time, on every run, for checks their writer runs
       locally.
   - Its steps: #337 to #342 (milestone "Presenter documentation").
+- **A presenter reads its commands' rejections in the snapshot, each frame** (decided 2026-12-13, decision 515; #349,
+  found writing #339's examples). `CommandRejected(Player, Sequence, Reason)` was a presentation event ("Presentation
+  events") that only the console could read: `SimSession.TakeRejections` internal, one taker per session, so a game's
+  UI couldn't say why an order was refused, nor undo a building's ghost whose `PlaceBuilding` was refused on its tick
+  (decision 506's prediction, "the command's answer wins").
+  - **`Snapshot.Rejections`**: the session player's rejections since the snapshot before, in the order the sim refused
+    them, built in `Snapshot.Build` as the job moments are, empty and allocating nothing when none was refused.
+  - **Any number of readers**, each pairing a rejection with its command by `Sequence`, which `Send` returns; a later
+    rejection (a move's `Unreachable`) comes in a later frame's list by the same sequence. The console is one reader:
+    `SimCommands` keeps the lines whose sequences it sent, and the one-taker rule goes.
+  - **Why**: decision 506's state as data through the session, one thing to receive per frame, what a networked client
+    would get too.
+  - **Set aside**: a public taker, one per session (the console or the game, never both); a subscription, a callback
+    from the session's step rather than data.
+  - Its step: #350.
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

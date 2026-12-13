@@ -9208,6 +9208,55 @@ back into C# everywhere.
       results do.
     - **The save's schema:** `Constructing`'s stream is listed after `Walking`'s
       (`SaveSchemaTests`' snapshot); a save of before loads and runs on.
+- **The presenter's documentation: a Manual and an API reference built by DocFX, for the developer who integrates the
+  sim** (decided 2026-12-13, decision 514; #336). A game developer putting the sim in an engine needs one place to
+  look, as Unity's Manual and Scripting API are, and the team needs to see what a presenter has. Until now the guides
+  were split between the kit's README and `CLAUDE.md`, the doc comments were written for the sim's maintainers, no
+  example was compiled, and the presenter's surface was known only by what `BannedSymbols.Presenter.txt` bans.
+  - **One site in two halves, under `Docs/Presenter/`, built by DocFX** (a pinned local tool):
+    - **the Manual**, a page per task or concept: getting started, the session and the snapshot, commands and their
+      rejections, the map and the isometric view, looks, scenes, audio, services by `[Inject]`, the console, the
+      editor tools. The kit's README and `CLAUDE.md`'s presenter paragraphs move there and point to it: one copy.
+    - **the Scripting API**, a page per type and member, generated from the doc comments at build time and never
+      committed. It's read from the built assemblies and their XML files, not from the projects, which DocFX would
+      load through MSBuild, where .NET 11 and the Godot SDK are the risk.
+  - **It covers the presenter's surface exactly**: what `BannedSymbols.Presenter.txt` leaves open (`Loum.Presentation`
+    and its namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s
+    commands, their refusals and the values they carry), and Messy's presenter services (`ISoundPlayer`,
+    `IMusicPlayer`, `MessyScenes`, the looks). DocFX's filter lists it, an allow list beside the ban's deny list, so
+    the reference is the list of what a presenter has.
+  - **Comments written for the integrator** on that surface (a rule of `Docs/CSharpRules.md`): `<summary>` says what
+    the member is and when to use it, for someone who doesn't know the sim's inside, with no issue or decision number;
+    the design's history and its why go to `<remarks>`, where "#N" and "decision N" are links. CS1591 is an error on
+    the kit too. Elsewhere, comments stay as they are.
+  - **Diagrams wherever an order or a flow is explained**, in Mermaid: text in the pages, rendered by the site and by
+    Forgejo, reviewed in a diff as code is. The first: a frame (the sim's steps, `Snapshot.Build`, the views), a
+    command's way (sent, run at its tick, `ran` or rejected, a later rejection), the Bootstrap's sequence and a scene
+    switch, the session's lifecycle, and what a presenter may reach.
+  - **Examples compile**: snippets in a project of `Messy.slnx`, under the presenter profile's bans, each a `#region`
+    pulled by a comment's `<example>` or a Manual page, so an API change breaks the build instead of leaving a wrong
+    example.
+  - **What's available is tracked**: a snapshot test of the presenter's public API (PublicApiGenerator with Verify),
+    its types read from DocFX's filter, which also checks that nothing the filter lists is banned. A change to the
+    presenter's API shows as a `.received` diff in its PR, approved as the generators' snapshots are.
+  - **Read locally, and as a CI artifact**: `dotnet docfx Docs/Presenter/docfx.json --serve` after a build, and each
+    master run's site uploaded as an artifact.
+  - **The docs cost CI no build** (the user): the site is built from the assemblies a job already built, a step at the
+    end of `release` (which builds Loum, Messy.Content, Messy.Game and `Messy.csproj` in Release), on master pushes
+    only, as `coverage` and `sanitize` are (decision 473's note). It runs with `--warningsAsErrors`: a broken link, a
+    missing region or a type the filter names but no assembly has fails it, fixed by a follow-up PR. `Docs/**` stays
+    without a run, so a Manual edit alone runs nothing: whoever writes it builds the site locally first, as a PR
+    touching the presenter's surface does.
+  - **Set aside**:
+    - Docusaurus or MkDocs with a C#-to-Markdown generator: a second toolchain (Node or Python), and the links
+      between the pages and the code unchecked;
+    - Doxygen: weak on C#'s idioms;
+    - the README grown: no API reference, and examples copied by hand;
+    - a site on the homelab: infrastructure outside the repo and a deploy secret, until someone without a clone reads
+      it;
+    - the docs built on their own in CI, or on PRs: a build, or time, on every run, for checks their writer runs
+      locally.
+  - Its steps: #337 to #342 (milestone "Presenter documentation").
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
@@ -10460,6 +10509,9 @@ saying why, when its sim fails to start or faults. Messy's map and units views a
 `Messy/Presenter/`, drawn with `_Draw` for now, not yet the kit's `MapView` and `EntityViews`.
 The presenter profile is `BannedSymbols.Presenter.txt`, given to the root project by
 `Directory.Build.props` ("Presenters"'s note).
+
+Documented for the developer who integrates the sim by decision 514: a Manual and an API reference in
+`Docs/Presenter/`, built by DocFX, covering exactly the presenter's surface.
 
 ## Traps between the sim and the presenter
 

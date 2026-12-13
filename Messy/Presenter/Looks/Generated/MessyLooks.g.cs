@@ -5,10 +5,11 @@
 namespace Messy.Presenter.Looks;
 
 /// <summary>
-/// The game's looks (decision 504), each entry's resource under <c>res://Messy/Presenter/Looks</c>: loaded the first time
-/// it's asked for and kept, a set preloaded for a loading screen. Bound in the composition as the kit's ILooks: a
-/// node takes it by <c>[Inject]</c> and reads an entry's look by the bake's handle, <c>looks.Of(Buildings.Bath)</c>.
+/// The game's looks, each entry's resource under <c>res://Messy/Presenter/Looks</c>: loaded the first time it's
+/// asked for and kept, a set preloaded for a loading screen. Bound in the composition as the kit's ILooks: a node
+/// takes it by <c>[Inject]</c> and reads an entry's look by the bake's handle, <c>looks.Of(Buildings.Bath)</c>.
 /// </summary>
+/// <remarks>Written by Write looks from the data's look schemas (decision 504): never edit it.</remarks>
 internal sealed class MessyLooks : global::Loum.GodotKit.LookService
 {
     /// <summary>The looks under <c>res://Messy/Presenter/Looks</c>.</summary>

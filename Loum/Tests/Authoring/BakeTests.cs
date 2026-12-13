@@ -234,7 +234,63 @@ public sealed class BakeTests
         var code = ContentCode.Write(TestSims.Load(Content), "Game.Baked", "Our <Data>");
 
         Assert.Contains(
-            $"/// <summary><c>units.drafter</c>, written at Our &lt;Data&gt;/data.yaml:{line}.</summary>\n",
+            $"/// <summary>The entry <c>drafter</c> of <c>units:</c>, written at Our &lt;Data&gt;/data.yaml:{line}.</summary>\n",
+            code
+        );
+    }
+
+    // Units with looks, a description each (grunt's on two lines, shaman's empty); a faction adding a look schema of its
+    // own to a section with none; families without looks.
+    private static string Described(string grunt) =>
+        SimDataTests
+            .Units.Replace(
+                "units:\n",
+                "units:\n  look_schema: { name: text, description: text }\n",
+                StringComparison.Ordinal
+            )
+            .Replace(
+                "  grunt:\n",
+                $"  grunt:\n      look: {{ name: Grunt, description: {grunt} }}\n",
+                StringComparison.Ordinal
+            )
+            .Replace(
+                "  shaman: { is: orc,",
+                "  shaman: { look: { name: Shaman, description: \"\" }, is: orc,",
+                StringComparison.Ordinal
+            )
+            .Replace(
+                "orc: { is: brute, traits: {} }",
+                "orc: { is: brute, look_schema: { banner: text }, look: { banner: Red }, traits: {} }",
+                StringComparison.Ordinal
+            );
+
+    [Fact]
+    public void A_handle_says_its_entrys_description_when_the_data_writes_one()
+    {
+        var data = TestSims.Load(Described("\"Hits <hard>\\n& \u00e9lan.\""));
+
+        var code = ContentCode.Write(data, "Game.Baked", "Data");
+
+        Assert.Matches(
+            "/// <summary>The entry <c>grunt</c> of <c>units:</c>, written at Data/data\\.yaml:\\d+\\. Hits &lt;hard&gt; &amp; \u00e9lan\\.</summary>\n",
+            code
+        );
+        Assert.Contains("[(\"name\", \"text\", \"Shaman\"), (\"description\", \"text\", \"\")]", code); // an empty one baked
+        Assert.Matches(
+            @"/// <summary>The entry <c>shaman</c> of <c>units:</c>, written at Data/data\.yaml:\d+\.</summary>\n",
+            code
+        );
+    }
+
+    [Fact]
+    public void A_sections_handles_say_how_to_read_a_look_where_it_or_an_entry_has_a_look_schema()
+    {
+        var code = ContentCode.Write(TestSims.Load(Described("Hits")), "Game.Baked", "Data");
+
+        Assert.Contains("such as <c>looks.Of(Units.Grunt)</c> for its look on screen", code);
+        Assert.Contains("such as <c>looks.Of(Factions.Orc)</c> for its look on screen", code);
+        Assert.Contains(
+            "    /// an entry, and the sim's code reads its id in the\n    /// loaded data with <c>data.Id(Families.Brute)</c>.\n",
             code
         );
     }

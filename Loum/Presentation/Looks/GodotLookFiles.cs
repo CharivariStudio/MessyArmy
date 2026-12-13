@@ -348,44 +348,80 @@ internal static class GodotLookFiles
     /// <summary>The service's file, in the classes' folder: no script of Godot's, so a generated file's name.</summary>
     public static string ServiceFile(LookTarget target) => $"{target.Service}.g.cs";
 
-    /// <summary>A class's text: a <c>[GlobalClass]</c> resource, a property a slot, each with what it is.</summary>
-    public static string ClassText(GodotClass type, string section, string? entry, LookTarget target)
+    /// <summary>
+    /// A class's text: a <c>[GlobalClass]</c> resource, a property a slot, each with what it is; <paramref name="entry"/>
+    /// null for <paramref name="section"/>'s own class, else the key of the entry adding slots whose class it is.
+    /// </summary>
+    public static string ClassText(GodotClass type, LookSection section, string? entry, LookTarget target)
     {
+        var key = section.Key;
+        var folder = SecurityElement.Escape($"res://{target.Folder.Trim('/')}/{key}");
         var text = new StringBuilder();
         Header(text);
         text.Append(CultureInfo.InvariantCulture, $"namespace {target.Namespace};\n\n");
         text.Append("/// <summary>\n");
         if (entry is null)
         {
+            // A call as presenters write it, the section's first entry's handle: <c>looks.Of(Buildings.Bath)</c>.
+            var example =
+                section.Entries.Count > 0
+                    ? $"<c>looks.Of({DataKeys.Handle(key, section.Entries[0].Key)})</c>"
+                    : "<c>looks.Of(handle)</c>";
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"/// What an entry of <c>{section}:</c> shows (its <c>look_schema</c>, decisions 97 and 504), a property a slot,\n"
+                $"/// What an entry of <c>{key}:</c> in the game's data shows on screen: a property per slot of the section's\n"
             );
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"/// each entry's in <c>{section}/&lt;key&gt;.tres</c>: a value the data writes is the data's, read-only in the\n"
+                $"/// <c>look_schema</c>. Read an entry's look by its handle from the kit's <see cref=\"global::Loum.GodotKit.ILooks\"/>, {example}.\n"
             );
-            text.Append("/// inspector; an asset the data leaves out is the artist's, set there.\n");
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"/// Each entry's look is the resource <c>{folder}/&lt;key&gt;.tres</c>:\n"
+            );
+            text.Append(
+                "/// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the\n"
+            );
+            text.Append("/// artist's, set there.\n");
         }
         else
         {
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"/// What <c>{section}.{entry}</c> shows beyond every entry of <c>{section}:</c>: the slots its own <c>look_schema</c>\n"
+                $"/// What <c>{key}.{entry}</c> shows beyond every entry of <c>{key}:</c>: the slots its own <c>look_schema</c>\n"
             );
-            text.Append("/// adds (decision 97).\n");
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"/// adds. <c>looks.Of({DataKeys.Handle(key, entry)})</c> gives it as its section's <see cref=\"{type.Base}\"/>: cast it\n"
+            );
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"/// to this class to read them. Its look is the resource <c>{folder}/{SecurityElement.Escape(entry)}.tres</c>:\n"
+            );
+            text.Append(
+                "/// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the\n"
+            );
+            text.Append("/// artist's, set there.\n");
         }
         text.Append("/// </summary>\n");
+        text.Append(
+            "/// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>\n"
+        );
         text.Append("[global::Godot.GlobalClass]\n");
         text.Append(
             CultureInfo.InvariantCulture,
             $"public {(entry is null ? "" : "sealed ")}partial class {type.Name} : {type.Base ?? "global::Godot.Resource"}\n{{\n"
         );
-        for (var i = 0; i < type.Slots.Count; i++)
+        // Written out, as C# would write it, to carry its summary (X8): the reference lists it all the same.
+        Summary(
+            text,
+            "An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref=\"global::Loum.GodotKit.ILooks\"/> rather than making one."
+        );
+        text.Append(CultureInfo.InvariantCulture, $"    public {type.Name}() {{ }}\n");
+        foreach (var slot in type.Slots)
         {
-            if (i > 0)
-                text.Append('\n');
-            Property(text, type.Slots[i], target);
+            text.Append('\n');
+            Property(text, slot, target);
         }
         text.Append("}\n");
         return text.ToString();
@@ -399,21 +435,21 @@ internal static class GodotLookFiles
         switch (slot.Field.Type)
         {
             case LookType.Text:
-                Summary(text, $"<c>{field}</c>: text, the data's.");
+                Summary(text, $"<c>{field}</c>: a text the data writes, read-only in Godot's inspector.");
                 text.Append(
                     CultureInfo.InvariantCulture,
                     $"    [global::Godot.Export]\n    public string {slot.Name} {{ get; set; }} = \"\";\n"
                 );
                 break;
             case LookType.Color:
-                Summary(text, $"<c>{field}</c>: a colour, the data's.");
+                Summary(text, $"<c>{field}</c>: a colour the data writes, read-only in Godot's inspector.");
                 text.Append(
                     CultureInfo.InvariantCulture,
                     $"    [global::Godot.Export]\n    public global::Godot.Color {slot.Name} {{ get; set; }}\n"
                 );
                 break;
             case LookType.Number:
-                Summary(text, $"<c>{field}</c>: a number, the data's.");
+                Summary(text, $"<c>{field}</c>: a number the data writes, read-only in Godot's inspector.");
                 text.Append(
                     CultureInfo.InvariantCulture,
                     $"    [global::Godot.Export]\n    public float {slot.Name} {{ get; set; }}\n"
@@ -429,7 +465,10 @@ internal static class GodotLookFiles
                     CultureInfo.InvariantCulture,
                     $"    internal {sounds.KeyType} {slot.Name} =>\n        global::System.Array.Find({sounds.Keys}, key => key.Name == {slot.Stored});\n\n"
                 );
-                Summary(text, $"The name of <c>{field}</c>'s sound key, as the game's sounds name it.");
+                Summary(
+                    text,
+                    $"<c>{field}</c>: the name of the sound key it plays, as the game's sounds name it, which the artist picks in Godot's inspector."
+                );
                 text.Append(
                     CultureInfo.InvariantCulture,
                     $"    [global::Godot.Export]\n    public string {slot.Stored} {{ get; set; }} = \"\";\n"
@@ -439,7 +478,7 @@ internal static class GodotLookFiles
                 var asset = Assets[slot.Field.Type];
                 Summary(
                     text,
-                    $"<c>{field}</c>: {(slot.Field.Type == LookType.Prefab ? "a prefab, a scene instanced in the world" : $"{Article(Authoring.Looks.Name(slot.Field.Type))} {Authoring.Looks.Name(slot.Field.Type)}")}, the data's or the artist's; null until one sets it."
+                    $"<c>{field}</c>: {(slot.Field.Type == LookType.Prefab ? "a prefab, a scene to instance in the world" : $"{Article(Authoring.Looks.Name(slot.Field.Type))} {Authoring.Looks.Name(slot.Field.Type)}")}, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it."
                 );
                 text.Append(
                     CultureInfo.InvariantCulture,
@@ -491,16 +530,19 @@ internal static class GodotLookFiles
         text.Append("/// <summary>\n");
         text.Append(
             CultureInfo.InvariantCulture,
-            $"/// The game's looks (decision 504), each entry's resource under <c>{SecurityElement.Escape(folder)}</c>: loaded the first time\n"
+            $"/// The game's looks, each entry's resource under <c>{SecurityElement.Escape(folder)}</c>: loaded the first time it's\n"
         );
         text.Append(
-            "/// it's asked for and kept, a set preloaded for a loading screen. Bound in the composition as the kit's ILooks: a\n"
+            "/// asked for and kept, a set preloaded for a loading screen. Bound in the composition as the kit's ILooks: a node\n"
         );
         text.Append(
             CultureInfo.InvariantCulture,
-            $"/// node takes it by <c>[Inject]</c> and reads an entry's look by the bake's handle, {example}.\n"
+            $"/// takes it by <c>[Inject]</c> and reads an entry's look by the bake's handle, {example}.\n"
         );
         text.Append("/// </summary>\n");
+        text.Append(
+            "/// <remarks>Written by Write looks from the data's look schemas (decision 504): never edit it.</remarks>\n"
+        );
         text.Append(
             CultureInfo.InvariantCulture,
             $"internal sealed class {target.Service} : global::Loum.GodotKit.LookService\n{{\n"

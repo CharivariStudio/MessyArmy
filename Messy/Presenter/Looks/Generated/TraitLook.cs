@@ -5,22 +5,28 @@
 namespace Messy.Presenter.Looks;
 
 /// <summary>
-/// What an entry of <c>traits:</c> shows (its <c>look_schema</c>, decisions 97 and 504), a property a slot,
-/// each entry's in <c>traits/&lt;key&gt;.tres</c>: a value the data writes is the data's, read-only in the
-/// inspector; an asset the data leaves out is the artist's, set there.
+/// What an entry of <c>traits:</c> in the game's data shows on screen: a property per slot of the section's
+/// <c>look_schema</c>. Read an entry's look by its handle from the kit's <see cref="global::Loum.GodotKit.ILooks"/>, <c>looks.Of(Traits.Berserk)</c>.
+/// Each entry's look is the resource <c>res://Messy/Presenter/Looks/traits/&lt;key&gt;.tres</c>:
+/// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the
+/// artist's, set there.
 /// </summary>
+/// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>
 [global::Godot.GlobalClass]
 public partial class TraitLook : global::Godot.Resource
 {
-    /// <summary><c>name</c>: text, the data's.</summary>
+    /// <summary>An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref="global::Loum.GodotKit.ILooks"/> rather than making one.</summary>
+    public TraitLook() { }
+
+    /// <summary><c>name</c>: a text the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public string Name { get; set; } = "";
 
-    /// <summary><c>description</c>: text, the data's.</summary>
+    /// <summary><c>description</c>: a text the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public string Description { get; set; } = "";
 
-    /// <summary><c>icon</c>: a texture, the data's or the artist's; null until one sets it.</summary>
+    /// <summary><c>icon</c>: a texture, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.Texture2D? Icon { get; set; }
 }

@@ -9,6 +9,7 @@
         }
       ],
       "dest": "../../artifacts/docs-api",
+      "codeSourceBasePath": ".",
       "filter": "filterConfig.yml",
       "namespaceLayout": "flattened",
       "memberLayout": "samePage",

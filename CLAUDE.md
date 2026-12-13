@@ -126,9 +126,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - The presenter's docs (decision 514; #337): a site under `Docs/Presenter/`, built by DocFX (a pinned local tool,
   `dotnet-tools.json`), its Scripting API read from the Debug assemblies of `.godot/mono/temp/bin/Debug/` (the Godot
   assembly's editor tools are compiled in Debug only, `TOOLS`), never from the projects. Read it: `dotnet build
-  Messy.csproj`, then `dotnet docfx Docs/Presenter/docfx.json --serve` (http://localhost:8080; the site in
-  `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale page in
-  until it's deleted). `--warningsAsErrors` is what CI will run. What the reference shows is
+  Messy.csproj`, then, from the repo root, `dotnet docfx Docs/Presenter/docfx.json --serve` (http://localhost:8080;
+  the site in `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale
+  page in until it's deleted). From the repo root because DocFX resolves an `<example>`'s `<code source>` against the
+  working folder (`codeSourceBasePath`), not `docfx.json`'s; a missing region shows empty, with no warning
+  (`DocExamplesTests` catches it). `--warningsAsErrors` is what CI will run. What the reference shows is
   `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside `BannedSymbols.Presenter.txt`.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it

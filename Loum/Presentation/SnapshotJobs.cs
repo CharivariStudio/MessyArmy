@@ -4,39 +4,66 @@ using Loum.Ecs;
 namespace Loum.Presentation;
 
 /// <summary>
-/// A unit's job as the snapshot holds it (decision 512), in a presenter's terms: its kind, the job's place among the
-/// data's <c>jobs:</c> entries (<see cref="ContentLooks.JobKind"/>, <see cref="ContentLooks.JobLook"/>), and its target's
-/// slot, which <see cref="Snapshot.IdOf"/> turns back into what a command names.
+/// A unit's job as <see cref="Snapshot.Jobs"/> holds it: what kind of job it is, and the slot of what it works on. The
+/// session's <see cref="SimSession.Looks"/> turns the kind into the job's look (<see cref="ContentLooks.JobLook"/>, a
+/// <see cref="Looks.LookId"/>), whose resource holds its name, description and icon, and <see cref="Snapshot.IdOf"/> turns
+/// the target's slot into the id a command names it by.
 /// </summary>
-/// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
-/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when no snapshot has held it (a target that never existed, or made and removed within a frame); a removed target keeps its slot.</param>
+/// <remarks>Decision 512.</remarks>
+/// <param name="Kind">
+/// The job's kind: its entry's place among the data's <c>jobs:</c> entries, which <see cref="ContentLooks.JobKind"/>
+/// gives for a job's handle.
+/// </param>
+/// <param name="Target">
+/// The slot of what the job works on, a building to build, say. <see cref="Snapshot.NoSlot"/> when no snapshot has held
+/// it: a target that never existed, or one made and removed within a frame. A target removed after a snapshot held it
+/// keeps its slot.
+/// </param>
 public readonly record struct UnitJob(int Kind, int Target);
 
-/// <summary>How a <see cref="JobMoment"/> came: a job started, or how one ended (decision 512).</summary>
+/// <summary>How a <see cref="JobMoment"/> came about: a job started, or the way one ended.</summary>
+/// <remarks>Decision 512.</remarks>
 public enum JobHow
 {
     /// <summary>The unit started the job.</summary>
     Started,
 
-    /// <summary>Its system saw it done.</summary>
+    /// <summary>The job is done: the game saw its work finished.</summary>
     Completed,
 
-    /// <summary>The player's order took it away.</summary>
+    /// <summary>
+    /// The job was dropped before it was done: an order of the player's took the unit off it (a move, say), or the
+    /// game dropped it.
+    /// </summary>
     Cancelled,
 
-    /// <summary>A new job took its place.</summary>
+    /// <summary>The unit was given another job on the same layer, which took its place.</summary>
     Replaced,
 }
 
 /// <summary>
-/// A job starting or ending (decision 512's <c>JobStarted</c> and <c>JobEnded</c>), a presentation event: the moment, for
-/// a log line, a sound, a notification; what a unit holds is <see cref="Snapshot.Jobs"/>.
+/// A job starting or ending, for a log line, a sound or a notification: <see cref="Snapshot.JobsStarted"/> and
+/// <see cref="Snapshot.JobsEnded"/> list those of the ticks a snapshot covers. What a unit holds now is
+/// <see cref="Snapshot.Jobs"/>.
 /// </summary>
-/// <param name="Unit">The unit's slot; <see cref="Snapshot.NoSlot"/> for one no snapshot held, made and removed within a frame.</param>
-/// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
-/// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when no snapshot held it.</param>
-/// <param name="How">Started, or how it ended.</param>
-/// <param name="Layer">The layer the job is held on (decision 513), its place in <c>jobs.layers</c> from 0, the top one.</param>
+/// <remarks>
+/// Decision 512's <c>JobStarted</c> and <c>JobEnded</c> events, carried to a presenter as presentation events; the
+/// layer, decision 513.
+/// </remarks>
+/// <param name="Unit">
+/// The unit's slot; <see cref="Snapshot.NoSlot"/> for a unit no snapshot held, made and removed within a frame.
+/// </param>
+/// <param name="Kind">
+/// The job's kind: its entry's place among the data's <c>jobs:</c> entries, as in <see cref="UnitJob.Kind"/>.
+/// </param>
+/// <param name="Target">
+/// The slot of what the job works on; <see cref="Snapshot.NoSlot"/> when no snapshot held it.
+/// </param>
+/// <param name="How">Whether the job started, or how it ended.</param>
+/// <param name="Layer">
+/// The layer the job is held on: its place in the data's <c>jobs.layers</c>, from 0, the top one, as
+/// <see cref="Snapshot.Jobs"/> takes it.
+/// </param>
 public readonly record struct JobMoment(int Unit, int Kind, int Target, JobHow How, int Layer);
 
 /// <summary>

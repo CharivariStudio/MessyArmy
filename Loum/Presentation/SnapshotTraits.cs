@@ -5,12 +5,15 @@ using Loum.Ecs;
 namespace Loum.Presentation;
 
 /// <summary>
-/// Each unit's named traits in the snapshot (decision 512), for the UI's filters: an available builder is a unit with
-/// no job holding <c>builder</c>. What a unit holds as conditions read it: its own, its template's and what its type
-/// passes down, a job's grant among them. A unit's traits by its slot, and the slots whose traits changed since the
-/// snapshot before; a trait named by the bake's handle through <see cref="Of"/>. Copying allocates nothing, but for its
-/// columns growing past the most units seen so far.
+/// Each unit's named traits in a snapshot, as the game's data names them (<c>builder</c>), for a UI's filters: an
+/// available builder is a unit with no job that holds <c>builder</c>. Read it from <see cref="Snapshot.Traits"/>; get a
+/// trait's number once with <see cref="Of"/>, then ask each unit with <see cref="Has"/>, and look again at the units
+/// in <see cref="Changed"/>. A unit holds a trait as the game's conditions read it: its own, its template's and those
+/// its type passes down, and those its jobs grant.
 /// </summary>
+/// <remarks>
+/// Decision 512. Copying allocates nothing, but for its columns growing past the most units seen so far.
+/// </remarks>
 public sealed class SnapshotTraits : Channel
 {
     private readonly Query _query;
@@ -49,16 +52,24 @@ public sealed class SnapshotTraits : Channel
     }
 
     /// <summary>
-    /// The trait's number among the data's named traits, what <see cref="Has"/> takes: <c>Of(Traits.Builder)</c>, the
-    /// bake's handle. -1 when this data has no such trait. A lookup by its key: once, not every frame.
+    /// A trait's number among the data's named traits, what <see cref="Has"/> takes: <c>Of(Traits.Builder)</c>. A
+    /// lookup by the trait's key: ask once and keep the number, not every frame.
     /// </summary>
+    /// <param name="trait">The trait, by the bake's handle: <c>Traits.Builder</c>, say.</param>
+    /// <returns>The trait's number; -1 when this data has no such trait.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="trait"/> is null.</exception>
     public int Of(EntryKey<TraitEntry> trait)
     {
         ArgumentNullException.ThrowIfNull(trait);
         return _byKey.TryGetValue(trait.Key, out var number) ? number : -1;
     }
 
-    /// <summary>True when the unit in <paramref name="slot"/> holds the trait numbered <paramref name="trait"/> (<see cref="Of"/>) at the last snapshot.</summary>
+    /// <summary>
+    /// True when the unit in <paramref name="slot"/> held the trait numbered <paramref name="trait"/> at the last
+    /// snapshot; false for a unit removed, a slot it hasn't seen, and a number <see cref="Of"/> didn't give.
+    /// </summary>
+    /// <param name="slot">The unit's slot in the snapshot.</param>
+    /// <param name="trait">The trait's number, from <see cref="Of"/>.</param>
     public bool Has(int slot, int trait) =>
         (uint)slot < (uint)_has.Length
         && _has[slot]
@@ -66,8 +77,8 @@ public sealed class SnapshotTraits : Channel
         && TraitBits.Test(_current.AsSpan(slot * _words, _words), trait);
 
     /// <summary>
-    /// The slots whose traits differ from the snapshot before, each once, a unit first seen among them; empty after a
-    /// frame that ran no tick.
+    /// The slots of the units whose traits differ from the snapshot before, each once, a unit first seen and a unit
+    /// removed among them; empty after a frame that ran no tick.
     /// </summary>
     public ReadOnlySpan<int> Changed => _changed.AsSpan(0, _changes);
 

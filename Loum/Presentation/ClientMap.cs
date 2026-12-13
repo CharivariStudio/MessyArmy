@@ -4,14 +4,18 @@ using Loum.Values;
 namespace Loum.Presentation;
 
 /// <summary>
-/// A presenter's own copy of the game's map (decision 506, "How the map gets there"): made from the snapshot holding
-/// the whole map, then updated from each later snapshot's changes (<see cref="SnapshotMap"/>), by its session right
-/// after it builds the snapshot, so it's the map as of the last snapshot. Every view reads it, never the sim's map:
-/// each tile's terrain, the objects placed and the sub-tiles their footprints block, worked out here from their kinds'
-/// shapes by the sim's own rule (<see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>), and the route kinds.
-/// Nothing in it is an engine's or a game's: a Unity presenter, or a session filled over a network, keeps the same.
-/// Empty, 0 tiles a side, while the game shows no map.
+/// The presenter's copy of the game's map, as of the last snapshot: each tile's terrain, the objects placed on it and
+/// the parts of tiles their footprints block, and the route kinds units move by. Every view reads the map here, never
+/// in the sim: get it from the session's <see cref="SimSession.Map"/>, which keeps it up to date after each step, and
+/// watch <see cref="Edits"/> to know when to draw it again. It holds nothing of an engine or a game, so a Unity
+/// presenter, or a session fed over a network, keeps the same. Empty, 0 tiles a side, while the game shows no map.
 /// </summary>
+/// <remarks>
+/// Decision 506, "How the map gets there" in Docs/Architecture.md: made from the snapshot holding the whole map, then
+/// updated from each later snapshot's changes (<see cref="SnapshotMap"/>) by its session, right after it builds the
+/// snapshot. The sub-tiles a footprint blocks are worked out here from its kind's shapes, by the sim's own rule
+/// (<see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>).
+/// </remarks>
 /// <example>
 /// A tile's terrain, named by the bake's handle:
 /// <code source="Docs/Presenter/Snippets/Map.cs" region="Terrain" lang="csharp"/>
@@ -39,20 +43,31 @@ public sealed class ClientMap
     /// <summary>The map's tiles along y: 0 while the game shows no map.</summary>
     public int Height { get; private set; }
 
-    /// <summary>The sub-tiles a side a tile is cut into where a footprint stands (decision 445).</summary>
+    /// <summary>
+    /// How many sub-tiles a side a tile is cut into where an object's footprint stands, so that an object can block
+    /// part of a tile: the side of the grid <see cref="Mask(int, int)"/>'s bits cover.
+    /// </summary>
+    /// <remarks>Decision 445.</remarks>
     public int SubTiles { get; private set; }
 
     /// <summary>
-    /// How many changes it took so far, the whole map counting one: a view that drew it draws again when this isn't
-    /// what it was. A view drawing from a snapshot's changes alone counts them against it: two snapshots built before
-    /// its frame (a step at once, then the frame's) leave it short of the first's, and it draws everything again.
+    /// How many changes the map has taken since the session started, the whole map counting one. A view that drew the
+    /// map keeps the count it drew at, and draws again when this isn't it any more. A view that draws again only a
+    /// snapshot's <see cref="SnapshotMap.Changes"/> checks first that its count plus theirs is this: when two snapshots
+    /// were built before its frame (a step at once, then the frame's), the first's changes are gone, and it draws
+    /// everything again.
     /// </summary>
     public long Edits { get; private set; }
 
-    /// <summary>Each terrain's name, by its place, as the data names it (<c>terrains.grass</c>): what a tile holds.</summary>
+    /// <summary>
+    /// Each terrain's name, by its place, as the data names it (<c>terrains.grass</c>): what a tile holds.
+    /// </summary>
     public IReadOnlyList<string> Terrains => _terrains;
 
-    /// <summary>Each tile's terrain, by its place in <see cref="Terrains"/>, row by row: tile <c>(x, y)</c> at <c>y × Width + x</c>.</summary>
+    /// <summary>
+    /// Each tile's terrain, by its place in <see cref="Terrains"/>, row by row: tile <c>(x, y)</c> at
+    /// <c>y × Width + x</c>.
+    /// </summary>
     public ReadOnlySpan<byte> Tiles => _tiles;
 
     /// <summary>Each kind of object's name, by its place, as the data names it (<c>map_objects.tree</c>).</summary>
@@ -64,7 +79,11 @@ public sealed class ClientMap
     /// </summary>
     public ReadOnlySpan<MapPlacement> Placed => _placed.AsSpan(0, _count);
 
-    /// <summary>Each route kind the map's routes are searched for, by its place, as a unit's <c>Mobile</c> names it (decision 474).</summary>
+    /// <summary>
+    /// Each route kind the map's routes are searched for, a kind of movement and a body's size, by its place: a unit's
+    /// <c>Mobile</c> names its own by that place.
+    /// </summary>
+    /// <remarks>Decision 474.</remarks>
     public IReadOnlyList<MapRouteKind> RouteKinds => _routeKinds;
 
     /// <summary>
@@ -74,39 +93,57 @@ public sealed class ClientMap
     public int Walker { get; private set; } = -1;
 
     /// <summary>
-    /// True when the game's map takes no edit (a map read from a file, <c>run --map</c>, decision 490): the game refuses
-    /// every edit of it. Set by the whole map, never by its changes; false while the game shows no map.
+    /// True when the game refuses every edit of its map: a map read from a file, in a dev build. Set with the whole
+    /// map, never by a change; false while the game shows no map.
     /// </summary>
+    /// <remarks><c>run --map</c>, decision 490.</remarks>
     public bool ReadOnly { get; private set; }
 
-    /// <summary>Tile <c>(x, y)</c>'s terrain: its place in <see cref="Terrains"/>.</summary>
+    /// <summary>A tile's terrain, by its place in <see cref="Terrains"/>.</summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public int At(int x, int y) => _tiles[Index(x, y)];
 
     /// <summary>
-    /// The sub-tiles of tile <c>(x, y)</c> the footprints standing on it block (decisions 437 and 445): a mask of
-    /// <see cref="SubTiles"/> squared bits, the bit <c>N × sy + sx</c> the sub-tile <c>sx</c> along x and <c>sy</c>
-    /// along y (<see cref="TileMasks.Bit"/>); 0 when none does.
+    /// The sub-tiles of a tile that the footprints of the objects standing on it block, as a mask of
+    /// <see cref="SubTiles"/> squared bits: the bit <c>N × sy + sx</c>, N being <see cref="SubTiles"/>, is the sub-tile
+    /// <c>sx</c> along x and <c>sy</c> along y (<see cref="TileMasks.Bit"/>).
     /// </summary>
+    /// <remarks>Decisions 437 and 445.</remarks>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
+    /// <returns>The mask; 0 when nothing blocks any of the tile.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public ulong Mask(int x, int y) => _masks.TryGetValue(Index(x, y), out var mask) ? mask : 0;
 
-    /// <summary>The shapes of the kind of object at <paramref name="kind"/>; null when it has no footprint, or isn't one.</summary>
+    /// <summary>The collision shapes of a kind of object: what its footprint is cut from.</summary>
+    /// <param name="kind">The kind, by its place in <see cref="Kinds"/>.</param>
+    /// <returns>Null when the kind has no footprint, or no kind has that place.</returns>
     public Shapes? Shapes(int kind) => (uint)kind < (uint)_shapes.Length ? _shapes[kind] : null;
 
     /// <summary>
-    /// What <paramref name="placed"/> blocks where it stands (decision 444): its kind's shapes moved there, its
-    /// <see cref="Footprint.From"/> a tile of the map. Null when it cuts no tile, or its kind has no footprint.
+    /// What an object placed on the map blocks where it stands: its kind's shapes moved to its point, as the masks of
+    /// the tiles they cut from <see cref="Footprint.From"/>, a tile of the map.
     /// </summary>
+    /// <remarks>Decision 444.</remarks>
+    /// <param name="placed">The object, one of <see cref="Placed"/> or of a change's.</param>
+    /// <returns>Null when it cuts no tile, or its kind has no footprint.</returns>
     public Footprint? Footprint(MapPlacement placed) =>
         Shapes(placed.Kind) is { } shapes ? Footprints.Of(SubTiles, shapes, (placed.X, placed.Y)) : null;
 
     /// <summary>
-    /// The place of the terrain a handle names (decision 117), <c>map.TerrainOf(Terrains.Grass)</c>: how a presenter
-    /// names one, so one renamed in the data stops its build; -1 when the map has it not, or there's no map.
+    /// The place in <see cref="Terrains"/> of the terrain a bake's handle names: <c>map.TerrainOf(Terrains.Grass)</c>.
+    /// Name a terrain this way, never by its key, so that one renamed in the data stops the presenter's build.
     /// </summary>
+    /// <remarks>Decision 117.</remarks>
+    /// <typeparam name="T">The section the handle is of.</typeparam>
+    /// <param name="terrain">The terrain's handle.</param>
+    /// <returns>The terrain's place; -1 when the map hasn't that terrain, or there's no map.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="terrain"/> is null.</exception>
-    /// <exception cref="ArgumentException">The handle is of a section no terrain is of: no terrain's handle.</exception>
+    /// <exception cref="ArgumentException">
+    /// The handle is of a section no terrain is of: no terrain's handle.
+    /// </exception>
     public int TerrainOf<T>(EntryKey<T> terrain)
         where T : struct, ISectionData<T>
     {
@@ -115,11 +152,18 @@ public sealed class ClientMap
     }
 
     /// <summary>
-    /// The place of the kind of object a handle names (decision 117), <c>map.KindOf(MapObjects.Tree)</c>; -1 when the
-    /// map has it not, or there's no map.
+    /// The place in <see cref="Kinds"/> of the kind of object a bake's handle names:
+    /// <c>map.KindOf(MapObjects.Tree)</c>. Name a kind this way, never by its key, so that one renamed in the data
+    /// stops the presenter's build.
     /// </summary>
+    /// <remarks>Decision 117.</remarks>
+    /// <typeparam name="T">The section the handle is of.</typeparam>
+    /// <param name="kind">The kind's handle.</param>
+    /// <returns>The kind's place; -1 when the map hasn't that kind, or there's no map.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null.</exception>
-    /// <exception cref="ArgumentException">The handle is of a section no kind of object is of: no object's handle.</exception>
+    /// <exception cref="ArgumentException">
+    /// The handle is of a section no kind of object is of: no object's handle.
+    /// </exception>
     public int KindOf<T>(EntryKey<T> kind)
         where T : struct, ISectionData<T>
     {
@@ -143,10 +187,14 @@ public sealed class ClientMap
         throw new ArgumentException($"`{name}` is no {what}'s handle: name one of its section's.", parameter);
     }
 
-    /// <summary>The body's radius of the route kind at <paramref name="routeKind"/>, in milli-tiles: 0 for a point, and for no route kind.</summary>
+    /// <summary>The radius of a route kind's body, in milli-tiles: 0 for a point, and for no route kind.</summary>
+    /// <param name="routeKind">The route kind, by its place in <see cref="RouteKinds"/>.</param>
     public int Radius(int routeKind) => (uint)routeKind < (uint)_routeKinds.Length ? _routeKinds[routeKind].Radius : 0;
 
-    /// <summary>The name of the route kind at <paramref name="routeKind"/>, as a designer reads it; empty for no route kind.</summary>
+    /// <summary>
+    /// A route kind's name as a designer reads it, <c>walk with large</c>, say; empty for no route kind.
+    /// </summary>
+    /// <param name="routeKind">The route kind, by its place in <see cref="RouteKinds"/>.</param>
     public string RouteName(int routeKind) =>
         (uint)routeKind < (uint)_routeKinds.Length ? _routeKinds[routeKind].Name : "";
 

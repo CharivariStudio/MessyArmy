@@ -1,14 +1,18 @@
 namespace Loum.Presentation;
 
 /// <summary>
-/// The sim's space in presenter units ("Space and the map" in Docs/Architecture.md, #104): the sim holds positions in
-/// milli-tiles, integers; a presenter draws fractional tiles, as doubles, so a milli-tile of the largest map
-/// (32768 tiles) is still far above their precision. A click is converted once, on the clicking machine, with
-/// <see cref="MilliTiles"/>, and only that integer goes into a command.
+/// Conversions between the sim's coordinates and a presenter's: the sim holds a position in milli-tiles, whole numbers,
+/// a thousand to a tile; a presenter draws in fractional tiles, as doubles. Turn a click into milli-tiles once, with
+/// <see cref="MilliTiles"/>, on the machine that clicked, and put only that integer into a command. To draw on an
+/// isometric map, <see cref="Isometric"/> converts to pixels.
 /// </summary>
+/// <remarks>
+/// #104, "Space and the map" in Docs/Architecture.md. A milli-tile of the largest map (32768 tiles) is still far above
+/// a double's precision.
+/// </remarks>
 public static class Space
 {
-    /// <summary>Milli-tiles a tile.</summary>
+    /// <summary>How many milli-tiles make a tile.</summary>
     public const int PerTile = 1000;
 
     // What MilliTiles adds before flooring, in milli-tiles: more than the rounding error a few double operations leave
@@ -22,16 +26,23 @@ public static class Space
     /// doubles that brought it here (from milli-tiles to the screen and back, say) never drops it to the one below.
     /// Clamped to an <see cref="int"/>'s range.
     /// </summary>
+    /// <param name="tiles">The coordinate, in fractional tiles.</param>
+    /// <returns>The coordinate in milli-tiles.</returns>
     public static int MilliTiles(double tiles) =>
         (int)Math.Clamp(Math.Floor((tiles * PerTile) + Slack), int.MinValue, int.MaxValue);
 
     /// <summary>A coordinate in milli-tiles, in fractional tiles.</summary>
+    /// <param name="milliTiles">The coordinate, in milli-tiles.</param>
     public static double Tiles(int milliTiles) => (double)milliTiles / PerTile;
 
     /// <summary>
-    /// A coordinate between its value at the tick before (<paramref name="previous"/>) and at the last tick
-    /// (<paramref name="current"/>), <paramref name="alpha"/> of the way, in fractional tiles: what a presenter draws.
+    /// A coordinate drawn between two ticks, in fractional tiles: <paramref name="alpha"/> of the way from its value at
+    /// the tick before to its value at the last tick. Take the two from a channel's <see cref="Channel{T}.Previous"/>
+    /// and <see cref="Channel{T}.Current"/>, and the fraction from the frame's <see cref="TickClock.Alpha"/>.
     /// </summary>
+    /// <param name="previous">Its value at the tick before the last, in milli-tiles.</param>
+    /// <param name="current">Its value at the last tick, in milli-tiles.</param>
+    /// <param name="alpha">How far between the two, from 0, the tick before, to 1, the last.</param>
     public static double Tiles(int previous, int current, float alpha) =>
         (previous + (((double)current - previous) * alpha)) / PerTile;
 }

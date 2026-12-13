@@ -4,24 +4,31 @@ using Loum.Core;
 namespace Loum.Presentation;
 
 /// <summary>
-/// A portal of a map's routes (decision 427): the step a route crosses between two pieces, by its two leaves' centres
-/// in milli-tiles, a tile's or, on a tile cut into sub-tiles (m5b), a sub-tile's, floored to the milli-tile.
+/// Dev builds only: a portal of the map's routes, <see cref="MapStructure.Portals"/>: the step a route takes from one
+/// piece to the next, by the centres of the two leaves on either side, in milli-tiles. A leaf is a tile, or a sub-tile
+/// of a tile an object's footprint cuts, its centre floored to the milli-tile.
 /// </summary>
-/// <param name="FromX">The lower leaf's centre, along x.</param>
-/// <param name="FromY">The lower leaf's centre, along y.</param>
-/// <param name="ToX">The higher leaf's centre, along x.</param>
-/// <param name="ToY">The higher leaf's centre, along y.</param>
+/// <remarks>Decision 427; sub-tiles, m5b. The from side is the lower leaf of the two, the to side the higher.</remarks>
+/// <param name="FromX">The centre of the leaf on one side, along x.</param>
+/// <param name="FromY">The centre of the leaf on one side, along y.</param>
+/// <param name="ToX">The centre of the leaf on the other side, along x.</param>
+/// <param name="ToY">The centre of the leaf on the other side, along y.</param>
 public readonly record struct MapPortal(int FromX, int FromY, int ToX, int ToY);
 
 /// <summary>
-/// The structure of a map's routes for one kind of movement, for a debug view (decision 434): dev builds only, absent
-/// from a release build, so a release presenter can't depend on it. Under the Mosaic, each tile's piece and what
-/// its region costs to cross, each sub-tile's on a tile a footprint cuts into them (m5b, decision 445), the storage
-/// tiles that cut the regions into pieces, and the portals between pieces; under JPSW (decision 433) there's none of
-/// it, <see cref="Pieced"/> false, and a view draws the tile grid alone.
-/// Read from the session (<see cref="SimSession.Structure"/>), and again after the game edited its map (decision
-/// 432): it's the map's as it was when read.
+/// Dev builds only: how the map is cut up for route searches, for one route kind, for a debug view that draws it. It's
+/// absent from a release build, so a release presenter can't depend on it. Under the default search, the Mosaic, the
+/// map is cut into pieces, each a stretch of tiles of one cost within a square of <see cref="StorageSide"/> tiles a
+/// side, and a route goes from piece to piece through portals: this gives each tile's piece and cost, each sub-tile's
+/// on a tile an object's footprint cuts, and the portals. Under the JPSW search there's none of it:
+/// <see cref="Pieced"/> is false, and a view draws the tile grid alone. Ask the session for it,
+/// <see cref="SimSession.Structure"/>, and keep it: it's the map as it was when asked, so ask again when
+/// <see cref="ClientMap.Edits"/> changed.
 /// </summary>
+/// <remarks>
+/// Decision 434; JPSW, decision 433; sub-tiles, m5b and decision 445; a map edited in play, decision 432. The squares
+/// of <see cref="StorageSide"/> tiles are the Mosaic's storage tiles, which cut its regions of one cost into pieces.
+/// </remarks>
 public sealed class MapStructure
 {
     private readonly int[] _pieces;
@@ -115,70 +122,106 @@ public sealed class MapStructure
         return insides;
     }
 
-    /// <summary>True under the Mosaic: the map is cut into pieces. False under JPSW, which has the tile grid alone.</summary>
+    /// <summary>
+    /// True under the Mosaic, the default search: the map is cut into pieces. False under the JPSW search, which has
+    /// the tile grid alone: then no tile has a piece, and there's no portal.
+    /// </summary>
     public bool Pieced { get; }
 
-    /// <summary>Tiles a row.</summary>
+    /// <summary>The map's tiles along x.</summary>
     public int Width { get; }
 
-    /// <summary>Rows.</summary>
+    /// <summary>The map's tiles along y.</summary>
     public int Height { get; }
 
-    /// <summary>The kind of movement it's of, by its place among the map's.</summary>
+    /// <summary>The route kind it's of, by its place in <see cref="ClientMap.RouteKinds"/>.</summary>
     public int Kind { get; }
 
-    /// <summary>Sub-tiles a side of a tile a footprint cuts (decision 445).</summary>
+    /// <summary>How many sub-tiles a side a tile is cut into where an object's footprint cuts it.</summary>
+    /// <remarks>Decision 445.</remarks>
     public int SubTiles { get; }
 
-    /// <summary>Tiles a side of a storage tile: what cuts a region into pieces.</summary>
+    /// <summary>
+    /// How many tiles a side the squares are that cut the map's stretches of one cost into pieces: a debug view draws
+    /// their edges.
+    /// </summary>
+    /// <remarks>The Mosaic's storage tiles.</remarks>
     public static int StorageSide => Mosaic.StorageSide;
 
     /// <summary>
-    /// Tiles each way round a goal of the box a short route is searched in (decisions 436 and 447): a route whose
-    /// start is in it may be that search's.
+    /// How many tiles each way round a goal the box reaches that a short route is searched in: a unit whose route
+    /// starts in it may take the cheapest route in that box, rather than one through the portals.
     /// </summary>
+    /// <remarks>Decisions 436 and 447.</remarks>
     public static int BoxHalf => Mosaic.BoxHalf;
 
-    /// <summary>How many pieces there are: a piece is named by its number, from 0.</summary>
+    /// <summary>How many pieces there are: a piece is named by its number, from 0 below this.</summary>
     public int PieceCount => _insides.Length;
 
-    /// <summary>The portals, each the step between two pieces.</summary>
+    /// <summary>The portals, each the step a route takes between two pieces; none under the JPSW search.</summary>
     public IReadOnlyList<MapPortal> Portals { get; }
 
     /// <summary>
-    /// The piece of tile <c>(x, y)</c>; -1 for a tile the kind doesn't cross, for a tile off the map, and under JPSW.
-    /// A cut tile's is its first crossed sub-tile's, -1 when it has none: <see cref="LeafPiece"/> gives each one's.
+    /// A tile's piece; -1 for a tile the kind doesn't cross, for a tile off the map, and under the JPSW search. On a
+    /// tile an object's footprint cuts, the piece of its first sub-tile the kind crosses, -1 when it crosses none:
+    /// <see cref="LeafPiece"/> gives each sub-tile's.
     /// </summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
     public int Piece(int x, int y) => x < 0 || y < 0 || x >= Width || y >= Height ? -1 : _pieces[(y * Width) + x];
 
     /// <summary>
-    /// What the region of tile <c>(x, y)</c> costs the kind to cross; 0 for a tile it doesn't cross, and under JPSW. A
-    /// cut tile's is its first crossed sub-tile's, as <see cref="Piece"/>.
+    /// The cost of a tile's piece, what crossing a tile of it costs the kind, a piece being of one cost; 0 for a tile
+    /// the kind doesn't cross, for a tile off the map, and under the JPSW search. On a tile an object's footprint cuts,
+    /// its first crossed sub-tile's, as <see cref="Piece"/>.
     /// </summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
     public int Cost(int x, int y) => x < 0 || y < 0 || x >= Width || y >= Height ? 0 : _costs[(y * Width) + x];
 
     /// <summary>
-    /// How many leaves tile <c>(x, y)</c> is (m5b): <see cref="SubTiles"/> squared where a footprint cuts it under the
-    /// Mosaic, else 1, the tile itself; 0 off the map.
+    /// How many leaves a tile has, a leaf being the least part of the map a piece holds: <see cref="SubTiles"/> squared
+    /// where an object's footprint cuts the tile under the Mosaic, each leaf a sub-tile; else 1, the tile itself; 0
+    /// off the map.
     /// </summary>
+    /// <remarks>Leaves on sub-tiles, m5b.</remarks>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
     public int Leaves(int x, int y) =>
         x < 0 || y < 0 || x >= Width || y >= Height ? 0
         : _cut.ContainsKey((y * Width) + x) ? SubTiles * SubTiles
         : 1;
 
     /// <summary>
-    /// The piece of leaf <paramref name="sub"/> of tile <c>(x, y)</c>, its place among the tile's leaves row by row
-    /// (<see cref="Leaves"/>): a sub-tile's on a cut tile, -1 where its footprint blocks it; the tile's
-    /// (<see cref="Piece"/>) for leaf 0 of a whole one; -1 for no such leaf.
+    /// The piece of one leaf of a tile: a sub-tile's on a tile an object's footprint cuts, -1 where the footprint
+    /// blocks it; the tile's own (<see cref="Piece"/>) for leaf 0 of a whole tile; -1 for no such leaf.
     /// </summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
+    /// <param name="sub">
+    /// The leaf, by its place among the tile's leaves row by row, from 0 below <see cref="Leaves"/>.
+    /// </param>
     public int LeafPiece(int x, int y, int sub) =>
         Leaf(x, y, sub) is var (cut, at) ? (cut ? _leafPieces[at] : _pieces[at]) : -1;
 
-    /// <summary>What the region of that leaf costs the kind to cross, as <see cref="LeafPiece"/> gives its piece; 0 for none.</summary>
+    /// <summary>
+    /// The cost of one leaf's piece, the piece <see cref="LeafPiece"/> gives, as <see cref="Cost"/> has a tile's; 0 for
+    /// no such leaf.
+    /// </summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
+    /// <param name="sub">
+    /// The leaf, by its place among the tile's leaves row by row, from 0 below <see cref="Leaves"/>.
+    /// </param>
     public int LeafCost(int x, int y, int sub) =>
         Leaf(x, y, sub) is var (cut, at) ? (cut ? _leafCosts[at] : _costs[at]) : 0;
 
-    /// <summary>The piece of the leaf the point (<paramref name="x"/>, <paramref name="y"/>), milli-tiles, lies on, as <see cref="LeafPiece"/>.</summary>
+    /// <summary>
+    /// The piece of the leaf a point lies on, as <see cref="LeafPiece"/> gives it: -1 off the map, where the kind
+    /// doesn't cross, and under the JPSW search.
+    /// </summary>
+    /// <param name="x">The point along x, in milli-tiles.</param>
+    /// <param name="y">The point along y, in milli-tiles.</param>
     public int PieceAt(int x, int y)
     {
         if (x < 0 || y < 0)
@@ -239,36 +282,52 @@ public sealed class MapStructure
 }
 
 /// <summary>
-/// A unit's route through a map's structure, for a debug view (decision 434): dev builds only. Filled by
-/// <see cref="SimSession.Chain"/>, and used again for the next unit.
+/// Dev builds only: a unit's whole route over the map's pieces (<see cref="MapStructure"/>), for a debug view that
+/// draws it: where the unit stands, its route to its goal, the portals it crosses or the box its route was searched
+/// in, and which pieces it can reach. Make one and keep it: <see cref="SimSession.Chain"/> fills it again for each unit
+/// asked.
 /// </summary>
+/// <remarks>Decision 434; the box, decision 447.</remarks>
 public sealed class MapChain
 {
+    /// <summary>Dev builds only: an empty chain, for <see cref="SimSession.Chain"/> to fill.</summary>
+    public MapChain() { }
+
     /// <summary>
     /// The route's turns, in milli-tiles: where the unit stands first, then its next waypoint, then each turn of the
-    /// route from there to its goal, every leg (<c>Map.Route</c>), the goal last. Where it stands alone for a unit
-    /// standing still.
+    /// route from there to its goal, the goal last. Only where it stands, for a unit standing still.
     /// </summary>
+    /// <remarks>The route past the next waypoint is every leg <c>Map.Route</c> gives.</remarks>
     public List<(int X, int Y)> Points { get; } = [];
 
     /// <summary>
     /// The portals the route crosses, in order: each the place in <see cref="Points"/> of a portal's far side, the
-    /// point before it its near side. The points before the first are the leg the unit walks now.
+    /// point before it being its near side. The points before the first crossing are the leg the unit walks now. Empty
+    /// under the JPSW search, and when the structure is of a route kind other than the unit's.
     /// </summary>
     public List<int> Crossings { get; } = [];
 
-    /// <summary>Whether the unit reaches each piece, by the piece's number: none under JPSW.</summary>
+    /// <summary>
+    /// Whether the unit can reach each piece, by the piece's number, from 0 below
+    /// <see cref="MapStructure.PieceCount"/>. Empty under the JPSW search, and when the structure is of a route kind
+    /// other than the unit's.
+    /// </summary>
     public List<bool> Reached { get; } = [];
 
     /// <summary>
-    /// The box the route from its next waypoint was searched in (decisions 436 and 447), when it's that search's and
-    /// not the portals': then <see cref="Crossings"/> has none past the next waypoint, the route crossing no portal,
-    /// and the leg walked now one only when it's a portal's step. Null otherwise, for a unit whose next waypoint is
-    /// its goal, and for a structure of another kind or of no pieces.
+    /// The box of tiles the route from the unit's next waypoint was searched in, when the unit, near its goal, took the
+    /// cheapest route in that box rather than one through the portals (<see cref="MapStructure.BoxHalf"/>). Then
+    /// <see cref="Crossings"/> lists no portal past the next waypoint, and the leg walked now only when that leg is a
+    /// portal's step. Null otherwise: a route through the portals, a unit whose next waypoint is its goal, and a
+    /// structure of another route kind or of no pieces.
     /// </summary>
+    /// <remarks>Decisions 436 and 447.</remarks>
     public MapBox? Box { get; internal set; }
 
-    /// <summary>Empties it: no point, no portal crossed, no piece and no box.</summary>
+    /// <summary>
+    /// Empties it: no point, no portal crossed, no piece and no box. <see cref="SimSession.Chain"/> empties it itself
+    /// before filling it.
+    /// </summary>
     public void Clear()
     {
         Points.Clear();
@@ -278,7 +337,10 @@ public sealed class MapChain
     }
 }
 
-/// <summary>A box of a map's tiles: its first and last column and row, both in.</summary>
+/// <summary>
+/// Dev builds only: a box of the map's tiles, its first and last column and row, both inside it: where a short route
+/// was searched, <see cref="MapChain.Box"/>.
+/// </summary>
 /// <param name="Left">Its first column.</param>
 /// <param name="Top">Its first row.</param>
 /// <param name="Right">Its last column.</param>

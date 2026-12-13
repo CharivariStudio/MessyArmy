@@ -568,7 +568,7 @@ back into C# everywhere.
   is used from one thread at a time: the registry's atomics make a stale handle detectable, not
   a destroy on another thread safe.
 - <a id="decision-37"></a>**What a loop deleted is no component until the loop ends** (decided 2026-10-30, decision 37):
-  a delete inside a loop waits for the last loop to end (decision 29), so Flecs still finds the
+  a delete inside a loop waits for the last loop to end <a id="decision-29"></a>(decided 2026-10-30, decision 29), so Flecs still finds the
   entity alive; used as a component id or a pair target meanwhile, Flecs would queue an add after
   the delete and crash applying it (Release segfaults). Each world keeps the deletes made while
   loops run in a sorted list reserved with it (`loum_ecs_world_new`'s `max_pending_deletes`, 1024
@@ -763,13 +763,13 @@ back into C# everywhere.
   (decision 62). A system receives only sim-safe things: its `SystemSetup`, read-only game
   definitions and other sim services, never a sound, UI or presentation service; it talks to
   those through presentation events. The build enforces the boundary through project references
-  (decision 65): `Messy.Game` holds a sim-only composition (the systems and sim services), and
+  <a id="decision-65"></a>(decided 2026-10-31, decision 65): `Messy.Game` holds a sim-only composition (the systems and sim services), and
   the game-side services live in their own project (a future `Messy.Presentation`) with the
   main composition, which takes the sim composition's factories to fill `sim.Add`. `Messy.Game`
   never references that project, so a system can't even name a sound service: the compiler
   refuses it, no analyzer needed. One shared composition checked by an analyzer rule was set
   aside (a rule to write and keep), and so was a convention checked only in review. Pure.DI
-  arrives with the first real system, the needs system (decision 66), so the sim composition is
+  arrives with the first real system, the needs system <a id="decision-66"></a>(decided 2026-10-31, decision 66), so the sim composition is
   built and tested around real code, how a system gets its `SystemSetup` at `sim.Add` included;
   plumbing alone, ahead of it, was set aside. Reflex was the starting
   wish but is Unity-only; Microsoft.Extensions.DependencyInjection and DryIoc were set aside
@@ -9739,7 +9739,7 @@ back into C# everywhere.
   YamlDotNet type reaches game code (as RandN behind `SimRandom`, decision 63), the ranges are
   what the language server marks, and mods, `check`, the bake and the server read the same
   nodes. Swapping the parser touches one file. Anchors (`&`), aliases (`*`, `<<:`) and explicit
-  tags (`!!str`) are refused with an error pointing to `is:` (decision 87): `is` is the one way
+  tags (`!!str`) are refused with an error pointing to `is:` <a id="decision-87"></a>(decided 2026-10-31, decision 87): `is` is the one way
   to share data, and a shared block would hide where a value comes from, from the designer and
   the language server. Supporting them (a second way to share, errors reported at every use)
   and allowing plain aliases without merges were set aside. Nesting is limited to 64 levels, so
@@ -10121,7 +10121,7 @@ back into C# everywhere.
   `GD.yaml`'s units spawned in a `Sim` with their needs, what the needs system runs on. Every
   section first (nothing runs until words come) and a hand-written loader for `units` and
   `needs` (written twice, against "one declaration per word") were set aside. It's built in
-  three steps (decision 86), each committed after review and a green CI: d1, the loader's base
+  three steps <a id="decision-86"></a>(decided 2026-10-31, decision 86), each committed after review and a green CI: d1, the loader's base
   (nodes, a folder of files, diagnostics with "new" and "did you mean"); d2, the `[Section]`
   and `[Word]` generator, `sim:`, and Messy's `families`, `factions`, `units` and `needs`, with
   `check` on the real data; d3, prefabs, need entities, `new Sim(seed, register, data, start)`,
@@ -10156,7 +10156,7 @@ back into C# everywhere.
   a main file listing its includes (a list to keep in sync) were set aside. The loader reads a
   folder from the start, its tests using several files, but `GD.yaml` stays one file until the
   new loader covers what `Legacy/Runner check` checks (it reads one file); then that checker is
-  retired and the file split (decision 71). Teaching the Legacy checker to merge files (work on
+  retired and the file split <a id="decision-71"></a>(decided 2026-10-31, decision 71). Teaching the Legacy checker to merge files (work on
   code that goes away) and dropping its check early (most of the data unchecked) were set aside.
   Built in #148, after decision 290 retired the legacy checker: `GD.yaml` split by aspect into
   `conventions.yaml` (the header, comments alone), `game.yaml` (`sim`, `start`), `map.yaml`
@@ -10176,7 +10176,7 @@ back into C# everywhere.
   `Sim`. Loum spawns what a start asks; "exactly two factions" (decision 120: as many as the data says) is Messy's rule, checked in
   `Messy.Game`. Tests and benchmarks start the same way. A start command at tick 0 (the start
   isn't mid-game intent, and commands come later) and spawning from outside after construction
-  (decision 69) were set aside. Loum's start is plain data (decision 77), a list of "this many
+  (decision 69) were set aside. Loum's start is plain data <a id="decision-77"></a>(decided 2026-10-31, decision 77), a list of "this many
   of that prefab" (`SimStart.Spawn(goblin, 5)`, typed ids: decision 105); `Messy.Game`'s
   `MessyStart.Of(data, picks)` checks the choice and turns each faction's `recruits`
   into it. A save records that list, so a replay holds even if the data's `recruits` change.
@@ -10197,7 +10197,7 @@ back into C# everywhere.
   server, decision 81), "`destructible` (units.yaml:12) isn't implemented yet",
   and `check` groups them by word with every place each is used. A key close to a declared word
   adds "did you mean `needs`?", so a typo shows without a list to maintain. The sim ignores what
-  it can't run yet. The same rule holds at every level (decision 79): an unknown field inside an
+  it can't run yet. The same rule holds at every level <a id="decision-79"></a>(decided 2026-10-31, decision 79): an unknown field inside an
   implemented word (`needs.hunger.decy`, a new `max`) is reported as new the same way, with its hint. Errors
   are only what the code can't work around: a missing required field, a wrong type, a value
   that doesn't convert. An error for unknown fields (the designer can't ask for one without
@@ -10267,7 +10267,7 @@ back into C# everywhere.
   plugin (`addons/loum_godot/`) gets a "Bake content" action running the same step, with its
   diagnostics in Godot's output and the generated files to open, to see the bake before
   shipping. The bake is the slice right after the first loading slice, before the needs
-  system (decision 84), so the check that both paths build the same world starts with one word
+  system <a id="decision-84"></a>(decided 2026-10-31, decision 84), so the check that both paths build the same world starts with one word
   and grows a word at a time; building it in the same slice (two moving parts at once) and
   just before the first release (words tested on one path only until then) were set aside.
   A binary pack (a format to version, opaque while debugging) and YAML embedded in

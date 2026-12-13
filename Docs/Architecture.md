@@ -9075,8 +9075,9 @@ back into C# everywhere.
         LOUM1018; registered after the tag (`JobRegistration.RegisterLayer`). When the sim is built each layer of the
         data is tied to its tag and each tag to its layer, either missing refused naming it.
       - **`Assigning`:** a job's layer is its kind's. The index holds a job per unit and layer and each unit's active
-        layer; each ask computes the unit's active layer as the tick's asks leave it and asks Spawning to clear the old
-        bit and set the new one (`SetLayerBit`, `ClearLayerBit`), before its notice, so exactly one bit is set on a unit
+        layer; as Spawning applies each ask at its slot (`Applied`), the index settles the unit's active layer and flips
+        its bits on the entity Spawning hands it, the old one's cleared and the new one's set (the speed-up after #333;
+        before, each ask asked Spawning for the two flips as requests of their own), so exactly one bit is set on a unit
         holding a job; Spawning refuses `Add` and `Remove` of a layer's bit asked by code. `Of(unit)` is the active job,
         `Of(unit, layer)` the one on a layer, `ActiveLayer(unit)` the active layer as this tick's asks leave it (what a
         handler asks before it starts a walk a job above would pause), `LayerOf<T>()` a job's or a bit's layer.

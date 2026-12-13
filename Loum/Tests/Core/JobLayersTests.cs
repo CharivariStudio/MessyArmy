@@ -248,6 +248,40 @@ public sealed class JobLayersTests
     }
 
     [Fact]
+    public void Asks_of_one_tick_leave_the_bit_of_the_layer_their_last_leaves_active()
+    {
+        // The bits flipped as each ask is applied at the slot, in the order asked: the last one's active layer's alone.
+        using var sim = New();
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Send(0, new AssignDigger(Id(3), Id(9)));
+        sim.Step();
+
+        sim.Send(0, new GoRest(Id(1), Id(7), 0)); // a rest over its dig, the dig then unassigned
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Send(0, new AssignDigger(Id(2), Id(9))); // a dig given and unassigned
+        sim.Send(0, new Unassign(Id(2)));
+        sim.Send(0, new GoRest(Id(3), Id(7), 0)); // a rest over its dig, then another dig under the rest
+        sim.Send(0, new AssignDigger(Id(3), Id(8)));
+        sim.Send(0, new GoRest(Id(4), Id(7), 0)); // a rest, then a dig under it
+        sim.Send(0, new AssignDigger(Id(4), Id(8)));
+        sim.Step();
+
+        Assert.Equal(
+            [
+                [Urge],
+                [],
+                [Urge],
+                [Urge],
+            ],
+            new[] { Bits(sim, 1), Bits(sim, 2), Bits(sim, 3), Bits(sim, 4) }
+        );
+        Assert.Equal(
+            [Urge, -1, Urge, Urge],
+            ValueEnumerable.Range(1, 4).Select(u => sim.Assigning.ActiveLayer(Id(u))).ToArray()
+        );
+    }
+
+    [Fact]
     public void A_rest_ending_over_no_task_leaves_the_unit_with_no_job_and_no_bit()
     {
         using var sim = New();

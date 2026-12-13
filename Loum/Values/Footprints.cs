@@ -1,23 +1,31 @@
 namespace Loum.Values;
 
 /// <summary>
-/// An element's shapes as its artist drew them (decisions 437, 439 and 444): each a list of closed rings of whole
-/// milli-tiles from the element's own origin, the point it stands on (its scene's origin), a ring's last vertex
-/// joined to its first. What the data holds of a footprint (<c>Generated/footprints.yaml</c>), and what
-/// <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> masks wherever the element stands. Never changed once
-/// made; two are equal when every vertex is.
+/// An element's shapes as its artist drew them, its collision shapes: each a list of closed rings of whole milli-tiles
+/// from the element's own origin, the point it stands on (its scene's origin), a ring's last vertex joined to its
+/// first. What the data holds of a footprint (<c>Generated/footprints.yaml</c>), and what
+/// <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> turns into the sub-tiles it blocks wherever the
+/// element stands. Never changed once made; two are equal when every vertex is.
 /// </summary>
+/// <remarks>Decisions 437, 439 and 444.</remarks>
 public sealed class Shapes : IEquatable<Shapes>
 {
     private readonly (int X, int Y)[][][] _shapes;
     private readonly IReadOnlyList<(int X, int Y)>[][] _views; // each ring read-only, what the indexer hands out
 
     /// <summary>
-    /// <paramref name="shapes"/>, copied: each shape a list of rings, each ring a list of vertices, in milli-tiles
-    /// from the element's origin.
+    /// The shapes <paramref name="shapes"/> give, copied. A ring of fewer than three vertices, or with all of them on
+    /// one line, is kept but covers nothing.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="shapes"/>, one of them or one of their rings is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A vertex lies more than <see cref="Footprints.MaxReach"/> from the origin.</exception>
+    /// <param name="shapes">
+    /// Each shape a list of rings, each ring a list of vertices, in milli-tiles from the element's origin.
+    /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="shapes"/>, one of them or one of their rings is null.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A vertex lies more than <see cref="Footprints.MaxReach"/> from the origin, either way.
+    /// </exception>
     public Shapes(IReadOnlyList<IReadOnlyList<IReadOnlyList<(int X, int Y)>>> shapes)
     {
         ArgumentNullException.ThrowIfNull(shapes);
@@ -88,13 +96,18 @@ public sealed class Shapes : IEquatable<Shapes>
     public int Count => _shapes.Length;
 
     /// <summary>Shape <paramref name="shape"/>'s rings, each its vertices, as given.</summary>
+    /// <param name="shape">The shape, from 0 below <see cref="Count"/>.</param>
+    /// <exception cref="IndexOutOfRangeException">No shape has that number.</exception>
     public IReadOnlyList<IReadOnlyList<(int X, int Y)>> this[int shape] => Array.AsReadOnly(_views[shape]);
 
     /// <summary>
-    /// True when a shape covers the point (<paramref name="x"/>, <paramref name="y"/>), milli-tiles from the
-    /// element's origin: on an edge of one, or inside it by the even-odd rule, as a footprint's sub-tiles are read
-    /// (decision 439). A point past <see cref="Footprints.MaxReach"/> either way is covered by none.
+    /// True when a shape covers the point (<paramref name="x"/>, <paramref name="y"/>): on an edge of one, or inside it
+    /// by the even-odd rule, as a footprint's sub-tiles are read, so a ring inside another of the same shape is a hole.
+    /// A point past <see cref="Footprints.MaxReach"/> either way is covered by none.
     /// </summary>
+    /// <remarks>Decision 439.</remarks>
+    /// <param name="x">The point along x, in milli-tiles from the element's origin.</param>
+    /// <param name="y">The point along y, in milli-tiles from the element's origin.</param>
     public bool Covers(int x, int y) =>
         Math.Abs((long)x) <= Footprints.MaxReach
         && Math.Abs((long)y) <= Footprints.MaxReach
@@ -131,7 +144,10 @@ public sealed class Shapes : IEquatable<Shapes>
         return true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Whether <paramref name="other"/> holds the same shapes: every ring and vertex, in the same order.
+    /// </summary>
+    /// <param name="other">The shapes to compare with.</param>
     public bool Equals(Shapes? other)
     {
         if (other is null || other._shapes.Length != _shapes.Length)
@@ -149,10 +165,11 @@ public sealed class Shapes : IEquatable<Shapes>
         return true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>Whether <paramref name="obj"/> is a <see cref="Shapes"/> holding the same shapes.</summary>
+    /// <param name="obj">The object to compare with.</param>
     public override bool Equals(object? obj) => Equals(obj as Shapes);
 
-    /// <inheritdoc/>
+    /// <summary>A hash of every ring and vertex, the same for two equal <see cref="Shapes"/>.</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();
@@ -171,17 +188,21 @@ public sealed class Shapes : IEquatable<Shapes>
 }
 
 /// <summary>
-/// The one function that turns an element's shapes into what it blocks where it stands (decisions 437, 439, 444 and
-/// 445): shapes in, a tile's sub-tiles a side and a position, a footprint out, the masks of the tiles they touch there.
-/// It knows no engine: an engine's editor tool cuts the artist's collision shapes into rings and writes them into the
-/// data, and the sim moves them to where each element stands. In <c>Loum.Values</c>, beside what it makes, so the sim
-/// (which places elements on its map), the data's check (which reads the rows the generated file keeps) and an engine's
-/// tools all call it, a presenter's ban list unchanged. Whole numbers only, so the same shape gives the same masks on
-/// every machine and in every engine.
+/// Turns an element's shapes into what it blocks where it stands (<see cref="Of(int, Shapes, ValueTuple{int, int})"/>):
+/// shapes, a tile's sub-tiles a side and a position in, a footprint out, the masks of the tiles they touch there. The
+/// sim, the data's check and an engine's editor tools all call it, so they follow one rule: what a tool shows at a
+/// tile's centre is what the map blocks for an element standing there. It knows no engine, and counts in whole
+/// numbers only, so the same shapes give the same masks on every machine and in every engine.
 /// </summary>
+/// <remarks>
+/// Decisions 437, 439, 444 and 445. The one function that does it: an engine's editor tool cuts the artist's collision
+/// shapes into rings and writes them into the data, and the sim moves them to where each element stands. In
+/// <c>Loum.Values</c>, beside what it makes, so the sim (which places elements on its map), the data's check (which
+/// reads the rows the generated file keeps) and an engine's tools all call it, a presenter's ban list unchanged.
+/// </remarks>
 public static class Footprints
 {
-    /// <summary>Milli-tiles a tile, as the sim's space has them.</summary>
+    /// <summary>Milli-tiles a tile, as the sim's space counts them.</summary>
     public const int PerTile = 1000;
 
     /// <summary>
@@ -195,36 +216,55 @@ public static class Footprints
 
     /// <summary>
     /// How far the box round the rings that enclose something may span, in milli-tiles each way, less than: 15 tiles,
-    /// so wherever the element stands it touches at most <see cref="TileMasks.MaxSide"/> tiles a side (decision 437's
-    /// limit, held whatever the point, decision 444). A property of the shapes alone, so what the data's check and the
-    /// editor tool accept at a tile's centre the map takes at every point.
+    /// so wherever the element stands it touches at most <see cref="TileMasks.MaxSide"/> tiles a side. A property of
+    /// the shapes alone, so what the data's check and the editor tool accept at a tile's centre the map takes at every
+    /// point.
     /// </summary>
+    /// <remarks>Decision 437's limit, held whatever the point, decision 444.</remarks>
     public const int MaxSpan = (TileMasks.MaxSide - 1) * PerTile;
 
     /// <summary>
     /// The centre of the first tile, <c>(500, 500)</c>: where an element stands for the rows the data keeps beside its
-    /// shapes (decision 444), its footprint's <c>From</c> then from its own tile.
+    /// shapes, its footprint's <see cref="Footprint.From"/> then counted from its own tile.
     /// </summary>
+    /// <remarks>Decision 444.</remarks>
     public static (int X, int Y) TileCentre => (PerTile / 2, PerTile / 2);
 
     /// <summary>
     /// The footprint of <paramref name="shapes"/> standing at <paramref name="at"/>, each tile cut into
-    /// <paramref name="subTiles"/> a side (decisions 437, 439, 444 and 445): the shapes' vertices moved by
-    /// <paramref name="at"/>, a sub-tile blocked when any one shape covers its centre floored to the milli-tile, at
-    /// <c>⌊(2k + 1) × 1000 / 2N⌋</c> milli-tiles into its tile each way, where a walker stands on it and the routes
-    /// close it (decisions 461 and 466; the exact centre but at 8, 62 for 62.5): inside a shape by the even-odd rule
-    /// over its rings, so a ring inside another of the same shape is a hole; between shapes joined, so two that overlap
-    /// block their overlap, and one lying in another's hole fills it. A centre on an edge or a vertex of any ring is
-    /// covered. A ring of fewer than three vertices, or with all of them on one line, covers nothing. A tile whose own
-    /// centre a shape covers is cut too (decisions 462 and 465, <see cref="Footprint.Cuts"/>), its mask 0 where no
-    /// sub-tile's centre is covered, which only 2, 4 and 8 a side can give, the centre then the corner of four. Its
-    /// block holds every tile it cuts; its <see cref="Footprint.From"/> is in the frame of <paramref name="at"/>: the
-    /// first tile, <c>(0, 0)</c> holding the points 0 to 999 each way. The limit holds for all the shapes together,
-    /// whatever the point. Null when it cuts no tile.
+    /// <paramref name="subTiles"/> a side: a sub-tile is blocked when a shape covers its centre, on an edge or inside
+    /// by the even-odd rule over the shape's rings, so a ring inside another of the same shape is a hole, and shapes
+    /// that overlap block their overlap. A tile whose own centre a shape covers is cut too
+    /// (<see cref="Footprint.Cuts"/>). The footprint's block holds every tile it cuts, its
+    /// <see cref="Footprint.From"/> counted as <paramref name="at"/> is: the first tile, <c>(0, 0)</c>, holds the
+    /// points 0 to 999 each way. Null when it cuts no tile.
     /// </summary>
+    /// <remarks>
+    /// Decisions 437, 439, 444 and 445. The shapes' vertices are moved by <paramref name="at"/>, and a sub-tile's
+    /// centre is floored to the milli-tile, at <c>⌊(2k + 1) × 1000 / 2N⌋</c> milli-tiles into its tile each way,
+    /// where a walker stands on it and the routes close it (decisions 461 and 466; the exact centre but at 8, 62 for
+    /// 62.5). One shape lying in another's hole fills it. A centre on an edge or a vertex of any ring is covered. A
+    /// ring of fewer than three vertices, or with all of them on one line, covers nothing. A tile cut by its own centre
+    /// alone (decisions 462 and 465) has its mask 0 where no sub-tile's centre is covered, which only 2, 4 and 8 a
+    /// side can give, the centre then the corner of four. The span's limit holds for all the shapes together, whatever
+    /// the point.
+    /// </remarks>
+    /// <param name="subTiles">
+    /// Sub-tiles a side of each tile, as the data's map sets: one of <see cref="TileMasks.Sides"/>.
+    /// </param>
+    /// <param name="shapes">The element's shapes.</param>
+    /// <param name="at">
+    /// Where the element stands, in milli-tiles: a point of the map, or <see cref="TileCentre"/> for the rows the data
+    /// keeps.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="shapes"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="subTiles"/> isn't one of <see cref="TileMasks.Sides"/>, or <paramref name="at"/> lies past <see cref="MaxPosition"/>.</exception>
-    /// <exception cref="ArgumentException">The rings' box spans <see cref="MaxSpan"/> or more, wherever the element stands.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subTiles"/> isn't one of <see cref="TileMasks.Sides"/>, or <paramref name="at"/> lies past
+    /// <see cref="MaxPosition"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The rings' box spans <see cref="MaxSpan"/> or more, wherever the element stands.
+    /// </exception>
     public static Footprint? Of(int subTiles, Shapes shapes, (int X, int Y) at)
     {
         TileMasks.ThrowIfNoSide(subTiles);
@@ -346,11 +386,24 @@ public static class Footprints
     }
 
     /// <summary>
-    /// <see cref="Of(int, Shapes, ValueTuple{int, int})"/> of the shapes <paramref name="shapes"/> are: what an engine's
-    /// tool hands over.
+    /// The footprint of the shapes <paramref name="shapes"/> give, as
+    /// <see cref="Of(int, Shapes, ValueTuple{int, int})"/> makes it: for shapes as an engine's tool hands them over,
+    /// plain lists of vertices.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="shapes"/>, one of them or one of their rings is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">As <see cref="Shapes(IReadOnlyList{IReadOnlyList{IReadOnlyList{ValueTuple{int, int}}}})"/> and <see cref="Of(int, Shapes, ValueTuple{int, int})"/>.</exception>
+    /// <param name="subTiles">
+    /// Sub-tiles a side of each tile, as the data's map sets: one of <see cref="TileMasks.Sides"/>.
+    /// </param>
+    /// <param name="shapes">
+    /// Each shape a list of rings, each ring a list of vertices, in milli-tiles from the element's origin.
+    /// </param>
+    /// <param name="at">Where the element stands, in milli-tiles.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="shapes"/>, one of them or one of their rings is null.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// As <see cref="Shapes(IReadOnlyList{IReadOnlyList{IReadOnlyList{ValueTuple{int, int}}}})"/> and
+    /// <see cref="Of(int, Shapes, ValueTuple{int, int})"/>.
+    /// </exception>
     /// <exception cref="ArgumentException">As <see cref="Of(int, Shapes, ValueTuple{int, int})"/>.</exception>
     public static Footprint? Of(
         int subTiles,
@@ -369,15 +422,27 @@ public static class Footprints
         (int)(2L * ((tile * (long)PerTile) + ((2L * sub + 1) * PerTile / (2L * n)) - at));
 
     /// <summary>
-    /// True when <paramref name="shapes"/>, standing at <paramref name="at"/>, cover the point <paramref name="point"/>,
-    /// milli-tiles of the same frame, or come within <paramref name="radius"/> milli-tiles of it, touching counting (decision
-    /// 437's rule): where the routes close a leaf whose centre it is to a kind of movement of that radius (decisions 462
-    /// and 474), and their line test refuses a point. The routes' own test, written again in whole numbers: inside a
-    /// shape by the even-odd rule over its rings, or within the radius of an edge of one. A ring that encloses nothing
-    /// covers nothing, as <see cref="Of(int, Shapes, ValueTuple{int, int})"/> has it.
+    /// True when <paramref name="shapes"/>, standing at <paramref name="at"/>, cover <paramref name="point"/> or come
+    /// within <paramref name="radius"/> milli-tiles of it, touching counting: whether a walker of that radius centred
+    /// there would touch the element, as the routes test it. Inside a shape by the even-odd rule over its rings, or
+    /// within the radius of an edge of one. A ring that encloses nothing covers nothing, as
+    /// <see cref="Of(int, Shapes, ValueTuple{int, int})"/> has it.
     /// </summary>
+    /// <remarks>
+    /// Decision 437's rule. Where the routes close a leaf whose centre it is to a kind of movement of that radius
+    /// (decisions 462 and 474), and their line test refuses a point: the routes' own test, written again in whole
+    /// numbers.
+    /// </remarks>
+    /// <param name="shapes">The element's shapes.</param>
+    /// <param name="at">Where the element stands, in milli-tiles.</param>
+    /// <param name="point">The point to test, in milli-tiles, counted as <paramref name="at"/> is.</param>
+    /// <param name="radius">
+    /// How near counts, in milli-tiles: 0 for the point alone, a body's radius for a walker's.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="shapes"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="radius"/> is below 0, or a point lies past <see cref="MaxPosition"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="radius"/> is below 0, or a point lies past <see cref="MaxPosition"/>.
+    /// </exception>
     public static bool Near(Shapes shapes, (int X, int Y) at, (int X, int Y) point, int radius)
     {
         ArgumentNullException.ThrowIfNull(shapes);

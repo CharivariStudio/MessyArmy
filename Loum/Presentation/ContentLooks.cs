@@ -6,14 +6,19 @@ using Loum.Presentation.Looks;
 namespace Loum.Presentation;
 
 /// <summary>
-/// What the data's entries show (decision 97, #104): each template, an entry units are spawned from or one above it
-/// in an <c>is</c> chain (a unit type, its faction, its family), with its <c>is</c> and its <c>look</c>'s colors. A
-/// presenter takes its visuals from here, never from a branch on an entry ("Presenters" in Docs/Architecture.md).
-/// Read once, when the session starts.
+/// What the data's entries show, read once as the session starts: each template, an entry units are spawned from or
+/// one above it in an <c>is</c> chain (a unit type, its faction, its family), with the template above it and its
+/// <c>look</c>'s colors; and the jobs, each one's kind and look. Each template is a number from 0 below
+/// <see cref="Count"/>, the number an entity holds in <see cref="Snapshot.Templates"/>. Take it from the session's
+/// <see cref="SimSession.Looks"/>, and draw from what it says, never from a test of which entry a unit is.
 /// </summary>
+/// <remarks>Decision 97, #104; "Presenters" in Docs/Architecture.md.</remarks>
 public sealed class ContentLooks
 {
-    /// <summary>No template: the top of a chain, or a unit from no entry.</summary>
+    /// <summary>
+    /// No template, or no job: above the top of a chain (<see cref="ParentOf"/>), an entity made from no entry
+    /// (<see cref="Snapshot.Templates"/>), a job the data hasn't (<see cref="JobKind"/>).
+    /// </summary>
     public const int None = -1;
 
     private readonly int[] _parents;
@@ -48,22 +53,35 @@ public sealed class ContentLooks
     /// <summary>How many templates the data has: each is a number from 0 below it.</summary>
     public int Count => _parents.Length;
 
-    /// <summary>The template <paramref name="template"/> is (its <c>is</c>): a unit type's faction, a faction's family; <see cref="None"/> at the top.</summary>
+    /// <summary>
+    /// The template above <paramref name="template"/> in its <c>is</c> chain: a unit type's faction, a faction's
+    /// family; <see cref="None"/> for one at the top. Climb it to find the faction a unit's color comes from, say.
+    /// </summary>
+    /// <param name="template">The template's number, from 0 below <see cref="Count"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">No template has that number.</exception>
     public int ParentOf(int template) => _parents[Checked(template)];
 
     /// <summary>
-    /// The color field <paramref name="field"/> of the template's own <c>look</c>; false when its look has no such
-    /// field. Its parents' looks aren't read: which look a presenter shows is its own choice.
+    /// The color field <paramref name="field"/> of the template's own <c>look</c> in the data; false when its look has
+    /// no such field. Its parents' looks aren't read: which template's look to show is the presenter's choice.
     /// </summary>
+    /// <param name="template">The template's number, from 0 below <see cref="Count"/>.</param>
+    /// <param name="field">The look's field, as the data names it: <c>color</c>.</param>
+    /// <param name="color">The color, when the look has it; the default otherwise.</param>
+    /// <returns>Whether the template's look has that color field.</returns>
     /// <exception cref="ArgumentOutOfRangeException">No template has that number.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="field"/> is null.</exception>
     public bool TryColor(int template, string field, out LookColor color) =>
         _colors[Checked(template)].TryGetValue(field, out color);
 
     /// <summary>
-    /// The kind of the job <paramref name="job"/> names, what <see cref="Snapshot.Jobs"/> and its moments hold (decision
-    /// 512): <c>JobKind(Jobs.Build)</c>, the bake's handle; <see cref="None"/> when this data has no such job.
+    /// The kind of the job <paramref name="job"/> names: the number <see cref="Snapshot.Jobs"/>,
+    /// <see cref="Snapshot.JobsStarted"/> and <see cref="Snapshot.JobsEnded"/> hold for it. <see cref="None"/> when
+    /// this data has no such job.
     /// </summary>
+    /// <remarks>Decision 512.</remarks>
+    /// <param name="job">The job's handle the bake writes: <c>Jobs.Build</c>, say.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="job"/> is null.</exception>
     public int JobKind(EntryKey<JobEntry> job)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -75,7 +93,12 @@ public sealed class ContentLooks
         return None;
     }
 
-    /// <summary>The look of the job of kind <paramref name="kind"/>, its name, description and icon (decision 512): <c>jobs.build</c>.</summary>
+    /// <summary>
+    /// The look of the job of kind <paramref name="kind"/>, its name, description and icon in the data: the job's
+    /// section and key, <c>jobs</c> and <c>build</c>, say.
+    /// </summary>
+    /// <remarks>Decision 512.</remarks>
+    /// <param name="kind">The job's kind, as <see cref="JobKind"/> gives it.</param>
     /// <exception cref="ArgumentOutOfRangeException">No job has that kind.</exception>
     public LookId JobLook(int kind) =>
         (uint)kind < (uint)_jobs.Count
@@ -88,7 +111,14 @@ public sealed class ContentLooks
             : throw new ArgumentOutOfRangeException(nameof(template), template, "No template has that number.");
 }
 
-/// <summary>A look's color (decision 97), as the data writes it, <c>"#5A8C3C"</c>: 0 to 255 a channel, opaque.</summary>
+/// <summary>
+/// A color of an entry's look, as the data writes it, <c>"#5A8C3C"</c>: 0 to 255 a channel, opaque. Read one with
+/// <see cref="ContentLooks.TryColor"/>, and divide each channel by 255 for an engine that takes them from 0 to 1.
+/// </summary>
+/// <remarks>Decision 97.</remarks>
+/// <param name="Red">The red channel, 0 to 255.</param>
+/// <param name="Green">The green channel, 0 to 255.</param>
+/// <param name="Blue">The blue channel, 0 to 255.</param>
 public readonly record struct LookColor(byte Red, byte Green, byte Blue)
 {
     /// <summary>Reads <c>#RRGGBB</c>, the one form the data's check lets through.</summary>

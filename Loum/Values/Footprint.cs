@@ -1,22 +1,25 @@
 namespace Loum.Values;
 
 /// <summary>
-/// A tile from another, in whole tiles (decisions 437 and 444): where a footprint's first tile is, from the tile its
-/// element stands at the centre of in the data (<c>[0, 0]</c> that tile, <c>[-1, 0]</c> the one before it along x), or
-/// a tile of the map for one placed on it. Written <c>[x, y]</c>.
+/// A tile counted from another, in whole tiles, written <c>[x, y]</c>: where a footprint's first tile is. For the
+/// footprint the data keeps, it counts from the tile its element stands at the centre of (<c>[0, 0]</c> that tile,
+/// <c>[-1, 0]</c> the one before it along x); for an element placed on the map, it's a tile of the map.
 /// </summary>
+/// <remarks>Decisions 437 and 444.</remarks>
 /// <param name="X">Tiles along the map's x.</param>
 /// <param name="Y">Tiles along the map's y.</param>
 public readonly record struct TileOffset(int X, int Y);
 
 /// <summary>
-/// The sub-tiles a block of tiles has blocked (decisions 437 and 445): a tile cut into <see cref="SubTiles"/> sub-tiles
-/// a side, the game's to set in its data (<c>map: { sub_tiles: 5 }</c> for Messy), so a mask of as many bits squared a
-/// tile, <see cref="Width"/> tiles a row and <see cref="Height"/> rows. A mask's bit <c>N × sy + sx</c> is the sub-tile
-/// <c>sx</c> along x and <c>sy</c> along y, from the tile's corner at its lowest x and y; it's blocked when set.
-/// Written as rows of sub-tiles, <see cref="Blocked"/> or <see cref="Free"/>, N a tile (<see cref="ToRows"/>,
-/// <see cref="FromRows"/>), so a diff of the data reads. Never changed once made.
+/// Which sub-tiles of a block of tiles are blocked: each tile cut into <see cref="SubTiles"/> sub-tiles a side, as the
+/// game's data sets it (<c>map: { sub_tiles: 5 }</c> for Messy), so a mask of as many bits squared a tile,
+/// <see cref="Width"/> tiles a row and <see cref="Height"/> rows. A mask's bit <c>N × sy + sx</c> is the sub-tile
+/// <c>sx</c> along x and <c>sy</c> along y, from the tile's corner at its lowest x and y; it's blocked when set
+/// (<see cref="Bit"/>). Written as rows of sub-tiles, <see cref="Blocked"/> or <see cref="Free"/>, N a tile
+/// (<see cref="ToRows"/>, <see cref="FromRows"/>), so a diff of the data reads. Never changed once made; two are equal
+/// when their sub-tiles, sizes and masks are.
 /// </summary>
+/// <remarks>Decisions 437 and 445.</remarks>
 public sealed class TileMasks : IEquatable<TileMasks>
 {
     /// <summary>The most tiles a side a block holds: what one element covers at most.</summary>
@@ -35,9 +38,16 @@ public sealed class TileMasks : IEquatable<TileMasks>
 
     /// <summary>
     /// A block of <paramref name="width"/> by <paramref name="height"/> tiles, each cut into <paramref name="subTiles"/>
-    /// a side, its masks row by row.
+    /// a side, its masks row by row, copied.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The sub-tiles aren't one of <see cref="Sides"/>, a side isn't 1 to <see cref="MaxSide"/>, the masks aren't one a tile, or one has a bit past the tile's sub-tiles.</exception>
+    /// <param name="subTiles">Sub-tiles a side of each tile: one of <see cref="Sides"/>.</param>
+    /// <param name="width">Tiles a row, 1 to <see cref="MaxSide"/>.</param>
+    /// <param name="height">Rows of tiles, 1 to <see cref="MaxSide"/>.</param>
+    /// <param name="masks">Each tile's mask, row by row: tile <c>(x, y)</c> at <c>y × width + x</c>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>, a side isn't 1 to <see cref="MaxSide"/>, the masks
+    /// aren't one a tile, or one has a bit past the tile's sub-tiles.
+    /// </exception>
     public TileMasks(int subTiles, int width, int height, ReadOnlySpan<ulong> masks)
     {
         ThrowIfNoSide(subTiles);
@@ -64,18 +74,27 @@ public sealed class TileMasks : IEquatable<TileMasks>
         _masks = masks.ToArray();
     }
 
-    /// <summary>The sub-tiles a side a tile may be cut into (decision 445): 2, 4, 5 and 8.</summary>
+    /// <summary>
+    /// The sub-tiles a side a tile may be cut into: 2, 4, 5 and 8, so a sub-tile is a whole number of milli-tiles and
+    /// a tile's mask fits in 64 bits.
+    /// </summary>
+    /// <remarks>Decision 445.</remarks>
     public static ReadOnlySpan<int> Sides => AllowedSides;
 
     /// <summary>True when a tile may be cut into <paramref name="subTiles"/> a side: one of <see cref="Sides"/>.</summary>
+    /// <param name="subTiles">The sub-tiles a side, as the data gives them.</param>
     public static bool IsSide(long subTiles) =>
         subTiles is > 0 and <= 8 && AllowedSides.AsSpan().Contains((int)subTiles);
 
-    /// <summary>The sides allowed, for a designer: "2, 4, 5 or 8".</summary>
+    /// <summary>The sides allowed, said for a designer: "2, 4, 5 or 8".</summary>
     public static string SidesSaid { get; } = $"{string.Join(", ", AllowedSides[..^1])} or {AllowedSides[^1]}";
 
     /// <summary>Refuses a number of sub-tiles a side that isn't one of <see cref="Sides"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">It isn't.</exception>
+    /// <param name="subTiles">The sub-tiles a side to check.</param>
+    /// <param name="name">The argument's name the exception gives; null for <c>subTiles</c>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>.
+    /// </exception>
     public static void ThrowIfNoSide(int subTiles, string? name = null)
     {
         if (!IsSide(subTiles))
@@ -100,16 +119,27 @@ public sealed class TileMasks : IEquatable<TileMasks>
     /// <summary>Every tile's mask, row by row: tile <c>(x, y)</c> at <c>y × Width + x</c>.</summary>
     public ReadOnlySpan<ulong> Masks => _masks;
 
-    /// <summary>Tile <c>(x, y)</c>'s mask, from the block's first tile; 0 off the block.</summary>
+    /// <summary>Tile <c>(x, y)</c>'s mask, counted from the block's first tile; 0 off the block.</summary>
+    /// <param name="x">The tile along x, from 0.</param>
+    /// <param name="y">The tile along y, from 0.</param>
     public ulong this[int x, int y] => (uint)x < (uint)Width && (uint)y < (uint)Height ? _masks[(y * Width) + x] : 0UL;
 
     /// <summary>True when no sub-tile is blocked.</summary>
     public bool Empty => _masks.AsSpan().IndexOfAnyExcept(0UL) < 0;
 
-    /// <summary>The bit of sub-tile <c>(sx, sy)</c> in the mask of a tile cut into <paramref name="subTiles"/> a side, each 0 to N − 1.</summary>
+    /// <summary>
+    /// The bit of sub-tile <c>(sx, sy)</c> in the mask of a tile cut into <paramref name="subTiles"/> a side: test a
+    /// mask against it to know whether that sub-tile is blocked.
+    /// </summary>
+    /// <param name="subTiles">Sub-tiles a side of the tile, N.</param>
+    /// <param name="sx">The sub-tile along x, 0 to N − 1.</param>
+    /// <param name="sy">The sub-tile along y, 0 to N − 1.</param>
     public static ulong Bit(int subTiles, int sx, int sy) => 1UL << ((sy * subTiles) + sx);
 
-    /// <summary>Every bit of a tile cut into <paramref name="subTiles"/> a side: its whole mask.</summary>
+    /// <summary>
+    /// Every bit of a tile cut into <paramref name="subTiles"/> a side: the mask of a tile blocked whole.
+    /// </summary>
+    /// <param name="subTiles">Sub-tiles a side of the tile.</param>
     public static ulong All(int subTiles) =>
         subTiles * subTiles >= 64 ? ulong.MaxValue : (1UL << (subTiles * subTiles)) - 1;
 
@@ -136,10 +166,17 @@ public sealed class TileMasks : IEquatable<TileMasks>
 
     /// <summary>
     /// The block <paramref name="rows"/> write, as <see cref="ToRows"/> gives them, each tile cut into
-    /// <paramref name="subTiles"/> a side; null when they aren't such rows, <paramref name="problem"/> then saying why,
-    /// for a designer, after the field's name: "has 3 rows: ...".
+    /// <paramref name="subTiles"/> a side; null when they aren't such rows, <paramref name="problem"/> then saying why.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="subTiles"/> isn't one of <see cref="Sides"/>.</exception>
+    /// <param name="subTiles">Sub-tiles a side of each tile: one of <see cref="Sides"/>.</param>
+    /// <param name="rows">The rows, the first of lowest y, each <see cref="Blocked"/> or <see cref="Free"/>.</param>
+    /// <param name="problem">
+    /// Null when they're such rows; otherwise why not, for a designer, to follow the field's name: "has 3 rows: ...".
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
     public static TileMasks? FromRows(int subTiles, IReadOnlyList<string> rows, out string? problem)
     {
         ThrowIfNoSide(subTiles);
@@ -185,12 +222,22 @@ public sealed class TileMasks : IEquatable<TileMasks>
         return new TileMasks(n, width / n, rows.Count / n, masks);
     }
 
-    /// <summary>The block <paramref name="rows"/> write, as <see cref="FromRows"/> reads them.</summary>
+    /// <summary>
+    /// The block <paramref name="rows"/> write, as <see cref="FromRows"/> reads them, for a block written out in code:
+    /// <c>TileMasks.Of(2, "x.", "..")</c> is one tile with its first sub-tile blocked.
+    /// </summary>
+    /// <param name="subTiles">Sub-tiles a side of each tile: one of <see cref="Sides"/>.</param>
+    /// <param name="rows">The rows, the first of lowest y, each <see cref="Blocked"/> or <see cref="Free"/>.</param>
     /// <exception cref="ArgumentException">They aren't such rows.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
     public static TileMasks Of(int subTiles, params string[] rows) =>
         FromRows(subTiles, rows, out var problem) ?? throw new ArgumentException($"The block {problem}", nameof(rows));
 
-    /// <inheritdoc/>
+    /// <summary>Whether <paramref name="other"/> is the same block: the same sub-tiles, size and masks.</summary>
+    /// <param name="other">The block to compare with.</param>
     public bool Equals(TileMasks? other) =>
         other is not null
         && SubTiles == other.SubTiles
@@ -198,10 +245,11 @@ public sealed class TileMasks : IEquatable<TileMasks>
         && Height == other.Height
         && _masks.AsSpan().SequenceEqual(other._masks);
 
-    /// <inheritdoc/>
+    /// <summary>Whether <paramref name="obj"/> is a <see cref="TileMasks"/> of the same block.</summary>
+    /// <param name="obj">The object to compare with.</param>
     public override bool Equals(object? obj) => Equals(obj as TileMasks);
 
-    /// <inheritdoc/>
+    /// <summary>A hash of the block's sub-tiles, size and masks, the same for two equal blocks.</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();
@@ -302,11 +350,13 @@ internal interface ITextRows<TSelf>
 }
 
 /// <summary>
-/// Rows of sub-tiles as the data writes them (decision 444): each a line of <see cref="TileMasks.Blocked"/> and
-/// <see cref="TileMasks.Free"/>, every one as long, at least one. What a footprint's shapes give standing at a tile's
-/// centre, kept beside them for a readable diff; how many sub-tiles a tile has is the map's, so what tiles they cut
-/// into is read against it (<see cref="TileMasks.FromRows"/>), never here. Never changed once made.
+/// Rows of sub-tiles as the data writes them: each a line of <see cref="TileMasks.Blocked"/> and
+/// <see cref="TileMasks.Free"/>, every one as long, at least one. What a footprint's shapes block standing at a tile's
+/// centre, kept beside them in the data for a readable diff. How many sub-tiles a tile has is the map's, so the tiles
+/// the rows make are read against it (<see cref="TileMasks.FromRows"/>), never here. Never changed once made; two are
+/// equal when their rows are.
 /// </summary>
+/// <remarks>Decision 444.</remarks>
 public sealed class TileRows : IEquatable<TileRows>, ITextRows<TileRows>
 {
     private static readonly RowsLegend Legend = new("sub-tile", TileMasks.Blocked, "blocked", TileMasks.Free, "free");
@@ -326,8 +376,13 @@ public sealed class TileRows : IEquatable<TileRows>, ITextRows<TileRows>
 
     /// <summary>
     /// The rows <paramref name="rows"/> are; null when they aren't such rows, <paramref name="problem"/> then saying
-    /// why, for a designer, after the field's name: "has row 2 3 sub-tiles long ...".
+    /// why.
     /// </summary>
+    /// <param name="rows">The rows, the first of lowest y.</param>
+    /// <param name="problem">
+    /// Null when they're such rows; otherwise why not, for a designer, to follow the field's name: "has row 2 3
+    /// sub-tiles long ...".
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     public static TileRows? FromRows(IReadOnlyList<string> rows, out string? problem)
     {
@@ -335,28 +390,36 @@ public sealed class TileRows : IEquatable<TileRows>, ITextRows<TileRows>
         return problem is null ? new TileRows([.. rows]) : null;
     }
 
-    /// <summary>The rows <paramref name="rows"/> are, as <see cref="FromRows"/> reads them: what the bake writes.</summary>
+    /// <summary>
+    /// The rows <paramref name="rows"/> are, as <see cref="FromRows"/> reads them: what the baked content calls.
+    /// </summary>
+    /// <param name="rows">The rows, the first of lowest y.</param>
     /// <exception cref="ArgumentException">They aren't such rows.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     public static TileRows Of(params string[] rows) =>
         FromRows(rows, out var problem) ?? throw new ArgumentException($"The block {problem}", nameof(rows));
 
-    /// <summary>The rows of <paramref name="masks"/>.</summary>
+    /// <summary>The rows of <paramref name="masks"/>, as <see cref="TileMasks.ToRows"/> writes them.</summary>
+    /// <param name="masks">The block to write.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="masks"/> is null.</exception>
     public static TileRows Of(TileMasks masks)
     {
         ArgumentNullException.ThrowIfNull(masks);
         return new TileRows(masks.ToRows());
     }
 
-    /// <inheritdoc/>
+    /// <summary>Whether <paramref name="other"/> holds the same rows, compared ordinally.</summary>
+    /// <param name="other">The rows to compare with.</param>
     public bool Equals(TileRows? other) => other is not null && RowsLegend.Same(_rows, other._rows);
 
-    /// <inheritdoc/>
+    /// <summary>Whether <paramref name="obj"/> is a <see cref="TileRows"/> holding the same rows.</summary>
+    /// <param name="obj">The object to compare with.</param>
     public override bool Equals(object? obj) => Equals(obj as TileRows);
 
-    /// <inheritdoc/>
+    /// <summary>A hash of the rows, the same for two equal <see cref="TileRows"/>.</summary>
     public override int GetHashCode() => RowsLegend.Hash(_rows);
 
-    /// <inheritdoc/>
+    /// <summary>The rows on one line, a space between two: <c>xx... xx...</c>.</summary>
     public override string ToString() => string.Join(' ', _rows);
 }
 
@@ -449,13 +512,18 @@ public sealed class TileGrid : IEquatable<TileGrid>, ITextRows<TileGrid>
 }
 
 /// <summary>
-/// What an element of the map blocks where it stands (decisions 437 and 444): the sub-tiles of the tiles its shapes
-/// touch, a mask a tile (<see cref="TileMasks"/>), from its first tile; and the tiles it cuts into their sub-tiles
-/// (decisions 462 and 465), those with a sub-tile blocked and those whose centre a shape covers, a tile of the block
-/// each. Made by <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>. Two are equal when their blocks, masks
-/// and cut tiles are.
+/// What an element of the map blocks where it stands: the block round the tiles it cuts into their sub-tiles
+/// (<see cref="Cuts"/>), those with a sub-tile blocked and those whose centre a shape covers, from its first tile
+/// (<see cref="From"/>), each tile's blocked sub-tiles a mask (<see cref="Masks"/>). A tile a shape only grazes,
+/// covering no centre, isn't cut. Made by
+/// <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>. Two are equal when their blocks, masks and cut tiles
+/// are.
 /// </summary>
-/// <param name="From">The block's first tile: from the element's own tile, or the map's first, as the position it was made at.</param>
+/// <remarks>Decisions 437 and 444; the cut tiles, decisions 462 and 465.</remarks>
+/// <param name="From">
+/// The block's first tile: counted from the element's own tile, or from the map's first, as the position it was made
+/// at.
+/// </param>
 /// <param name="Masks">The block's masks.</param>
 public sealed record Footprint(TileOffset From, TileMasks Masks)
 {
@@ -469,11 +537,17 @@ public sealed record Footprint(TileOffset From, TileMasks Masks)
 
     /// <summary>
     /// As <see cref="Footprint(TileOffset, TileMasks)"/>, cutting too the tiles of the block <paramref name="bare"/>
-    /// says, row by row, none of whose sub-tiles is blocked: the tiles a shape covers the centre of and no sub-tile's
-    /// centre, which only 2, 4 and 8 sub-tiles a side can give (decision 465).
+    /// says, none of whose sub-tiles is blocked: the tiles a shape covers the centre of and no sub-tile's centre, which
+    /// only 2, 4 and 8 sub-tiles a side can give.
     /// </summary>
+    /// <remarks>Decision 465.</remarks>
+    /// <param name="from">The block's first tile, as <see cref="From"/>.</param>
+    /// <param name="masks">The block's masks.</param>
+    /// <param name="bare">Each tile of the block, row by row: true for a tile cut with no sub-tile blocked.</param>
     /// <exception cref="ArgumentNullException"><paramref name="masks"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bare"/> isn't one a tile of the block, or says a tile with a blocked sub-tile is bare.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="bare"/> isn't one a tile of the block, or says a tile with a blocked sub-tile is bare.
+    /// </exception>
     public Footprint(TileOffset from, TileMasks masks, ReadOnlySpan<bool> bare)
         : this(from, masks)
     {
@@ -492,13 +566,25 @@ public sealed record Footprint(TileOffset From, TileMasks Masks)
             _bare = bare.ToArray();
     }
 
-    /// <summary>The mask of tile <c>(x, y)</c>, in the frame <see cref="From"/> is in: 0 for a tile the footprint doesn't touch.</summary>
+    /// <summary>
+    /// The mask of tile <c>(x, y)</c>, its blocked sub-tiles (<see cref="TileMasks.Bit"/>): 0 for a tile the footprint
+    /// doesn't touch.
+    /// </summary>
+    /// <param name="x">
+    /// The tile along x, counted as <see cref="From"/> is: a tile of the map for a placed element.
+    /// </param>
+    /// <param name="y">The tile along y, counted as <see cref="From"/> is.</param>
     public ulong Mask(int x, int y) => Masks[x - From.X, y - From.Y];
 
     /// <summary>
-    /// True when the footprint cuts tile <c>(x, y)</c>, in the frame <see cref="From"/> is in, into its sub-tiles
-    /// (decisions 462 and 465): a sub-tile of it blocked, or its centre covered by a shape, every sub-tile then open.
+    /// True when the footprint cuts tile <c>(x, y)</c> into its sub-tiles: a sub-tile of it blocked, or its centre
+    /// covered by a shape, every sub-tile then open.
     /// </summary>
+    /// <remarks>Decisions 462 and 465.</remarks>
+    /// <param name="x">
+    /// The tile along x, counted as <see cref="From"/> is: a tile of the map for a placed element.
+    /// </param>
+    /// <param name="y">The tile along y, counted as <see cref="From"/> is.</param>
     public bool Cuts(int x, int y)
     {
         if (Mask(x, y) != 0)
@@ -511,14 +597,17 @@ public sealed record Footprint(TileOffset From, TileMasks Masks)
             && _bare[(down * Masks.Width) + across];
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Whether <paramref name="other"/> is the same footprint: the same first tile, masks and cut tiles.
+    /// </summary>
+    /// <param name="other">The footprint to compare with.</param>
     public bool Equals(Footprint? other) =>
         other is not null
         && From == other.From
         && Masks.Equals(other.Masks)
         && _bare.AsSpan().SequenceEqual(other._bare);
 
-    /// <inheritdoc/>
+    /// <summary>A hash of the footprint's first tile, masks and cut tiles, the same for two equal footprints.</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();

@@ -9381,6 +9381,28 @@ back into C# everywhere.
     would get too.
   - **Set aside**: a public taker, one per session (the console or the game, never both); a subscription, a callback
     from the session's step rather than data.
+  - **What a presenter reads: the command's own refusal, typed** (amended 2026-12-13, the user, found starting #350).
+    `CommandRejected` is `Loum.Core`'s, which the presenter profile bans whole, and its reason a bare `int`, though the
+    handler refused with an enum (`MoveRefusal.Unreachable`). So the snapshot holds a presenter-side struct per
+    rejection, its names the step's:
+    - its `Sequence`, which `Send` returned;
+    - its refusal as a key, the command's kind and the reason's value, with the reason's `Name` ("Unreachable") for
+      logs, the console and a message table (a French one later), so showing any rejection is one loop and no code
+      per command;
+    - the typed reason on asking, `r.Is(out MoveRefusal why)`, the enum inferred from the `out` variable, false for
+      another command's rejection: in the one loop, an `if` where a command needs its own reaction, never a loop per
+      kind;
+    - and for the code that sent an order, `Snapshot.Rejected(sequence, out PlaceRefusal why)`, no loop at all.
+    Each command's enum is its `[Refusals]`; which command a rejection answers, the session knows, having sent it
+    under that sequence, so neither the sim nor the save changes. A command it didn't send (queued before a load) is
+    the step's to settle: the kind recorded by Loum as it rejects, without changing the saved event, or said by its
+    sequence alone.
+    - **The console answers after every step**, as the kit's `SimHost` does: a second step rebuilds the snapshot and
+      its list, so `SimCommandsTests`' "kept however many steps run before the console answers" is replaced by a test
+      saying so.
+    - **Set aside**: a list per refusal enum, `Rejections<MoveRefusal>()` (a loop per command kind in a presenter); the
+      reason as an `int` alone (the presenter digs for what it means); letting `CommandRejected` through the ban
+      (moving a saved event's type changes what saves hold).
   - Its step: #350.
 - **A system is named `<Responsibility>System`** (decided 2026-12-13, decision 516; #335, found in #282; replaces
   CSharpRules A6's activity names of 2026-12-09). A6 named a system by its activity (`Mapping`, `Walking`,

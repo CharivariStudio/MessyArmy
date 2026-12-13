@@ -4,49 +4,93 @@ using Loum.Core;
 
 namespace Loum.Presentation.Console;
 
-/// <summary>A parser, whatever it reads: its type's name, as the console's help and hints show it.</summary>
+/// <summary>
+/// A console parser, whatever type it reads: its type's name, as the console's help and hints show it. Implement
+/// <see cref="IConsoleParser{T}"/>, which adds the reading.
+/// </summary>
 public interface IConsoleParser
 {
-    /// <summary>The type's name in a hint, <c>&lt;zoom: float&gt;</c>.</summary>
+    /// <summary>
+    /// The type's name as help and hints show it, short and in the player's words: <c>float</c> in
+    /// <c>&lt;zoom: float&gt;</c>, <c>tiles x,y</c> for a point typed in tiles.
+    /// </summary>
     string TypeName { get; }
 }
 
 /// <summary>
-/// Reads a command's argument of type <typeparamref name="T"/> from its text, and completes it (#225). Loum's are
-/// added to every console; a game's own is marked <see cref="ConsoleParserAttribute"/> and added at run time.
+/// Reads a console command's argument of type <typeparamref name="T"/> from what's typed, and offers what it may be
+/// for Tab's completion. Write one for a parameter type the console doesn't read by itself: mark the class
+/// <see cref="ConsoleParserAttribute"/> with the type, and add an instance before the commands that use it,
+/// <c>console.Context.Parsers.Add(new PositionParser())</c>.
 /// </summary>
-/// <typeparam name="T">What it reads.</typeparam>
+/// <typeparam name="T">The type it reads.</typeparam>
+/// <remarks>
+/// #225. Loum's own, for <c>int</c>, <c>long</c>, <c>float</c>, <c>double</c>, <c>bool</c>, <c>string</c> and
+/// <see cref="SimId"/>, are in every console; an enum's and a data entry's come with the parameter. What a parser
+/// throws while reading is the line's failure, said in the log; while completing, it offers nothing.
+/// </remarks>
+/// <example>
+/// A point typed in tiles, read as the sim's milli-tiles:
+/// <code source="Docs/Presenter/Snippets/ConsoleCommands.cs" region="Parser" lang="csharp"/>
+/// </example>
 public interface IConsoleParser<T> : IConsoleParser
 {
-    /// <summary>The value <paramref name="text"/> says, or why it says none.</summary>
+    /// <summary>
+    /// Reads the value an argument says, or says why it says none: the console checks every argument this way before
+    /// the command runs, and refuses the line on the first that isn't read.
+    /// </summary>
     /// <param name="text">The argument, its quotes removed.</param>
     /// <param name="context">What the console knows: the game's data, for a parser that reads entries.</param>
-    /// <param name="value">The value read; default when it isn't.</param>
-    /// <param name="problem">Why it isn't, for the log, the console naming the parameter; null when it is.</param>
+    /// <param name="value">The value read; <c>default</c> when it isn't.</param>
+    /// <param name="problem">
+    /// Why it isn't, for the log, which names the parameter before it (<c>'x' isn't a whole number</c>); null when it
+    /// is.
+    /// </param>
+    /// <returns>True when <paramref name="text"/> is a value of <typeparamref name="T"/>.</returns>
     bool TryParse(ReadOnlySpan<char> text, ConsoleContext context, out T value, out string? problem);
 
-    /// <summary>Adds what an argument starting <paramref name="start"/> may be, each whole, in the order shown.</summary>
+    /// <summary>
+    /// Adds what an argument starting with <paramref name="start"/> may be, for Tab: each whole, in the order shown.
+    /// Add nothing when there's nothing to offer, a number.
+    /// </summary>
+    /// <param name="start">
+    /// What's typed of the argument so far, its quotes removed: offer only what starts with it.
+    /// </param>
+    /// <param name="context">What the console knows: the game's data, for a parser that reads entries.</param>
+    /// <param name="into">Where to add them; the console quotes those with a space.</param>
     void Complete(ReadOnlySpan<char> start, ConsoleContext context, List<string> into);
 }
 
 /// <summary>
-/// What a console's parsers may read beside the text: the game's data (for <see cref="Ref{T}"/> parameters), set by the
-/// presenter once loaded, and the parsers themselves.
+/// What a console reads its commands' arguments with: its parsers, to which a game adds its own, and the game's data,
+/// from which a parameter naming an entry (a <see cref="Ref{T}"/>) reads and completes its keys. The game sets
+/// <see cref="Data"/> once its data is loaded.
 /// </summary>
 public sealed class ConsoleContext
 {
-    /// <summary>The console's parsers, Loum's own added.</summary>
+    /// <summary>
+    /// An empty context, with Loum's parsers and no data. A console makes its own, <see cref="IConsole.Context"/>, the
+    /// one its commands are read with.
+    /// </summary>
+    public ConsoleContext() { }
+
+    /// <summary>The console's parsers, Loum's own among them: add a game's own here.</summary>
     public ConsoleParsers Parsers { get; } = new();
 
-    /// <summary>The game's data, which an entry's parameter reads its keys from; null until set.</summary>
+    /// <summary>
+    /// The game's data, from which a parameter naming an entry reads its keys; null until the game sets it, and an
+    /// entry can't be typed meanwhile.
+    /// </summary>
     public GameData? Data { get; set; }
 }
 
 /// <summary>
-/// The parsers a console reads arguments with, one per type (#225): <c>int</c>, <c>long</c>, <c>float</c>,
-/// <c>double</c>, <c>bool</c>, <c>string</c> and <see cref="SimId"/> from the start; an enum's and a data entry's are
-/// the parameter's own. A game adds its own, or replaces one (a <see cref="SimIdParser"/> that knows the selection).
+/// The parsers a console reads its commands' arguments with, one per type: <c>int</c>, <c>long</c>, <c>float</c>,
+/// <c>double</c>, <c>bool</c>, <c>string</c> and <see cref="SimId"/> from the start. Add a game's own with
+/// <see cref="Add{T}"/>, before the commands that use it, or replace one of Loum's the same way (a
+/// <see cref="SimIdParser"/> that knows the player's selection).
 /// </summary>
+/// <remarks>#225. An enum's and a data entry's parsers are the parameter's own, never listed here.</remarks>
 public sealed class ConsoleParsers
 {
     private readonly Dictionary<Type, IConsoleParser> _parsers = [];
@@ -63,7 +107,13 @@ public sealed class ConsoleParsers
         Add(new SimIdParser());
     }
 
-    /// <summary>Reads <typeparamref name="T"/> with <paramref name="parser"/> from now on, in place of any other.</summary>
+    /// <summary>
+    /// Reads <typeparamref name="T"/> with <paramref name="parser"/> from now on, in place of any other: add it before
+    /// the commands that take a <typeparamref name="T"/>, which the console refuses until then.
+    /// </summary>
+    /// <typeparam name="T">The type it reads.</typeparam>
+    /// <param name="parser">The parser.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="parser"/> is null.</exception>
     public void Add<T>(IConsoleParser<T> parser)
     {
         ArgumentNullException.ThrowIfNull(parser);
@@ -71,6 +121,7 @@ public sealed class ConsoleParsers
     }
 
     /// <summary>Whether a parser reads <typeparamref name="T"/>.</summary>
+    /// <typeparam name="T">The type.</typeparam>
     public bool Has<T>() => _parsers.ContainsKey(typeof(T));
 
     /// <summary>The parser of <typeparamref name="T"/>.</summary>
@@ -205,10 +256,15 @@ internal sealed class StringParser : IConsoleParser<string>
 }
 
 /// <summary>
-/// A unit by its <see cref="SimId"/>, the number the sim gave it (from 1); and <c>selected</c>, the presenter's
-/// selected unit, when the parser is made knowing it.
+/// Reads a unit typed in the console: its <see cref="SimId"/>, the number the sim gave it (from 1), or, when the parser
+/// is made knowing the player's selection, <c>selected</c> for the unit selected. Every console reads a unit by its
+/// number from the start; to have it take <c>selected</c> too, replace the console's with one made knowing the
+/// selection, <c>console.Context.Parsers.Add(new SimIdParser(() =&gt; _selected))</c>.
 /// </summary>
-/// <param name="selected">The selected unit, none when nothing is; null when the presenter has no selection.</param>
+/// <param name="selected">
+/// Gives the unit selected now, or none when nothing is; null, the default, for a presenter with no selection, which
+/// doesn't offer <c>selected</c>.
+/// </param>
 public sealed class SimIdParser(Func<SimId?>? selected = null) : IConsoleParser<SimId>
 {
     private const string Selected = "selected";

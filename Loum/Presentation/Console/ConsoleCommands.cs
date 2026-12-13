@@ -4,23 +4,35 @@ using Loum.Authoring;
 namespace Loum.Presentation.Console;
 
 /// <summary>
-/// An object whose commands the console runs (#225): written by Loum.Presentation.Generators for a partial class with
-/// <see cref="ConsoleCommandAttribute"/> methods, never by hand. Whoever holds it adds it to the console and removes it
-/// when it's gone, so its commands live as long as it does.
+/// An object whose commands the console runs: what <see cref="IConsole.Add"/> takes. A game doesn't implement it:
+/// marking a partial class's methods <see cref="ConsoleCommandAttribute"/> makes the class one. Whoever holds the
+/// object adds it to the console and removes it when it's gone, so its commands live as long as it does.
 /// </summary>
+/// <remarks>
+/// #225. Written by Loum.Presentation.Generators for a partial class with <see cref="ConsoleCommandAttribute"/>
+/// methods; Loum's <see cref="SimCommands"/> is one too, for the sim's commands.
+/// </remarks>
 public interface IConsoleCommands
 {
-    /// <summary>Its commands, described: a static array of its class, the dev-only ones last.</summary>
+    /// <summary>
+    /// Its commands, described, the dev-only ones last: a generated class's is a static array of its class.
+    /// </summary>
     ReadOnlySpan<ConsoleCommandInfo> Commands { get; }
 
-    /// <summary>Runs its command at <paramref name="command"/> in <see cref="Commands"/>, with its arguments.</summary>
+    /// <summary>Runs one of its commands, with its arguments: the console calls it once they're checked.</summary>
     /// <param name="command">The command's place in <see cref="Commands"/>.</param>
     /// <param name="arguments">Its arguments, checked: valid only until this returns.</param>
+    /// <returns>The command's answer, done or to come.</returns>
     ValueTask<ConsoleResult> Run(int command, ConsoleArguments arguments);
 }
 
-/// <summary>A command as the console knows it: its name, its help and its parameters, in order.</summary>
-/// <remarks>Built by generated code, once per class.</remarks>
+/// <summary>
+/// A command as the console knows it: its name, its help and its parameters, in order. What <see cref="ConsoleHint"/>
+/// gives a view, to show how the command is typed.
+/// </summary>
+/// <remarks>
+/// Built by generated code, once per class; for the sim's commands, by <see cref="SimCommands"/> from their catalogue.
+/// </remarks>
 public sealed class ConsoleCommandInfo
 {
     private readonly ConsoleParameter[] _parameters;
@@ -29,6 +41,7 @@ public sealed class ConsoleCommandInfo
     /// <param name="name">What's typed.</param>
     /// <param name="summary">Its help, from its doc comment; empty when it has none.</param>
     /// <param name="parameters">Its parameters, in order, the optional ones last.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public ConsoleCommandInfo(string name, string summary, ConsoleParameter[] parameters)
     {
@@ -45,22 +58,29 @@ public sealed class ConsoleCommandInfo
         }
     }
 
-    /// <summary>What's typed.</summary>
+    /// <summary>Its name: what's typed to run it.</summary>
     public string Name { get; }
 
-    /// <summary>Its help, from its doc comment; empty when it has none.</summary>
+    /// <summary>
+    /// Its help, from its doc comment, a method's or a sim command's record's; empty when it has none.
+    /// </summary>
     public string Summary { get; }
 
     /// <summary>Its parameters, in order, the optional ones last.</summary>
     public ReadOnlySpan<ConsoleParameter> Parameters => _parameters;
 
-    /// <summary>How many arguments it needs at least.</summary>
+    /// <summary>How many arguments it needs at least: its parameters but the optional ones.</summary>
     public int Required { get; }
 
     /// <summary>
-    /// The way it's typed, its parameters by name and type, an optional one in brackets:
+    /// How it's typed, its parameters by name and type, an optional one in brackets:
     /// <c>camera.zoom &lt;zoom: float&gt; [smooth: bool]</c>.
     /// </summary>
+    /// <param name="context">The console's context, whose parsers name the parameters' types.</param>
+    /// <exception cref="InvalidOperationException">
+    /// A parameter's type has no parser in <paramref name="context"/>.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is null.</exception>
     public string Signature(ConsoleContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -76,7 +96,13 @@ public sealed class ConsoleCommandInfo
     }
 }
 
-/// <summary>A command's parameter, whatever its type: its name, its help, and how its argument is read.</summary>
+/// <summary>
+/// A parameter of a console command, whatever its type: its name, its help, and how its argument is read. What a view
+/// reads from <see cref="ConsoleCommandInfo.Parameters"/> to show it.
+/// </summary>
+/// <remarks>
+/// Made by generated code, through <see cref="Of{T}"/>, <see cref="Enum{T}"/> and <see cref="Entry{T}"/>.
+/// </remarks>
 public abstract class ConsoleParameter
 {
     private protected ConsoleParameter(string name, string summary, bool optional)
@@ -91,28 +117,57 @@ public abstract class ConsoleParameter
     /// <summary>Its name, as the method declares it.</summary>
     public string Name { get; }
 
-    /// <summary>Its help, from the method's doc comment; empty when it has none.</summary>
+    /// <summary>
+    /// Its help, from its method's <c>&lt;param&gt;</c>, or a sim command's field's doc comment; empty when it has
+    /// none.
+    /// </summary>
     public string Summary { get; }
 
-    /// <summary>Whether it may be left out, for its default value.</summary>
+    /// <summary>Whether it may be left out: the method gives it a default value.</summary>
     public bool Optional { get; }
 
     /// <summary>A parameter read by the console's parser of <typeparamref name="T"/>, for generated code.</summary>
+    /// <typeparam name="T">Its type.</typeparam>
+    /// <param name="name">Its name, as the method declares it.</param>
+    /// <param name="summary">Its help; empty when it has none.</param>
+    /// <param name="optional">Whether it may be left out.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="name"/> or <paramref name="summary"/> is null.
+    /// </exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static ConsoleParameter<T> Of<T>(string name, string summary, bool optional = false) =>
         new(name, summary, optional, null);
 
     /// <summary>A parameter naming a member of the enum <typeparamref name="T"/>, for generated code.</summary>
+    /// <typeparam name="T">The enum.</typeparam>
+    /// <param name="name">Its name, as the method declares it.</param>
+    /// <param name="summary">Its help; empty when it has none.</param>
+    /// <param name="optional">Whether it may be left out.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="name"/> or <paramref name="summary"/> is null.
+    /// </exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static ConsoleParameter<T> Enum<T>(string name, string summary, bool optional = false)
         where T : struct, System.Enum => new(name, summary, optional, new EnumParser<T>());
 
-    /// <summary>A parameter naming an entry of the section <typeparamref name="T"/> by its key, for generated code.</summary>
+    /// <summary>
+    /// A parameter naming an entry of the section <typeparamref name="T"/> by its key, for generated code.
+    /// </summary>
+    /// <typeparam name="T">The section.</typeparam>
+    /// <param name="name">Its name, as the method declares it.</param>
+    /// <param name="summary">Its help; empty when it has none.</param>
+    /// <param name="optional">Whether it may be left out.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="name"/> or <paramref name="summary"/> is null.
+    /// </exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static ConsoleParameter<Ref<T>> Entry<T>(string name, string summary, bool optional = false)
         where T : struct, ISectionData<T> => new(name, summary, optional, new EntryParser<T>());
 
-    /// <summary>Its type's name in a hint: its parser's.</summary>
+    /// <summary>
+    /// Its type's name in a hint and in help, <c>float</c>: its parser's <see cref="IConsoleParser.TypeName"/>.
+    /// </summary>
+    /// <param name="context">The console's context, whose parsers read it.</param>
     public abstract string TypeName(ConsoleContext context);
 
     /// <summary>Whether the context has a parser for it.</summary>
@@ -125,7 +180,10 @@ public abstract class ConsoleParameter
     internal abstract void Complete(ReadOnlySpan<char> start, ConsoleContext context, List<string> into);
 }
 
-/// <summary>A parameter of type <typeparamref name="T"/>: read by its own parser, or else the console's.</summary>
+/// <summary>
+/// A console command's parameter of type <typeparamref name="T"/>: read by its own parser (an enum's, an entry's), or
+/// else by the console's parser of its type.
+/// </summary>
 /// <typeparam name="T">Its type.</typeparam>
 public sealed class ConsoleParameter<T> : ConsoleParameter
 {
@@ -136,6 +194,7 @@ public sealed class ConsoleParameter<T> : ConsoleParameter
         : base(name, summary, optional) => _own = own;
 
     /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The console has no parser of <typeparamref name="T"/>.</exception>
     public override string TypeName(ConsoleContext context) => Parser(context).TypeName;
 
     /// <inheritdoc/>
@@ -159,10 +218,15 @@ public sealed class ConsoleParameter<T> : ConsoleParameter
 }
 
 /// <summary>
-/// A command's arguments, checked against its parameters before it runs (#225), each read again by its parameter's
-/// parser when the generated code asks for it, so no value is boxed. Valid only until <see cref="IConsoleCommands.Run"/>
-/// returns: a command that waits reads its arguments first, as a call's arguments are.
+/// A command's arguments as typed, checked against its parameters before it runs: what the console hands
+/// <see cref="IConsoleCommands.Run"/>, and the generated code reads into the method's parameters. A game's code doesn't
+/// read them itself.
 /// </summary>
+/// <remarks>
+/// #225. Each is read again by its parameter's parser when the generated code asks for it, so no value is boxed. Valid
+/// only until <see cref="IConsoleCommands.Run"/> returns: a command that waits reads its arguments first, as a call's
+/// arguments are.
+/// </remarks>
 public readonly struct ConsoleArguments
 {
     private readonly string _line;
@@ -190,8 +254,12 @@ public readonly struct ConsoleArguments
     /// <summary>How many arguments were typed.</summary>
     public int Count => _tokens.Count - 1;
 
-    /// <summary>The argument at <paramref name="index"/>, for generated code.</summary>
-    /// <exception cref="InvalidOperationException">The arguments are gone, or the type isn't the parameter's.</exception>
+    /// <summary>The argument at <paramref name="index"/>, read as its parameter's type, for generated code.</summary>
+    /// <typeparam name="T">The parameter's type.</typeparam>
+    /// <param name="index">The parameter's place, from 0.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The arguments are none the console made, or <typeparamref name="T"/> isn't the parameter's type.
+    /// </exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public T Get<T>(int index) => Read<T>(index);
 
@@ -211,45 +279,64 @@ public readonly struct ConsoleArguments
         return parameter.Read(_line.AsSpan()[_tokens[index + 1]], _context);
     }
 
-    /// <summary>The argument at <paramref name="index"/>, or <paramref name="fallback"/> when it wasn't typed.</summary>
+    /// <summary>
+    /// The argument at <paramref name="index"/>, or <paramref name="fallback"/> when it wasn't typed, for generated
+    /// code: an optional parameter's.
+    /// </summary>
+    /// <typeparam name="T">The parameter's type.</typeparam>
+    /// <param name="index">The parameter's place, from 0.</param>
+    /// <param name="fallback">The parameter's default value.</param>
+    /// <remarks>Only for arguments the console made: on <c>default</c> ones, even <see cref="Count"/> fails.</remarks>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="T"/> isn't the parameter's type.
+    /// </exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public T Get<T>(int index, T fallback) => index < Count ? Get<T>(index) : fallback;
 }
 
 /// <summary>
-/// What generated code turns a command's return into (#225): each kind it may return, as the console's one
-/// <see cref="ValueTask{TResult}"/> of a <see cref="ConsoleResult"/>. One already done allocates nothing.
+/// For generated code: turns what a console command returns into the console's one answer, a
+/// <see cref="ValueTask{TResult}"/> of a <see cref="ConsoleResult"/>. A game's code doesn't call it.
 /// </summary>
+/// <remarks>#225. An answer already done allocates nothing.</remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ConsoleReturns
 {
-    /// <summary>A command that returns nothing: done.</summary>
+    /// <summary>The answer of a command that returns nothing: done.</summary>
     public static ValueTask<ConsoleResult> Done() => new(ConsoleResult.Done());
 
-    /// <summary>A command's text: a success saying it.</summary>
+    /// <summary>The answer of a command that returns its text: a success saying it.</summary>
+    /// <param name="text">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(string? text) => new(ConsoleResult.Done(text));
 
-    /// <summary>A command's result.</summary>
+    /// <summary>The answer of a command that returns its result.</summary>
+    /// <param name="result">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(ConsoleResult result) => new(result);
 
-    /// <summary>A command's wait for nothing: done when it is.</summary>
+    /// <summary>The answer of a command that returns a wait for nothing: done when it is.</summary>
+    /// <param name="wait">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(ValueTask wait) =>
         wait.IsCompletedSuccessfully ? new(ConsoleResult.Done()) : Waited(wait);
 
-    /// <summary>A command's wait for its text.</summary>
+    /// <summary>The answer of a command that returns a wait for its text: a success saying it.</summary>
+    /// <param name="wait">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(ValueTask<string?> wait) =>
         wait.IsCompletedSuccessfully ? new(ConsoleResult.Done(wait.Result)) : Waited(wait);
 
-    /// <summary>A command's wait for its result.</summary>
+    /// <summary>The answer of a command that returns a wait for its result.</summary>
+    /// <param name="wait">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(ValueTask<ConsoleResult> wait) => wait;
 
-    /// <summary>A command's task of nothing.</summary>
+    /// <summary>The answer of a command that returns a task of nothing: done when it is.</summary>
+    /// <param name="task">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(Task task) => Of(new ValueTask(task));
 
-    /// <summary>A command's task of its text.</summary>
+    /// <summary>The answer of a command that returns a task of its text: a success saying it.</summary>
+    /// <param name="task">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(Task<string?> task) => Of(new ValueTask<string?>(task));
 
-    /// <summary>A command's task of its result.</summary>
+    /// <summary>The answer of a command that returns a task of its result.</summary>
+    /// <param name="task">What it returned.</param>
     public static ValueTask<ConsoleResult> Of(Task<ConsoleResult> task) => new(task);
 
     private static async ValueTask<ConsoleResult> Waited(ValueTask wait)

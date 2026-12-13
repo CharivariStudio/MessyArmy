@@ -6,10 +6,14 @@ using Loum.Authoring;
 namespace Loum.Presentation.Looks;
 
 /// <summary>
-/// <c>looks &lt;data folder&gt;</c> (decision 504): the data's looks written as the game's Godot project uses them, the
-/// one writer of them, the game's program running it from the project's folder (Godot's editor tool Write looks runs it
-/// so). For each section whose entries show something (a <c>look_schema</c>, its own or an entry's), into the game's
-/// looks folder (<see cref="LookTarget"/>):
+/// The <c>looks &lt;data folder&gt;</c> command: writes, from the game's data, the looks its Godot project shows each
+/// entry with (a resource per entry, the classes they're of, and the service that reads them), and is their one
+/// writer. A game's program offers it, run from the project's folder; the editor's Write looks runs that program. It
+/// writes nothing while the data has an error. What it writes is the same on every machine: commit it with the data.
+/// </summary>
+/// <remarks>
+/// Decision 504. For each section whose entries show something (a <c>look_schema</c>, its own or an entry's), into the
+/// game's looks folder (<see cref="LookTarget"/>):
 /// <list type="bullet">
 /// <item>its class, a <c>[GlobalClass]</c> <c>Resource</c> with a typed property per slot, and a class deriving it for each
 /// entry adding slots of its own (decision 97), in <c>Generated/</c>;</item>
@@ -21,21 +25,32 @@ namespace Loum.Presentation.Looks;
 /// A file whose text doesn't change isn't written; an entry gone from the data has its <c>.tres</c> removed, a class no
 /// section or entry has any more its file, each said. It reads the data as <c>check</c> does and writes nothing when the
 /// data has an error, or when one look can't be made (all or nothing, as <c>footprints</c>): one file failing to write
-/// leaves the others written, said. What it writes is the same on every machine, so it's committed.
-/// </summary>
+/// leaves the others written, said.
+/// </remarks>
 // D7: a tool's text, never the sim's.
 public static class LookCommand
 {
-    /// <summary>The command's line in a program's usage.</summary>
+    /// <summary>The command's line in a program's usage: <c>looks &lt;data folder&gt;</c>.</summary>
     public const string Usage = "looks <data folder>";
 
     /// <summary>
-    /// Runs it on <paramref name="args"/>, the data folder, writing into the project's looks folder, the project's
-    /// folder the working directory; 0 when every look was written or was already so.
+    /// Runs the command: writes the looks of the data folder <paramref name="args"/> names into the game's looks
+    /// folder, the working directory being the project's folder. What it writes, removes, warns of and refuses, and
+    /// the artist's to-do, go to <paramref name="output"/>.
     /// </summary>
+    /// <remarks><paramref name="assets"/> is the data's assets root: decision 102.</remarks>
+    /// <param name="args">The command's arguments after its name: the data folder alone.</param>
     /// <param name="game">The game's <c>LoumGame.Definition</c>: what the data is read with.</param>
-    /// <param name="assets">The data's assets root (decision 102), from the project's folder: <c>Messy/Art</c>, <c>res://Messy/Art/</c> in Godot.</param>
+    /// <param name="assets">
+    /// The data's assets root, from the project's folder: <c>Messy/Art</c>, <c>res://Messy/Art/</c> in Godot.
+    /// </param>
     /// <param name="target">Where the game's looks go, and what its code names them.</param>
+    /// <param name="output">Where the command says what it did.</param>
+    /// <returns>
+    /// 0 when every look was written or was already so; 1 when the arguments or the data are wrong, a look can't be
+    /// made (then nothing is written), or a file couldn't be written or removed.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static int Run(
         IReadOnlyList<string> args,
         GameDefinition game,
@@ -240,16 +255,25 @@ public static class LookCommand
     }
 
     /// <summary>
-    /// The artist's to-do of <paramref name="folder"/>'s looks (decision 505), read from the game's looks folder in the
-    /// project's folder <paramref name="project"/> as a run of the command reads it: a line per look with an asset slot
-    /// set neither in the data nor in its <c>.tres</c>, <c>buildings.warehouse: icon, prefab</c>, as the command says
-    /// them, a <c>.tres</c> not written yet every asset slot the data leaves out. It writes nothing and takes no lock: what
-    /// it can't read (a <c>.tres</c> Godot's text reader refuses, a section whose looks can't be written) is a note. What
-    /// the game's program gives <c>check</c>
-    /// (<see cref="DataCommands.Run(string[], GameDefinition, string, Func{string, ArtistToDo?}?, string[])"/>).
+    /// The artist's to-do: each look with an asset slot set neither in the data nor in Godot, as a line,
+    /// <c>buildings.warehouse: icon, prefab</c>. What the game's program gives the data's <c>check</c> to list after
+    /// its errors and warnings. It writes nothing.
     /// </summary>
+    /// <remarks>
+    /// Decision 505. Read from the game's looks folder as a run of the command reads it: a <c>.tres</c> not written yet
+    /// has every asset slot the data leaves out. It takes no lock: what it can't read (a <c>.tres</c> Godot's text
+    /// reader refuses, a section whose looks can't be written) is a note. Given to
+    /// <see cref="DataCommands.Run(string[], GameDefinition, string, Func{string, ArtistToDo?}?, string[])"/>.
+    /// </remarks>
+    /// <param name="folder">The data folder.</param>
+    /// <param name="game">The game's <c>LoumGame.Definition</c>: what the data is read with.</param>
     /// <param name="assets">The data's assets root, from <paramref name="project"/>.</param>
-    /// <returns>Null when there's nothing to read: the folder isn't one, the data has an error, or no look was written yet.</returns>
+    /// <param name="target">Where the game's looks are.</param>
+    /// <param name="project">The project's folder, which the looks' and the assets' paths are from.</param>
+    /// <returns>
+    /// The lines and the notes; null when there's nothing to read: the folder isn't one, the data has an error, or no
+    /// look was written yet.
+    /// </returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static ArtistToDo? ToDo(string folder, GameDefinition game, string assets, LookTarget target, string project)
     {
@@ -338,19 +362,33 @@ public static class LookCommand
         $"`{shown}` can't be read ({ToolFiles.Said(e)}): fix it in Godot, or delete it to write it anew.";
 
     /// <summary>
-    /// The files a run writes beside the looks before it replaces them, deleted from <paramref name="folder"/>, the
-    /// looks' folder, and every folder below it, when written since <paramref name="since"/>: what a run stopped at its
-    /// time limit left (decision 448); how many there were.
+    /// Deletes the files a run of the command left half-written, when it was stopped at its time limit: what an editor
+    /// running it calls after stopping it.
     /// </summary>
+    /// <remarks>
+    /// Decision 448: the files a run writes beside the looks before it replaces them, in the looks' folder and every
+    /// folder below it.
+    /// </remarks>
+    /// <param name="folder">The looks' folder.</param>
+    /// <param name="since">When the run started: only files written since are deleted.</param>
+    /// <returns>How many were deleted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="folder"/> is null.</exception>
     public static int DeleteLeftovers(string folder, DateTime since) =>
         ToolFiles.DeleteLeftovers(folder, null, since, deep: true);
 
     /// <summary>
-    /// What a run of the command writes from, as a stamp: every <c>*.yaml</c> of the data folder <paramref name="data"/>,
-    /// by its path from it and its bytes, and the program <paramref name="program"/> that runs, by its path, size and
-    /// time. An editor reruns the command after a bake when it differs from the stamp of the last run that wrote (decision
-    /// 504): the looks can only have changed with it. The same files give the same stamp, in any order of finding them.
+    /// A stamp of what a run of the command writes from, the data and the program: an editor runs the command again
+    /// after a build only when it differs from the stamp of the last run that wrote, since the looks can only have
+    /// changed with it.
     /// </summary>
+    /// <remarks>
+    /// Decision 504. Every <c>*.yaml</c> of the data folder, by its path from it and its bytes, and the program, by its
+    /// path, size and time. The same files give the same stamp, in any order of finding them.
+    /// </remarks>
+    /// <param name="data">The data folder.</param>
+    /// <param name="program">The game's program that runs the command.</param>
+    /// <returns>The stamp, a SHA-256 in lowercase hexadecimal.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static string Stamp(string data, string program)
     {
         ArgumentNullException.ThrowIfNull(data);

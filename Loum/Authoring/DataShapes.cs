@@ -345,6 +345,12 @@ public abstract class TraitShape
     public abstract bool Bakes { get; }
 
     /// <summary>
+    /// True for a trait the game's code reads from the data itself (decision 513), never baked: in the sim with no
+    /// <c>Bake</c>, and a zone's trait may hold it.
+    /// </summary>
+    public bool ReadByGame { get; private protected init; }
+
+    /// <summary>
     /// Reads the trait under one entry's <c>traits:</c> into <paramref name="traits"/>; false when a
     /// line was left out, its stat new (decision 308), so a grant holding it leaves its `while` out.
     /// </summary>
@@ -476,10 +482,19 @@ public sealed class TraitShape<T> : TraitShape
         IReadOnlyList<FieldShape<T>> fields,
         TraitBaker<T>? bake = null,
         bool lines = false,
-        Sharing sharing = Sharing.NotYet
+        Sharing sharing = Sharing.NotYet,
+        bool readByGame = false
     )
         : base(key, keyedBy, on, typeof(T), fields, lines, sharing)
     {
+        if (readByGame && bake is not null)
+        {
+            throw new ArgumentException(
+                $"`{key}` is read by the game's code from the data: it has no Bake (decision 513).",
+                nameof(bake)
+            );
+        }
+        ReadByGame = readByGame;
         if (lines && bake is not null)
         {
             throw new ArgumentException(
@@ -497,7 +512,7 @@ public sealed class TraitShape<T> : TraitShape
 
     /// <inheritdoc/>
     /// <remarks>A trait Loum's sim reads itself (<see cref="TraitShape.ReadBySim"/>) is in the sim with no <c>Bake</c>.</remarks>
-    public override bool Bakes => Baker is not null || ReadBySim(typeof(T));
+    public override bool Bakes => Baker is not null || ReadBySim(typeof(T)) || ReadByGame;
 
     internal override bool Read(DataPair trait, TraitsData traits, DataReader reader)
     {
@@ -506,7 +521,16 @@ public sealed class TraitShape<T> : TraitShape
         var values = new TraitValues<T>(KeyedBy is not null) { At = trait.Key.Range };
         if (KeyedBy is null)
         {
-            values.Value = reader.ReadTraitFields(trait.Key, trait.Value, TypedFields, Key, Key, out var written);
+            // Decision 513: a trait of one field takes it alone, its short form, as a line does its first
+            // (decision 318): `interrupts: order` for `interrupts: { level: order }`.
+            var fields =
+                trait.Value is DataValue { IsNull: false } scalar && TypedFields.Count == 1
+                    ? new DataMap(
+                        scalar.Range,
+                        [new DataPair(new DataValue(scalar.Range, TypedFields[0].Name, quoted: false), scalar)]
+                    )
+                    : trait.Value;
+            values.Value = reader.ReadTraitFields(trait.Key, fields, TypedFields, Key, Key, out var written);
             values.Written = written;
         }
         else if (trait.Value is DataMap keys)

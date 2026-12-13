@@ -976,6 +976,17 @@ public sealed class MovementEditAllocationTests
             var rock = Rock(left, top, right - left + 1, bottom - top + 1);
             var grass = rock with { Terrain = GameDataFileTests.Points.Id(Terrains.Grass).AsRef };
             Home();
+            // A few cycles before the measure: a move is a job (decision 513), each order and arrival moving its unit to
+            // a table with its job and back, and in a Release build Flecs grows what that takes once, on the third
+            // cycle or so of the units standing away from the block, whose moves end on the tick they're given.
+            for (var warm = 0; warm < 4; warm++)
+            {
+                sim.Send(0, rock);
+                sim.Step();
+                sim.Send(0, grass);
+                sim.Step();
+                Home();
+            }
 
             var cycled = Allocated.By(
                 () =>
@@ -998,6 +1009,9 @@ public sealed class MovementEditAllocationTests
             return cycled;
         }
 
+        // A first cycle's sim thrown away: Flecs makes once in the process what the first sim moving units' jobs to
+        // their tables and back needs (decision 513: a move is a job), in whichever case runs first.
+        _ = Cycled(onTheBlock: false);
         Assert.Equal(Cycled(onTheBlock: false), Cycled(onTheBlock: true));
     }
 

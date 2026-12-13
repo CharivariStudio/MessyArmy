@@ -127,6 +127,24 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor ActiveNotJob = new(
+        "LOUM1115",
+        "Active<T> names a job's component",
+        "{0} names Active<{1}>, but {1} isn't a job's component: a [State, Job(Jobs.X)] implementing Loum.Core.IJob, whose running units the term matches (decision 513)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ActiveNoLayer = new(
+        "LOUM1116",
+        "Active<T> takes its job's layer from the handle its [Job] names",
+        "{0} names Active<{1}>, but {1}'s [Job] names no handle marked with its layer: name it by the constant the bake writes, [Job(Jobs.X)], whose [HeldOn] gives the layer's bit, and build again if the data changed (decision 513)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor NothingMustMatch = new(
         "LOUM1109",
         "A query has a term that must match",

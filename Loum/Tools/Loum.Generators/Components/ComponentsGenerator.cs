@@ -41,6 +41,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         ("Loum.Ecs.SavedTableAttribute", TableRow),
         ("Loum.Ecs.TraitComponentAttribute", TraitKind),
         ("Loum.Core.JobAttribute", JobMark),
+        ("Loum.Core.JobLayerAttribute", LayerMark),
     ];
 
     // Not a component's kinds: what lists an event kind's fields (decision 392). A game's shape is the
@@ -57,6 +58,10 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     // Not a component's kind: a job's mark (decision 512), on a [State] whose registration it adds to. Found alone, so a
     // struct with no mark beside it is an error on it.
     private const string JobMark = "Job";
+
+    // Not a component's kind: a job layer's mark (decision 513), on a [Tag] held as bits whose registration it adds to.
+    // Found alone, so a struct with no mark beside it is an error on it.
+    private const string LayerMark = "JobLayer";
 
     /// <summary>Sets up the pipeline: the marked structs, then the assembly's registration.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -115,6 +120,9 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
         // Decision 512: the key of the job whose component it is, when it's one.
         public string? Job { get; init; }
+
+        // Decision 513: the key of the job layer whose bit it is, when it's one.
+        public string? Layer { get; init; }
     }
 
     // A named trait's component (decision 511): its key, its stats' names, and where it's declared, the partial the
@@ -305,6 +313,18 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 job = key;
         }
 
+        // Decision 513: a job layer's bit is a [Tag] held as bits, tied to its layer by its key.
+        string? layer = null;
+        if (kind != LayerMark && LayerOf(type) is { } layerKey)
+        {
+            if (kind != "Tag" || !bits)
+                problems.Add(new Problem(Diagnostics.LayerShape.Id, display));
+            else if (!Data.DataGenerator.KeyPattern.IsMatch(layerKey))
+                problems.Add(new Problem(Diagnostics.LayerKey.Id, display, layerKey));
+            else
+                layer = layerKey;
+        }
+
         // Decision 387: what a save holds, a list of its own or a compile error.
         SavedShape? saved = null;
         var version = 1;
@@ -343,6 +363,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             Trait = trait,
             Grants = new EquatableArray<string>(grants.ToImmutable()),
             Job = job,
+            Layer = layer,
         };
     }
 
@@ -352,6 +373,20 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         foreach (var attribute in type.GetAttributes())
         {
             if (attribute.AttributeClass?.ToDisplayString() != "Loum.Core.JobAttribute")
+                continue;
+            return attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string key
+                ? key
+                : "";
+        }
+        return null;
+    }
+
+    // A type's [JobLayer] key (decision 513); null when it has none.
+    private static string? LayerOf(INamedTypeSymbol type)
+    {
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != "Loum.Core.JobLayerAttribute")
                 continue;
             return attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string key
                 ? key
@@ -708,6 +743,8 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.TraitShape,
         Diagnostics.JobShape,
         Diagnostics.JobKey,
+        Diagnostics.LayerShape,
+        Diagnostics.LayerKey,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
@@ -728,8 +765,29 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             if (!found.Any(component => component.FullName == only.FullName && component.Kind != JobMark))
                 output.ReportDiagnostic(Diagnostic.Create(Diagnostics.JobShape, only.Place.ToLocation(), only.Display));
         }
+        // Decision 513: a [JobLayer] with no [Tag] beside it is an error on it; one beside another mark, that mark's to say.
+        foreach (
+            var mark in found
+                .Where(component => component.Kind == LayerMark)
+                .GroupBy(component => component.FullName)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+        )
+        {
+            var only = mark.First();
+            if (!found.Any(component => component.FullName == only.FullName && component.Kind != LayerMark))
+            {
+                output.ReportDiagnostic(
+                    Diagnostic.Create(Diagnostics.LayerShape, only.Place.ToLocation(), only.Display)
+                );
+            }
+        }
         var byName = found
-            .Where(component => !IsEvent(component.Kind) && component.Kind != TableRow && component.Kind != JobMark)
+            .Where(component =>
+                !IsEvent(component.Kind)
+                && component.Kind != TableRow
+                && component.Kind != JobMark
+                && component.Kind != LayerMark
+            )
             .GroupBy(component => component.FullName)
             .OrderBy(group => group.Key, StringComparer.Ordinal);
         foreach (
@@ -1021,6 +1079,16 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             {
                 code.AppendLine(
                     $"            global::Loum.Core.JobRegistration.Register<{component.FullName}>(world, {SymbolDisplay.FormatLiteral(job, quote: true)});"
+                );
+            }
+        }
+        // Decision 513: each job layer's bit tied to its layer's key, once registered as a [Tag] held as bits.
+        foreach (var component in components)
+        {
+            if (component.Layer is { } layer)
+            {
+                code.AppendLine(
+                    $"            global::Loum.Core.JobRegistration.RegisterLayer<{component.FullName}>(world, {SymbolDisplay.FormatLiteral(layer, quote: true)});"
                 );
             }
         }

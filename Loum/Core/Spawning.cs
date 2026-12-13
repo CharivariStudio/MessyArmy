@@ -219,6 +219,7 @@ public sealed class Spawning : ISystem
             );
         }
         RefuseTrait<T>();
+        RefuseJob<T>();
         var target = ChangeTarget<T>(id);
         if (_world.IsBitsTag<T>())
             Push(id, RequestKind.SetBit, target, (ulong)_world.HeldOf<T>()!.Bit, []); // !: a code tag held as bits has its bit
@@ -234,6 +235,12 @@ public sealed class Spawning : ISystem
         {
             throw new InvalidOperationException(
                 $"{typeof(T).Name} is a job's component: Assigning gives and takes it (setup.Assigning(): Assign, Cancel, Complete), so its index and its events follow (decision 512)."
+            );
+        }
+        if (_world.IsJobLayer<T>())
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is a job layer's bit: Assigning sets it on the unit whose active job is on that layer and on no other, as jobs start and end (decision 513)."
             );
         }
     }
@@ -311,6 +318,22 @@ public sealed class Spawning : ISystem
         Push(id, RequestKind.Remove, target, component, []);
     }
 
+    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> set on <paramref name="id"/>, as <see cref="Add{T}(SimId)"/> sets a tag held as bits.</summary>
+    internal void SetLayerBit(SimId id, int bit)
+    {
+        CheckAsking();
+        var target = ChangeTarget(id);
+        Push(id, RequestKind.SetBit, target, (ulong)bit, []);
+    }
+
+    /// <summary>Assigning's (decision 513): the job layer bit <paramref name="bit"/> cleared on <paramref name="id"/>, as <see cref="Remove{T}"/> clears a tag held as bits.</summary>
+    internal void ClearLayerBit(SimId id, int bit)
+    {
+        CheckAsking();
+        var target = ChangeTarget(id);
+        Push(id, RequestKind.ClearBit, target, (ulong)bit, []);
+    }
+
     /// <summary>
     /// Assigning's (decision 512): tells it its ask numbered <paramref name="ask"/>, of <paramref name="id"/>, at the
     /// slot, right after the changes asked before it of that id, so its index and events follow them in order.
@@ -321,6 +344,33 @@ public sealed class Spawning : ISystem
         var target = ChangeTarget(id);
         Push(id, RequestKind.Notice, target, (ulong)ask, []);
     }
+
+    /// <summary>
+    /// True when the living entity of <paramref name="id"/> holds the named trait <paramref name="trait"/> as conditions
+    /// read it (decision 331): its own bits, its template's, or what its type passes down, a grant in play among them.
+    /// What a game's system asks of one unit when something happens to it (decision 513: a quirk moving a need's
+    /// thresholds, read as a need enters a zone), a few native calls, never a pass over every unit. False for no living
+    /// entity.
+    /// </summary>
+    public bool Holds(SimId id, Ref<TraitEntry> trait)
+    {
+        var entity = Find(id);
+        return !entity.IsNone && !trait.IsNone && _content.Holds(_world, entity, trait.Index);
+    }
+
+    /// <summary>
+    /// True when a living entity has <paramref name="id"/>, as the last slot left them: what a system's pass asks of a
+    /// unit an event names, which may be gone since (decision 513). One lookup.
+    /// </summary>
+    public bool IsAlive(SimId id) => !Find(id).IsNone;
+
+    /// <summary>
+    /// True when a living entity has <paramref name="id"/> or its spawn is asked already this tick (decisions 507 and
+    /// 513): what a handler asks before it gives the unit a job, a unit spawned by an earlier command of the tick taking
+    /// it at the slot right after it's made, its requests coming after its spawn's. The tick's requests scanned only for
+    /// an id no living entity has.
+    /// </summary>
+    public bool IsAliveOrAsked(SimId id) => Target(id) is not null;
 
     /// <summary>
     /// True when the removal of <paramref name="id"/> is asked already for the next slot: what a handler or a pass asks

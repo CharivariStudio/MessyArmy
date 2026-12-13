@@ -11,8 +11,10 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
+            global::Loum.Ecs.ComponentRegistration.RegisterBits<global::Game.Rules.Active.Task>(world);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.BuildJob>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::BuildJob", 1, 16, [new("To.Value", global::Loum.Ecs.SavedKind.I64, 0, 8), new("Spot", global::Loum.Ecs.SavedKind.I32, 8, 4)]);
             global::Loum.Core.JobRegistration.Register<global::Game.Rules.BuildJob>(world, "build");
+            global::Loum.Core.JobRegistration.RegisterLayer<global::Game.Rules.Active.Task>(world, "task");
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

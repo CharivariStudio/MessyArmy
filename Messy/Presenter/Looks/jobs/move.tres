@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="JobLook" format=3]
+
+[ext_resource type="Script" path="res://Messy/Presenter/Looks/Generated/JobLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Name = "Moving"
+metadata/_loum_data = {
+"Description": "jobs.yaml:16",
+"Name": "jobs.yaml:16"
+}

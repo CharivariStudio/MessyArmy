@@ -1,6 +1,7 @@
 using Loum.Core;
 using Messy.Game;
 using Messy.Game.Commands;
+using GameCommands = Messy.Game.LoumCommands; // the game's catalogue, not this assembly's own
 
 namespace Messy.Tests.Game;
 
@@ -54,7 +55,7 @@ public sealed class CommandCatalogueTests
     private static List<string> Commands()
     {
         var commands = new List<string>();
-        foreach (var command in LoumCommands.Catalogue.Commands)
+        foreach (var command in GameCommands.Catalogue.Commands)
         {
             var fields = new List<string>();
             foreach (var field in command.Fields)
@@ -66,7 +67,7 @@ public sealed class CommandCatalogueTests
 
     private static CommandInfo Info(string name)
     {
-        foreach (var command in LoumCommands.Catalogue.Commands)
+        foreach (var command in GameCommands.Catalogue.Commands)
         {
             if (command.Name == name)
                 return command;

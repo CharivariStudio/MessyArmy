@@ -36,11 +36,13 @@ traits:                           # named traits (decisions 165 to 167); a zone'
           zones:                        # TODO: thresholds
             starving:                   # 0 to 20
               from: 0
+              interrupts: order         # a starving unit leaves even the player's order to eat (decision 513)
               look: { name: Starving, description: "" }
               modifiers: [ { stat: happiness.value, flat: -20 } ]
               drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
             hungry:                     # 20 to 50
               from: 20
+              interrupts: work          # a hungry one leaves its work, not an order
               look: { name: Hungry, description: "" }
               modifiers: [ { stat: happiness.value, flat: -5 } ]
             fed: { from: 50, look: { name: Fed, description: "" } }            # 50 to 100
@@ -55,11 +57,12 @@ traits:                           # named traits (decisions 165 to 167); a zone'
           zones:
             exhausted:
               from: 0
+              interrupts: order         # decision 513
               look: { name: Exhausted, description: "" }
               modifiers:
                 - { stat: happiness.value, flat: -10 }
                 - { stat: builder.rate, percent: -50 }      # works at half speed
-            tired: { from: 20, look: { name: Tired, description: "" } }
+            tired: { from: 20, interrupts: work, look: { name: Tired, description: "" } }
             rested:
               from: 50
               look: { name: Rested, description: "" }

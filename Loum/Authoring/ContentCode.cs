@@ -157,6 +157,14 @@ internal sealed partial class ContentCode
                 );
             }
         }
+        // Decision 513: the job layers, top first, when the data declares any.
+        if (data.JobLayers.Count > 0)
+        {
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"            {Builder}.JobLayers([{data.JobLayers.AsValueEnumerable().Select(Text).JoinToString(", ")}]);\n"
+            );
+        }
         text.Append(CultureInfo.InvariantCulture, $"            return {Builder}.Build();\n");
         text.Append("        }\n    }\n");
         foreach (var table in data.Tables)

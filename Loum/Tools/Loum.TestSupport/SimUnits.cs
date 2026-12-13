@@ -36,6 +36,16 @@ public static class SimUnits
         return entity.IsNone ? null : sim.Content.EntryNameOf(sim.World, entity);
     }
 
+    /// <summary>
+    /// The <see cref="SimId"/> the next spawn of <paramref name="sim"/> takes (decision 139): what a game's test names a
+    /// unit by in a command sent on the tick a command before it spawns the unit.
+    /// </summary>
+    public static SimId Next(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return new SimId(sim.World.Get<SimState>(sim.State.Entity).NextSimId);
+    }
+
     /// <summary>Removes the unit <paramref name="unit"/> from <paramref name="sim"/>, between two ticks: it has died.</summary>
     /// <exception cref="InvalidOperationException">No living unit has that id.</exception>
     public static void Delete(Sim sim, SimId unit)

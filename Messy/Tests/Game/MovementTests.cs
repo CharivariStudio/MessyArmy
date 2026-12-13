@@ -1578,6 +1578,15 @@ public sealed class MovementTests
         try
         {
             File.WriteAllText(Path.Combine(folder.FullName, "messy.yaml"), text);
+            // Decision 513: Messy's code ties its jobs to their entries, so a sim of its data has them; Messy's own,
+            // unless the text writes its own.
+            if (
+                !text.StartsWith("jobs:", StringComparison.Ordinal)
+                && !text.Contains("\njobs:", StringComparison.Ordinal)
+            )
+            {
+                File.WriteAllText(Path.Combine(folder.FullName, "jobs.yaml"), GameDataFileTests.Text("jobs.yaml"));
+            }
             return GameData.LoadFolder(folder.FullName, LoumGame.Definition, folder.FullName);
         }
         finally
@@ -2088,6 +2097,38 @@ public sealed class MovementAllocationTests
         if (threads > 1)
             Assert.True(SimColumns.PathSearches(sim).ByWorkers > 0, "No path worker searched.");
         Assert.Equal(0L, SimColumns.UnaskedAnswers(sim)); // every answer taken was asked for (#119): a new sim's are
+    }
+
+    [Fact]
+    public void Ticks_unassigning_moves_under_way_and_ordering_them_again_allocate_nothing()
+    {
+        // Decision 513: each unassigned move stops its unit, its mark taken off, then a new order marks it again; once
+        // the walk's scratch and the units' tables exist, nothing more.
+        using var sim = MovementTests.New(map: MovementTests.Grid(64), threads: 1, workers: 0);
+        var look = MovementTests.Look.On(sim);
+        var units = look.Units();
+        var turn = 0;
+        void Cycle()
+        {
+            turn++;
+            for (var i = 0; i < units.Length; i++)
+            {
+                var y = turn % 2 == 0 ? 4_500 : 60_500;
+                sim.Send(0, new MoveUnit(units[i].Id, new Position(4_500 + (i * 2_000), y)));
+            }
+            MovementTests.Steps(sim, 10);
+            foreach (var unit in units)
+                sim.Send(0, new Unassign(unit.Id));
+            MovementTests.Steps(sim, 2);
+        }
+        for (var warm = 0; warm < 3; warm++)
+            Cycle();
+
+        var cycled = Allocated.By(Cycle, times: 20);
+
+        Assert.Equal((0L, 0L, 0L), cycled);
+        Assert.Empty(look.Rejected);
+        Assert.All(look.Units(), unit => Assert.Equal(unit.At, unit.Walk.Goal)); // each stopped where it was
     }
 }
 

@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (8,52)-(8,65),
+      Message: ActiveLiteral names Active<LiteralJob>, but LiteralJob's [Job] names no handle marked with its layer: name it by the constant the bake writes, [Job(Jobs.X)], whose [HeldOn] gives the layer's bit, and build again if the data changed (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1116,
+        Title: Active<T> takes its job's layer from the handle its [Job] names,
+        MessageFormat: {0} names Active<{1}>, but {1}'s [Job] names no handle marked with its layer: name it by the constant the bake writes, [Job(Jobs.X)], whose [HeldOn] gives the layer's bit, and build again if the data changed (decision 513),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (9,50)-(9,61),
+      Message: ActiveLoose names Active<LooseJob>, but LooseJob's [Job] names no handle marked with its layer: name it by the constant the bake writes, [Job(Jobs.X)], whose [HeldOn] gives the layer's bit, and build again if the data changed (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1116,
+        Title: Active<T> takes its job's layer from the handle its [Job] names,
+        MessageFormat: {0} names Active<{1}>, but {1}'s [Job] names no handle marked with its layer: name it by the constant the bake writes, [Job(Jobs.X)], whose [HeldOn] gives the layer's bit, and build again if the data changed (decision 513),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (6,47)-(6,58),
+      Message: ActiveSpeed names Active<Speed>, but Speed isn't a job's component: a [State, Job(Jobs.X)] implementing Loum.Core.IJob, whose running units the term matches (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1115,
+        Title: Active<T> names a job's component,
+        MessageFormat: {0} names Active<{1}>, but {1} isn't a job's component: a [State, Job(Jobs.X)] implementing Loum.Core.IJob, whose running units the term matches (decision 513),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File2.cs: (7,49)-(7,63),
+      Message: ActiveUnmarked names Active<NotAJob>, but NotAJob isn't a job's component: a [State, Job(Jobs.X)] implementing Loum.Core.IJob, whose running units the term matches (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1115,
+        Title: Active<T> names a job's component,
+        MessageFormat: {0} names Active<{1}>, but {1} isn't a job's component: a [State, Job(Jobs.X)] implementing Loum.Core.IJob, whose running units the term matches (decision 513),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

@@ -29,8 +29,49 @@ internal static class TraitComponentsCode
         text.Append("#nullable enable\n\n");
         text.Append(CultureInfo.InvariantCulture, $"namespace {ns};\n");
         WriteTraits(names, text);
-        WriteJobs(names, text);
+        WriteJobs(names, ns, text);
+        WriteLayers(names, text);
         return text.ToString();
+    }
+
+    // Decision 513: each job layer's bit, a [Tag] held as bits nested in `Active`, in the data's order, top first, so a
+    // job system's query takes `With<Active.Task>`; tied to its layer by [JobLayer]. Nothing when the data declares no
+    // layer, so a game without jobs keeps its file as it was.
+    private static void WriteLayers(DataNames names, StringBuilder text)
+    {
+        var layers = names.JobLayers;
+        if (layers.Count == 0)
+            return;
+        foreach (var trait in names.Keys<TraitEntry>())
+        {
+            if (DataKeys.Pascal(trait) == JobLayerKeys.HandlesClass)
+            {
+                throw new InvalidOperationException(
+                    $"The trait `{trait}` is named as the job layers' handles, `{JobLayerKeys.HandlesClass}`, which C# refuses beside it: rename the trait."
+                );
+            }
+        }
+        text.Append('\n');
+        text.Append(
+            "/// <summary>The data's job layers, top first (decision 513): each one's bit, set on a unit whose active job is on it: what a job system's query takes through its job, <c>[Active&lt;BuildJob&gt;]</c>, or by hand, <c>With&lt;Active.Task&gt;</c>.</summary>\n"
+        );
+        text.Append(CultureInfo.InvariantCulture, $"public static class {JobLayerKeys.HandlesClass}\n");
+        text.Append("{\n");
+        for (var l = 0; l < layers.Count; l++)
+        {
+            if (l > 0)
+                text.Append('\n');
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"    /// <summary><c>jobs.layers</c>' <c>{layers[l]}</c>, {(l == 0 ? "the top one" : $"under <c>{layers[l - 1]}</c>")}: set on a unit whose active job is on it.</summary>\n"
+            );
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"    [global::Loum.Ecs.Tag(Storage = global::Loum.Ecs.Storage.Bits), global::Loum.Core.JobLayer({ContentCode.Text(layers[l])})]\n"
+            );
+            text.Append(CultureInfo.InvariantCulture, $"    public struct {DataKeys.Pascal(layers[l])};\n");
+        }
+        text.Append("}\n");
     }
 
     /// <summary>The class of the jobs' handles (decision 512), beside the trait components: <c>Jobs.Build</c>.</summary>
@@ -39,7 +80,7 @@ internal static class TraitComponentsCode
     // Decision 512: each job's key as a constant, in key order, for `[Job(Jobs.Build)]` to name its component's entry; an
     // attribute takes a constant, never the bake's EntryKey. Nothing when the data has no job, so a game without one
     // keeps its file as it was.
-    private static void WriteJobs(DataNames names, StringBuilder text)
+    private static void WriteJobs(DataNames names, string ns, StringBuilder text)
     {
         var jobs = names.Keys<JobEntry>();
         if (jobs.Count == 0)
@@ -72,12 +113,32 @@ internal static class TraitComponentsCode
             if (j > 0)
                 text.Append('\n');
             text.Append(CultureInfo.InvariantCulture, $"    /// <summary><c>jobs.{keys[j]}</c>.</summary>\n");
+            // Decision 513: its layer's bit beside it, which a query's `Active<T>` takes through `[Job(Jobs.X)]`.
+            if (LayerOf(names, keys[j]) is { } layer)
+            {
+                text.Append(
+                    CultureInfo.InvariantCulture,
+                    $"    [global::Loum.Core.HeldOn(typeof(global::{ns}.{JobLayerKeys.HandlesClass}.{DataKeys.Pascal(layer)}))]\n"
+                );
+            }
             text.Append(
                 CultureInfo.InvariantCulture,
                 $"    public const string {DataKeys.Pascal(keys[j])} = {ContentCode.Text(keys[j])};\n"
             );
         }
         text.Append("}\n");
+    }
+
+    // The layer the job `key` is held on, as its entry writes it, when it's one the data declares; null otherwise.
+    private static string? LayerOf(DataNames names, string key)
+    {
+        var jobs = names.Keys<JobEntry>();
+        for (var j = 0; j < jobs.Count && j < names.KindLayers.Count; j++)
+        {
+            if (jobs[j] == key)
+                return names.JobLayers.AsValueEnumerable().Contains(names.KindLayers[j]) ? names.KindLayers[j] : null;
+        }
+        return null;
     }
 
     // Every named trait as a component, in key order.

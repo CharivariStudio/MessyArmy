@@ -136,6 +136,20 @@ public sealed class SystemSetup
     public SimRandom Random { get; }
 
     /// <summary>
+    /// The data the sim is built from, for what a system reads of it once, as it's made (decision 513: a need's zones and
+    /// what they interrupt, the traits moving them); a tick reads none of it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The system is made: setup has ended.</exception>
+    public GameData Data
+    {
+        get
+        {
+            Open();
+            return _content.Data;
+        }
+    }
+
+    /// <summary>
     /// The entity of a keyed trait's key (<c>hunger</c>), the target of its pairs: what a query with a
     /// fixed target is built with (decision 46), <c>NeedQuery.Build(setup.World, need: setup.KeyOf(hunger))</c>.
     /// </summary>

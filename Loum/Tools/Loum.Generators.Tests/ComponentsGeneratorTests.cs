@@ -49,12 +49,14 @@ public class ComponentsGeneratorTests
     public Task A_trait_a_bits_tag_a_grant_and_an_override_register_as_they_say() =>
         Verify(Generate.Run(new ComponentsGenerator(), Traits));
 
-    // Decision 512: a job's component, a [State] implementing IJob, tied to its entry by its key.
+    // Decision 512: a job's component, a [State] implementing IJob, tied to its entry by its key; and decision 513's
+    // layer it's held on, its bit a [Tag] held as bits tied to the layer by its key.
     private const string Jobs = """
         using Loum.Core;
         using Loum.Ecs;
         namespace Game.Rules;
-        public static class Jobs { public const string Build = "build"; }
+        public static class Jobs { [HeldOn(typeof(Active.Task))] public const string Build = "build"; }
+        public static class Active { [Tag(Storage = Storage.Bits), JobLayer("task")] public struct Task; }
         [State, Job(Jobs.Build)] public record struct BuildJob(SimId To, int Spot) : IJob { public readonly SimId Target => To; }
         """;
 
@@ -85,6 +87,24 @@ public class ComponentsGeneratorTests
                 [Job("unmarked")] public struct Unmarked : IJob { public SimId Target => default; }
                 [State, Job("fine")] public struct Fine : IJob { public SimId To; public readonly SimId Target => To; }
                 [State, Job("Bad Key")] public struct BadKey : IJob { public SimId To; public readonly SimId Target => To; }
+                """
+            )
+        );
+
+    [Fact]
+    public Task A_job_layer_on_what_isnt_a_tag_held_as_bits_or_with_a_key_no_layer_can_be_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Core;
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [JobLayer("alone")] public struct Alone;
+                [Tag, JobLayer("table")] public struct InTable;
+                [State, JobLayer("state")] public struct Stated { public int Value; }
+                [Tag(Storage = Storage.Bits), JobLayer("Bad Key")] public struct BadKey;
+                [Tag(Storage = Storage.Bits), JobLayer("fine")] public struct Fine;
                 """
             )
         );

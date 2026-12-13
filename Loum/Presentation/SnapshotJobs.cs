@@ -36,12 +36,13 @@ public enum JobHow
 /// <param name="Kind">The job's kind: its entry's place in <c>jobs:</c>.</param>
 /// <param name="Target">The slot of what it works on; <see cref="Snapshot.NoSlot"/> when no snapshot held it.</param>
 /// <param name="How">Started, or how it ended.</param>
-public readonly record struct JobMoment(int Unit, int Kind, int Target, JobHow How);
+/// <param name="Layer">The layer the job is held on (decision 513), its place in <c>jobs.layers</c> from 0, the top one.</param>
+public readonly record struct JobMoment(int Unit, int Kind, int Target, JobHow How, int Layer);
 
 /// <summary>
-/// Each unit's job (decision 512), read from the job components: the query has one optional term per job of the data,
-/// and a chunk holding none is skipped, so a unit without a job has no value. A unit holds one job, so a chunk one
-/// term. Its target turned into a slot.
+/// Each unit's job on one layer (decisions 512 and 513), read from the job components: the query has one optional term
+/// per job of that layer, and a chunk holding none is skipped, so a unit without a job there has no value. A unit holds
+/// one job a layer, so a chunk one term. Its target turned into a slot.
 /// </summary>
 internal sealed class JobSource(IReadOnlyList<JobKind> kinds, SnapshotSlots slots) : IChannelSource<UnitJob>
 {
@@ -56,7 +57,7 @@ internal sealed class JobSource(IReadOnlyList<JobKind> kinds, SnapshotSlots slot
         if (kinds.Count > MostKinds)
         {
             throw new InvalidOperationException(
-                $"The data has {kinds.Count} jobs, and the snapshot reads each unit's in one query of at most {MostKinds} job terms (decision 512): fewer jobs, or the channel split."
+                $"A job layer has {kinds.Count} jobs, and the snapshot reads each unit's job on a layer in one query of at most {MostKinds} job terms (decisions 512 and 513): fewer jobs on that layer, or the channel split."
             );
         }
         foreach (var kind in kinds)
@@ -144,22 +145,24 @@ internal sealed class JobMoments : IWatcher
         Grow(ref _ends, _endedCount);
         for (var i = 0; i < _startedCount; i++)
         {
-            var (unit, kind, target) = _startedSince[i];
+            var (unit, kind, target, layer) = _startedSince[i];
             _starts[i] = new JobMoment(
                 Snapshot.SlotOrNone(slots, unit),
                 kind.Index,
                 Snapshot.SlotOrNone(slots, target),
-                JobHow.Started
+                JobHow.Started,
+                layer
             );
         }
         for (var i = 0; i < _endedCount; i++)
         {
-            var (unit, kind, target, how) = _endedSince[i];
+            var (unit, kind, target, how, layer) = _endedSince[i];
             _ends[i] = new JobMoment(
                 Snapshot.SlotOrNone(slots, unit),
                 kind.Index,
                 Snapshot.SlotOrNone(slots, target),
-                HowOf(how)
+                HowOf(how),
+                layer
             );
         }
         _startedSince.Clear();

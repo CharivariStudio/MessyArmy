@@ -28,6 +28,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         ("Loum.Ecs.WriteAttribute`1", Op.Write),
         ("Loum.Ecs.WithAttribute`1", Op.With),
         ("Loum.Ecs.WithoutAttribute`1", Op.Without),
+        ("Loum.Ecs.ActiveAttribute`1", Op.Active),
     ];
 
     private static readonly (string Attribute, string Kind)[] Marks =
@@ -73,6 +74,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Write,
         With,
         Without,
+        Active, // decision 513: a job's component and its layer's bit, two terms
     }
 
     private enum TargetKind
@@ -182,21 +184,48 @@ public sealed class QueriesGenerator : IIncrementalGenerator
 
         // Terms, in declaration order.
         var terms = new List<Term>();
+        var written = new List<(Op Op, ITypeSymbol Component, string? Target, bool Optional, string? Name)>();
         foreach (var attribute in termAttributes)
         {
             var op = OpOf(attribute).GetValueOrDefault(); // termAttributes holds only those OpOf matched
             if (attribute.AttributeClass is not { TypeArguments.Length: 1 } attributeClass)
                 continue;
             var component = attributeClass.TypeArguments[0];
+            var customName =
+                attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Name").Value.Value as string;
+            if (op == Op.Active)
+            {
+                // Decision 513: the job's component, read or written, and its layer's bit, which the handle its [Job]
+                // names says, as the bake wrote it from the data.
+                var writes =
+                    attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Write").Value.Value is true;
+                written.Add((writes ? Op.Write : Op.Read, component, null, false, customName));
+                if (!IsJob(component))
+                    problems.Add(new Problem(Diagnostics.ActiveNotJob.Id, name, component.Name));
+                else if (LayerOf(component, attributed.SemanticModel.Compilation, token) is { } layer)
+                    written.Add((Op.With, layer, null, false, null));
+                else
+                    problems.Add(new Problem(Diagnostics.ActiveNoLayer.Id, name, component.Name));
+                continue;
+            }
+            written.Add(
+                (
+                    op,
+                    component,
+                    attribute.ConstructorArguments.Length == 1
+                        ? attribute.ConstructorArguments[0].Value as string
+                        : null,
+                    attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Optional").Value.Value is true,
+                    customName
+                )
+            );
+        }
+        foreach (var (op, component, target, optional, named) in written)
+        {
+            var customName = named;
             var componentName = component.Name;
             var stat = component.ToDisplayString() == StatType && component.ContainingAssembly?.Name == "Loum";
             var kind = stat ? "Stat" : KindOf(component);
-            var target =
-                attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
-            var optional =
-                attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Optional").Value.Value is true;
-            var customName =
-                attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Name").Value.Value as string;
 
             // Decision 511: a named trait's component, its stats by name, or a [Tag] held as bits.
             var traitStats = kind == "Trait" ? TraitStats(component) : ImmutableArray<string>.Empty;
@@ -382,6 +411,79 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         return ImmutableArray<string>.Empty;
     }
 
+    // Decision 512: a job's component, a [Job] implementing IJob.
+    private static bool IsJob(ITypeSymbol component) =>
+        component.AllInterfaces.Any(candidate => candidate.ToDisplayString() == "Loum.Core.IJob")
+        && component
+            .GetAttributes()
+            .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "Loum.Core.JobAttribute");
+
+    // Decision 513: the bit of the layer a job is held on, from the handle its [Job] names, the constant the bake writes
+    // with [HeldOn(typeof(Active.Task))] beside it; null when its [Job] names no such handle (a literal, or a file the
+    // data changed since).
+    private static ITypeSymbol? LayerOf(ITypeSymbol component, Compilation compilation, CancellationToken token)
+    {
+        foreach (var attribute in component.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != "Loum.Core.JobAttribute")
+                continue;
+            var handle =
+                attribute.ApplicationSyntaxReference?.GetSyntax(token) is AttributeSyntax syntax
+                    ? HandleNamed(syntax, compilation, token)
+                // A job of a referenced assembly: its handle among that assembly's `Jobs`, by the key its [Job] holds.
+                : attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string key
+                    ? HandleOf(component.ContainingAssembly.GlobalNamespace, key)
+                : null;
+            return handle is null ? null : HeldOn(handle);
+        }
+        return null;
+    }
+
+    // The constant a [Job]'s argument names, `Jobs.Build`; null for a literal.
+    private static IFieldSymbol? HandleNamed(AttributeSyntax syntax, Compilation compilation, CancellationToken token)
+    {
+        if (syntax.ArgumentList is not { Arguments.Count: 1 } arguments)
+            return null;
+        var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+        return model.GetSymbolInfo(arguments.Arguments[0].Expression, token).Symbol as IFieldSymbol;
+    }
+
+    // The handle of the job `key` among the `Jobs` classes the bake writes in `scope`, marked with its layer; null for none.
+    private static IFieldSymbol? HandleOf(INamespaceSymbol scope, string key)
+    {
+        foreach (var type in scope.GetTypeMembers("Jobs"))
+        {
+            foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+            {
+                if (field.IsConst && field.ConstantValue is string value && value == key && HeldOn(field) is not null)
+                    return field;
+            }
+        }
+        foreach (var inner in scope.GetNamespaceMembers())
+        {
+            if (HandleOf(inner, key) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    // The layer's bit a job's handle is marked with, [HeldOn(typeof(Active.Task))]; null for none.
+    private static ITypeSymbol? HeldOn(IFieldSymbol handle)
+    {
+        foreach (var held in handle.GetAttributes())
+        {
+            if (
+                held.AttributeClass?.ToDisplayString() == "Loum.Core.HeldOnAttribute"
+                && held.ConstructorArguments.Length == 1
+                && held.ConstructorArguments[0].Value is ITypeSymbol layer
+            )
+            {
+                return layer;
+            }
+        }
+        return null;
+    }
+
     // Decision 511: a [Tag(Storage = Storage.Bits)], held as a bit in Loum's word set of tags.
     private static bool HeldAsBits(ITypeSymbol component) =>
         component
@@ -451,6 +553,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Diagnostics.StatTerm,
         Diagnostics.HeldTerm,
         Diagnostics.ReadsStatlessTrait,
+        Diagnostics.ActiveNotJob,
+        Diagnostics.ActiveNoLayer,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<QueryModel> found)

@@ -991,6 +991,7 @@ public sealed class SaveDescriptionTests
         "Loum::TypeEffectTraits",
         "Loum::RemovedTraits",
         "Loum::StartedStats",
+        "Loum::Tags", // decision 511: the code tags held as bits, the test game's job layers' (decision 513)
     ];
 
     [Fact]

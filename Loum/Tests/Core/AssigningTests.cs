@@ -33,12 +33,15 @@ public sealed class AssigningTests
           types:
             strong: {}
             digging: { modifiers: [ { stat: grit.value, flat: 5 } ] }
+            resting: { modifiers: [ { stat: grit.value, flat: 1 } ] }
             grit: { stats: { value: { start: 0, max: 100 } } }
         jobs:
           look_schema: { name: text }
+          layers: [ urge, task ]
           types:
-            dig: { look: { name: "Dig" }, requires: [ strong ], grants: digging }
-            haul: { look: { name: "Haul" } }
+            dig: { look: { name: "Dig" }, layer: task, requires: [ strong ], grants: digging }
+            haul: { look: { name: "Haul" }, layer: task }
+            rest: { look: { name: "Rest" }, layer: urge, grants: resting }
         """;
 
     private static readonly GameData Data = Load(Text);
@@ -87,6 +90,15 @@ public sealed class AssigningTests
 
     private static SimId Id(long value) => new(value);
 
+    // The units a crew lists, in its order.
+    internal static SimId[] Units(ReadOnlySpan<JobHolder> holders)
+    {
+        var units = new SimId[holders.Length];
+        for (var i = 0; i < units.Length; i++)
+            units[i] = holders[i].Unit;
+        return units;
+    }
+
     private static int Grit(Sim sim, long unit) =>
         sim
             .World.GetStat(sim.Spawning.Find(Id(unit)), sim.Content.KeyOf(Data.Stat(new StatKey("grit", "value"))))
@@ -102,9 +114,9 @@ public sealed class AssigningTests
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Step();
 
-        Assert.Equal(new JobRef(Dig, Id(9)), sim.Assigning.Of(Id(1)));
-        Assert.Equal([Id(1)], sim.Assigning.On(Id(9)).ToArray());
-        Assert.Equal([new JobStarted(Id(1), Dig, Id(9))], moments.Started);
+        Assert.Equal(new JobRef(Dig, Id(9), 1), sim.Assigning.Of(Id(1)));
+        Assert.Equal([Id(1)], Units(sim.Assigning.On(Id(9))));
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1)], moments.Started);
         Assert.Empty(moments.Ended);
         Assert.Equal(new DigJob(Id(9), 1), sim.World.Get<DigJob>(sim.Spawning.Find(Id(1)))); // its system dug once
     }
@@ -120,11 +132,11 @@ public sealed class AssigningTests
         sim.Send(0, new AssignDigger(Id(1), Id(8)));
         sim.Step();
 
-        Assert.Equal(new JobRef(Dig, Id(8)), sim.Assigning.Of(Id(1)));
+        Assert.Equal(new JobRef(Dig, Id(8), 1), sim.Assigning.Of(Id(1)));
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
-        Assert.Equal([Id(1)], sim.Assigning.On(Id(8)).ToArray());
-        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced)], moments.Ended);
-        Assert.Equal([new JobStarted(Id(1), Dig, Id(9)), new JobStarted(Id(1), Dig, Id(8))], moments.Started);
+        Assert.Equal([Id(1)], Units(sim.Assigning.On(Id(8))));
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced, 1)], moments.Ended);
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1), new JobStarted(Id(1), Dig, Id(8), 1)], moments.Started);
         Assert.Equal(new DigJob(Id(8), 1), sim.World.Get<DigJob>(sim.Spawning.Find(Id(1)))); // the new job's own fields
     }
 
@@ -146,10 +158,13 @@ public sealed class AssigningTests
 
         Assert.Equal((false, new HaulJob(Id(8))), hauling);
         Assert.Equal(
-            [new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced), new JobEnded(Id(1), haul, Id(8), JobEnd.Cancelled)],
+            [
+                new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced, 1),
+                new JobEnded(Id(1), haul, Id(8), JobEnd.Cancelled, 1),
+            ],
             moments.Ended
         );
-        Assert.Equal([new JobStarted(Id(1), Dig, Id(9)), new JobStarted(Id(1), haul, Id(8))], moments.Started);
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1), new JobStarted(Id(1), haul, Id(8), 1)], moments.Started);
         Assert.False(sim.World.Has<HaulJob>(sim.Spawning.Find(Id(1))));
         Assert.Equal(haul, sim.Assigning.KindRef<HaulJob>());
     }
@@ -168,7 +183,7 @@ public sealed class AssigningTests
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
         Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
-        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Cancelled)], moments.Ended);
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Cancelled, 1)], moments.Ended);
     }
 
     [Fact]
@@ -220,7 +235,7 @@ public sealed class AssigningTests
         sim.Step();
 
         Assert.True(sim.Assigning.Of(Id(2)).IsNone);
-        Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Completed)], moments.Ended);
+        Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Completed, 1)], moments.Ended);
     }
 
     [Fact]
@@ -239,8 +254,8 @@ public sealed class AssigningTests
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
         Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
-        Assert.Equal([new JobStarted(Id(1), Dig, Id(9))], moments.Started);
-        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed)], moments.Ended);
+        Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1)], moments.Started);
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed, 1)], moments.Ended);
         Assert.Equal(2_000, Grit(sim, 1));
     }
 
@@ -256,9 +271,9 @@ public sealed class AssigningTests
         var digging = sim.Assigning.Of(Id(1));
         sim.Step();
 
-        Assert.Equal(new JobRef(Dig, Id(9)), digging);
+        Assert.Equal(new JobRef(Dig, Id(9), 1), digging);
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
-        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed)], moments.Ended);
+        Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed, 1)], moments.Ended);
     }
 
     [Fact]
@@ -289,13 +304,17 @@ public sealed class AssigningTests
 
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
-        Assert.Equal([Id(3)], sim.Assigning.On(Id(8)).ToArray());
+        Assert.Equal([Id(3)], Units(sim.Assigning.On(Id(8))));
         Assert.Equal(
-            [new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced), new JobEnded(Id(1), Dig, Id(8), JobEnd.Cancelled)],
+            [new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced, 1), new JobEnded(Id(1), Dig, Id(8), JobEnd.Cancelled, 1)],
             moments.Ended
         );
         Assert.Equal(
-            [new JobStarted(Id(1), Dig, Id(9)), new JobStarted(Id(1), Dig, Id(8)), new JobStarted(Id(3), Dig, Id(8))],
+            [
+                new JobStarted(Id(1), Dig, Id(9), 1),
+                new JobStarted(Id(1), Dig, Id(8), 1),
+                new JobStarted(Id(3), Dig, Id(8), 1),
+            ],
             moments.Started
         );
     }
@@ -313,8 +332,8 @@ public sealed class AssigningTests
 
         Assert.True(sim.Assigning.Of(Id(2)).IsNone);
         Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(2))));
-        Assert.Equal([new JobStarted(Id(2), Dig, Id(9))], moments.Started);
-        Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Cancelled)], moments.Ended);
+        Assert.Equal([new JobStarted(Id(2), Dig, Id(9), 1)], moments.Started);
+        Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Cancelled, 1)], moments.Ended);
     }
 
     [Fact]
@@ -330,7 +349,7 @@ public sealed class AssigningTests
 
         Assert.False(sim.World.Has<DigJob>(unit));
         Assert.Equal(new HaulJob(Id(8)), sim.World.Get<HaulJob>(unit));
-        Assert.Equal(new JobRef(Data.Find<JobEntry>("haul").AsRef, Id(8)), sim.Assigning.Of(Id(2)));
+        Assert.Equal(new JobRef(Data.Find<JobEntry>("haul").AsRef, Id(8), 1), sim.Assigning.Of(Id(2)));
     }
 
     [Fact]
@@ -342,13 +361,13 @@ public sealed class AssigningTests
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
         sim.Step();
-        var all = sim.Assigning.On(Id(9)).ToArray();
+        var all = Units(sim.Assigning.On(Id(9)));
 
         sim.Send(0, new Unassign(Id(2)));
         sim.Step();
 
         Assert.Equal([Id(1), Id(2), Id(3)], all);
-        Assert.Equal([Id(1), Id(3)], sim.Assigning.On(Id(9)).ToArray());
+        Assert.Equal([Id(1), Id(3)], Units(sim.Assigning.On(Id(9))));
     }
 
     [Fact]
@@ -364,7 +383,7 @@ public sealed class AssigningTests
 
         Assert.Equal([new CommandRejected(0, 1, (int)DigRefusal.CantDig)], rejected.Seen);
         Assert.True(sim.Assigning.Of(Id(4)).IsNone);
-        Assert.Equal(new JobRef(Dig, Id(9)), sim.Assigning.Of(Id(5)));
+        Assert.Equal(new JobRef(Dig, Id(9), 1), sim.Assigning.Of(Id(5)));
     }
 
     [Fact]
@@ -404,7 +423,7 @@ public sealed class AssigningTests
 
         Assert.True(sim.Spawning.Find(Id(1)).IsNone);
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
-        Assert.Equal([Id(2)], sim.Assigning.On(Id(9)).ToArray());
+        Assert.Equal([Id(2)], Units(sim.Assigning.On(Id(9))));
         Assert.Empty(moments.Ended);
     }
 
@@ -457,10 +476,10 @@ public sealed class AssigningTests
 
             using var loaded = Sim.Load(path, Data, SaveCheck.Strict, AddSystems, threads: 1).Sim!; // !: this build's own save
 
-            Assert.Equal(new JobRef(Dig, Id(9)), loaded.Assigning.Of(Id(1)));
-            Assert.Equal(new JobRef(Dig, Id(8)), loaded.Assigning.Of(Id(3)));
-            Assert.Equal([Id(1), Id(2)], loaded.Assigning.On(Id(9)).ToArray());
-            Assert.Equal([Id(3)], loaded.Assigning.On(Id(8)).ToArray());
+            Assert.Equal(new JobRef(Dig, Id(9), 1), loaded.Assigning.Of(Id(1)));
+            Assert.Equal(new JobRef(Dig, Id(8), 1), loaded.Assigning.Of(Id(3)));
+            Assert.Equal([Id(1), Id(2)], Units(loaded.Assigning.On(Id(9))));
+            Assert.Equal([Id(3)], Units(loaded.Assigning.On(Id(8))));
             Assert.Equal(sim.Checksum(), loaded.Checksum());
             Assert.Equal(Grit(sim, 1), Grit(loaded, 1));
         }
@@ -481,8 +500,8 @@ public sealed class AssigningTests
 
         using var reloaded = sim.Reload(Data, AddSystems).Sim!; // !: the same data, a dev load
 
-        Assert.Equal(new JobRef(Dig, Id(9)), reloaded.Assigning.Of(Id(1)));
-        Assert.Equal([Id(1), Id(4)], reloaded.Assigning.On(Id(9)).ToArray());
+        Assert.Equal(new JobRef(Dig, Id(9), 1), reloaded.Assigning.Of(Id(1)));
+        Assert.Equal([Id(1), Id(4)], Units(reloaded.Assigning.On(Id(9))));
     }
 #endif
 
@@ -492,7 +511,7 @@ public sealed class AssigningTests
         // Past Digging.Deepest: units 1 and 3 complete in the pass on one tick, after the load, at the second slot.
         Assert.Empty(SaveKit.Continuation(Data, Played, AddSystems, ticks: Digging.Deepest));
         using var played = Played(threads: 1);
-        var digging = played.Assigning.On(Id(9)).ToArray();
+        var digging = Units(played.Assigning.On(Id(9)));
         for (var tick = 0; tick < Digging.Deepest; tick++)
             played.Step();
         Assert.Equal([Id(3)], digging); // unit 1 moved to 8
@@ -529,7 +548,7 @@ public sealed class AssigningTests
     [Fact]
     public void An_entry_without_its_component_is_refused_when_the_sim_is_built()
     {
-        var data = Load(Text + "\n    mine: { look: { name: \"Mine\" } }");
+        var data = Load(Text + "\n    mine: { look: { name: \"Mine\" }, layer: task }");
 
         var refused = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
 
@@ -547,7 +566,7 @@ public sealed class AssigningTests
 
         var error = Assert.Single(load.Diagnostics, static d => d.Severity == Severity.Error);
         Assert.Contains("`jobs.dig` grants `grit`, a trait with stats", error.Message);
-        Assert.Equal(20, error.Range.Line); // `dig:`'s
+        Assert.Equal(22, error.Range.Line); // `dig:`'s
     }
 
     [Fact]
@@ -695,7 +714,7 @@ public sealed class AssigningTests
         public void Run(in Tick tick)
         {
             if (!_assigning.Of(new SimId(1)).IsNone)
-                _assigning.Complete(new SimId(1));
+                _assigning.Complete<DigJob>(new SimId(1));
         }
     }
 
@@ -713,7 +732,7 @@ public sealed class AssigningTests
             {
                 try
                 {
-                    _assigning.Complete(new SimId(1));
+                    _assigning.Complete<DigJob>(new SimId(1));
                 }
                 catch (InvalidOperationException error)
                 {
@@ -755,7 +774,7 @@ public sealed class AssigningTests
             if (how != Asking.Cancel)
                 _spawning.Despawn(unit);
             if (how != Asking.Remove)
-                _assigning.Cancel(unit);
+                _assigning.Cancel<DigJob>(unit);
         }
 
         public void Run(in Tick tick) { }

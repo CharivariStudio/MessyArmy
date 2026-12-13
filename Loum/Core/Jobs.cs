@@ -33,6 +33,35 @@ public sealed class JobAttribute(string key) : Attribute
     public string Key { get; } = key;
 }
 
+/// <summary>
+/// Ties a job layer's bit to its layer in the data's <c>jobs.layers</c> (decision 513), by the layer's key: on a
+/// <c>[Tag(Storage = Storage.Bits)]</c>, which the bake writes into the game's committed file beside the job handles,
+/// <c>Active.Task</c>. Loum sets the bit of its active layer on each unit holding a job, and no other, so a job
+/// system's query takes it, <c>[Read&lt;BuildJob&gt;, With&lt;Active.Task&gt;]</c>, and runs the active jobs only. A layer
+/// without its tag, or a tag without its layer, is refused when the sim is built.
+/// </summary>
+/// <param name="key">The layer's key in the data, <c>task</c>.</param>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class JobLayerAttribute(string key) : Attribute
+{
+    /// <summary>The layer's key in the data.</summary>
+    public string Key { get; } = key;
+}
+
+/// <summary>
+/// On a job's handle, the constant <c>[Job]</c> names (<c>Jobs.Build</c>), the bit of the layer the job's entry is held
+/// on (decision 513): what the bake writes beside the handle, <c>[HeldOn(typeof(Active.Task))]</c>, so a query's
+/// <c>[Active&lt;BuildJob&gt;]</c> takes that bit without naming it, and a kind moved to another layer in the data changes
+/// no code.
+/// </summary>
+/// <param name="layer">The layer's bit, a [Tag] held as bits marked <see cref="JobLayerAttribute"/>.</param>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class HeldOnAttribute(Type layer) : Attribute
+{
+    /// <summary>The layer's bit.</summary>
+    public Type Layer { get; } = layer;
+}
+
 /// <summary>How a job ended (decision 512): what <see cref="JobEnded"/> says.</summary>
 public enum JobEnd : byte
 {
@@ -48,32 +77,45 @@ public enum JobEnd : byte
 
 /// <summary>
 /// A unit started a job (decision 512): published as the Spawning slot gives it, after the job it replaces ended. The
-/// moment; what a unit holds is the snapshot's.
+/// moment; what a unit holds is the snapshot's. A job started under the unit's active one starts paused.
 /// </summary>
 /// <param name="Unit">The unit.</param>
 /// <param name="Kind">The job's entry in <c>jobs:</c>: its kind.</param>
 /// <param name="Target">What it works on.</param>
-[SavedEvent]
-public readonly record struct JobStarted(SimId Unit, Ref<JobEntry> Kind, SimId Target);
+/// <param name="Layer">The layer it's held on (decision 513): its place in <c>jobs.layers</c>, from 0, the top one.</param>
+[SavedEvent(Version = 2)] // decision 513 adds the layer
+public readonly record struct JobStarted(SimId Unit, Ref<JobEntry> Kind, SimId Target, int Layer);
 
 /// <summary>A unit's job ended (decision 512): published as the Spawning slot takes it, saying how.</summary>
 /// <param name="Unit">The unit.</param>
 /// <param name="Kind">The job's entry in <c>jobs:</c>: its kind.</param>
 /// <param name="Target">What it worked on.</param>
 /// <param name="How">Completed, cancelled or replaced.</param>
-[SavedEvent]
-public readonly record struct JobEnded(SimId Unit, Ref<JobEntry> Kind, SimId Target, JobEnd How);
+/// <param name="Layer">The layer it was held on (decision 513): its place in <c>jobs.layers</c>, from 0, the top one.</param>
+[SavedEvent(Version = 2)] // decision 513 adds the layer
+public readonly record struct JobEnded(SimId Unit, Ref<JobEntry> Kind, SimId Target, JobEnd How, int Layer);
 
 /// <summary>
-/// A unit's job as <see cref="Assigning.Of"/> says it (decision 512): its kind and its target; <c>default</c> for no job.
+/// A unit's job as <see cref="Assigning.Of(SimId)"/> says it (decision 512): its kind, its target and its layer
+/// (decision 513); <c>default</c> for no job.
 /// </summary>
 /// <param name="Kind">The job's entry in <c>jobs:</c>, none for no job.</param>
 /// <param name="Target">What it works on.</param>
-public readonly record struct JobRef(Ref<JobEntry> Kind, SimId Target)
+/// <param name="Layer">The layer it's held on, its place in <c>jobs.layers</c> from 0, the top one.</param>
+public readonly record struct JobRef(Ref<JobEntry> Kind, SimId Target, int Layer)
 {
     /// <summary>True when the unit holds no job.</summary>
     public bool IsNone => Kind.IsNone;
 }
+
+/// <summary>
+/// One unit holding a job on a target, as <see cref="Assigning.On"/> lists them (decision 513): whether its job is
+/// active, so a pass counts the units working (progress) apart from every holder (a crew, which counts one eating too).
+/// </summary>
+/// <param name="Unit">The unit.</param>
+/// <param name="Layer">The layer its job on the target is held on.</param>
+/// <param name="Active">True when that job is its active one, the highest it holds; false when a job above pauses it.</param>
+public readonly record struct JobHolder(SimId Unit, int Layer, bool Active);
 
 /// <summary>
 /// Loum's own command (decision 512): the player takes <paramref name="Unit"/>'s job away, ending it <c>cancelled</c>.
@@ -114,6 +156,19 @@ public static class JobRegistration
             throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         world.RegisterJob<T>(key, new JobKind<T>(key));
     }
+
+    /// <summary>Registers <typeparamref name="T"/>, registered already as a [Tag] held as bits, as the bit of the job layer <paramref name="key"/> (decision 513).</summary>
+    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a [Tag] held as bits, or another tag is the layer's.</exception>
+    public static void RegisterLayer<T>(World world, string key)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(key);
+        if (!DataKeys.IsSnakeCase(key))
+            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        world.RegisterJobLayer<T>(key);
+    }
 }
 
 /// <summary>
@@ -133,6 +188,9 @@ internal abstract class JobKind
 
     /// <summary>The job's place among the data's <c>jobs:</c> entries: its kind's number, set when the sim is built.</summary>
     public int Entry { get; set; } = -1;
+
+    /// <summary>The layer it's held on, its place in <c>jobs.layers</c> from 0, the top one, set when the sim is built.</summary>
+    public int Layer { get; set; } = -1;
 
     /// <summary>The kind as an event and a <see cref="JobRef"/> hold it.</summary>
     public Ref<JobEntry> Ref { get; set; }

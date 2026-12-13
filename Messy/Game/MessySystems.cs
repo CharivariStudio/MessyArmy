@@ -61,10 +61,16 @@ public static class MessySystems
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, a waypoint coming <paramref name="delay"/> ticks after it's asked in
     /// place of <see cref="Walking.SearchDelay"/>: what the delay is measured with (decision 415), and no word of the
-    /// data.
+    /// data; a need seen to sent where <paramref name="needs"/> says, a test's, until #326's PR 4 picks it (decision 513).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay"/> is below 1.</exception>
-    internal static MessyMap Add(Sim sim, GameData data, int delay, Search search = Search.Mosaic)
+    internal static MessyMap Add(
+        Sim sim,
+        GameData data,
+        int delay,
+        Search search = Search.Mosaic,
+        NeedTarget? needs = null
+    )
     {
         ArgumentNullException.ThrowIfNull(data);
         var settings = data.Settings<MapSettings>();
@@ -82,7 +88,8 @@ public static class MessySystems
             delay,
             search,
             settings.Cuts,
-            saved: true
+            saved: true,
+            needs: needs
         );
     }
 
@@ -92,7 +99,8 @@ public static class MessySystems
     /// says, <see cref="TurnCuts.Default"/> as the data's are unless it says otherwise (decision 469), and wrapped round
     /// the corners they bend at unless <paramref name="wraps"/> says not, on arcs of each route kind's radius (decision
     /// 474), or of <paramref name="radius"/> for every kind where a test gives one, the routes' own radii unchanged:
-    /// decision 470's tests of the wrap alone, under either search.
+    /// decision 470's tests of the wrap alone, under either search; a need seen to sent where <paramref name="needs"/>
+    /// says (decision 513).
     /// </summary>
     internal static MessyMap Add(
         Sim sim,
@@ -102,12 +110,14 @@ public static class MessySystems
         int patch = Mapping.PatchBytes,
         TurnCuts? cuts = null,
         bool wraps = true,
-        int radius = 0
-    ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch, wraps: wraps, radius: radius);
+        int radius = 0,
+        NeedTarget? needs = null
+    ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch, wraps: wraps, radius: radius, needs: needs);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
     // `Mapping.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
-    // (decision 449), where a test's exact grid comes from the test again, as decision 412 has it.
+    // (decision 449), where a test's exact grid comes from the test again, as decision 412 has it. `needs`, a test's:
+    // where a need seen to goes (decision 513), none until #326's PR 4.
     private static MessyMap Add(
         Sim sim,
         Func<SystemSetup, MessyMap> map,
@@ -117,7 +127,8 @@ public static class MessySystems
         int patch = Mapping.PatchBytes,
         bool saved = false,
         bool wraps = true,
-        int radius = 0
+        int radius = 0,
+        NeedTarget? needs = null
     )
     {
         ArgumentNullException.ThrowIfNull(sim);
@@ -126,8 +137,11 @@ public static class MessySystems
         Mapping? mapping = null;
         sim.Add(setup => mapping = new Mapping(setup, map(setup), saved, search, patch));
         var made = mapping!; // !: Add ran the factory
-        sim.Add(setup => new Walking(setup, made, delay, cuts, wraps, radius));
+        Walking? walking = null;
+        sim.Add(setup => walking = new Walking(setup, made, delay, cuts, wraps, radius));
+        var walks = walking!; // !: Add ran the factory
         sim.Add(setup => new Constructing(setup, made));
+        sim.Add(setup => new SeeingToNeeds(setup, walks, needs));
         return made.Map;
     }
 }

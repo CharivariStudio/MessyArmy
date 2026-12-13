@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (3,34)-(3,39),
+      Message: Alone is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1017,
+        Title: A job layer's bit is a [Tag] held as bits,
+        MessageFormat: {0} is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (6,65)-(6,71),
+      Message: BadKey's [JobLayer] names `Bad Key`, which no layer of `jobs.layers` can be: a layer's key is snake_case (decisions 131 and 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1018,
+        Title: A job layer's key is a snake_case word,
+        MessageFormat: {0}'s [JobLayer] names `{1}`, which no layer of `jobs.layers` can be: a layer's key is snake_case (decisions 131 and 513),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (4,39)-(4,46),
+      Message: InTable is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1017,
+        Title: A job layer's bit is a [Tag] held as bits,
+        MessageFormat: {0} is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (5,41)-(5,47),
+      Message: Stated is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1017,
+        Title: A job layer's bit is a [Tag] held as bits,
+        MessageFormat: {0} is a [JobLayer], the bit set on a unit whose active job is on that layer: a [Tag(Storage = Storage.Bits)], as the bake writes it, Active.Task (decision 513),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

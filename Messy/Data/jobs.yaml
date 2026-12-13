@@ -1,0 +1,16 @@
+jobs:                             # Loum's jobs (decisions 512 and 513): what a unit does, at most one a layer
+  look_schema:                    # what each job shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+
+  layers: [ need, task ]          # top first: a need seen to goes above the task, which waits under it (decision 513)
+
+  types:
+    improve_need:                 # seeing to a need past the unit's threshold (decision 513); its target comes with #326's PR 4
+      layer: need
+      look: { name: Seeing to a need, description: "" }   # TODO: the need's own words ("Eating")
+
+    move:                         # the player's move order (decision 513): replaced by the next order, waits under a need
+      layer: task
+      look: { name: Moving, description: "" }

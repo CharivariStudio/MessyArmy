@@ -11,8 +11,10 @@ section start
 section terrains
 section traits
 section units
+trait interrupts_at
 trait stats
 tag Loum::Core::TypeOwnStats
+tag Messy::Game::OrderWalk
 relationship Loum::Scope::faction
 relationship Loum::Scope::family
 relationship Loum::Type
@@ -70,6 +72,8 @@ component Loum::SeenTraits v1 State words
   traits+evaluated Bits
 component Loum::StartedStats v1 State words
   stats Bits
+component Loum::Tags v1 State words
+  tags Bits
 component Loum::TemplateView v1 State words
   view Bits
   flipped Bits
@@ -83,6 +87,14 @@ component Loum::TypeThresholds v1 State words
   traits Bits
 component Loum::WhileHolds v1 State words
   whiles Bits
+component Messy::Game::ImproveNeedJob v1 State 16 bytes
+  Target.Value I64 @0 8
+  Need Ref Loum.Authoring.TraitEntry @8 4
+component Messy::Game::MoveJob v1 State 24 bytes
+  To.X I32 @0 4
+  To.Y I32 @4 4
+  Seen I64 @8 8
+  Sent I64 @16 8
 component Messy::Game::Position v1 State 8 bytes
   X I32 @0 4
   Y I32 @4 4
@@ -114,6 +126,17 @@ event Loum::Core::EffectApplied v1 32 bytes
   Unit.Value I64 @8 8
   Effect Effect @16 4
   Amount I64 @24 8
+event Loum::Core::JobEnded v2 32 bytes
+  Unit.Value I64 @0 8
+  Kind Ref Loum.Authoring.JobEntry @8 4
+  Target.Value I64 @16 8
+  How U8 @24 1
+  Layer I32 @28 4
+event Loum::Core::JobStarted v2 32 bytes
+  Unit.Value I64 @0 8
+  Kind Ref Loum.Authoring.JobEntry @8 4
+  Target.Value I64 @16 8
+  Layer I32 @24 4
 event Loum::Core::TemplateZoneChanged v1 24 bytes
   Template Entity @0 8
   Gauge Gauge @8 4
@@ -142,5 +165,7 @@ table Messy::Game::TerrainTile v1 of Messy.Game.Systems.Mapping 4 bytes
 stream Messy.Game.Systems.Mapping
 stream Messy.Game.Systems.Walking
 stream Messy.Game.Systems.Constructing
+stream Messy.Game.Systems.SeeingToNeeds
 reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
 reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged
+reader Messy.Game.Systems.SeeingToNeeds Loum::Core::ZoneChanged

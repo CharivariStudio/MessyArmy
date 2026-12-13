@@ -344,6 +344,39 @@ public sealed class FieldMergeTests
         Assert.Equal([(1L, 7L), (2L, 2L)], colors.AsValueEnumerable().OrderBy(static c => c.Id).ToArray());
     }
 
+    [Fact]
+    public void A_trait_of_one_field_takes_it_alone_its_short_form()
+    {
+        // Decision 513: `banner: 2` is `banner: { color: 2 }`, as a line's scalar is its first field (decision 318).
+        var data = TestSims.Load(
+            Base.Replace(
+                "grunt: { is: orc, traits: { moods:",
+                "grunt: { is: orc, traits: { banner: 2, moods:",
+                StringComparison.Ordinal
+            )
+        );
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1));
+
+        var unit = sim.Spawning.Find(new SimId(1));
+
+        Assert.Equal(2, sim.World.Get<Banner>(unit).Color);
+    }
+
+    [Fact]
+    public void A_scalar_for_a_trait_of_several_fields_is_still_an_error()
+    {
+        var load = Load(
+            Base.Replace(
+                "grunt: { is: orc, traits: { moods:",
+                "grunt: { is: orc, traits: { banner: 1, stocks: 2, moods:",
+                StringComparison.Ordinal
+            )
+        );
+
+        Assert.Null(load.Data);
+        Assert.Contains(load.Diagnostics, static d => d.Severity == Severity.Error && d.Message.Contains("stocks"));
+    }
+
     private static TraitKey<MoodData> MoodKey(string key) => Find<MoodData>(key);
 
     private static TraitKey<VitalData> VitalKey(string key) => Find<VitalData>(key);

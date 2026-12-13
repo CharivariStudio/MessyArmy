@@ -6,28 +6,33 @@ using Loum.GodotKit.Editor;
 namespace Loum.GodotKit;
 
 /// <summary>
-/// The root of an element's scene whose collision shapes are its footprint (#149, decision 443): a game's map object
-/// node derives it, as a <c>[Tool]</c> script. Its box, <see cref="FootprintFromColliders"/>, ticked unless unticked,
-/// has the kit's editor follow the shapes: the sub-tiles they block drawn over the art as they're edited, a warning on
-/// the node when it has none, and on saving the scene its element's footprint written from them, through the same door
-/// as Write footprints (<c>addons/loum_godot/README.md</c>). In a game that runs, it does nothing of it.
+/// The root node of a map object's scene (a tree, a boulder) whose collision shapes are its footprint: the parts of
+/// the map it blocks, which units walk round and no building may cover. The game's map object script derives it, as a
+/// <c>[Tool]</c> script. While <see cref="FootprintFromColliders"/> is ticked, the editor follows the shapes: it draws
+/// the sub-tiles they block over the art as they're edited, warns on the node when something's wrong, and writes the
+/// object's footprint into the game's data each time the scene is saved. In a game that runs, it does nothing of it.
 /// </summary>
+/// <remarks>
+/// #149, decision 443. A save writes the footprint through the same door as Write footprints
+/// (<c>addons/loum_godot/README.md</c>, "Writing an editor tool").
+/// </remarks>
 [Tool]
 public abstract partial class FootprintNode : Node2D
 {
     private bool _fromColliders = true;
 
     /// <summary>
-    /// Made by Godot as it loads the element's scene, <see cref="FootprintFromColliders"/> ticked until the scene says
-    /// otherwise.
+    /// Made by Godot as it loads the map object's scene, <see cref="FootprintFromColliders"/> ticked until the scene
+    /// says otherwise.
     /// </summary>
     protected FootprintNode() { }
 
     /// <summary>
-    /// Whether its element's footprint follows its colliders (decision 443): on, saving the scene writes it, or removes
-    /// it when there's no collider left; off, nothing writes it, Write footprints included, and the footprint written
-    /// stays as it is.
+    /// Whether the map object's footprint follows its colliders. Ticked, the default: saving the scene writes it, or
+    /// removes it when no collider is left. Unticked: nothing writes it, Write footprints included, and the footprint
+    /// already written stays as it is.
     /// </summary>
+    /// <remarks>Decision 443.</remarks>
     [Export]
     public bool FootprintFromColliders
     {
@@ -60,8 +65,8 @@ public abstract partial class FootprintNode : Node2D
 
     /// <summary>
     /// What the editor warns of on the node while <see cref="FootprintFromColliders"/> is ticked: no collider (and that
-    /// the build then fails, when the map places it), a collider the footprint tool can't read or that blocks nothing,
-    /// a scene in no element's list, and a footprint out of date with the data's.
+    /// the build then fails, when the map places the object), a collider the footprint tool can't read or that blocks
+    /// nothing, a scene the game lists for no map object, and a footprint out of date with the data's.
     /// </summary>
     public override string[] _GetConfigurationWarnings() => Preview()?.Warnings ?? [];
 

@@ -6,15 +6,29 @@ using Loum.Presentation;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// The kit's editor plugin (#143): its tools grouped in Project &gt; Tools &gt; Loum and in the Loum dock, each run
-/// only when pressed (Write sounds also when a bank is reimported, Write looks after a build when the data changed, each
-/// unless its box in the dock is unticked), saying what it did in the Output panel and in the dock; the inspector of a
-/// look showing the data's slots read-only (<see cref="LooksInspector"/>, decision 504); and on saving a scene whose root is a
-/// ticked <see cref="FootprintNode"/>, its element's footprint written (#149, <see cref="FootprintSave"/>) in the
-/// background, in turn (Loum's <see cref="DataWrites"/>), behind a progress window blocking the editor once they have
-/// run <see cref="ProgressAfter"/>, said in the Output panel. Enabled in the project's settings
-/// (<c>addons/loum_godot/plugin.cfg</c>); the game is found through <see cref="EditorGame.Setting"/>.
+/// The kit's editor plugin, which puts Loum's tools in Godot's editor:
+/// <list type="bullet">
+/// <item><description>
+/// Write footprints, Write sounds and Write looks, in Project &gt; Tools &gt; Loum and in the Loum dock. Each runs when
+/// pressed and says what it did in the Output panel and in the dock. Write sounds also runs when a bank is reimported,
+/// and Write looks after a build when the data changed, each unless its box in the dock is unticked.
+/// </description></item>
+/// <item><description>
+/// The inspector of a look, the data's slots shown read-only (<see cref="LooksInspector"/>).
+/// </description></item>
+/// <item><description>
+/// A map object's footprint written each time its scene is saved, when the scene's root is a
+/// <see cref="FootprintNode"/> with its box ticked. The write runs in the background and is said in the Output panel;
+/// past 0.3 s, a progress window blocks the editor until it's done.
+/// </description></item>
+/// </list>
+/// Enable it in Project Settings &gt; Plugins (<c>addons/loum_godot/plugin.cfg</c>); it finds the game through
+/// <see cref="EditorGame.Setting"/>. Only the editor's builds have it.
 /// </summary>
+/// <remarks>
+/// #143; the looks' inspector is decision 504's, the footprint on saving #149's. The saves' writes run in turn
+/// (Loum's <see cref="DataWrites"/>, the kit's <c>FootprintSave</c>), the bake's lock held meanwhile (decision 448).
+/// </remarks>
 [Tool]
 public sealed partial class LoumEditorPlugin : EditorPlugin
 {
@@ -77,7 +91,10 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     private readonly AssemblyLoadContext _context;
     private readonly Action<AssemblyLoadContext> _drainOnUnload;
 
-    /// <summary>Its tools, ready before it enters the tree, and after an assembly reload makes it anew.</summary>
+    /// <summary>
+    /// Made by Godot as the plugin is enabled, and made anew after each C# build reloads the editor's assemblies: its
+    /// tools are ready before it enters the tree.
+    /// </summary>
     public LoumEditorPlugin()
     {
         _sounds = new(

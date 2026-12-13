@@ -9338,6 +9338,24 @@ back into C# everywhere.
   - **Set aside**: a public taker, one per session (the console or the game, never both); a subscription, a callback
     from the session's step rather than data.
   - Its step: #350.
+- **A system is named `<Responsibility>System`** (decided 2026-12-13, decision 516; #335, found in #282; replaces
+  CSharpRules A6's activity names of 2026-12-09). A6 named a system by its activity (`Mapping`, `Walking`,
+  `Constructing`), but the `-ing` names read as confusing next to the rest, and Loum already had `DecaySystem`,
+  `EffectsSystem`, `StatsSystem` and `ThresholdsSystem`. Now every system's name is its responsibility, tied to the
+  trait it runs where it runs one, then `System`: `constructible` is `ConstructionSystem`'s. Still never a section or
+  an entity alone (`Buildings` reads as data and clashes with the bake's handles); its summary names the traits whose
+  components it reads or writes and the commands it handles, as before.
+  - **The renames,** Messy's and Loum's alike, in a PR of their own:
+    - Messy: `Mapping` → `MapSystem`, `Walking` → `MovementSystem`, `Constructing` → `ConstructionSystem`,
+      `SeeingToNeeds` → `NeedsSystem`;
+    - Loum: `Spawning` → `SpawnSystem`, `TraitHolding` → `TraitHoldingSystem`, `WhileService` → `WhileSystem`,
+      `TypeStats`' nested `Settler` named the same way; `Assigning` stays, a service and a command handler, not a
+      system.
+  - **What it costs:** a system's random stream is seeded by its full type name (decision 62), so each rename reseeds
+    it: `SystemNamesTests` lists the new names, and the pinned checksums and routes that move are taken again on
+    purpose, in that PR alone.
+  - **Set aside:** keeping A6 (two styles in one codebase, Loum's `…System` beside Messy's `-ing`), and renaming Messy's
+    four alone (Loum's styles left mixed).
 - **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

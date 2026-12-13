@@ -95,11 +95,12 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   when run)*
 - **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
   services. *(compiler: `internal`)*
-- **A6.** A system's name says what it does, an activity: `Mapping`, `Walking`, `Spawning`, `Constructing`. It's never
-  the section or the entity it touches, which reads as data and clashes with the bake's handles (`Buildings`, the
-  handles' class in `Messy.Content`). Its name points to the trait whose behaviour it runs, so the trait leads to the
-  system and the system to the trait: `constructible` is `Constructing`'s. Its summary names every trait whose
-  components it reads or writes (`placed`'s `Position`, `mobile`'s `Mobile` and `Walk`), and the commands it handles.
+- **A6.** A system's name is its responsibility, then `System` (decision 516): `MapSystem`, `MovementSystem`,
+  `ConstructionSystem`, `DecaySystem`. It's never the section or the entity it touches alone, which reads as data and
+  clashes with the bake's handles (`Buildings`, the handles' class in `Messy.Content`). Its name points to the trait
+  whose behaviour it runs, so the trait leads to the system and the system to the trait: `constructible` is
+  `ConstructionSystem`'s. Its summary names every trait whose components it reads or writes (`placed`'s `Position`,
+  `mobile`'s `Mobile` and `Walk`), and the commands it handles. Renaming a system reseeds its stream (decision 62).
   *(review)*
 
 ## S: state and components

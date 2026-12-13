@@ -9297,6 +9297,17 @@ back into C# everywhere.
     with `--warningsAsErrors`: a broken link, a missing region or a type the filter names but no assembly has fails
     it, fixed by a follow-up PR. `Docs/**` stays without a run, so a Manual edit alone runs nothing: whoever writes it
     builds the site locally first, as a PR touching the presenter's surface does.
+    - **Built in #342**: two steps at the end of `native-debug`, both `if: github.event_name != 'pull_request'`:
+      "Presenter docs" deletes `artifacts/docs` and `artifacts/docs-api`, then runs `dotnet docfx
+      Docs/Presenter/docfx.json --warningsAsErrors` from the repo root; "Keep the presenter docs" uploads
+      `artifacts/docs/` as the artifact `presenter-docs` (`upload-artifact@v3`). No build of its own: the job's
+      `dotnet test Messy.slnx -p:LoumNativePreset=clang-debug` leaves the four assemblies and their XML files in
+      `.godot/mono/temp/bin/Debug/`, and the native preset changes no managed code there (`LOUM_EXPLORER` is defined
+      under `clang` and `clang-debug` alike, `Native.props`). Run locally from a fresh worktree: DocFX took about 5 s,
+      no warning, 454 files (34 MB). What fails it: a Manual `xref` to a uid no assembly has (`UidNotFound`); a `<see
+      cref>` that doesn't resolve fails the build before it (CS1574), and one to a type outside the filter renders
+      as plain text, with no warning. `CLAUDE.md`'s worker checklist builds the docs after a change to the
+      presenter's surface or `Docs/Presenter/`.
   - **Set aside**:
     - Docusaurus or MkDocs with a C#-to-Markdown generator: a second toolchain (Node or Python), and the links
       between the pages and the code unchecked;

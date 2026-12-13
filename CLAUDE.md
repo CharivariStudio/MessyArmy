@@ -33,13 +33,16 @@ On Forgejo (`ncadmin/Messy`, decision 375): a milestone per slice, an issue per 
 in the body, `decision` issues for design questions, and the `status/*` labels (`plan`, `ready`,
 `in progress`, `review`, `blocked`). Write with `tea`, `--login forgejo --repo ncadmin/Messy`
 (`tea api` for what it lacks). No work starts before its plan is approved (`status/ready`). A worker
-takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer,
+takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer
+(after a change to the presenter's surface or `Docs/Presenter/`, build the docs: `dotnet docfx
+Docs/Presenter/docfx.json --warningsAsErrors` from the repo root, after a Debug build),
 pushes its branch and opens a PR with `Closes #N`, as early as it wants CI, which runs on PRs and on
 master, never on a branch alone (a PR or push that changes only `Docs/**` or Markdown gets no run, except the
 Markdown a build reads, listed beside `paths:` in `.forgejo/workflows/ci.yml`; master requires no status, so such a
-PR is merged on its review alone, decision 473); it never merges, and nothing reaches master
-without the user's go. A design choice it meets is a `decision` issue, not the worker's to make: it
-stops and reports it, as it does when a pinned download fails, never fetching from another source. A
+PR is merged on its review alone, decision 473; on master pushes alone, `native-debug` builds the presenter's docs
+from its Debug build and keeps the site as the artifact `presenter-docs`, decision 514); it never merges, and
+nothing reaches master without the user's go. A design choice it meets is a `decision` issue, not the worker's
+to make: it stops and reports it, as it does when a pinned download fails, never fetching from another source. A
 decision reaches master as soon as it's answered, so a branch never adds
 one, only "Built in" notes under its own, and parallel branches don't meet in `Docs/Architecture.md`.
 
@@ -130,7 +133,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the site in `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale
   page in until it's deleted). From the repo root because DocFX resolves an `<example>`'s `<code source>` against the
   working folder (`codeSourceBasePath`), not `docfx.json`'s; a missing region shows empty, with no warning
-  (`DocExamplesTests` catches it). `--warningsAsErrors` is what CI will run. What the reference shows is
+  (`DocExamplesTests` catches it). `--warningsAsErrors` is what CI runs (#342: `native-debug`, master pushes only,
+  the site kept as the artifact `presenter-docs`). What the reference shows is
   `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside `BannedSymbols.Presenter.txt`.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it

@@ -7697,6 +7697,11 @@ back into C# everywhere.
   fresh run and a run by hand keeping them. CI shares this machine with the work, and with several PRs at once their
   runs held it for hours (#326). A coverage floor or a sanitizer finding is then seen after the merge, fixed by a
   follow-up PR; a C++ change's worker still runs the sanitizers locally first.
+  Amended (the user, 2026-12-13): a PR waits for its own CI run only when that run checks what its worker's local
+  checks can't, a test or a build step whose result hangs on the runner (its paths, a fresh machine, what another job
+  left). Otherwise it's merged on its local checks and its review, and master's run, Windows included, checks it
+  after, a break being a follow-up PR. Its run may then be cancelled to free the runners. Found with the presenter
+  docs' PRs (#336): five PRs and a run by hand queued on two runners for checks their workers had run.
 - **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
   2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
   (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point

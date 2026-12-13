@@ -41,8 +41,12 @@ master, never on a branch alone (a PR or push that changes only `Docs/**` or Mar
 Markdown a build reads, listed beside `paths:` in `.forgejo/workflows/ci.yml`; master requires no status, so such a
 PR is merged on its review alone, decision 473; on master pushes alone, `native-debug` builds the presenter's docs
 from its Debug build and keeps the site as the artifact `presenter-docs`, decision 514); it never merges, and
-nothing reaches master without the user's go. A design choice it meets is a `decision` issue, not the worker's
-to make: it stops and reports it, as it does when a pinned download fails, never fetching from another source. A
+nothing reaches master without the user's go. A PR waits for its own CI run only when that run checks what the
+worker's local checks can't (a test or build step whose result hangs on the runner: its paths, a fresh machine, what
+another job left); otherwise it's merged on its local checks and review, master's run, Windows included, checking it
+after (decision 473, amended 2026-12-13), so the worker says in its PR which case it is. A design choice it meets is
+a `decision` issue, not the worker's to make: it stops and reports it, as it does when a pinned download fails, never
+fetching from another source. A
 decision reaches master as soon as it's answered, so a branch never adds
 one, only "Built in" notes under its own, and parallel branches don't meet in `Docs/Architecture.md`.
 

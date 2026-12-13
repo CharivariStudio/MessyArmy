@@ -9222,9 +9222,18 @@ back into C# everywhere.
       load through MSBuild, where .NET 11 and the Godot SDK are the risk.
   - **It covers the presenter's surface exactly**: what `BannedSymbols.Presenter.txt` leaves open (`Loum.Presentation`
     and its namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s
-    commands, their refusals and the values they carry), and Messy's presenter services (`ISoundPlayer`,
-    `IMusicPlayer`, `MessyScenes`, the looks). DocFX's filter lists it, an allow list beside the ban's deny list, so
-    the reference is the list of what a presenter has.
+    commands, their refusals and the values they carry). DocFX's filter lists it, an allow list beside the ban's deny
+    list, so the reference is the list of what a presenter has.
+  - **Messy's presenter services in the Manual alone** (amended 2026-12-13, the user, found in #337): `ISoundPlayer`,
+    `IMusicPlayer`, `MessyScenes` and `MessyLooks` are internal, as CSharpRules A4 has a type that nothing outside its
+    assembly uses, and DocFX documents public and protected members only. They stay internal: the Manual's Audio,
+    Scenes and Looks pages describe them, with compiled snippets, and the reference and the API snapshot cover Loum's
+    API and Messy's public types. Set aside: making them public for the docs (an exception to A4 for an assembly
+    nothing references), and DocFX's `includePrivateMembers` (every private member of the surface shown).
+  - **The reference reads the Debug build** (amended 2026-12-13, the user, found in #337): Godot's SDK defines `TOOLS`
+    in Debug only, so the kit's editor tools, `Loum.GodotKit.Editor`, exist in no Release assembly. The reference
+    then shows what dev builds alone have too (`SimSession.Route`, `Costs`, `Structure`, `Chain`), each summary saying
+    so. Set aside: the Release build, the editor tools left to the Manual.
   - **Comments written for the integrator** on that surface (a rule of `Docs/CSharpRules.md`): `<summary>` says what
     the member is and when to use it, for someone who doesn't know the sim's inside, with no issue or decision number;
     the design's history and its why go to `<remarks>`, where "#N" and "decision N" are links. CS1591 is an error on
@@ -9242,8 +9251,9 @@ back into C# everywhere.
   - **Read locally, and as a CI artifact**: `dotnet docfx Docs/Presenter/docfx.json --serve` after a build, and each
     master run's site uploaded as an artifact.
   - **The docs cost CI no build** (the user): the site is built from the assemblies a job already built, a step at the
-    end of `release` (which builds Loum, Messy.Content, Messy.Game and `Messy.csproj` in Release), on master pushes
-    only, as `coverage` and `sanitize` are (decision 473's note). It runs with `--warningsAsErrors`: a broken link, a
+    end of `native-debug` (whose `dotnet test Messy.slnx` builds Loum, Messy.Content, Messy.Game and `Messy.csproj`
+    in Debug; amended 2026-12-13 from `release`'s Release build, with the Debug build above; `native-debug` rather
+    than `fast`, the gate), on master pushes only, as `coverage` and `sanitize` are (decision 473's note). It runs with `--warningsAsErrors`: a broken link, a
     missing region or a type the filter names but no assembly has fails it, fixed by a follow-up PR. `Docs/**` stays
     without a run, so a Manual edit alone runs nothing: whoever writes it builds the site locally first, as a PR
     touching the presenter's surface does.

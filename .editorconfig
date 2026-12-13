@@ -119,6 +119,12 @@ resharper_heap_view_can_avoid_closure_highlighting = none
 [addons/**.cs]
 resharper_check_namespace_highlighting = none
 
+# The kit's public members are the presenter's surface: each has its doc comment (decision 514; Docs/CSharpRules.md
+# X8), as Loum's and Messy.Game's do. Godot's project, which compiles it, takes CS1591 off everywhere else
+# (Messy.globalconfig).
+[addons/loum_godot/**.cs]
+dotnet_diagnostic.CS1591.severity = error
+
 # The presenter docs' snippets that need Godot (#339) sit with the others, in Docs/Presenter/Snippets/Kit/, but compile
 # in Messy.csproj, whose namespaces follow the repo's folders: they keep the snippets' namespace, Messy.Snippets.
 [Docs/Presenter/Snippets/Kit/**.cs]

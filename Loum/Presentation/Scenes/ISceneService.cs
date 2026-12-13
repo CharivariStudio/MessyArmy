@@ -34,7 +34,10 @@ public interface ISceneService
     /// <see cref="Switch"/> of it doesn't wait.
     /// </summary>
     /// <param name="scene">The scene, by its key.</param>
-    /// <param name="progress">Told how far the load is, from 0 to 1.</param>
+    /// <param name="progress">
+    /// Told how far the load is, from 0 to 1. A second preload of a scene not shown yet gives the first one's load,
+    /// and its own progress isn't told.
+    /// </param>
     /// <returns>Done once the scene is loaded, or couldn't be.</returns>
     /// <exception cref="ArgumentException"><paramref name="scene"/> names no scene (<c>default</c>).</exception>
     Task Preload(SceneKey scene, IProgress<float>? progress = null);
@@ -52,7 +55,7 @@ public interface ISceneService
 
     /// <summary>Removes the scene, or drops it while it's still loading.</summary>
     /// <param name="scene">The scene, by its key.</param>
-    /// <returns>True once it's gone; false when it wasn't loaded.</returns>
+    /// <returns>True once it's gone; false when it was neither loaded nor loading.</returns>
     /// <exception cref="ArgumentException"><paramref name="scene"/> names no scene (<c>default</c>).</exception>
     Task<bool> Unload(SceneKey scene);
 
@@ -87,7 +90,7 @@ public interface ISceneService
 
     /// <summary>
     /// The scene's root node, when it's shown and is a <typeparamref name="T"/>: how the game reaches a screen it
-    /// loaded, to bind a loading screen's bar or show the HUD.
+    /// loaded, to bind a loading screen's bar or update the HUD.
     /// </summary>
     /// <param name="scene">The scene, by its key.</param>
     /// <param name="root">Its root, when this returns true; null otherwise.</param>

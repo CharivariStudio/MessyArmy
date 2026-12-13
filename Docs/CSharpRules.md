@@ -216,7 +216,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   514). The surface is what `BannedSymbols.Presenter.txt` leaves open to a presenter (`Loum.Presentation` and its
   namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s commands,
   their refusals and the values they carry) and Messy's presenter services (`ISoundPlayer`, `IMusicPlayer`,
-  `MessyScenes`, the looks); DocFX's filter, `Docs/Presenter/filterConfig.yml`, lists it. There:
+  `MessyScenes`, the looks); DocFX's filter, `Docs/Presenter/filterConfig.yml` (#337), lists it. There:
   - the `<summary>` says what the member is and when to use it, in words for someone who doesn't know the sim's
     inside, and reads alone: no issue or decision number;
   - the why and the history go to `<remarks>`, the numbers with them;

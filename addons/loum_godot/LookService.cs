@@ -6,15 +6,16 @@ namespace Loum.GodotKit;
 
 /// <summary>
 /// What each entry of the game's data shows on screen: its look, a Godot resource with a slot per thing it shows (a
-/// building's name, icon, scene), which the artist fills in Godot's inspector. A node takes it by <c>[Inject]</c> and
-/// reads an entry's look by the entry's handle, through the typed <c>Of</c> the game's generated looks add:
-/// <c>looks.Of(Buildings.Warehouse)</c> is a <c>BuildingLook</c>. Use it from Godot's main thread only.
+/// building's name, icon, scene). A value the data writes is the data's, read-only in Godot's inspector; an asset the
+/// data leaves out is set there by the artist. A node takes it by <c>[Inject]</c> and reads an entry's look by the
+/// entry's handle, through the typed <c>Of</c> the game's generated looks add: <c>looks.Of(Buildings.Warehouse)</c> is
+/// a <c>BuildingLook</c>. Use it from Godot's main thread only.
 /// </summary>
 /// <remarks>
 /// Decision 504: each look is the class Write looks generates for its section, read by its <see cref="LookId"/>.
-/// Bound in the game's composition to the service Write looks writes (Messy's <c>MessyLooks</c>), whose typed
-/// <c>Of</c>s read it by the bake's handle. The one place a mod's looks built in memory, or a test's own, would change
-/// (decision 107).
+/// Bound in the game's composition to the service Write looks writes (Messy's <c>MessyLooks</c>), beside which it
+/// writes the typed <c>Of</c>s, extensions of this interface reading a look by the bake's handle. The one place a
+/// mod's looks built in memory, or a test's own, would change (decision 107).
 /// </remarks>
 /// <example>
 /// A building's look read by its handle, its prefab put in the scene:

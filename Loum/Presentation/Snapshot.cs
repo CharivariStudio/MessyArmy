@@ -7,9 +7,9 @@ namespace Loum.Presentation;
 /// The sim's state as a presenter reads it, built again after each frame's ticks: what to draw comes from here, never
 /// from the live sim. Each entity it has seen has a slot, a number from 0 below <see cref="Count"/>, kept for the whole
 /// session. Its values come in channels, one value per slot (<see cref="Templates"/>, <see cref="Component{T}"/>,
-/// <see cref="Jobs"/>), each with the slots whose value changed in the frame, so a view updates only those; the map's
-/// changes come in <see cref="Map"/>. Read it from the session's <see cref="SimSession.Snapshot"/>, after
-/// <see cref="SimSession.Step"/>.
+/// <see cref="Jobs"/>), each with the slots whose value changed since the snapshot before, so a view updates only
+/// those; the map's changes come in <see cref="Map"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
+/// after the frame's last <see cref="SimSession.Step"/>: a second step in a frame leaves only its own changes.
 /// </summary>
 /// <remarks>
 /// #104; "Output: events and the snapshot" and "Reading the snapshot" in Docs/Architecture.md. Built at most once per
@@ -70,9 +70,9 @@ public sealed class Snapshot
     public int Count => _slots.Count;
 
     /// <summary>
-    /// Each unit's template, the data entry it was made from (a unit type), as its number in
+    /// Each entity's template, the data entry it was made from (a unit type, a building), as its number in
     /// <see cref="ContentLooks"/>: the session's <see cref="SimSession.Looks"/> gives that template's colors and the
-    /// entry above it, a unit type's faction say.
+    /// entry above it, a unit type's faction say. An entity made from no entry holds <see cref="ContentLooks.None"/>.
     /// </summary>
     /// <remarks>#104.</remarks>
     public Channel<int> Templates { get; }
@@ -156,8 +156,8 @@ public sealed class Snapshot
     public ReadOnlySpan<JobMoment> JobsEnded => _moments.Ended;
 
     /// <summary>
-    /// What changed on the game's map in the frame: the whole map in the first snapshot, if the game shows one, then
-    /// the changes since the snapshot before (a terrain edited, an object placed or taken off). Built with the
+    /// What changed on the game's map: the whole map in the first snapshot, if the game shows one, then the changes
+    /// since the snapshot before (a terrain edited, an object placed or taken off). Built with the
     /// channels, so the units and the map always come from the same tick. The map itself, as of this snapshot, is the
     /// session's <see cref="SimSession.Map"/>.
     /// </summary>
@@ -171,7 +171,7 @@ public sealed class Snapshot
     /// </summary>
     /// <remarks>
     /// A value shared from the prefab is a <c>[SharedFixed]</c> or a <c>[SharedState]</c>. Generated channels
-    /// (<c>Channels.*</c>) come in m2b.
+    /// (<c>Channels.*</c>), planned for m2b and moved to m2c, aren't written yet.
     /// </remarks>
     /// <typeparam name="T">The component: Messy's <c>Position</c>, say.</typeparam>
     public Channel<T> Component<T>()

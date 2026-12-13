@@ -11,6 +11,9 @@ apiRules:
       hasAttribute:
         uid: System.Runtime.CompilerServices.CompilerGeneratedAttribute
 
+  # --- A member BannedSymbols.Presenter.txt bans on a type the surface has: the sim's map (decision 506).
+  - exclude: { uidRegex: ^Messy\.Game\.MessyGame\.Map$, type: Property }
+
   # --- The namespaces the surface spans. Their parents (Loum, Messy, Messy.Game, Messy.Presenter) are let through
   # so that DocFX reaches their children, the parents' own types being left out by the type rules below.
   - include: { uidRegex: ^Loum$, type: Namespace }
@@ -59,6 +62,20 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveBuilding$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveRefusal$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Position$, type: Type }
+
+  # --- Messy.Game: what else decision 506 lets a presenter use. A game started (MessyGame, for New; its Map is
+  # banned, so left out above), the map's data rules an editor tool needs, a building's placement checked on the
+  # client from the session's map, the entries the commands name, and the Mobile component a channel reads
+  # (Snapshot.Component<Mobile>()).
+  - include: { uidRegex: ^Messy\.Game\.MessyGame$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.MapRules$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.Placement$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.PlacementRules$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceAnswer$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.IPlacementGround$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.BuildingEntry$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.TerrainEntry$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Mobile$, type: Type }
 
   # --- Messy's presenter services: the look of each section of the data, a resource class per section that Write
   # looks writes into this namespace (decision 504). The services behind the kit's interfaces (MessyLooks,

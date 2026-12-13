@@ -34,7 +34,7 @@ What a presenter may reach, its surface against the sim's inside:
 ```mermaid
 flowchart LR
     presenter["<b>The presenter</b><br/>the game's Godot project<br/><br/>views, menus, input<br/>the Godot kit, Loum.GodotKit<br/>the game's sounds, scenes and looks"]
-    surface["<b>The presenter's surface</b><br/>this site's Scripting API<br/><br/>Loum.Presentation: the session, the snapshot,<br/>the client's map, the console, looks, scenes, audio<br/>Messy.Game's commands, their refusals, Position<br/>Messy.Content: the data's handles<br/>Loum.Values: footprints and shapes"]
+    surface["<b>The presenter's surface</b><br/>this site's Scripting API<br/><br/>Loum.Presentation: the session, the snapshot,<br/>the client's map, the console, looks, scenes, audio<br/>Messy.Game's commands and their refusals,<br/>MessyGame.New, the placement and map rules<br/>Messy.Content: the data's handles<br/>Loum.Values: footprints and shapes"]
     sim["<b>The sim's inside</b><br/>banned to the presenter<br/><br/>Loum.Core: the Sim, its systems and ticks<br/>Loum.Ecs: the world's entities<br/>Loum.Authoring: the data's loader<br/>Messy.Game's systems and map"]
 
     presenter -->|"reads the state,<br/>sends the commands"| surface

@@ -9314,7 +9314,9 @@ back into C# everywhere.
     `.godot/mono/temp/bin/Debug/`, not Release's: Godot's SDK defines `TOOLS` in Debug only, so the kit's editor tools,
     `Loum.GodotKit.Editor`, exist in no Release assembly; Debug also shows what dev builds alone have (`LOUM_NAMES`:
     `SimSession.Route`, `Costs`, `Structure`, `Chain`). `filterConfig.yml` is the surface as DocFX's filter, a rule per
-    namespace or per type; it leaves out what the compilers write (a record's `Equals`, operators, `Deconstruct`, by
+    namespace or per type, `Messy.Game`'s beyond its commands being what decision 506 lets a presenter use
+    (`MessyGame`, its banned `Map` left out by a member rule, `MapRules`, `Placement`, `PlacementRules`, `PlaceAnswer`,
+    `IPlacementGround`, `BuildingEntry`, `TerrainEntry`, `Mobile`; answered on PR #344); it leaves out what the compilers write (a record's `Equals`, operators, `Deconstruct`, by
     `[CompilerGenerated]`; Godot's nested `MethodName`, `PropertyName` and `SignalName` classes, and its
     `[ScriptPath]` in declarations), and DocFX's default filter the `[EditorBrowsable(Never)]` doors. Messy's
     presenter services are internal, so only the looks' resource classes, which are public, have pages. DocFX can't

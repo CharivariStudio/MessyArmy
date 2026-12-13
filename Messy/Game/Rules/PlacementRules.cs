@@ -4,13 +4,17 @@ using Messy.Game.Tables;
 namespace Messy.Game;
 
 /// <summary>
-/// The data's rules a placement checks against (#280, decision 506 amended): which terrains a building may stand on,
-/// and each building's footprint tiles. The sim's handler makes its own from its map's tables, and a presenter makes
-/// one from the baked data for its ghost, as it reads <see cref="MapRules"/>: the same rules either side. Its terrains
-/// are by their place in the table it was made on: its map's for the sim's, the data's key order for <see cref="Of"/>;
-/// each named as a map's state names it, so a presenter's map matches its own to them (<see cref="TerrainPlace"/>).
-/// Holds no object of the sim's. Read-only once made.
+/// The data's rules a building's placement is checked against: which terrains a building may stand on, and the tiles
+/// each building covers. A presenter makes one from the game's data with <see cref="Of"/>, once, and checks its
+/// ghost against it with <see cref="Commands.Placement"/>: the rules the sim checks a <c>PlaceBuilding</c> against.
+/// Read-only once made.
 /// </summary>
+/// <remarks>
+/// #280, decision 506 amended. The sim's handler makes its own from its map's tables; a presenter's reads the baked
+/// data, as <see cref="MapRules"/> do: the same rules either side. Its terrains are by their place in the table it was
+/// made on: its map's for the sim's, the data's key order for <see cref="Of"/>; each named as a map's state names it,
+/// so a presenter's map matches its own to them (<see cref="TerrainPlace"/>). It holds no object of the sim's.
+/// </remarks>
 public sealed class PlacementRules
 {
     private readonly bool[] _buildable; // by terrain place, copied: a presenter's never holds the sim's terrains
@@ -33,9 +37,11 @@ public sealed class PlacementRules
     }
 
     /// <summary>
-    /// The rules of <paramref name="data"/>, its terrains by their place in the data's key order: what a presenter's
-    /// ghost checks against, its map's terrains matched to them by name.
+    /// The rules of <paramref name="data"/>: what a presenter's ghost is checked against, its map's terrains matched
+    /// to them by name (<see cref="TerrainPlace"/>).
     /// </summary>
+    /// <remarks>Its terrains are by their place in the data's key order.</remarks>
+    /// <param name="data">The game's data: <c>BakedContent.Data</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
     public static PlacementRules Of(GameData data)
     {
@@ -51,9 +57,11 @@ public sealed class PlacementRules
     public int MostTiles => Buildings.MostTiles;
 
     /// <summary>
-    /// The place of the terrain named <paramref name="name"/>, as a map's state names it (<c>terrains.grass</c>): what a
-    /// presenter's map turns its own terrains into. -1 for one these rules don't know, never buildable.
+    /// The place of the terrain named <paramref name="name"/> in these rules: what a presenter's
+    /// <see cref="Commands.IPlacementGround.Terrain"/> gives for a tile of that terrain.
     /// </summary>
+    /// <param name="name">The terrain's name, as the session's map names it: <c>terrains.grass</c>.</param>
+    /// <returns>Its place; -1 for a terrain these rules don't know, never buildable.</returns>
     public int TerrainPlace(string name) => Array.IndexOf(_terrains, name);
 
     /// <summary>The buildings, by their numbers, each with its footprint's tiles.</summary>

@@ -4,10 +4,15 @@ using Loum.Core;
 namespace Messy.Game;
 
 /// <summary>
-/// A new game of Messy (#104): the sim from the data, the seed and the factions picked (<see cref="MessyStart"/>),
-/// with Messy's systems added (<see cref="MessySystems"/>), and the map they made. What a presenter hands its
-/// session, by handles alone: it passes the sim on, never uses it (the presenter profile).
+/// Starts a new game of Messy: its sim, made from the game's data, a seed and the factions picked, ready to hand to a
+/// presenter's session, <c>new SimSession(MessyGame.New(BakedContent.Data, seed, factions).Sim)</c>. A presenter only
+/// passes the sim on: everything it shows comes through the session.
 /// </summary>
+/// <remarks>
+/// #104. The start is <see cref="MessyStart"/>'s, the systems <see cref="MessySystems"/>', and the map they made is
+/// kept beside the sim for tests and tools. The presenter profile refuses the sim's members and <see cref="Map"/>
+/// (decision 506).
+/// </remarks>
 public sealed class MessyGame
 {
     private MessyGame(Sim sim, MessyMap map)
@@ -16,7 +21,10 @@ public sealed class MessyGame
         Map = map;
     }
 
-    /// <summary>The sim at tick 0, Messy's systems added: the caller owns it, a presenter's session once handed over.</summary>
+    /// <summary>
+    /// The game's sim at tick 0, Messy's systems added: hand it to a new <c>SimSession</c>, which owns it from then on.
+    /// Until then it's the caller's to dispose.
+    /// </summary>
     public Sim Sim { get; }
 
     /// <summary>
@@ -25,10 +33,15 @@ public sealed class MessyGame
     /// </summary>
     public MessyMap Map { get; }
 
-    /// <summary>A new game, its routes searched by the Mosaic (decision 434).</summary>
+    /// <summary>
+    /// A new game on the map the seed makes: what a game starts with. The same data, seed and factions always make the
+    /// same game.
+    /// </summary>
+    /// <remarks>Its routes are searched by the Mosaic (decision 434).</remarks>
     /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
     /// <param name="seed">Every random stream comes from it: the same seed, the same game and map.</param>
     /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
+    /// <returns>The new game, its <see cref="Sim"/> at tick 0.</returns>
     /// <exception cref="ArgumentException">Not as many factions as <c>start.factions</c>, one picked twice, or one isn't of this data.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
     public static MessyGame New(GameData data, ulong seed, params ReadOnlySpan<EntryKey<FactionEntry>> factions) =>
@@ -36,15 +49,26 @@ public sealed class MessyGame
 
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
-    /// searched by the search <paramref name="search"/> names, the word after <c>--search</c> (decision 433):
-    /// <c>mosaic</c> or <c>jpsw</c>. The presenter's door to the switch, which can't name <c>Loum.Core</c>'s
-    /// <see cref="Search"/> (the presenter profile).
+    /// found by the search <paramref name="search"/> names: <c>mosaic</c>, the game's, or <c>jpsw</c>, kept to compare
+    /// the two. What a presenter's <c>--search</c> picks, in a dev build.
     /// </summary>
+    /// <remarks>
+    /// Decision 433: the word after <c>--search</c>. The presenter's door to the switch, since it can't name
+    /// <c>Loum.Core</c>'s <see cref="Search"/> (the presenter profile).
+    /// </remarks>
+    /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
+    /// <param name="seed">Every random stream comes from it: the same seed, the same game and map.</param>
+    /// <param name="search">The search, by its word: <c>mosaic</c> or <c>jpsw</c>.</param>
+    /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
+    /// <returns>The new game, its <see cref="Sim"/> at tick 0.</returns>
     /// <exception cref="ArgumentException">
     /// <paramref name="search"/> is neither word; or not as many factions as <c>start.factions</c>, one picked twice,
     /// or one isn't of this data.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units, or units with a body under <c>jpsw</c> (decision 474).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The data has no map, or too few walkable tiles for the units, or units with a body under <c>jpsw</c>, which
+    /// routes points only.
+    /// </exception>
     public static MessyGame New(
         GameData data,
         ulong seed,
@@ -66,17 +90,27 @@ public sealed class MessyGame
 
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, on the
-    /// map the file at <paramref name="map"/> holds in place of the seed's generator (decisions 487 to 490,
-    /// <see cref="MessyMapFile"/>), read-only; the seed's map when <paramref name="map"/> is null: what a presenter's
-    /// <c>--map</c> picks, in a dev build.
+    /// map the file at <paramref name="map"/> holds in place of the seed's, or on the seed's map when
+    /// <paramref name="map"/> is null: what a presenter's <c>--map</c> picks, in a dev build. A map read from a file
+    /// can't be edited: every command that would edit it is refused.
     /// </summary>
+    /// <remarks>
+    /// Decisions 487 to 490: the file is in the Mosaic library's test format, read by <see cref="MessyMapFile"/>.
+    /// Units with a body are refused under <c>jpsw</c> by decision 474.
+    /// </remarks>
+    /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
+    /// <param name="seed">Every random stream comes from it: the same seed, the same game.</param>
+    /// <param name="search">The search, by its word: <c>mosaic</c> or <c>jpsw</c>.</param>
+    /// <param name="map">The map file's path, or null for the seed's map.</param>
+    /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
+    /// <returns>The new game, its <see cref="Sim"/> at tick 0.</returns>
     /// <exception cref="ArgumentException">
     /// As <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>, or <paramref name="map"/>
     /// names no file.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The data has no terrain, or cuts tiles into sub-tiles it can't; or the map has fewer tiles every unit can stand
-    /// on than mobile units, or there are units with a body under <c>jpsw</c> (decision 474).
+    /// on than mobile units, or there are units with a body under <c>jpsw</c>, which routes points only.
     /// </exception>
     /// <exception cref="Loum.Core.MapFileException">The file isn't a map this data can play: its line and why.</exception>
     /// <exception cref="IOException">The file can't be read.</exception>
@@ -101,11 +135,21 @@ public sealed class MessyGame
 
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
-    /// searched by <paramref name="search"/> (decision 433): what a presenter's <c>--search</c> picks.
+    /// found by <paramref name="search"/>. A presenter can't name <see cref="Search"/>: it picks by word, with
+    /// <see cref="New(GameData, ulong, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.
     /// </summary>
+    /// <remarks>Decision 433; units with a body are refused under JPSW by decision 474.</remarks>
+    /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
+    /// <param name="seed">Every random stream comes from it: the same seed, the same game and map.</param>
+    /// <param name="search">The search.</param>
+    /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
+    /// <returns>The new game, its <see cref="Sim"/> at tick 0.</returns>
     /// <exception cref="ArgumentException">Not as many factions as <c>start.factions</c>, one picked twice, or one isn't of this data.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
-    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units, or units with a body under JPSW (decision 474).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The data has no map, or too few walkable tiles for the units, or units with a body under JPSW, which routes
+    /// points only.
+    /// </exception>
     public static MessyGame New(
         GameData data,
         ulong seed,

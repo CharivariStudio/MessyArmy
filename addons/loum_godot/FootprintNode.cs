@@ -18,6 +18,12 @@ public abstract partial class FootprintNode : Node2D
     private bool _fromColliders = true;
 
     /// <summary>
+    /// Made by Godot as it loads the element's scene, <see cref="FootprintFromColliders"/> ticked until the scene says
+    /// otherwise.
+    /// </summary>
+    protected FootprintNode() { }
+
+    /// <summary>
     /// Whether its element's footprint follows its colliders (decision 443): on, saving the scene writes it, or removes
     /// it when there's no collider left; off, nothing writes it, Write footprints included, and the footprint written
     /// stays as it is.
@@ -39,10 +45,10 @@ public abstract partial class FootprintNode : Node2D
 #if TOOLS
     private FootprintPreview? _preview;
 
-    /// <inheritdoc/>
-    /// <remarks>
-    /// In the editor, it adds the preview of what its colliders block; a node deriving it calls it first.
-    /// </remarks>
+    /// <summary>
+    /// In the editor, adds the preview of the sub-tiles its colliders block, drawn over the art; in a game that runs,
+    /// does nothing. A node deriving it with its own <c>_Ready</c> calls this one first.
+    /// </summary>
     public override void _Ready()
     {
         if (!Engine.IsEditorHint() || Preview() is not null)
@@ -52,7 +58,11 @@ public abstract partial class FootprintNode : Node2D
         AddChild(_preview, forceReadableName: false, InternalMode.Back);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// What the editor warns of on the node while <see cref="FootprintFromColliders"/> is ticked: no collider (and that
+    /// the build then fails, when the map places it), a collider the footprint tool can't read or that blocks nothing,
+    /// a scene in no element's list, and a footprint out of date with the data's.
+    /// </summary>
     public override string[] _GetConfigurationWarnings() => Preview()?.Warnings ?? [];
 
     // Its preview, found again among its internal children after a reload of the assembly, which keeps the nodes but

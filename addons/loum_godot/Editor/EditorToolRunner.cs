@@ -11,7 +11,14 @@ namespace Loum.GodotKit.Editor;
 /// </summary>
 public sealed partial class EditorToolRunner : Node
 {
-    /// <inheritdoc/>
+    /// <summary>Made by Godot as it loads <c>EditorTools.tscn</c>, the scene a headless run starts.</summary>
+    public EditorToolRunner() { }
+
+    /// <summary>
+    /// Runs the tool named on the command line after <c>--</c> (<c>footprints</c>, <c>sounds</c> or <c>looks</c>),
+    /// prints what it said, and quits Godot: 0 when the tool did what it says, 1 when it didn't or failed, or when the
+    /// command line names none of them alone.
+    /// </summary>
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();

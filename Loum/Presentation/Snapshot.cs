@@ -4,13 +4,20 @@ using Loum.Ecs;
 namespace Loum.Presentation;
 
 /// <summary>
-/// What a presenter reads of the sim ("Output: events and the snapshot", "Reading the snapshot" in
-/// Docs/Architecture.md, #104): built at most once per tick, after a frame's steps, as flat columns, one per channel,
-/// indexed by an entity's slot, each with the slots whose value changed since the snapshot before; and the game's map,
-/// whole in the first snapshot, then its changes (<see cref="Map"/>, decision 506). A presenter reads only the snapshot,
-/// never the live sim. Building it allocates nothing, but for its columns growing past the most entities seen so far,
-/// and the map's changes past the most a snapshot took.
+/// The sim's state as a presenter reads it, built again after each frame's ticks: what to draw comes from here, never
+/// from the live sim. Each entity it has seen has a slot, a number from 0 below <see cref="Count"/>, kept for the whole
+/// session. Its values come in channels, one value per slot (<see cref="Templates"/>, <see cref="Component{T}"/>,
+/// <see cref="Jobs"/>), each with the slots whose value changed since the snapshot before, so a view updates only
+/// those; the map's changes come in <see cref="Map"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
+/// after the frame's last <see cref="SimSession.Step"/>: a second step in a frame leaves only its own changes.
 /// </summary>
+/// <remarks>
+/// #104; "Output: events and the snapshot" and "Reading the snapshot" in Docs/Architecture.md. Built at most once per
+/// tick, after a frame's steps, as flat columns, one per channel, indexed by an entity's slot, each with the slots
+/// whose value changed since the snapshot before; and the game's map, whole in the first snapshot, then its changes
+/// (decision 506). Building it allocates nothing, but for its columns growing past the most entities seen so far, and
+/// the map's changes past the most a snapshot took.
+/// </remarks>
 /// <example>
 /// Each unit's position, drawn between the last two ticks:
 /// <code source="Docs/Presenter/Snippets/SnapshotChannels.cs" region="Positions" lang="csharp"/>
@@ -51,24 +58,40 @@ public sealed class Snapshot
         _moments = moments!; // !: Watch made it, or threw
     }
 
-    /// <summary>The sim's time at this snapshot: the tick it was built after.</summary>
+    /// <summary>
+    /// The game's time at this snapshot, that of the tick it was built after: unchanged after a frame that ran no tick.
+    /// </summary>
     public SimTime Time { get; private set; }
 
-    /// <summary>The entities seen so far: each has a slot below it, for the session.</summary>
+    /// <summary>
+    /// How many entities the snapshot has seen since the session started, the removed ones included: every slot is a
+    /// number from 0 below it. A view sizes its arrays by it.
+    /// </summary>
     public int Count => _slots.Count;
 
-    /// <summary>Each unit's template (#104): its number in <see cref="ContentLooks"/>, for its look.</summary>
+    /// <summary>
+    /// Each entity's template, the data entry it was made from (a unit type, a building), as its number in
+    /// <see cref="ContentLooks"/>: the session's <see cref="SimSession.Looks"/> gives that template's colors and the
+    /// entry above it, a unit type's faction say. An entity made from no entry holds <see cref="ContentLooks.None"/>.
+    /// </summary>
+    /// <remarks>#104.</remarks>
     public Channel<int> Templates { get; }
 
-    /// <summary>How many job layers the data declares (decision 513): <see cref="Jobs"/> takes one below it.</summary>
+    /// <summary>
+    /// How many job layers the game's data declares: a unit holds one job at most on each, and <see cref="Jobs"/> takes
+    /// a layer from 0 below this.
+    /// </summary>
+    /// <remarks>Decision 513.</remarks>
     public int JobLayers => _jobs.Length;
 
     /// <summary>
-    /// Each unit's job on <paramref name="layer"/> (decisions 512 and 513), its place in <c>jobs.layers</c> from 0, the
-    /// top one: its kind and its target's slot, <see cref="Channel{T}.Has"/> false for a unit with none there;
-    /// <see cref="Channel{T}.Changed"/> the units whose job there started, ended or changed. Which of a unit's jobs is
-    /// active is <see cref="ActiveLayer"/>.
+    /// Each unit's job on one layer: what kind of job it is and what it works on, its target's slot. A unit with no job
+    /// on that layer has no value there (<see cref="Channel{T}.Has"/> false); <see cref="Channel{T}.Changed"/> lists
+    /// the units whose job there started, ended or changed. Which layer's job a unit is doing now is
+    /// <see cref="ActiveLayer"/>.
     /// </summary>
+    /// <remarks>Decisions 512 and 513.</remarks>
+    /// <param name="layer">The layer, by its place in the data's <c>jobs.layers</c>, from 0, the top one.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is no layer of the data.</exception>
     public Channel<UnitJob> Jobs(int layer)
     {
@@ -78,9 +101,10 @@ public sealed class Snapshot
     }
 
     /// <summary>
-    /// The layer of the active job of the unit at <paramref name="slot"/> (decision 513), the highest it holds: "eating at
-    /// kitchen 9" above "then: build warehouse 40". -1 when it holds none, an available unit.
+    /// The layer of the job the unit in <paramref name="slot"/> is doing now: the highest layer it holds a job on,
+    /// "eating at kitchen 9" over "then: build warehouse 40". -1 when it holds no job: the unit is available.
     /// </summary>
+    /// <remarks>Decision 513.</remarks>
     public int ActiveLayer(int slot)
     {
         for (var layer = 0; layer < _jobs.Length; layer++)
@@ -92,9 +116,10 @@ public sealed class Snapshot
     }
 
     /// <summary>
-    /// Each unit's named traits (decision 512), for the UI's filters: who may take a job. Made when first asked, filled
-    /// at once, then built with the other channels.
+    /// Each unit's named traits, as the game's data names them (<c>builder</c>), for a UI's filters: which units may
+    /// take a job. Made the first time it's asked for, filled at once, then built with the other channels.
     /// </summary>
+    /// <remarks>Decision 512.</remarks>
     public SnapshotTraits Traits
     {
         get
@@ -110,31 +135,45 @@ public sealed class Snapshot
     }
 
     /// <summary>
-    /// No slot: what a job's target or unit is when no snapshot has held its entity (a target that never existed, or one
-    /// made and removed within a frame); a removed target keeps its slot, whose channels then hold no value.
+    /// No slot: what a job's target or unit is when no snapshot has held its entity, a target that never existed, or
+    /// one made and removed within a frame. An entity removed after a snapshot held it keeps its slot, whose channels
+    /// then hold no value.
     /// </summary>
     public const int NoSlot = -1;
 
     /// <summary>
-    /// The jobs started in the ticks this snapshot covers (decision 512's <c>JobStarted</c>), in order: the moments, a
-    /// log line or a sound; empty after a frame that ran no tick.
+    /// The jobs that started during the ticks this snapshot covers, in order: the moments, for a log line or a sound.
+    /// Empty after a frame that ran no tick. What a unit holds is <see cref="Jobs"/>.
     /// </summary>
+    /// <remarks>Decision 512's <c>JobStarted</c> events.</remarks>
     public ReadOnlySpan<JobMoment> JobsStarted => _moments.Started;
 
-    /// <summary>The jobs ended in the ticks this snapshot covers (decision 512's <c>JobEnded</c>), in order, each saying how.</summary>
+    /// <summary>
+    /// The jobs that ended during the ticks this snapshot covers, in order, each saying how: completed, cancelled or
+    /// replaced. Empty after a frame that ran no tick.
+    /// </summary>
+    /// <remarks>Decision 512's <c>JobEnded</c> events.</remarks>
     public ReadOnlySpan<JobMoment> JobsEnded => _moments.Ended;
 
     /// <summary>
-    /// The game's map (decision 506): the whole map in the first snapshot, if the game shows one, then the map's changes
-    /// since the snapshot before, built with the channels, so units and the map always come from the same tick.
+    /// What changed on the game's map: the whole map in the first snapshot, if the game shows one, then the changes
+    /// since the snapshot before (a terrain edited, an object placed or taken off). Built with the
+    /// channels, so the units and the map always come from the same tick. The map itself, as of this snapshot, is the
+    /// session's <see cref="SimSession.Map"/>.
     /// </summary>
+    /// <remarks>Decision 506.</remarks>
     public SnapshotMap Map { get; } = new();
 
     /// <summary>
-    /// A channel of the game's component <typeparamref name="T"/>, as each entity holding it has it (a unit's
-    /// position), filled at once; asked again, the same channel. Only a value each entity owns: one it shares from its
-    /// prefab (a <c>[SharedFixed]</c>, a <c>[SharedState]</c>) isn't in it. Generated channels (<c>Channels.*</c>) come in m2b.
+    /// A channel of one of the game's component types, <typeparamref name="T"/>, for every entity that holds one: a
+    /// unit's position, say. Filled at once; asking again gives the same channel, so ask once and keep it. It holds
+    /// only what each entity owns: a value its entities share from their template isn't in it.
     /// </summary>
+    /// <remarks>
+    /// A value shared from the prefab is a <c>[SharedFixed]</c> or a <c>[SharedState]</c>. Generated channels
+    /// (<c>Channels.*</c>), planned for m2b and moved to m2c, aren't written yet.
+    /// </remarks>
+    /// <typeparam name="T">The component: Messy's <c>Position</c>, say.</typeparam>
     public Channel<T> Component<T>()
         where T : unmanaged, IEquatable<T>
     {
@@ -145,7 +184,10 @@ public sealed class Snapshot
         return channel;
     }
 
-    /// <summary>The entity in <paramref name="slot"/>, by its <see cref="SimId"/>: what a command names it by.</summary>
+    /// <summary>
+    /// The id of the entity in <paramref name="slot"/>, its <see cref="SimId"/>: what a command sent with
+    /// <see cref="SimSession.Send{T}"/> names it by.
+    /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>
     public SimId IdOf(int slot) => _slots.IdOf(slot);
 

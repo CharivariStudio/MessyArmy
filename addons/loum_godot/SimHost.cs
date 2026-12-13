@@ -68,7 +68,16 @@ public abstract partial class SimHost : Node
     /// <summary>The game's session, its sim made from <paramref name="seed"/>, the game's systems added: the session owns the sim.</summary>
     protected abstract SimSession Start(ulong seed);
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Starts the game: makes its session through <see cref="Start"/>, with the command line's <c>--seed</c> or else
+    /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds to the console the host's commands, the
+    /// sim's and the game's. A start that fails quits Godot with exit code 1, the error in its output. The host
+    /// processes before every other node from then on, so the presenter's nodes read the frame's snapshot.
+    /// </summary>
+    /// <remarks>
+    /// It tells <c>LoumNative</c> where <c>loum_native</c> is first, beside the game's assemblies: Godot loads them
+    /// from memory, and .NET's probing misses it.
+    /// </remarks>
     public override void _Ready()
     {
         ProcessPriority = int.MinValue; // before the presenter's nodes, which read the snapshot
@@ -93,7 +102,12 @@ public abstract partial class SimHost : Node
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Runs the ticks the frame's real time gives at the data's tick rate, none while <see cref="Paused"/> and 5 at
+    /// most, a slower frame dropping the rest, then builds the snapshot and answers the console's commands whose tick
+    /// has run. Every frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's
+    /// again. A tick that fails quits Godot with exit code 1, the error in its output.
+    /// </summary>
     public override void _Process(double delta)
     {
         if (_session is null || _clock is null)
@@ -139,7 +153,10 @@ public abstract partial class SimHost : Node
     /// <summary>Runs <paramref name="ticks"/> ticks at once, outside the clock, and builds the snapshot: for a headless check.</summary>
     public void StepNow(int ticks) => StepAndAnswer(ticks);
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Ends the game: takes the host's commands, the sim's and the game's out of the console, those still waiting
+    /// answered as failed, then disposes the session and its sim.
+    /// </summary>
     public override void _ExitTree()
     {
         LeaveConsole("the game ended");

@@ -28,7 +28,7 @@
       }
     ],
     "output": "../../artifacts/docs",
-    "template": ["default", "modern"],
+    "template": ["default", "modern", "template"],
     "globalMetadata": {
       "_appName": "Loum presenter",
       "_appTitle": "Loum presenter",

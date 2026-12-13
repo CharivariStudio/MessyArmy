@@ -3,11 +3,18 @@ using Loum.Core;
 namespace Loum.Presentation;
 
 /// <summary>
-/// A presenter's hold on one sim (#104, "Presenter layers" in Docs/Architecture.md): it steps the sim, builds the
-/// snapshot after a frame's steps, and hands out what a presenter reads (<see cref="Snapshot"/>, <see cref="Looks"/>,
-/// <see cref="Map"/>, decision 506). It owns the sim, which a presenter only passes to it, never uses: the presenter
-/// profile refuses <c>Loum.Core</c>'s members. One thread, the sim's.
+/// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
+/// player's orders. Each frame, call <see cref="Step"/> once with the ticks the frame's clock gives, then read
+/// <see cref="Snapshot"/> for the units, <see cref="Map"/> for the map and <see cref="Looks"/> for what each entry of
+/// the data shows, and send the player's orders with <see cref="Send{T}"/>. The session owns the sim it's given:
+/// dispose the session, never the sim. Use it from the sim's thread, the one that made it. In Godot, the kit's
+/// <c>SimHost</c> holds the game's session and steps it every frame.
 /// </summary>
+/// <remarks>
+/// #104; "Presenter layers" in Docs/Architecture.md. It builds the snapshot once after a frame's steps, and hands out
+/// what a presenter reads (decision 506). A presenter only passes the sim to it, never uses it: the presenter profile
+/// refuses <c>Loum.Core</c>'s members. Its one thread is the sim's.
+/// </remarks>
 /// <example>
 /// A session started from a new game, stepped once a frame by a fixed-step clock, its snapshot read after the steps:
 /// <code source="Docs/Presenter/Snippets/Session.cs" region="StartAndStep" lang="csharp"/>
@@ -20,17 +27,22 @@ public sealed class SimSession : IDisposable, ICommandSink
     private bool _disposed;
 
     /// <summary>
-    /// A session on <paramref name="sim"/>, which it now owns, with the snapshot of its current tick built. If that
-    /// fails, the sim is disposed and the exception goes on: it's owned either way. But a sim whose map another session
-    /// sees is refused before it's taken, and left to that session (decision 506).
+    /// Starts a session on <paramref name="sim"/> and builds its first snapshot, of the sim's current tick. The session
+    /// owns the sim from then on, even when this throws: the sim is then disposed. The one exception is a sim whose map
+    /// another session already shows: refused before it's taken, and left to that session.
     /// </summary>
+    /// <remarks>
+    /// One session sees a sim's map at a time (decision 506): its first snapshot opens the map's door, through which
+    /// the game's map pushes its whole state. If building that snapshot fails, the sim is disposed and the exception
+    /// goes on: it's owned either way.
+    /// </remarks>
     /// <param name="sim">A sim with the game's systems added, before or after its first step.</param>
     /// <param name="player">The player it sends commands as: 0 for the one player of a game on one machine.</param>
     /// <exception cref="ArgumentNullException"><paramref name="sim"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative: the sim is disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Another session sees the sim's map (decision 506): the sim is left to it, not disposed. Or the game's map pushed
-    /// no whole state when its door opened: the sim is disposed.
+    /// Another session shows the sim's map: the sim is left to it, not disposed. Or the game's map gave no whole state
+    /// when the session first read it: the sim is disposed.
     /// </exception>
     public SimSession(Sim sim, int player = 0)
     {
@@ -66,36 +78,56 @@ public sealed class SimSession : IDisposable, ICommandSink
         }
     }
 
-    /// <summary>A tick's real time at the data's speed: a second over its tick rate.</summary>
+    /// <summary>
+    /// How long one tick lasts in real time at the game's speed: a second over the data's tick rate, 50 ms at 20 ticks
+    /// a second. A presenter's clock runs ticks at this pace (<see cref="TickClock"/>).
+    /// </summary>
     public TimeSpan TickLength { get; }
 
-    /// <summary>What the data's entries show: each template's <c>is</c> and colors.</summary>
+    /// <summary>
+    /// What the data's entries show, read once as the session starts: each template, an entry a unit or a building is
+    /// made from or one above it (a unit type, its faction), with the entry above it and its look's colors; and the
+    /// jobs, each one's kind and look. An entity's template is its value in <see cref="Snapshot.Templates"/>.
+    /// </summary>
     public ContentLooks Looks { get; }
 
-    /// <summary>The sim as the last <see cref="Step"/> left it, or as the session found it.</summary>
+    /// <summary>
+    /// What there is to draw: the sim as the last <see cref="Step"/> left it, or as the session found it before the
+    /// first. The same object for the whole session, built again by each step that runs a tick.
+    /// </summary>
     public Snapshot Snapshot { get; }
 
     /// <summary>
-    /// The presenter's copy of the game's map (decision 506, "How the map gets there"): made from the first snapshot's
-    /// whole map, and updated from each later snapshot's changes right after it's built, so it's the map as
-    /// <see cref="Snapshot"/> has it. Every view reads it; the snapshot's map says what changed in the frame. Empty
-    /// while the game shows no map.
+    /// The game's map as of the last snapshot: each tile's terrain, the objects placed on it and the sub-tiles they
+    /// block, and the route kinds (a kind of movement with a body or a point). Every view of the map reads it; what
+    /// changed since the snapshot before, to draw again, is the snapshot's <see cref="Snapshot.Map"/>. Empty while the
+    /// game shows no map.
     /// </summary>
+    /// <remarks>
+    /// The presenter's own copy of the map (decision 506, "How the map gets there"): made from the first snapshot's
+    /// whole map, and updated from each later snapshot's changes right after it's built, so it's the map as
+    /// <see cref="Snapshot"/> has it.
+    /// </remarks>
     public ClientMap Map { get; } = new();
 
     /// <summary>The sim, for Loum's own code beside the session (its command envelope, its tests).</summary>
     internal Sim Sim => _sim;
 
     /// <summary>
-    /// Runs <paramref name="ticks"/> ticks, then builds the snapshot once: its previous values are those of the tick
-    /// before the last, its change lists cover every tick run. A frame calls it once, ticks or not: for 0 no tick
-    /// runs, the snapshot keeps its values and only its change lists are emptied, since nothing changed in the frame.
+    /// Runs <paramref name="ticks"/> ticks of the sim, then builds <see cref="Snapshot"/> once. Call it once every
+    /// frame with the ticks the frame's clock gives (<see cref="TickClock.Advance"/>), 0 included: then no tick runs,
+    /// the snapshot keeps its values, and only its change lists are emptied, so a view never sees a frame before's
+    /// changes again. However many ticks ran, each value's previous one is that of the tick before the last, for
+    /// interpolation, and the change lists cover every tick run. A second call in a frame replaces the first's changes
+    /// with its own: a view reading after the frame's last call never sees the first's.
     /// </summary>
+    /// <remarks>The map's change the copy can't follow is one its door couldn't take (decision 506).</remarks>
+    /// <param name="ticks">How many ticks to run: 0 on most frames, between two ticks or while paused.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The game's map recorded a change its door couldn't take (decision 506): the copy would drift from it, so every
-    /// step after says so. The ticks ran as they would with no presenter.
+    /// The game's map changed in a way the session's copy can't follow: the copy would drift from it, so this step and
+    /// every one after throw. The ticks ran as they would with no presenter.
     /// </exception>
     public void Step(int ticks)
     {
@@ -116,7 +148,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         Map.Apply(Snapshot.Map);
     }
 
-    /// <summary>The ticks run so far: 0 before the first. A command sent now runs on the next.</summary>
+    /// <summary>How many ticks the sim has run: 0 before the first. A command sent now runs on the next.</summary>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     public long Tick
     {
@@ -158,10 +190,15 @@ public sealed class SimSession : IDisposable, ICommandSink
     public int Player { get; }
 
     /// <summary>
-    /// Sends one of the game's commands (decision 374, #104): the envelope (tick, player, sequence) stamped by the
-    /// sim, for the next tick, as <see cref="Player"/>. It runs first in that tick; the sim checks it again then. A
-    /// command names an entity by <see cref="Snapshot.IdOf"/> and a point in milli-tiles (<see cref="Space"/>).
+    /// Sends one of the game's commands, a player's order such as moving a unit, as <see cref="Player"/>. It runs first
+    /// in the next tick, where the sim checks it again and may reject it. A command names an entity by
+    /// <see cref="Snapshot.IdOf"/> and a point in milli-tiles (<see cref="Space"/>).
     /// </summary>
+    /// <remarks>
+    /// Decision 374, #104: the command goes in an envelope (tick, player, sequence) the sim stamps.
+    /// </remarks>
+    /// <typeparam name="T">One of the game's command types: Messy's <c>MoveUnit</c>, say.</typeparam>
+    /// <param name="command">The command, naming what it acts on.</param>
     /// <returns>The command's sequence number for its player: what a rejection names.</returns>
     /// <exception cref="InvalidOperationException">No system of the game handles that kind of command.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
@@ -180,15 +217,21 @@ public sealed class SimSession : IDisposable, ICommandSink
 
 #if LOUM_NAMES
     /// <summary>
-    /// A unit's route, for a debug view (#111): dev builds only, absent from a release build, so a release presenter
-    /// can't depend on it. <paramref name="waypoints"/> gets the waypoints the unit will walk to from where it stands,
-    /// its next first and its goal last, each asked as the walk will ask it (decision 416's <c>next_waypoint</c>, a
-    /// pure function), so asking changes nothing; nothing when it stands still. Between two steps, like
-    /// <see cref="Send{T}"/>. A search a waypoint, so a few per walker: for a debug view's walkers once a tick, not
-    /// every unit every frame.
+    /// Dev builds only: the waypoints a unit will walk through from where it stands to its goal, for a debug view of
+    /// its route. It's absent from a release build, so a release presenter can't depend on it. Asking changes nothing
+    /// in the sim. Call it between two steps, as <see cref="Send{T}"/>, and sparingly: each waypoint is a search, so
+    /// ask for a debug view's walkers once a tick, not for every unit every frame.
     /// </summary>
+    /// <remarks>
+    /// #111. Each waypoint is asked as the walk will ask it (decision 416's <c>next_waypoint</c>, a pure function), so
+    /// asking changes nothing.
+    /// </remarks>
+    /// <typeparam name="TPoint">The game's point type: a <c>Position</c> in milli-tiles for Messy.</typeparam>
     /// <param name="unit">The unit, by <see cref="Snapshot.IdOf"/>.</param>
-    /// <param name="waypoints">Cleared, then filled: the game's point, a <c>Position</c> in milli-tiles for Messy.</param>
+    /// <param name="waypoints">
+    /// Cleared, then filled with the waypoints, the next first and the goal last; left empty when the unit stands
+    /// still.
+    /// </param>
     /// <returns>False when the game walks no unit with that id: a unit gone, or one that doesn't move.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="waypoints"/> is null.</exception>
     /// <exception cref="InvalidOperationException">No system of the game gives routes of <typeparamref name="TPoint"/>.</exception>
@@ -201,10 +244,15 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// The structure of the map's routes for the kind of movement at place <paramref name="kind"/>, for a debug view
-    /// (decision 434): dev builds only. Read and kept by the view, and read again after the game edited its map
-    /// (decision 432): it's the map's as it then is. Between two steps, like <see cref="Send{T}"/>.
+    /// Dev builds only: how the map is cut up for route searches, for one route kind, its pieces and the portals
+    /// between them, for a debug view that draws them. Keep it, and ask again after the game edits its map: it's the
+    /// map as it is when asked. Call it between two steps, as <see cref="Send{T}"/>.
     /// </summary>
+    /// <remarks>Decision 434; a map edited in play, decision 432.</remarks>
+    /// <param name="kind">
+    /// The route kind, a kind of movement with a body or a point, by its place in the map's
+    /// <see cref="ClientMap.RouteKinds"/>.
+    /// </param>
     /// <returns>Null when the game's walk has no map, or no such kind.</returns>
     /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
@@ -217,10 +265,15 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// What crossing each tile of the map costs the route kind at place <paramref name="kind"/>, for a debug view of the
-    /// costs (#111, decision 506): dev builds only. Read and kept by the view, and read again after the game edited its
-    /// map (decision 432): it's the map's as it then is. Between two steps, like <see cref="Send{T}"/>.
+    /// Dev builds only: what crossing each tile of the map costs one route kind, for a debug view of the costs. Keep
+    /// it, and ask again after the game edits its map: it's the map as it is when asked. Call it between two steps, as
+    /// <see cref="Send{T}"/>.
     /// </summary>
+    /// <remarks>#111, decision 506; a map edited in play, decision 432.</remarks>
+    /// <param name="kind">
+    /// The route kind, a kind of movement with a body or a point, by its place in the map's
+    /// <see cref="ClientMap.RouteKinds"/>.
+    /// </param>
     /// <returns>Null when the game's walk has no map, or no such kind.</returns>
     /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
@@ -235,13 +288,13 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// A unit's route through <paramref name="structure"/>, into <paramref name="chain"/>, for a debug view
-    /// (decision 434): dev builds only. Where it stands, its next waypoint and the whole route from there to its
-    /// goal, the portals it crosses or the box it was searched in (decision 447), and which pieces it reaches. A
-    /// search and a leg for each piece crossed: for the
-    /// selected unit when it moved, not every unit every frame. Asking changes nothing in the sim. Between two
-    /// steps, like <see cref="Send{T}"/>.
+    /// Dev builds only: a unit's whole route over the map's pieces, <paramref name="structure"/>, for a debug view:
+    /// where it stands, its next waypoint and the route from there to its goal, the portals it crosses or the box its
+    /// route was searched in, and which pieces it can reach. Asking changes nothing in the sim, but costs a search and
+    /// a leg for each piece crossed: ask for the selected unit when it moved, not for every unit every frame. Call it
+    /// between two steps, as <see cref="Send{T}"/>.
     /// </summary>
+    /// <remarks>Decision 434; the box a route near its goal is searched in, decision 447.</remarks>
     /// <param name="unit">The unit, by <see cref="Snapshot.IdOf"/>.</param>
     /// <param name="structure">The structure, of the unit's kind of movement or not: what it reaches is said for its own kind's pieces only.</param>
     /// <param name="chain">Cleared, then filled.</param>
@@ -359,7 +412,9 @@ public sealed class SimSession : IDisposable, ICommandSink
         }
     }
 
-    /// <summary>Frees the snapshot's queries, then the sim.</summary>
+    /// <summary>
+    /// Ends the session: frees the snapshot's queries, then the sim it owns. Calling it again does nothing.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

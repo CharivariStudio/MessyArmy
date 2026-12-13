@@ -33,6 +33,12 @@
     <Content Include="override.cfg" />
   </ItemGroup>
 
+  <!-- Doc comments required on the kit's public members alone (decision 514): CS1591 off here, on again for
+       addons/loum_godot in .editorconfig. -->
+  <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="Messy.globalconfig" />
+  </ItemGroup>
+
   <!-- The presenter docs' examples that need Godot, the kit or the presenter's services (decision 514, #339): compiled
        here, where an [Inject] node has its composition and those services are visible. Internal, and no Godot script
        (no file is named after its class): the game never uses them, though the composition can build them up. The

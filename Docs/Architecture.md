@@ -9283,6 +9283,21 @@ back into C# everywhere.
     the member is and when to use it, for someone who doesn't know the sim's inside, with no issue or decision number;
     the design's history and its why go to `<remarks>`, where "#N" and "decision N" are links. CS1591 is an error on
     the kit too. Elsewhere, comments stay as they are.
+    - **Built in #338, its first part: the rule, CS1591 on the kit, and a sample.** The rule is
+      `Docs/CSharpRules.md`'s X8. CS1591 is an error on the kit's files alone, though Godot's project compiles them
+      with Messy's presenter: `Directory.Build.props` leaves that project out of its `NoWarn`, which would win over
+      any file's severity, its `Messy.globalconfig` takes CS1591 off for the whole project, generated code included,
+      and `.editorconfig`'s section for `addons/loum_godot/` puts it back as an error, a file's section winning over a
+      global config. Every public member of the kit had its comment already. What CS1591 can't see, #337's site found:
+      X8 has a dev-only member start its summary "Dev builds only:", an override of Godot's say what the node does
+      there (`<inheritdoc/>` comes out empty, no GodotSharp XML beside the assemblies), and a constructor C# would
+      write written out to carry its summary; the kit's public nodes are so written. The sample, approved by the user
+      on the site: `SimSession`, `Snapshot`, `ILooks`, `ISceneService` and `[Inject]`, every fact their comments held
+      kept, the maintainers' in `<remarks>`, which the site shows folded under a closed "Remarks", smaller and muted
+      behind a thin rule, in both themes (the user): `Docs/Presenter/template/`, the modern template's own hooks, its
+      `main.js` `start` folding each remarks section into a `<details>` (copying its partials to change their markup
+      would tie the site to one DocFX's), and `main.css` styling it with Bootstrap's theme variables. The rest of the
+      surface follows in PRs of its own.
   - **Diagrams wherever an order or a flow is explained**, in Mermaid: text in the pages, rendered by the site and by
     Forgejo, reviewed in a diff as code is. The first: a frame (the sim's steps, `Snapshot.Build`, the views), a
     command's way (sent, run at its tick, `ran` or rejected, a later rejection), the Bootstrap's sequence and a scene

@@ -1,12 +1,25 @@
 namespace Loum.Presentation;
 
 /// <summary>
-/// A member a node receives from the presenter's composition (decision 477): a property or field it's given, or a
-/// method called with what its parameters ask. A Godot node with one gets a constructor that fills it
-/// (Loum.Godot.Generators), Godot creating the node; any other class built by the composition gets it filled too.
+/// Marks a member a node receives from the game's services: a property or a field given the service of its type, or a
+/// method called with the services its parameters ask for. Put it on a Godot node's member to get a sound player, the
+/// looks or the scenes without looking for them: it's filled as Godot creates the node, before <c>_Ready</c>. A class
+/// the game's composition builds gets its members filled too. A service only some scenes have is
+/// <see cref="InjectFromSceneAttribute"/>'s instead.
 /// </summary>
-/// <param name="tag">The binding's tag, for a type bound more than once; none for the untagged one.</param>
-/// <param name="ordinal">When it's filled among the node's other members, the lowest first.</param>
+/// <remarks>
+/// Decision 477. The services are bound in the presenter's composition, the game's Pure.DI setup (Messy's
+/// <c>Messy/Presenter/Composition.cs</c>). A Godot node with an injected member gets a constructor that fills it,
+/// written by Loum.Godot.Generators, which Godot calls as it creates the node. The member is an instance member,
+/// <c>internal</c> or <c>public</c>: a field not read-only, a property with an <c>internal</c> or <c>public</c>
+/// <c>set</c>, or a method (LOUM1409); never <c>[Export]</c> too, since Godot sets exports after the constructor
+/// (LOUM1402); and never in a <c>[Tool]</c> node, which the editor would construct (LOUM1403).
+/// </remarks>
+/// <param name="tag">
+/// The tag of the binding to take, for a type the composition binds more than once (<c>[Inject("ui")]</c>); none for
+/// its untagged binding.
+/// </param>
+/// <param name="ordinal">When it's filled among the node's other injected members, the lowest first.</param>
 /// <example>
 /// A node given the game's console:
 /// <code source="Docs/Presenter/Snippets/Kit/Injection.cs" region="Inject" lang="csharp"/>
@@ -17,10 +30,10 @@ namespace Loum.Presentation;
 )]
 public sealed class InjectAttribute(object? tag = null, int ordinal = 0) : Attribute
 {
-    /// <summary>The binding's tag, null for the untagged one.</summary>
+    /// <summary>The tag of the binding to take, null for the type's untagged binding.</summary>
     public object? Tag { get; } = tag;
 
-    /// <summary>When it's filled among the node's other members, the lowest first.</summary>
+    /// <summary>When it's filled among the node's other injected members, the lowest first.</summary>
     public int Ordinal { get; } = ordinal;
 }
 

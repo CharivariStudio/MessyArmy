@@ -1,0 +1,28 @@
+/* The site's own additions to DocFX's modern template (Docs/CSharpRules.md X8). */
+
+/* A remarks section, folded by main.js: smaller and muted beside the summary, behind a thin rule. Bootstrap's own
+   variables, so the light and dark themes each take theirs. */
+article details.remarks-fold {
+  margin: 0.25rem 0 1rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.875em;
+}
+
+/* Its triangle, which the template's reset hides, says it opens. */
+article details.remarks-fold > summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  cursor: pointer;
+  width: fit-content;
+}
+
+article details.remarks-fold[open] > summary {
+  list-style-type: disclosure-open;
+  margin-bottom: 0.25rem;
+}
+
+article details.remarks-fold > .remarks > :last-child {
+  margin-bottom: 0;
+}

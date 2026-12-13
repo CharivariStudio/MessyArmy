@@ -189,8 +189,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **X2.** Nullable is on and warnings are errors: no `!` without a comment saying why it can't be
   null. *(compiler for the unchecked use, CS8629 included; analyzer, planned, for the comment
   beside a `!`, decision 90)*
-- **X3.** Comments say why, not what; a decision is cited by its number. Public and internal types
-  and members have a `<summary>`. *(review)*
+- **X3.** Comments say why, not what; a decision is cited by its number (on the presenter's surface, in
+  `<remarks>`: X8). Public and internal types and members have a `<summary>`. *(compiler: CS1591, for the public
+  ones of Loum, Messy.Game and the kit; review for the rest)*
 - **X4.** Misuse throws `InvalidOperationException` (or `ArgumentException`) with a message saying
   what to do instead; a refused native call throws `LoumNativeException`. *(review)*
 - **X5.** No allocation per tick in system code: no closures over loop state or temporary
@@ -210,6 +211,27 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   two native calls). It takes its name from its call site, so it's never wrapped in a helper of
   ours, whose one line every zone would then share. Outside `-c Profile` it does nothing.
   *(review)*
+
+- **X8.** On the presenter's surface, a doc comment is written for the developer who integrates the sim (decision
+  514). The surface is what `BannedSymbols.Presenter.txt` leaves open to a presenter (`Loum.Presentation` and its
+  namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s commands,
+  their refusals and the values they carry); DocFX's filter, `Docs/Presenter/filterConfig.yml` (#337), lists it
+  (Messy's presenter services, internal, are the Manual's alone). There:
+  - the `<summary>` says what the member is and when to use it, in words for someone who doesn't know the sim's
+    inside, and reads alone: no issue or decision number;
+  - a member that exists in dev builds only says so first, its summary starting "Dev builds only:", since the
+    reference reads the Debug build;
+  - an override of Godot's says what this node does there, never `<inheritdoc/>`, which comes out empty: no
+    GodotSharp XML sits beside the assemblies;
+  - a constructor C# would write itself is written out, empty, to carry its summary: the reference lists it all the
+    same;
+  - the why and the history go to `<remarks>`, the numbers with them. The site shows `<remarks>` folded under a
+    closed "Remarks" and muted (`Docs/Presenter/template/`), so they can hold the maintainers' detail without
+    crowding the page;
+  - an `<example>`, a compiled snippet, wherever the use isn't plain from the signature.
+
+  Elsewhere, comments stay as X3 has them. *(compiler: CS1591 on the kit, `addons/loum_godot/`, as on Loum; review
+  for the rest)*
 
 ## T: tests
 

@@ -15,6 +15,9 @@ public abstract partial class EditorGame : RefCounted
     /// <summary>The project setting naming the game's script, a <c>res://</c> path.</summary>
     public const string Setting = "loum/editor/game";
 
+    /// <summary>Made by <see cref="Load"/>, from the script the project's settings name, as a tool asks.</summary>
+    protected EditorGame() { }
+
     /// <summary>The data folder the tools write into, a <c>res://</c> path: what the game's program reads.</summary>
     public abstract string DataFolder { get; }
 

@@ -12,6 +12,8 @@ namespace Messy.Game.Tables;
 internal sealed class BuildingIndices
 {
     private readonly bool[] _constructible; // by number
+    private readonly long[] _points; // by number: constructible.points, 0 without it
+    private readonly IdQuota<FamilyEntry>?[] _families; // by number: constructible.requires.families, null for none
 
     // By number: its covered tiles from its center tile, none without a footprint.
     private readonly (int Dx, int Dy)[][] _tiles;
@@ -22,10 +24,17 @@ internal sealed class BuildingIndices
     // By number: the rectangle of tiles its covered tiles fill, from its center tile; empty without a footprint.
     private readonly (int Dx, int Dy, int Width, int Height)[] _bounds;
 
-    private BuildingIndices(EntryIndex<BuildingEntry> index, bool[] constructible, (int Dx, int Dy)[][] tiles)
+    private BuildingIndices(
+        EntryIndex<BuildingEntry> index,
+        bool[] constructible,
+        (int Dx, int Dy)[][] tiles,
+        long[] points,
+        IdQuota<FamilyEntry>?[] families
+    )
     {
         Index = index;
         _constructible = constructible;
+        _points = points;
         _tiles = tiles;
         _shapes = new Shapes?[tiles.Length];
         _bounds = new (int, int, int, int)[tiles.Length];
@@ -39,6 +48,7 @@ internal sealed class BuildingIndices
             _bounds[i] = Bounds(tiles[i]);
         }
         MostTiles = most;
+        _families = families;
     }
 
     /// <summary>
@@ -53,19 +63,24 @@ internal sealed class BuildingIndices
         var ids = data.Ids<BuildingEntry>(); // the index's order: number i is ids[i]
         var constructible = new bool[ids.Length];
         var tiles = new (int Dx, int Dy)[ids.Length][];
+        var points = new long[ids.Length];
+        var families = new IdQuota<FamilyEntry>?[ids.Length];
         for (var i = 0; i < ids.Length; i++)
         {
             var traits = data.Entry(ids[i]).Traits;
             constructible[i] = traits.Has<ConstructibleData>();
             // A constructible building always has one: `check` refuses it otherwise (decision 503).
             tiles[i] = traits.TryGet<FootprintData>(out var footprint) ? Offsets(footprint.Tiles) : [];
+            if (traits.TryGet<ConstructibleData>(out var site))
+                (points[i], families[i]) = (site.Points, site.Requires?.Families);
         }
-        return new BuildingIndices(index, constructible, tiles);
+        return new BuildingIndices(index, constructible, tiles, points, families);
     }
 
     /// <summary>
     /// A test's own buildings, numbered in the order given, each constructible or not, with its grid or none: no entry
-    /// of the data, so a command's value names none of them (<see cref="EntryIndex{TEntry}.Own"/>).
+    /// of the data, so a command's value names none of them (<see cref="EntryIndex{TEntry}.Own"/>); none takes points
+    /// to build, built as it's placed, nor waits for families, a quota naming the data's.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="buildings"/> or a key is null.</exception>
     /// <exception cref="ArgumentException">
@@ -77,6 +92,7 @@ internal sealed class BuildingIndices
         var keys = new string[buildings.Length];
         var constructible = new bool[buildings.Length];
         var tiles = new (int Dx, int Dy)[buildings.Length][];
+        var families = new IdQuota<FamilyEntry>?[buildings.Length];
         for (var i = 0; i < buildings.Length; i++)
         {
             if (buildings[i].Constructible && buildings[i].Grid is null)
@@ -90,7 +106,13 @@ internal sealed class BuildingIndices
             constructible[i] = buildings[i].Constructible;
             tiles[i] = buildings[i].Grid is { } grid ? Offsets(grid) : [];
         }
-        return new BuildingIndices(EntryIndex<BuildingEntry>.Own(keys), constructible, tiles);
+        return new BuildingIndices(
+            EntryIndex<BuildingEntry>.Own(keys),
+            constructible,
+            tiles,
+            new long[buildings.Length],
+            families
+        );
     }
 
     /// <summary>The buildings' numbers: a command's value, a key or a handle turned into the number the rest takes.</summary>
@@ -104,6 +126,16 @@ internal sealed class BuildingIndices
     /// number that's no building's.
     /// </summary>
     internal bool Constructible(int number) => (uint)number < (uint)_constructible.Length && _constructible[number];
+
+    /// <summary>
+    /// The points a site of building <paramref name="number"/> takes to build, its <c>constructible.points</c>: 0 for
+    /// one built as it's placed, without <c>constructible</c>, or for a number that's no building's.
+    /// </summary>
+    internal long Points(int number) => (uint)number < (uint)_points.Length ? _points[number] : 0;
+
+    /// <summary>The families a site of building <paramref name="number"/> waits for before it starts (decision 502), or null for none.</summary>
+    internal IdQuota<FamilyEntry>? Families(int number) =>
+        (uint)number < (uint)_families.Length ? _families[number] : null;
 
     /// <summary>
     /// The tiles the building numbered <paramref name="number"/> covers, each from its center tile, the tile it stands

@@ -140,7 +140,7 @@ public static class MessySystems
         Walking? walking = null;
         sim.Add(setup => walking = new Walking(setup, made, delay, cuts, wraps, radius));
         var walks = walking!; // !: Add ran the factory
-        sim.Add(setup => new Constructing(setup, made));
+        sim.Add(setup => new Constructing(setup, made, walks));
         sim.Add(setup => new SeeingToNeeds(setup, walks, needs));
         return made.Map;
     }

@@ -2147,6 +2147,114 @@ public sealed class RunCommandTests
         Assert.Contains("--at 6 isn't a tick this run reaches: 1 to 5.", lines);
     }
 
+    [Fact]
+    public void Build_reads_the_sites_tile_its_units_and_its_tick()
+    {
+        var build = RunCommand.Options.Parse(["folder", "--build", "43,29", "2,3,4", "--at", "5"])!.Build!; // !: it reads
+        var early = RunCommand.Options.Parse(["folder", "--at", "3", "--build", "43,29", "2"])!.Build!; // !: as above
+
+        Assert.Equal((43, 29, 5L), (build.X, build.Y, build.At));
+        Assert.Equal([2L, 3L, 4L], build.Units);
+        Assert.Equal(3L, early.At); // an `--at` before it, the first's to come
+        Assert.Null(RunCommand.Options.Parse(["folder", "--build", "43,29", "2"])!.Build!.At); // the default, below
+    }
+
+    [Theory]
+    [InlineData("--build", "43,29")]
+    [InlineData("--build", "43", "2")]
+    [InlineData("--build", "43,29", "two")]
+    [InlineData("--build", "43,29", "0")]
+    [InlineData("--build", "43,29", "2,,3")]
+    [InlineData("--build", "43,29", "2,3,2")]
+    [InlineData("--build", "43,29", "2", "--at", "3", "--at", "4")]
+    [InlineData("--at", "3")]
+    public void A_build_that_isnt_one_is_refused_with_the_usage(params string[] words)
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
+    }
+
+    // The warehouse placed, three units sent to build it the tick after: the site's points with each row, then the tick
+    // it's built, and no row after.
+    [Fact]
+    public void Build_prints_the_sites_points_with_each_row_and_the_tick_its_built()
+    {
+        string[] args = ["--ticks", "600", "--every", "200", "--place", "warehouse", "42,26", "--at", "2"];
+        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--build", "42,26", "2,3,4"]);
+        var rows = lines
+            .AsValueEnumerable()
+            .Where(static l => l.StartsWith("  site 42,26  ", StringComparison.Ordinal));
+        var built = lines
+            .AsValueEnumerable()
+            .Where(static l => l.EndsWith("  site 42,26 built", StringComparison.Ordinal));
+
+        Assert.Equal(0, code);
+        Assert.NotEmpty(rows.ToArray());
+        Assert.All(rows.ToArray(), static row => Assert.EndsWith("/1000 points", row, StringComparison.Ordinal));
+        var line = Assert.Single(built.ToArray());
+        Assert.StartsWith("  tick ", line, StringComparison.Ordinal);
+        var after = lines.AsSpan(Array.IndexOf(lines, line) + 1).ToArray();
+        Assert.Contains(after, static l => l.TrimStart().StartsWith("600 ", StringComparison.Ordinal)); // a row came after it
+        Assert.DoesNotContain(after, static l => l.StartsWith("  site 42,26  ", StringComparison.Ordinal)); // without it
+        Assert.DoesNotContain(lines, static l => l.Contains("rejected", StringComparison.Ordinal));
+    }
+
+    // A wall of rock down the map between the start and the site: the order is printed rejected by its own reason, a
+    // build's, not as a move's.
+    [Fact]
+    public void A_build_order_rejected_is_printed_by_its_reason()
+    {
+        string[] args = ["--ticks", "5", "--edit", "38,0,1,64", "rock", "--at", "1", "--place", "warehouse", "42,26"];
+        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--at", "1", "--build", "42,26", "2", "--at", "3"]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 3  build order 3 rejected: Unreachable", lines);
+        Assert.DoesNotContain("  tick 3  order 3 rejected: ", string.Join("\n", lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_build_on_a_tile_no_site_stands_on_sends_nothing_and_says_so()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--build", "30,30", "2", "--at", "2");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 2  no site under construction at 30,30: no builder sent", lines);
+    }
+
+    [Theory]
+    [InlineData("There's no mobile unit 999: the start spawns units 1 to ", "--build", "42,26", "999")]
+    [InlineData("--at 6 isn't a tick this run reaches: 1 to 5.", "--build", "42,26", "2", "--at", "6")]
+    [InlineData(
+        "--at 3 is before the building stands: --build comes after --place's tick, 3.",
+        "--place",
+        "warehouse",
+        "42,26",
+        "--at",
+        "3",
+        "--build",
+        "42,26",
+        "2",
+        "--at",
+        "3"
+    )]
+    [InlineData(
+        "--build comes the tick after --place's, 6, which this run doesn't reach (1 to 5)",
+        "--place",
+        "warehouse",
+        "42,26",
+        "--at",
+        "5",
+        "--build",
+        "42,26",
+        "2"
+    )]
+    public void A_build_the_run_cant_send_is_refused_before_it_starts(string said, params string[] words)
+    {
+        var (code, lines) = Run([GameDataFileTests.Folder, "--ticks", "5", .. words]);
+
+        Assert.Equal(1, code);
+        Assert.Contains(lines, l => l.StartsWith(said, StringComparison.Ordinal));
+    }
+
     // A save after a placement: `save dump` lists the building, where it stands and which by key (#280).
     [Fact]
     public void A_building_placed_in_a_run_is_listed_by_save_dump()
@@ -2618,6 +2726,7 @@ public sealed class RunCommandTests
     [InlineData("--watch")]
     [InlineData("--edit", "1,1,2,2", "rock")]
     [InlineData("--place", "warehouse", "1,1")]
+    [InlineData("--build", "42,26", "2")]
     public void A_run_with_orders_refuses_another_order_a_reload_an_edit_or_a_building_saying_why(params string[] words)
     {
         var (code, lines) = Run([GameDataFileTests.Folder, "--orders", "4", .. words]);

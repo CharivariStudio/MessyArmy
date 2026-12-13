@@ -161,3 +161,8 @@ traits:                           # named traits (decisions 165 to 167); a zone'
       look: { name: Builder, description: "" }
       stats:
         rate: { start: 20 }         # construction points per second; `builder.rate`, read by code through its handle (decision 301)
+
+    # lose joy when building
+    building:
+      look: { name: Building, description: "" }
+      modifiers: [ { stat: joy.value.decay, percent: 10 } ]

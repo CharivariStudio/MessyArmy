@@ -4,8 +4,8 @@ using Loum.Ecs;
 namespace Messy.Game;
 
 /// <summary>
-/// Every unit walking a move order's walk whose order is gone (decision 513), cancelled or replaced by another task:
-/// what the walk stops.
+/// Every unit walking its task's walk (decision 513), a move order's or a build's: what the walk stops once that task is
+/// gone, cancelled with none on its layer since, which the jobs' index says.
 /// </summary>
-[Read<SimId>, Read<Position>, Write<Walk>, With<OrderWalk>, Without<MoveJob>]
+[Read<SimId>, Read<Position>, Write<Walk>, With<OrderWalk>]
 internal readonly partial struct StrayQuery;

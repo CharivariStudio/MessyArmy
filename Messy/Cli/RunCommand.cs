@@ -51,12 +51,15 @@ internal readonly partial struct WalkersQuery;
 /// With <c>--place</c> (#280, decision 498), a building placed on a tile by a <see cref="PlaceBuilding"/> sent
 /// before tick <c>--at</c>, said placed or rejected with its reason, then each walker rerouted and each unit moved off,
 /// as an edit's.
+/// With <c>--build</c> (#282), units set to build the site standing on a tile by an <see cref="AssignBuilder"/> each,
+/// sent before tick <c>--at</c> (the one after <c>--place</c>'s unless said), each rejected order said by its reason, how
+/// far the site is built with each row, and the tick it's built (<see cref="Builds"/>).
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--place <building> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--place <building> <x,y> [--at <tick>]] [--build <x,y> <unit>,<unit> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -162,6 +165,7 @@ internal static class RunCommand
         var sim = run.Sim;
         var census = run.Census;
         var walkers = run.Walkers;
+        var builds = run.Builds;
         // Decision 374: the unit `--move` sends, found as the census finds `--unit`'s; its tick one the run reaches.
         if (options.Move is { } move && walkers!.Moved is null) // !: Watch ran the factory
         {
@@ -209,6 +213,41 @@ internal static class RunCommand
             if (placeAt <= first || placeAt > last)
             {
                 output.WriteLine($"--at {placeAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                return 1;
+            }
+        }
+        // #282: the builders `--build` sends, mobile units of the start or the save; its tick one the run reaches, after
+        // `--place`'s, whose site stands from the tick after it.
+        var buildAt = options.Build?.At ?? (options.Place is not null ? placeAt + 1 : first + 1);
+        if (options.Build is not null)
+        {
+            if (run.Builds!.Missing() is { } missing) // !: Watch ran the factory
+            {
+                output.WriteLine(
+                    picks is null
+                        ? $"There's no mobile unit {missing} in {options.Load}."
+                        : $"There's no mobile unit {missing}: the start spawns units 1 to {units}."
+                );
+                return 1;
+            }
+            if ((buildAt <= first || buildAt > last) && options.Build.At is null && options.Place is not null)
+            {
+                // A tick the command line didn't write: said as the one after --place's.
+                output.WriteLine(
+                    $"--build comes the tick after --place's, {buildAt}, which this run doesn't reach ({first + 1} to {last}): give --place an earlier --at, or more --ticks."
+                );
+                return 1;
+            }
+            if (buildAt <= first || buildAt > last)
+            {
+                output.WriteLine($"--at {buildAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                return 1;
+            }
+            if (options.Place is not null && buildAt <= placeAt)
+            {
+                output.WriteLine(
+                    $"--at {buildAt} is before the building stands: --build comes after --place's tick, {placeAt}."
+                );
                 return 1;
             }
         }
@@ -295,7 +334,7 @@ internal static class RunCommand
                 break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
             // Paced at the data's speed with the Explorer, and with --watch, so there's time to edit (decision 422).
             var waited = (options.Explorer is null && !options.Watch) || Wait(run, clock, step, watch, assets, stop);
-            (sim, census, walkers) = (run.Sim, run.Census, run.Walkers); // a reload's, or the same: the wait may have reloaded, stopped or not
+            (sim, census, walkers, builds) = (run.Sim, run.Census, run.Walkers, run.Builds); // a reload's, or the same: the wait may have reloaded, stopped or not
             if (!waited)
                 break;
             // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names.
@@ -310,6 +349,13 @@ internal static class RunCommand
             // #280: the building, sent the same way, after the edit: a building the data lost on a reload is rejected.
             if (options.Place is { } place && sim.Tick == placeAt - 1)
                 walkers!.Placing(sim.Send(Player, place.Command(run.Data)), place); // !: with --place
+            // #282: the builders, sent the same way to the site standing on the tile; their rejections said by the builds'
+            // watcher, by their refusal, not the walkers' as a move's.
+            if (options.Build is not null && sim.Tick == buildAt - 1)
+            {
+                foreach (var sequence in builds!.Send(sim, Player)) // !: with --build
+                    walkers?.Skip(sequence);
+            }
             // Decision 491: each unit free of an order takes its next, sent as `--move`'s is.
             if (run.Orders is { } orders)
             {
@@ -445,7 +491,7 @@ internal static class RunCommand
             _last = last;
             _output = output;
             (Sim, Map, Data) = (sim, map, data);
-            (Census, Walkers) = Watched(sim, map, data);
+            (Census, Walkers, Builds) = Watched(sim, map, data);
         }
 
         public Sim Sim { get; private set; }
@@ -464,6 +510,9 @@ internal static class RunCommand
 
         public Walkers? Walkers { get; private set; }
 
+        /// <summary>The builders `--build` sends and the site they build (#282); none without it.</summary>
+        public Builds? Builds { get; private set; }
+
         /// <summary>The orders `--orders` sends (decision 491); none without it.</summary>
         public Orders? Orders { get; private set; }
 
@@ -480,13 +529,14 @@ internal static class RunCommand
             var old = Sim;
             _splitBefore += old.SplitPasses;
             (Sim, Map, Data) = (sim, map, data); // held first: a dispose that throws can't leak it
-            (Census, Walkers) = Watched(sim, map, data);
+            (Census, Walkers, Builds) = Watched(sim, map, data);
             old.Dispose();
         }
 
-        // Decision 406: the census, and the walkers' watcher with --move, --edit or --place, watching the sim. And decision
-        // 430: with --dev or --watch, each edit of the sim's map checked against a fresh build.
-        private (Census, Walkers?) Watched(Sim sim, MessyMap map, GameData data)
+        // Decision 406: the census, the walkers' watcher with --move, --edit or --place, and the builds' with --build
+        // (#282), watching the sim. And decision 430: with --dev or --watch, each edit of the sim's map checked against a
+        // fresh build.
+        private (Census, Walkers?, Builds?) Watched(Sim sim, MessyMap map, GameData data)
         {
 #if LOUM_NAMES
             if (_options.Dev || _options.Watch)
@@ -497,12 +547,16 @@ internal static class RunCommand
             Walkers? walkers = null;
             if (_options.Move is not null || _options.Edit is not null || _options.Place is not null)
                 sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output, map));
+            Builds? builds = null;
+            var before = Builds; // a reload's: the site its orders went to, kept as the sim keeps its ids
+            if (_options.Build is { } build)
+                sim.Watch(setup => builds = new Builds(setup, build, _options.Every, _last, _output, before));
             if (_options.Orders is { } count)
             {
                 sim.Watch(setup => Orders = new Orders(setup, map, count, _seed, _last, _output, _ordersOut));
                 _output.WriteLine($"Orders: {Orders!.Planned} drawn of {count}, from seed {_seed}."); // !: Watch ran the factory
             }
-            return (census!, walkers); // !: Watch ran the factory
+            return (census!, walkers, builds); // !: Watch ran the factory
         }
 
         public void Dispose() => Sim.Dispose();
@@ -827,12 +881,16 @@ internal static class RunCommand
             return "With --orders, every pair is walked on the map as it starts, which an edit would change: leave out --edit.";
         if (options.Orders is not null && options.Place is not null)
             return "With --orders, every pair is walked on the map as it starts, which a building would change: leave out --place.";
+        if (options.Orders is not null && options.Build is not null)
+            return "With --orders, every unit walks its drawn orders, which a build order would replace: leave out --build.";
         if (options.Map is null)
             return null;
         if (options.Edit is not null)
             return "With --map, the map is read from its file and takes no edit (decision 490): leave out --edit.";
         if (options.Place is not null)
             return "With --map, the map is read from its file and takes no building (decision 490): leave out --place.";
+        if (options.Build is not null)
+            return "With --map, the map is read from its file and holds no site (decision 490): leave out --build.";
         if (options.SaveAt is not null)
             return "With --map, no save is taken: it would name terrains and shapes a load can't find (decision 490). Leave out --save-at.";
         if (options.Load is not null)
@@ -973,7 +1031,8 @@ internal static class RunCommand
         string? Map = null,
         int? Orders = null,
         string? OrdersOut = null,
-        BuildingPlace? Place = null
+        BuildingPlace? Place = null,
+        BuildOrder? Build = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -982,12 +1041,14 @@ internal static class RunCommand
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
             var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: null, Events: false);
-            // Each `--at`, by which of `--move`, `--edit` and `--place` it follows; one before any is the first's to come.
+            // Each `--at`, by which of `--move`, `--edit`, `--place` and `--build` it follows; one before any is the first's
+            // to come.
             long? at = null,
                 moveAt = null,
                 editAt = null,
-                placeAt = null;
-            var last = ""; // the last of `--move`, `--edit` and `--place` read
+                placeAt = null,
+                buildAt = null;
+            var last = ""; // the last of `--move`, `--edit`, `--place` and `--build` read
             for (var i = 1; i < args.Count; i += 2)
             {
                 // Decisions 374 and 432, #280: the tick the order, the edit or the building runs on; checked below.
@@ -1000,6 +1061,7 @@ internal static class RunCommand
                         last == "--move" ? moveAt
                         : last == "--edit" ? editAt
                         : last == "--place" ? placeAt
+                        : last == "--build" ? buildAt
                         : at;
                     if (taken is not null)
                         return null;
@@ -1009,6 +1071,8 @@ internal static class RunCommand
                         editAt = tick;
                     else if (last == "--place")
                         placeAt = tick;
+                    else if (last == "--build")
+                        buildAt = tick;
                     else
                         at = tick;
                     continue;
@@ -1129,6 +1193,23 @@ internal static class RunCommand
                     i++; // two values follow
                     continue;
                 }
+                // #282: builders sent to the site on a tile, `--at` a tick, or the one after `--place`'s, or the first.
+                if (args[i] == "--build")
+                {
+                    if (
+                        i + 2 >= args.Count
+                        || BuildingPlace.Tile(args[i + 1]) is not { } site
+                        || BuildOrder.UnitsOf(args[i + 2]) is not { } builders
+                    )
+                    {
+                        return null;
+                    }
+                    options = options with { Build = new BuildOrder(site.X, site.Y, builders, null) };
+                    (buildAt, at) = (buildAt ?? at, null);
+                    last = args[i];
+                    i++; // two values follow
+                    continue;
+                }
                 // Decision 357: the Explorer, on its port when one follows, else Flecs' own.
                 if (args[i] == "--explorer")
                 {
@@ -1215,12 +1296,13 @@ internal static class RunCommand
                 return null; // --dev says how a save is loaded and has an edit checked: nothing without one
             if (options.OrdersOut is not null && options.Orders is null)
                 return null; // a file for no orders
-            // A tick for no order, edit or building: one left over, or one kept for a word that never came.
+            // A tick for no order, edit, building or build: one left over, or one kept for a word that never came.
             var stray =
                 at is not null
                 || (moveAt is not null && options.Move is null)
                 || (editAt is not null && options.Edit is null)
-                || (placeAt is not null && options.Place is null);
+                || (placeAt is not null && options.Place is null)
+                || (buildAt is not null && options.Build is null);
             if (stray)
                 return null;
             if (options.Move is not null)
@@ -1229,6 +1311,8 @@ internal static class RunCommand
                 options = options with { Edit = options.Edit with { At = editAt } };
             if (options.Place is not null)
                 options = options with { Place = options.Place with { At = placeAt } };
+            if (options.Build is not null)
+                options = options with { Build = options.Build with { At = buildAt } };
             return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
         }
 
@@ -1433,6 +1517,7 @@ internal static class RunCommand
         private (long Sequence, TerrainEdit Edit, long Edits)? _editing; // sent, for this tick
         private (long Sequence, BuildingPlace Place)? _placing; // sent, for this tick
         private SimId? _ordered; // the unit an order was sent for this tick
+        private readonly HashSet<long> _skipped = []; // other watchers' commands, said by them; looked up only (D2)
 
         public Walkers(WatchSetup setup, Options options, long last, TextWriter output, MessyMap map)
         {
@@ -1517,12 +1602,20 @@ internal static class RunCommand
         /// </summary>
         public void Ordering(SimId unit) => _ordered = unit;
 
+        /// <summary>
+        /// Leaves the command sent as <paramref name="sequence"/> to another watcher, which says its rejection by its own
+        /// refusal: <c>--build</c>'s orders (#282), not moves.
+        /// </summary>
+        public void Skip(long sequence) => _skipped.Add(sequence);
+
         public void Watch(in Tick tick)
         {
             bool refused = false,
                 placeRefused = false;
             foreach (var rejected in _rejected.Read())
             {
+                if (_skipped.Contains(rejected.Sequence))
+                    continue; // another watcher's to say
                 // A reason is its command kind's own: the edit's and the building's are told from an order's by their
                 // sequence.
                 if (_editing is { } sent && sent.Sequence == rejected.Sequence)

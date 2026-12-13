@@ -13,6 +13,7 @@ section traits
 section units
 trait interrupts_at
 trait stats
+hook built
 tag Loum::Core::TypeOwnStats
 tag Messy::Game::OrderWalk
 relationship Loum::Scope::faction
@@ -48,6 +49,8 @@ component Loum::Ecs::StatValue v1 State 4 bytes
 component Loum::Ecs::StatsDirty v1 State 1 bytes
   Value Bool @0 1
 component Loum::EffectTraits v1 State words
+  traits Bits
+component Loum::GrantedTraits v1 State words
   traits Bits
 component Loum::LiveTraits v1 State words
   traits Bits
@@ -87,6 +90,16 @@ component Loum::TypeThresholds v1 State words
   traits Bits
 component Loum::WhileHolds v1 State words
   whiles Bits
+component Messy::Game::BuildJob v1 State 24 bytes
+  Target.Value I64 @0 8
+  Spot.X I32 @8 4
+  Spot.Y I32 @12 4
+  Sent I64 @16 8
+component Messy::Game::Construction v1 State 32 bytes
+  Points I64 @0 8
+  Progress I64 @8 8
+  Part I64 @16 8
+  Started Bool @24 1
 component Messy::Game::ImproveNeedJob v1 State 16 bytes
   Target.Value I64 @0 8
   Need Ref Loum.Authoring.TraitEntry @8 4
@@ -148,6 +161,9 @@ event Loum::Core::ZoneChanged v1 32 bytes
   Gauge Gauge @16 4
   From Zone @20 4
   To Zone @24 4
+event Messy::Game::SiteBuilt v1 16 bytes
+  Site.Value I64 @0 8
+  Building Entity @8 8
 table Messy::Game::BuildingTile v1 of Messy.Game.Systems.Mapping 12 bytes
   At.X I32 @0 4
   At.Y I32 @4 4
@@ -168,4 +184,5 @@ stream Messy.Game.Systems.Constructing
 stream Messy.Game.Systems.SeeingToNeeds
 reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
 reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged
+reader Loum.Core.EffectsSystem Messy::Game::SiteBuilt
 reader Messy.Game.Systems.SeeingToNeeds Loum::Core::ZoneChanged

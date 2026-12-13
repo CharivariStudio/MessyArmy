@@ -1,0 +1,1147 @@
+﻿// Loum
+namespace Loum.Presentation
+{
+    public readonly struct Affine : System.IEquatable<Loum.Presentation.Affine>
+    {
+        public Affine(double Xx, double Xy, double Yx, double Yy, double Ox, double Oy) { }
+        public double Ox { get; init; }
+        public double Oy { get; init; }
+        public double Xx { get; init; }
+        public double Xy { get; init; }
+        public double Yx { get; init; }
+        public double Yy { get; init; }
+        public static Loum.Presentation.Affine Identity { get; }
+        public Loum.Presentation.ScreenPoint Apply(double x, double y) { }
+        public Loum.Presentation.Affine Then(Loum.Presentation.Affine outer) { }
+        public static Loum.Presentation.Affine Of(double x, double y, double rotation, double scaleX, double scaleY, double skew = 0) { }
+    }
+    public abstract class Channel { }
+    public sealed class Channel<T> : Loum.Presentation.Channel
+        where T :  unmanaged, System.IEquatable<T>
+    {
+        public System.ReadOnlySpan<int> Changed { get; }
+        public T Current(int slot) { }
+        public bool Has(int slot) { }
+        public T Previous(int slot) { }
+    }
+    public sealed class ClientMap
+    {
+        public long Edits { get; }
+        public int Height { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Kinds { get; }
+        public System.ReadOnlySpan<Loum.Presentation.MapPlacement> Placed { get; }
+        public bool ReadOnly { get; }
+        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapRouteKind> RouteKinds { get; }
+        public int SubTiles { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Terrains { get; }
+        public System.ReadOnlySpan<byte> Tiles { get; }
+        public int Walker { get; }
+        public int Width { get; }
+        public int At(int x, int y) { }
+        public Loum.Values.Footprint? Footprint(Loum.Presentation.MapPlacement placed) { }
+        public int KindOf<T>(Loum.Authoring.EntryKey<T> kind)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
+        public ulong Mask(int x, int y) { }
+        public int Radius(int routeKind) { }
+        public string RouteName(int routeKind) { }
+        public Loum.Values.Shapes? Shapes(int kind) { }
+        public int TerrainOf<T>(Loum.Authoring.EntryKey<T> terrain)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
+    }
+    public sealed class ContentLooks
+    {
+        public const int None = -1;
+        public int Count { get; }
+        public int JobKind(Loum.Authoring.EntryKey<Loum.Authoring.JobEntry> job) { }
+        public Loum.Presentation.Looks.LookId JobLook(int kind) { }
+        public int ParentOf(int template) { }
+        public bool TryColor(int template, string field, out Loum.Presentation.LookColor color) { }
+    }
+    public sealed class DataWrites
+    {
+        public DataWrites(string? lockPath) { }
+        public bool Busy { get; }
+        public void Add([System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Done",
+                "Lines"})] System.Func<System.ValueTuple<bool, System.Collections.Generic.IReadOnlyList<string>>> write) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Done",
+                "Lines"})]
+        public System.Collections.Generic.List<System.ValueTuple<bool, System.Collections.Generic.IReadOnlyList<string>>> Drain() { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string?[]?[] {
+                "Done",
+                "Lines"})]
+        public System.Collections.Generic.List<System.ValueTuple<bool, System.Collections.Generic.IReadOnlyList<string>>> Finished() { }
+    }
+    public static class FootprintCommand
+    {
+        public const string GeneratedFile = "Generated/footprints.yaml";
+        public const string Usage = "footprints <data folder> <shapes .json, or - for standard input>";
+        public static bool Current(string? generated, string key, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int>>>> shapes, int subTiles) { }
+        public static int DeleteLeftovers(string folder, System.DateTime since) { }
+        public static string Key(string element) { }
+        public static int Run(System.Collections.Generic.IReadOnlyList<string> args, Loum.Authoring.GameDefinition game, string objects, string section, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Section",
+                "Field"})] System.ValueTuple<string, string> subTiles, System.IO.TextReader input, System.IO.TextWriter output) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Method | System.AttributeTargets.Property | System.AttributeTargets.Field | System.AttributeTargets.Parameter, Inherited=true)]
+    public sealed class InjectAttribute : System.Attribute
+    {
+        public InjectAttribute(object? tag = null, int ordinal = 0) { }
+        public int Ordinal { get; }
+        public object? Tag { get; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property)]
+    public sealed class InjectFromSceneAttribute : System.Attribute
+    {
+        public InjectFromSceneAttribute() { }
+    }
+    public sealed class Isometric
+    {
+        public Isometric(int tileWidth) { }
+        public int TileHeight { get; }
+        public int TileWidth { get; }
+        public Loum.Presentation.ScreenPoint MilliTilesToScreen(int x, int y) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public System.ValueTuple<int, int> ScreenToMilliTiles(double x, double y) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public System.ValueTuple<double, double> ScreenToTiles(double x, double y) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public System.ValueTuple<int, int> ShapeVertex(double x, double y) { }
+        public Loum.Presentation.ScreenPoint TileCentre(int x, int y) { }
+        public Loum.Presentation.ScreenPoint TilesToScreen(double x, double y) { }
+        public static Loum.Presentation.ScreenDirection Facing(long x, long y) { }
+    }
+    public enum JobHow
+    {
+        Started = 0,
+        Completed = 1,
+        Cancelled = 2,
+        Replaced = 3,
+    }
+    public readonly struct JobMoment : System.IEquatable<Loum.Presentation.JobMoment>
+    {
+        public JobMoment(int Unit, int Kind, int Target, Loum.Presentation.JobHow How, int Layer) { }
+        public Loum.Presentation.JobHow How { get; init; }
+        public int Kind { get; init; }
+        public int Layer { get; init; }
+        public int Target { get; init; }
+        public int Unit { get; init; }
+    }
+    public readonly struct LookColor : System.IEquatable<Loum.Presentation.LookColor>
+    {
+        public LookColor(byte Red, byte Green, byte Blue) { }
+        public byte Blue { get; init; }
+        public byte Green { get; init; }
+        public byte Red { get; init; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Assembly)]
+    public sealed class LoumCompositionAttribute : System.Attribute
+    {
+        public LoumCompositionAttribute(System.Type composition) { }
+        public System.Type Composition { get; }
+    }
+    public readonly struct MapBox : System.IEquatable<Loum.Presentation.MapBox>
+    {
+        public MapBox(int Left, int Top, int Right, int Bottom) { }
+        public int Bottom { get; init; }
+        public int Left { get; init; }
+        public int Right { get; init; }
+        public int Top { get; init; }
+    }
+    public sealed class MapChain
+    {
+        public MapChain() { }
+        public Loum.Presentation.MapBox? Box { get; }
+        public System.Collections.Generic.List<int> Crossings { get; }
+        [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public System.Collections.Generic.List<System.ValueTuple<int, int>> Points { get; }
+        public System.Collections.Generic.List<bool> Reached { get; }
+        public void Clear() { }
+    }
+    public readonly struct MapChange : System.IEquatable<Loum.Presentation.MapChange>
+    {
+        public MapChange(Loum.Presentation.MapChangeKind Kind, int X, int Y, int Width, int Height, int Value) { }
+        public int Height { get; init; }
+        public Loum.Presentation.MapChangeKind Kind { get; init; }
+        public Loum.Presentation.MapPlacement Placement { get; }
+        public int Value { get; init; }
+        public int Width { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+    }
+    public enum MapChangeKind
+    {
+        Terrain = 0,
+        Placed = 1,
+        Removed = 2,
+    }
+    public sealed class MapCosts
+    {
+        public int Dearest { get; }
+        public int Height { get; }
+        public int Kind { get; }
+        public int Width { get; }
+        public ulong Closed(int x, int y) { }
+        public int Cost(int x, int y) { }
+    }
+    public readonly struct MapPlacement : System.IEquatable<Loum.Presentation.MapPlacement>
+    {
+        public MapPlacement(int X, int Y, int Kind) { }
+        public int Kind { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+    }
+    public readonly struct MapPortal : System.IEquatable<Loum.Presentation.MapPortal>
+    {
+        public MapPortal(int FromX, int FromY, int ToX, int ToY) { }
+        public int FromX { get; init; }
+        public int FromY { get; init; }
+        public int ToX { get; init; }
+        public int ToY { get; init; }
+    }
+    public readonly struct MapRouteKind : System.IEquatable<Loum.Presentation.MapRouteKind>
+    {
+        public MapRouteKind(string Name, int Radius) { }
+        public string Name { get; init; }
+        public int Radius { get; init; }
+    }
+    public sealed class MapStructure
+    {
+        public int Height { get; }
+        public int Kind { get; }
+        public int PieceCount { get; }
+        public bool Pieced { get; }
+        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapPortal> Portals { get; }
+        public int SubTiles { get; }
+        public int Width { get; }
+        public static int BoxHalf { get; }
+        public static int StorageSide { get; }
+        public int Cost(int x, int y) { }
+        public int LeafCost(int x, int y, int sub) { }
+        public int LeafPiece(int x, int y, int sub) { }
+        public int Leaves(int x, int y) { }
+        public int Piece(int x, int y) { }
+        public int PieceAt(int x, int y) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=true, Inherited=false)]
+    public sealed class ProvideToSceneAttribute : System.Attribute
+    {
+        public ProvideToSceneAttribute(System.Type service) { }
+        public System.Type Service { get; }
+    }
+    public enum ScreenDirection
+    {
+        East = 0,
+        SouthEast = 1,
+        South = 2,
+        SouthWest = 3,
+        West = 4,
+        NorthWest = 5,
+        North = 6,
+        NorthEast = 7,
+    }
+    public readonly struct ScreenPoint : System.IEquatable<Loum.Presentation.ScreenPoint>
+    {
+        public ScreenPoint(double X, double Y) { }
+        public double X { get; init; }
+        public double Y { get; init; }
+    }
+    public static class ShapeOutlines
+    {
+        public const int CurveVertices = 32;
+        public static Loum.Presentation.ScreenPoint[] Capsule(double radius, double height, Loum.Presentation.Affine to) { }
+        public static Loum.Presentation.ScreenPoint[] Circle(double radius, Loum.Presentation.Affine to) { }
+        public static Loum.Presentation.ScreenPoint[] Polygon(System.ReadOnlySpan<Loum.Presentation.ScreenPoint> points, Loum.Presentation.Affine to) { }
+        public static Loum.Presentation.ScreenPoint[] Rectangle(double width, double height, Loum.Presentation.Affine to) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public static System.ValueTuple<int, int>[] Vertices(Loum.Presentation.Isometric projection, System.ReadOnlySpan<Loum.Presentation.ScreenPoint> ring) { }
+    }
+    public sealed class SharedProgress
+    {
+        public SharedProgress(System.Action<float> report) { }
+        public System.IProgress<float> Part() { }
+    }
+    public sealed class SimSession : System.IDisposable
+    {
+        public SimSession(Loum.Core.Sim sim, int player = 0) { }
+        public Loum.Presentation.ContentLooks Looks { get; }
+        public Loum.Presentation.ClientMap Map { get; }
+        public int Player { get; }
+        public Loum.Presentation.Snapshot Snapshot { get; }
+        public long Tick { get; }
+        public System.TimeSpan TickLength { get; }
+        public bool Chain(Loum.Core.SimId unit, Loum.Presentation.MapStructure structure, Loum.Presentation.MapChain chain) { }
+        public Loum.Presentation.MapCosts? Costs(int kind) { }
+        public void Dispose() { }
+        public bool Route<TPoint>(Loum.Core.SimId unit, System.Collections.Generic.List<TPoint> waypoints)
+            where TPoint :  unmanaged { }
+        public long Send<T>(in T command)
+            where T :  unmanaged { }
+        public void Step(int ticks) { }
+        public Loum.Presentation.MapStructure? Structure(int kind) { }
+    }
+    public readonly struct SimTime : System.IComparable<Loum.Presentation.SimTime>, System.IEquatable<Loum.Presentation.SimTime>
+    {
+        public System.TimeSpan Elapsed { get; }
+        public double Seconds { get; }
+        public int CompareTo(Loum.Presentation.SimTime other) { }
+        public bool Equals(Loum.Presentation.SimTime other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static bool operator !=(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+        public static bool operator <(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+        public static bool operator <=(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+        public static bool operator ==(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+        public static bool operator >(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+        public static bool operator >=(Loum.Presentation.SimTime left, Loum.Presentation.SimTime right) { }
+    }
+    public sealed class Snapshot
+    {
+        public const int NoSlot = -1;
+        public int Count { get; }
+        public int JobLayers { get; }
+        public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsEnded { get; }
+        public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsStarted { get; }
+        public Loum.Presentation.SnapshotMap Map { get; }
+        public Loum.Presentation.Channel<int> Templates { get; }
+        public Loum.Presentation.SimTime Time { get; }
+        public Loum.Presentation.SnapshotTraits Traits { get; }
+        public int ActiveLayer(int slot) { }
+        public Loum.Presentation.Channel<T> Component<T>()
+            where T :  unmanaged, System.IEquatable<T> { }
+        public Loum.Core.SimId IdOf(int slot) { }
+        public Loum.Presentation.Channel<Loum.Presentation.UnitJob> Jobs(int layer) { }
+    }
+    public sealed class SnapshotMap
+    {
+        public System.ReadOnlySpan<Loum.Presentation.MapChange> Changes { get; }
+        public int Height { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Kinds { get; }
+        public System.ReadOnlySpan<Loum.Presentation.MapPlacement> Placed { get; }
+        public bool ReadOnly { get; }
+        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapRouteKind> RouteKinds { get; }
+        public int SubTiles { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Terrains { get; }
+        public System.ReadOnlySpan<byte> Tiles { get; }
+        public int Walker { get; }
+        public bool Whole { get; }
+        public int Width { get; }
+        public Loum.Values.Shapes? Shapes(int kind) { }
+    }
+    public sealed class SnapshotTraits : Loum.Presentation.Channel
+    {
+        public System.ReadOnlySpan<int> Changed { get; }
+        public bool Has(int slot, int trait) { }
+        public int Of(Loum.Authoring.EntryKey<Loum.Authoring.TraitEntry> trait) { }
+    }
+    public static class Space
+    {
+        public const int PerTile = 1000;
+        public static int MilliTiles(double tiles) { }
+        public static double Tiles(int milliTiles) { }
+        public static double Tiles(int previous, int current, float alpha) { }
+    }
+    public sealed class TickClock
+    {
+        public TickClock(System.TimeSpan tickLength, int most = 5) { }
+        public float Alpha { get; }
+        public int Advance(System.TimeSpan frame) { }
+    }
+    public readonly struct UnitJob : System.IEquatable<Loum.Presentation.UnitJob>
+    {
+        public UnitJob(int Kind, int Target) { }
+        public int Kind { get; init; }
+        public int Target { get; init; }
+    }
+    public static class WriteLock
+    {
+        public const string LockFile = "artifacts/data-writes.lock";
+        public const string Usage = "wait-for-writes <lock file>";
+        public static readonly System.TimeSpan MostWait;
+        public static System.IO.FileStream? Hold(string path) { }
+        public static int Run(System.Collections.Generic.IReadOnlyList<string> args, System.IO.TextWriter output) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Free",
+                "Waited"})]
+        public static System.ValueTuple<bool, System.TimeSpan> Wait(string path, System.TimeSpan most) { }
+    }
+}
+namespace Loum.Presentation.Audio
+{
+    public interface IAudioChannel
+    {
+        bool Muted { get; set; }
+        bool Paused { get; set; }
+        float Volume { get; set; }
+    }
+    public interface IMusicPlayer<TChannel>
+        where TChannel :  struct, System.Enum
+    {
+        Loum.Presentation.Audio.SoundKey<TChannel> Current { get; }
+        void Play(Loum.Presentation.Audio.SoundKey<TChannel> music);
+        void Stop(bool immediate = false);
+    }
+    public interface ISound : System.IDisposable
+    {
+        bool IsPlaying { get; }
+        bool Paused { get; set; }
+        float Volume { get; set; }
+        void Stop(bool immediate = false);
+    }
+    public interface ISoundPlayer<TChannel>
+        where TChannel :  struct, System.Enum
+    {
+        Loum.Presentation.Audio.IAudioChannel Channel(TChannel channel);
+        System.Collections.Generic.IReadOnlyList<Loum.Presentation.Audio.SoundKey<TChannel>> Missing(System.Collections.Generic.IEnumerable<Loum.Presentation.Audio.SoundKey<TChannel>> keys);
+        Loum.Presentation.Audio.ISound? Play(Loum.Presentation.Audio.SoundKey<TChannel> sound, float volume = 1);
+        void PlayOneShot(Loum.Presentation.Audio.SoundKey<TChannel> sound, float volume = 1);
+        System.Threading.Tasks.Task Preload(System.IProgress<float>? progress = null);
+    }
+    public readonly struct SoundKey<TChannel> : System.IEquatable<Loum.Presentation.Audio.SoundKey<TChannel>>
+        where TChannel :  struct, System.Enum
+    {
+        public SoundKey(TChannel Channel, string Name) { }
+        public TChannel Channel { get; init; }
+        public bool IsValid { get; }
+        public string Name { get; init; }
+    }
+    public static class SoundKeysWriter
+    {
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Text",
+                "Notes"})]
+        public static System.ValueTuple<string, System.Collections.Generic.IReadOnlyList<string>> Write(System.Collections.Generic.IEnumerable<string> paths, Loum.Presentation.Audio.SoundKeysWriter.Target target) { }
+        public sealed class Target : System.IEquatable<Loum.Presentation.Audio.SoundKeysWriter.Target>
+        {
+            public Target(string Namespace, string ChannelType, System.Func<string, string> ChannelOf, string Source) { }
+            public System.Func<string, string> ChannelOf { get; init; }
+            public string ChannelType { get; init; }
+            public string Namespace { get; init; }
+            public string Source { get; init; }
+        }
+    }
+}
+namespace Loum.Presentation.Console
+{
+    public sealed class CommandConsole : Loum.Presentation.Console.IConsole
+    {
+        public CommandConsole() { }
+        public Loum.Presentation.Console.ConsoleContext Context { get; }
+        public Loum.Presentation.Console.ConsoleHistory History { get; }
+        public Loum.Presentation.Console.ConsoleLog Log { get; }
+        public void Add(Loum.Presentation.Console.IConsoleCommands commands) { }
+        public Loum.Presentation.Console.ConsoleCompletions Complete(string line, int caret) { }
+        public Loum.Presentation.Console.ConsoleHint? Hint(string line, int caret) { }
+        public void Remove(Loum.Presentation.Console.IConsoleCommands commands) { }
+        public System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleStatus> Submit(string line) { }
+        public void Write(string text, Loum.Presentation.Console.ConsoleStatus status = 0) { }
+    }
+    public readonly struct ConsoleArguments
+    {
+        public int Count { get; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Method, Inherited=false)]
+    public sealed class ConsoleCommandAttribute : System.Attribute
+    {
+        public ConsoleCommandAttribute(string name) { }
+        public bool DevOnly { get; init; }
+        public string Name { get; }
+    }
+    public sealed class ConsoleCommandInfo
+    {
+        public string Name { get; }
+        public System.ReadOnlySpan<Loum.Presentation.Console.ConsoleParameter> Parameters { get; }
+        public int Required { get; }
+        public string Summary { get; }
+        public string Signature(Loum.Presentation.Console.ConsoleContext context) { }
+    }
+    public readonly struct ConsoleCompletions : System.IEquatable<Loum.Presentation.Console.ConsoleCompletions>
+    {
+        public ConsoleCompletions(int Start, int Length, System.Collections.Generic.IReadOnlyList<string> Items) { }
+        public System.Collections.Generic.IReadOnlyList<string> Items { get; init; }
+        public int Length { get; init; }
+        public int Start { get; init; }
+    }
+    public sealed class ConsoleContext
+    {
+        public ConsoleContext() { }
+        public Loum.Authoring.GameData? Data { get; set; }
+        public Loum.Presentation.Console.ConsoleParsers Parsers { get; }
+    }
+    public sealed class ConsoleEntry
+    {
+        public Loum.Presentation.Console.ConsoleEntryKind Kind { get; }
+        public bool Pending { get; }
+        public Loum.Presentation.Console.ConsoleStatus Status { get; }
+        public string Text { get; }
+    }
+    public enum ConsoleEntryKind
+    {
+        Input = 0,
+        Output = 1,
+    }
+    public readonly struct ConsoleHint : System.IEquatable<Loum.Presentation.Console.ConsoleHint>
+    {
+        public ConsoleHint(Loum.Presentation.Console.ConsoleCommandInfo Command, int Parameter, string Signature) { }
+        public Loum.Presentation.Console.ConsoleCommandInfo Command { get; init; }
+        public int Parameter { get; init; }
+        public string Signature { get; init; }
+    }
+    public sealed class ConsoleHistory
+    {
+        public const int Capacity = 64;
+        public ConsoleHistory() { }
+        public int Count { get; }
+        public string? Next() { }
+        public string? Previous() { }
+    }
+    public sealed class ConsoleLog
+    {
+        public const int Capacity = 500;
+        public ConsoleLog() { }
+        public int Count { get; }
+        public Loum.Presentation.Console.ConsoleEntry? Last { get; }
+        public int Version { get; }
+        public int CopyTo(System.Collections.Generic.List<Loum.Presentation.Console.ConsoleEntry> into) { }
+    }
+    public abstract class ConsoleParameter
+    {
+        public string Name { get; }
+        public bool Optional { get; }
+        public string Summary { get; }
+        public abstract string TypeName(Loum.Presentation.Console.ConsoleContext context);
+    }
+    public sealed class ConsoleParameter<T> : Loum.Presentation.Console.ConsoleParameter
+    {
+        public override string TypeName(Loum.Presentation.Console.ConsoleContext context) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class, Inherited=false)]
+    public sealed class ConsoleParserAttribute : System.Attribute
+    {
+        public ConsoleParserAttribute(System.Type type) { }
+        public System.Type Type { get; }
+    }
+    public sealed class ConsoleParsers
+    {
+        public void Add<T>(Loum.Presentation.Console.IConsoleParser<T> parser) { }
+        public bool Has<T>() { }
+    }
+    public readonly struct ConsoleResult : System.IEquatable<Loum.Presentation.Console.ConsoleResult>
+    {
+        public ConsoleResult(Loum.Presentation.Console.ConsoleStatus Status, string? Text) { }
+        public Loum.Presentation.Console.ConsoleStatus Status { get; init; }
+        public string? Text { get; init; }
+        public static Loum.Presentation.Console.ConsoleResult Done() { }
+        public static Loum.Presentation.Console.ConsoleResult Done(string? text) { }
+        public static Loum.Presentation.Console.ConsoleResult Failed(string text) { }
+        public static Loum.Presentation.Console.ConsoleResult FromString(string? text) { }
+        public static Loum.Presentation.Console.ConsoleResult Warning(string text) { }
+        public static Loum.Presentation.Console.ConsoleResult op_Implicit(string? text) { }
+    }
+    public static class ConsoleReturns
+    {
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Done() { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(Loum.Presentation.Console.ConsoleResult result) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.Task task) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.Task<Loum.Presentation.Console.ConsoleResult> task) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.Task<string?> task) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.ValueTask wait) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> wait) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(System.Threading.Tasks.ValueTask<string?> wait) { }
+        public static System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Of(string? text) { }
+    }
+    public enum ConsoleStatus
+    {
+        Done = 0,
+        Warning = 1,
+        Failed = 2,
+    }
+    public interface IConsole
+    {
+        Loum.Presentation.Console.ConsoleContext Context { get; }
+        Loum.Presentation.Console.ConsoleHistory History { get; }
+        Loum.Presentation.Console.ConsoleLog Log { get; }
+        void Add(Loum.Presentation.Console.IConsoleCommands commands);
+        Loum.Presentation.Console.ConsoleCompletions Complete(string line, int caret);
+        Loum.Presentation.Console.ConsoleHint? Hint(string line, int caret);
+        void Remove(Loum.Presentation.Console.IConsoleCommands commands);
+        System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleStatus> Submit(string line);
+        void Write(string text, Loum.Presentation.Console.ConsoleStatus status = 0);
+    }
+    public interface IConsoleCommands
+    {
+        System.ReadOnlySpan<Loum.Presentation.Console.ConsoleCommandInfo> Commands { get; }
+        System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Run(int command, Loum.Presentation.Console.ConsoleArguments arguments);
+    }
+    public interface IConsoleParser
+    {
+        string TypeName { get; }
+    }
+    public interface IConsoleParser<T> : Loum.Presentation.Console.IConsoleParser
+    {
+        void Complete(System.ReadOnlySpan<char> start, Loum.Presentation.Console.ConsoleContext context, System.Collections.Generic.List<string> into);
+        bool TryParse(System.ReadOnlySpan<char> text, Loum.Presentation.Console.ConsoleContext context, out T value, out string? problem);
+    }
+    public sealed class SimCommands : Loum.Presentation.Console.IConsoleCommands
+    {
+        public const int Remembered = 64;
+        public SimCommands(Loum.Core.CommandCatalogue catalogue, Loum.Presentation.SimSession session, Loum.Presentation.Console.IConsole console) { }
+        public System.ReadOnlySpan<Loum.Presentation.Console.ConsoleCommandInfo> Commands { get; }
+        public void Abandon(string why) { }
+        public void Answer() { }
+        public System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> Run(int command, Loum.Presentation.Console.ConsoleArguments arguments) { }
+    }
+    public sealed class SimIdParser : Loum.Presentation.Console.IConsoleParser, Loum.Presentation.Console.IConsoleParser<Loum.Core.SimId>
+    {
+        public SimIdParser(System.Func<Loum.Core.SimId?>? selected = null) { }
+        public string TypeName { get; }
+        public void Complete(System.ReadOnlySpan<char> start, Loum.Presentation.Console.ConsoleContext context, System.Collections.Generic.List<string> into) { }
+        public bool TryParse(System.ReadOnlySpan<char> text, Loum.Presentation.Console.ConsoleContext context, out Loum.Core.SimId value, out string? problem) { }
+    }
+}
+namespace Loum.Presentation.Looks
+{
+    public interface ILookLoader<T>
+        where T :  class
+    {
+        T? Finish(Loum.Presentation.Looks.LookId id);
+        T? Load(Loum.Presentation.Looks.LookId id);
+        System.Threading.Tasks.Task NextFrame();
+        float? Progress(Loum.Presentation.Looks.LookId id);
+        bool Start(Loum.Presentation.Looks.LookId id);
+    }
+    public static class LookCommand
+    {
+        public const string Usage = "looks <data folder>";
+        public static int DeleteLeftovers(string folder, System.DateTime since) { }
+        public static int Run(System.Collections.Generic.IReadOnlyList<string> args, Loum.Authoring.GameDefinition game, string assets, Loum.Presentation.Looks.LookTarget target, System.IO.TextWriter output) { }
+        public static string Stamp(string data, string program) { }
+        public static Loum.Authoring.ArtistToDo? ToDo(string folder, Loum.Authoring.GameDefinition game, string assets, Loum.Presentation.Looks.LookTarget target, string project) { }
+    }
+    public readonly struct LookId : System.IEquatable<Loum.Presentation.Looks.LookId>
+    {
+        public LookId(string Section, string Key) { }
+        public bool IsValid { get; }
+        public string Key { get; init; }
+        public string Section { get; init; }
+        public override string ToString() { }
+        public static Loum.Presentation.Looks.LookId Of<T>(Loum.Authoring.EntryKey<T> entry)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
+    }
+    public sealed class LookSounds : System.IEquatable<Loum.Presentation.Looks.LookSounds>
+    {
+        public LookSounds(string KeyType, string Keys) { }
+        public string KeyType { get; init; }
+        public string Keys { get; init; }
+    }
+    public static class LookSources
+    {
+        public const string Metadata = "_loum_data";
+        public static string Of(string file, int line) { }
+        public static bool TryParse(string? source, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? file, out int line) { }
+    }
+    public sealed class LookStore<T>
+        where T :  class
+    {
+        public LookStore(Loum.Presentation.Looks.ILookLoader<T> loader, System.Action<string> say) { }
+        public TLook Of<TLook>(Loum.Presentation.Looks.LookId id)
+            where TLook :  class, T, new () { }
+        public System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null) { }
+    }
+    public sealed class LookTarget : System.IEquatable<Loum.Presentation.Looks.LookTarget>
+    {
+        public LookTarget(string Folder, string Namespace, string Service, Loum.Presentation.Looks.LookSounds? Sounds = null) { }
+        public string Folder { get; init; }
+        public string Namespace { get; init; }
+        public string Service { get; init; }
+        public Loum.Presentation.Looks.LookSounds? Sounds { get; init; }
+    }
+}
+namespace Loum.Presentation.Scenes
+{
+    public interface ISceneService
+    {
+        System.Collections.Generic.IReadOnlyList<Loum.Presentation.Scenes.SceneKey> Loaded { get; }
+        System.Threading.Tasks.Task<bool> Load(Loum.Presentation.Scenes.SceneKey scene, Loum.Presentation.Scenes.SceneLayer layer, System.IProgress<float>? progress = null);
+        System.Threading.Tasks.Task Preload(Loum.Presentation.Scenes.SceneKey scene, System.IProgress<float>? progress = null);
+        System.Threading.Tasks.Task<bool> Switch([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Scene",
+                "Layer"})] System.Collections.Generic.IReadOnlyList<System.ValueTuple<Loum.Presentation.Scenes.SceneKey, Loum.Presentation.Scenes.SceneLayer>> load, System.Collections.Generic.IReadOnlyList<Loum.Presentation.Scenes.SceneKey> unload, System.IProgress<float>? progress = null);
+        bool TryGet<T>(Loum.Presentation.Scenes.SceneKey scene, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out T? root)
+            where T :  class;
+        System.Threading.Tasks.Task<bool> Unload(Loum.Presentation.Scenes.SceneKey scene);
+    }
+    public readonly struct SceneKey : System.IEquatable<Loum.Presentation.Scenes.SceneKey>
+    {
+        public SceneKey(string Name) { }
+        public bool IsValid { get; }
+        public string Name { get; init; }
+    }
+    public enum SceneLayer
+    {
+        Overlay = 0,
+        World = 1,
+    }
+}
+namespace Loum.Values
+{
+    public sealed class Footprint : System.IEquatable<Loum.Values.Footprint>
+    {
+        public Footprint(Loum.Values.TileOffset From, Loum.Values.TileMasks Masks) { }
+        public Footprint(Loum.Values.TileOffset from, Loum.Values.TileMasks masks, System.ReadOnlySpan<bool> bare) { }
+        public Loum.Values.TileOffset From { get; }
+        public Loum.Values.TileMasks Masks { get; }
+        public bool Cuts(int x, int y) { }
+        public bool Equals(Loum.Values.Footprint? other) { }
+        public override int GetHashCode() { }
+        public ulong Mask(int x, int y) { }
+    }
+    public static class Footprints
+    {
+        public const int MaxPosition = 1000000000;
+        public const int MaxReach = 1000000;
+        public const int MaxSpan = 15000;
+        public const int PerTile = 1000;
+        [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public static System.ValueTuple<int, int> TileCentre { get; }
+        public static bool Near(Loum.Values.Shapes shapes, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.ValueTuple<int, int> at, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.ValueTuple<int, int> point, int radius) { }
+        public static Loum.Values.Footprint? Of(int subTiles, Loum.Values.Shapes shapes, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.ValueTuple<int, int> at) { }
+        public static Loum.Values.Footprint? Of(int subTiles, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int>>>> shapes, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.ValueTuple<int, int> at) { }
+    }
+    public sealed class Shapes : System.IEquatable<Loum.Values.Shapes>
+    {
+        public Shapes([System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})] System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int>>>> shapes) { }
+        public int Count { get; }
+        [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "X",
+                "Y"})]
+        public System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int>>> this[int shape] { get; }
+        public static Loum.Values.Shapes None { get; }
+        public bool Covers(int x, int y) { }
+        public bool Equals(Loum.Values.Shapes? other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+    }
+    public sealed class TileMasks : System.IEquatable<Loum.Values.TileMasks>
+    {
+        public const char Blocked = 'x';
+        public const char Free = '.';
+        public const int MaxSide = 16;
+        public TileMasks(int subTiles, int width, int height, System.ReadOnlySpan<ulong> masks) { }
+        public bool Empty { get; }
+        public int Height { get; }
+        public ulong this[int x, int y] { get; }
+        public System.ReadOnlySpan<ulong> Masks { get; }
+        public int SubTiles { get; }
+        public int Width { get; }
+        public static System.ReadOnlySpan<int> Sides { get; }
+        public static string SidesSaid { get; }
+        public bool Equals(Loum.Values.TileMasks? other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public string[] ToRows() { }
+        public static ulong All(int subTiles) { }
+        public static ulong Bit(int subTiles, int sx, int sy) { }
+        public static Loum.Values.TileMasks? FromRows(int subTiles, System.Collections.Generic.IReadOnlyList<string> rows, out string? problem) { }
+        public static bool IsSide(long subTiles) { }
+        public static Loum.Values.TileMasks Of(int subTiles, params string[] rows) { }
+        public static void ThrowIfNoSide(int subTiles, string? name = null) { }
+    }
+    public readonly struct TileOffset : System.IEquatable<Loum.Values.TileOffset>
+    {
+        public TileOffset(int X, int Y) { }
+        public int X { get; init; }
+        public int Y { get; init; }
+    }
+    public sealed class TileRows : System.IEquatable<Loum.Values.TileRows>
+    {
+        public System.Collections.Generic.IReadOnlyList<string> Rows { get; }
+        public bool Equals(Loum.Values.TileRows? other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public override string ToString() { }
+        public static Loum.Values.TileRows? FromRows(System.Collections.Generic.IReadOnlyList<string> rows, out string? problem) { }
+        public static Loum.Values.TileRows Of(Loum.Values.TileMasks masks) { }
+        public static Loum.Values.TileRows Of(params string[] rows) { }
+    }
+}
+// Messy.Game
+namespace Messy.Game
+{
+    [Loum.Authoring.SectionData("buildings", Spawns=true)]
+    public struct BuildingEntry : Loum.Authoring.ISectionData<Messy.Game.BuildingEntry>, Loum.Authoring.ISpawnData<Messy.Game.BuildingEntry>
+    {
+        public Loum.Authoring.Id<Messy.Game.FactionEntry>? Faction;
+        public Loum.Authoring.TraitBlock Traits;
+    }
+    public static class MapRules
+    {
+        public static string Element(Loum.Authoring.EntryKey<Messy.Game.MapObjectEntry> mapObject) { }
+        public static bool Placed(string element) { }
+        public static int SubTilesOf(Loum.Authoring.GameData data) { }
+    }
+    public sealed class MessyGame
+    {
+        public Loum.Core.Sim Sim { get; }
+        public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
+        public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, Loum.Core.Search search, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
+        public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, string search, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
+        public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, string search, string? map, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
+    }
+    [Loum.Ecs.Fixed]
+    public struct Mobile : System.IEquatable<Messy.Game.Mobile>
+    {
+        public int Kind;
+        public int Speed;
+    }
+    public enum MoveRefusal
+    {
+        OffMap = 1,
+        NoWalkableTile = 2,
+        NoSuchUnit = 3,
+        NotMobile = 4,
+        Unreachable = 5,
+    }
+    [Loum.Core.Refusals(typeof(Messy.Game.MoveRefusal))]
+    public readonly struct MoveUnit : System.IEquatable<Messy.Game.MoveUnit>
+    {
+        public MoveUnit(Loum.Core.SimId Unit, Messy.Game.Position To) { }
+        public Messy.Game.Position To { get; init; }
+        public Loum.Core.SimId Unit { get; init; }
+    }
+    public sealed class PlacementRules
+    {
+        public int MostTiles { get; }
+        public int TerrainPlace(string name) { }
+        public static Messy.Game.PlacementRules Of(Loum.Authoring.GameData data) { }
+    }
+    [Loum.Ecs.State]
+    public struct Position : System.IEquatable<Messy.Game.Position>
+    {
+        public Position(int X, int Y) { }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public static Messy.Game.Position Nowhere { get; }
+    }
+    [Loum.Core.Refusals(typeof(Messy.Game.TerrainRefusal))]
+    public readonly struct SetTerrain : System.IEquatable<Messy.Game.SetTerrain>
+    {
+        public SetTerrain(int X, int Y, int Width, int Height, Loum.Authoring.Ref<Messy.Game.TerrainEntry> Terrain) { }
+        public int Height { get; init; }
+        public Loum.Authoring.Ref<Messy.Game.TerrainEntry> Terrain { get; init; }
+        public int Width { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+        public static Messy.Game.SetTerrain Of(Loum.Authoring.GameData data, Loum.Authoring.EntryKey<Messy.Game.TerrainEntry> terrain, int x, int y, int width, int height) { }
+    }
+    [Loum.Authoring.SectionData("terrains")]
+    public struct TerrainEntry : Loum.Authoring.ISectionData<Messy.Game.TerrainEntry>
+    {
+        public bool? Buildable;
+        [Loum.Authoring.Count(Max=255, Min=1)]
+        public Loum.Authoring.NameMap Cost;
+    }
+    public enum TerrainRefusal
+    {
+        OffMap = 1,
+        NoSuchTerrain = 2,
+        ReadOnlyMap = 3,
+    }
+}
+namespace Messy.Game.Commands
+{
+    public interface IPlacementGround
+    {
+        bool IsReadOnly { get; }
+        bool Holds(int x, int y);
+        ulong Mask(int x, int y);
+        int Terrain(int x, int y);
+    }
+    public sealed class PlaceAnswer
+    {
+        public PlaceAnswer(Messy.Game.PlacementRules rules) { }
+        public Messy.Game.Commands.PlaceRefusal? Refusal { get; }
+        public System.ReadOnlySpan<Messy.Game.Commands.PlaceTile> Tiles { get; }
+    }
+    [Loum.Core.Refusals(typeof(Messy.Game.Commands.PlaceRefusal))]
+    public readonly struct PlaceBuilding : System.IEquatable<Messy.Game.Commands.PlaceBuilding>
+    {
+        public PlaceBuilding(Loum.Authoring.Ref<Messy.Game.BuildingEntry> Building, int X, int Y) { }
+        public Loum.Authoring.Ref<Messy.Game.BuildingEntry> Building { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+        public static Messy.Game.Commands.PlaceBuilding Of(Loum.Authoring.GameData data, Loum.Authoring.EntryKey<Messy.Game.BuildingEntry> building, int x, int y) { }
+    }
+    public enum PlaceRefusal
+    {
+        OffMap = 1,
+        NotBuildable = 2,
+        Blocked = 3,
+        NoSuchBuilding = 4,
+        ReadOnlyMap = 5,
+    }
+    public static class Placement
+    {
+        public static void Check(Messy.Game.Commands.IPlacementGround ground, Messy.Game.PlacementRules rules, Loum.Authoring.Ref<Messy.Game.BuildingEntry> building, int x, int y, Messy.Game.Commands.PlaceAnswer into) { }
+    }
+    [Loum.Core.Refusals(typeof(Messy.Game.Commands.RemoveRefusal))]
+    public readonly struct RemoveBuilding : System.IEquatable<Messy.Game.Commands.RemoveBuilding>
+    {
+        public RemoveBuilding(Loum.Core.SimId Building) { }
+        public Loum.Core.SimId Building { get; init; }
+    }
+    public enum RemoveRefusal
+    {
+        NoSuchBuilding = 1,
+        ReadOnlyMap = 2,
+    }
+}
+// Messy
+namespace Loum.GodotKit.Console
+{
+    public sealed class ConsoleView : Godot.Control
+    {
+        public const string GodotLine = "godot: ";
+        public const string ToggleAction = "loum_console";
+        public ConsoleView() { }
+        public bool IsOpen { get; }
+        public string LogText { get; }
+        public void Run(string line) { }
+        public void Toggle() { }
+        public override void _EnterTree() { }
+        public override void _ExitTree() { }
+        public override void _Input(Godot.InputEvent @event) { }
+        public override void _Process(double delta) { }
+        public override void _Ready() { }
+        public override void _UnhandledInput(Godot.InputEvent @event) { }
+        public static bool Typing(Godot.Node node) { }
+    }
+}
+namespace Loum.GodotKit.Editor
+{
+    public abstract class EditorGame : Godot.RefCounted
+    {
+        public const string Setting = "loum/editor/game";
+        protected EditorGame() { }
+        public abstract string DataFolder { get; }
+        [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Element",
+                "Scene"})]
+        public abstract System.Collections.Generic.IReadOnlyList<System.ValueTuple<string, string>> Footprinted { get; }
+        public virtual string LooksFolder { get; }
+        public abstract string Program { get; }
+        public abstract Loum.Presentation.Isometric Projection { get; }
+        public virtual Loum.GodotKit.Editor.SoundsSource? Sounds { get; }
+        public abstract int SubTiles { get; }
+        public abstract bool Placed(string element);
+        public static Loum.GodotKit.Editor.EditorGame Load() { }
+    }
+    public sealed class EditorToolRunner : Godot.Node
+    {
+        public EditorToolRunner() { }
+        public override void _Ready() { }
+    }
+    [Godot.Tool]
+    public sealed class LooksInspector : Godot.EditorInspectorPlugin
+    {
+        public LooksInspector() { }
+        public override bool _CanHandle(Godot.GodotObject @object) { }
+        public override bool _ParseProperty(Godot.GodotObject @object, Godot.Variant.Type type, string name, Godot.PropertyHint hintType, string hintString, Godot.PropertyUsageFlags usageFlags, bool wide) { }
+    }
+    [Godot.Tool]
+    public sealed class LoumEditorPlugin : Godot.EditorPlugin
+    {
+        public LoumEditorPlugin() { }
+        public override bool _Build() { }
+        public override void _EnterTree() { }
+        public override void _ExitTree() { }
+        public override void _Process(double delta) { }
+    }
+    public sealed class SoundsSource : System.IEquatable<Loum.GodotKit.Editor.SoundsSource>
+    {
+        public SoundsSource(string File, Loum.Presentation.Audio.SoundKeysWriter.Target Target, System.Func<System.Collections.Generic.IReadOnlyList<string>> Paths) { }
+        public string File { get; init; }
+        public System.Func<System.Collections.Generic.IReadOnlyList<string>> Paths { get; init; }
+        public Loum.Presentation.Audio.SoundKeysWriter.Target Target { get; init; }
+    }
+    public static class SoundsTool
+    {
+        public const string Name = "Write sounds";
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Done",
+                "Lines"})]
+        public static System.ValueTuple<bool, System.Collections.Generic.IReadOnlyList<string>> Run(Loum.GodotKit.Editor.EditorGame game) { }
+    }
+}
+namespace Loum.GodotKit
+{
+    [Godot.Tool]
+    public abstract class FootprintNode : Godot.Node2D
+    {
+        protected FootprintNode() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public bool FootprintFromColliders { get; set; }
+        public override string[] _GetConfigurationWarnings() { }
+        public override void _Ready() { }
+    }
+    public interface ILooks
+    {
+        T Of<T>(Loum.Presentation.Looks.LookId id)
+            where T : Godot.Resource, new ();
+        System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null);
+    }
+    public static class KitScenes
+    {
+        public static readonly Loum.Presentation.Scenes.SceneKey Console;
+    }
+    public abstract class LookService : Loum.GodotKit.ILooks
+    {
+        protected LookService(string folder) { }
+        public T Of<T>(Loum.Presentation.Looks.LookId id)
+            where T : Godot.Resource, new () { }
+        public System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null) { }
+    }
+    public abstract class SimHost : Godot.Node, Loum.Presentation.Console.IConsoleCommands
+    {
+        public SimHost() { }
+        public float Alpha { get; }
+        protected Loum.Presentation.Console.SimCommands? Commands { get; set; }
+        protected Loum.Presentation.Console.IConsoleCommands? GameCommands { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public bool Paused { get; set; }
+        public bool Running { get; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public ulong Seed { get; set; }
+        public Loum.Presentation.SimSession Session { get; }
+        [Loum.Presentation.Console.ConsoleCommand("pause")]
+        public string Pause(bool on = true) { }
+        protected abstract Loum.Presentation.SimSession Start(ulong seed);
+        [Loum.Presentation.Console.ConsoleCommand("step")]
+        public Loum.Presentation.Console.ConsoleResult StepCommand(int ticks = 1) { }
+        public void StepNow(int ticks) { }
+        public override void _ExitTree() { }
+        public override void _Process(double delta) { }
+        public override void _Ready() { }
+    }
+}
+namespace Messy.Presenter.Looks
+{
+    [Godot.GlobalClass]
+    public class BuildingLook : Godot.Resource
+    {
+        public BuildingLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.PackedScene? Prefab { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class FactionLook : Godot.Resource
+    {
+        public FactionLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Color Color { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class FamilyLook : Godot.Resource
+    {
+        public FamilyLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Color Color { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class JobLook : Godot.Resource
+    {
+        public JobLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class MapObjectLook : Godot.Resource
+    {
+        public MapObjectLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class TerrainLook : Godot.Resource
+    {
+        public TerrainLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class TraitLook : Godot.Resource
+    {
+        public TraitLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+    [Godot.GlobalClass]
+    public class UnitLook : Godot.Resource
+    {
+        public UnitLook() { }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Description { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.Texture2D? Icon { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public string Name { get; set; }
+    }
+}

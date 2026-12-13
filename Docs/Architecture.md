@@ -9074,11 +9074,16 @@ back into C# everywhere.
         holding a job; Spawning refuses `Add` and `Remove` of a layer's bit asked by code. `Of(unit)` is the active job,
         `Of(unit, layer)` the one on a layer, `ActiveLayer(unit)` the active layer as this tick's asks leave it (what a
         handler asks before it starts a walk a job above would pause), `LayerOf<T>()` a job's or a bit's layer.
-      - **Settled here, Cancel, Complete and Unassign:** `Cancel<T>(unit)` and `Complete<T>(unit)` name the job's
-        component and end that job wherever it is, active or paused (a site finished while its builder eats completes
-        the paused job, which walks nowhere); nothing when the unit holds no `T`. `Unassign` ends the bottom layer's
-        job, the player's order, a job above being the unit's own, refused `NoJob` when there's none there. The
-        untyped `Cancel(unit)` and `Complete(unit)` are gone: with layers they named no job.
+      - **Cancel, Complete and Unassign** (settled here, confirmed by the user on 2026-12-13): `Cancel<T>(unit)` and
+        `Complete<T>(unit)` name the job's component and end that job wherever it is, active or paused (a site
+        finished while its builder eats completes the paused job, which walks nowhere); nothing when the unit holds no
+        `T`. `Unassign` ends the bottom layer's job, the player's order, a job above being the unit's own, refused
+        `NoJob` when there's none there. The untyped `Cancel(unit)` and `Complete(unit)` are gone: with layers they
+        named no job.
+      - **Confirmed by the user on 2026-12-13,** the five points this part settled: the typed `Cancel<T>` and
+        `Complete<T>`; `Unassign` ending the bottom layer's job; a job on a layer under the need's counting as an
+        order, no job as work, and of a unit's traits moving one level of one need the first in the data's order
+        winning; a trait of one field taking it alone, its short form; and a job on no target in no crew.
       - **`On(target)`** lists `JobHolder(Unit, Layer, Active)`, by unit then layer, each flag set again as the unit's
         active layer changes. A holder joins at its crew's end and leaves by its place, which the index keeps, the last
         moved into it, and a crew changed since it was last read is sorted as it's read: joining and leaving cost the
@@ -9108,13 +9113,24 @@ back into C# everywhere.
           Need)` and sent to the seam's spot through `Walking.Send`; one need at a time; that need back in a zone that
           no longer interrupts what's under it completes the job. Its index of who sees to which need is derived, filled
           from the jobs on a sim's first tick (a load's).
-        - **`MoveUnit`** gives a `MoveJob(To, Seen)` on the task layer, replacing the task, unless the unit isn't alive
-          (no job, refused as before); with a job above active, it waits, no walk queued. `Walking`'s pass runs
+        - **`MoveUnit`** gives a `MoveJob(To, Seen, Sent)` on the task layer, replacing the task, unless the unit is
+          neither alive nor asked for this tick (`Spawning.IsAliveOrAsked`: a unit spawned by an earlier command of the
+          tick takes its move job at the slot, its job's asks coming after its spawn's; no job for none, refused as
+          before); with a job above active, it waits, no walk queued. `Walking`'s pass runs
           `[Active<MoveJob>(Write = true)]` after the walkers: a job it didn't see the tick before (given under a need,
           or resumed) sends its unit on (`Send`), one it did completes once the unit stands on its walk's goal, arrived
-          or stopped where its way ended. An order the pass refuses (`NotMobile`, `Unreachable`) cancels its move job.
-        - **Small doors:** `SystemSetup.Data` (a system reads the data as it's made), `Spawning.IsAlive` and
-          `Spawning.Holds(unit, trait)`.
+          or stopped where its way ended. An order the pass refuses (`NotMobile`, `Unreachable`), or a resumed walk it
+          refuses, cancels its move job, the unit going on as a refused order always left it.
+        - **A move's walk is the order's** (the user, 2026-12-13): `OrderWalk`, a [Tag] held in its table, marks a unit
+          walking the walk a move job gave or resumed, taken off when the job ends through the walk. Before any unit
+          walks its tick, `Walking` stops each unit marked with no move job left (`Unassign`, or another task replacing
+          it) where it is, and takes the mark off; one whose active job is above the move's layer keeps its walk, the
+          need's, the order paused having left it already. A move replaced by a move keeps its job, its new walk taking
+          over from the step it's on, as an order replacing an order always did. An order whose move job a later
+          command of its tick cancels or replaces with another task is no order, neither given nor rejected (its end
+          said it); one given no job, its unit spawned by a later command of the tick, is given as before.
+        - **Small doors:** `SystemSetup.Data` (a system reads the data as it's made), `Spawning.IsAlive`,
+          `IsAliveOrAsked` and `Holds(unit, trait)`; the tests' `SimUnits.Next` and `SimStats`.
       - **Tested:** `JobLayersTests` (a job above pausing the task, its grant kept; the task resuming; the walk back
         from the dig's own pass; replacing on one layer only; `On` with its flags and a paused job completed; a rest
         over no task; `Unassign` of the bottom layer; Spawning's refusal of the bits; a layer or a bit missing; the
@@ -9125,8 +9141,12 @@ back into C# everywhere.
         `AllocationTests` (ticks pausing and resuming), `FieldMergeTests` (the one-field short form), LOUM1015 to 1018's
         and `Active<T>`'s generator snapshots; Messy's `NeedLayerTests` (a need job given and sent, none for a zone
         that interrupts nothing done, an order paused and resumed, lazy and diligent, a move waiting under a need and
-        one replacing it, the checksum at 1 and 4 threads, the continuation across a load), `MoveJobTests`,
-        `InterruptDataTests`.
+        one replacing it, a paused move unassigned leaving the need's walk going, the checksum at 1 and 4 threads, the
+        continuation across a load), `MoveJobTests` (an unassigned move stopping its unit on that tick, one unassigned
+        on the tick it's given never walking, a move replacing a move walking its step out, a unit spawned by a command
+        before its move taking its job), `InterruptDataTests`, and `MovementAllocationTests`' ticks unassigning moves
+        under way and ordering them again. A move replaced by another task takes `Unassign`'s path (no move job left,
+        the task's layer active), untested until Messy has another task (`build`, #282).
       - **Measured** (BenchmarkDotNet's medium job, master against the branch back to back, the tables in PR #333):
         `JobLayersBenchmarks`, a tick of 1M beasts each running a dig, 5.9 ms, against each running a rest above its
         paused dig, 9.0 ms (the dig's query walking every paused row's bits). `JobsBenchmarks`' tick of 10,000

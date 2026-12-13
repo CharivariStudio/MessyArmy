@@ -14,6 +14,7 @@ section units
 trait interrupts_at
 trait stats
 tag Loum::Core::TypeOwnStats
+tag Messy::Game::OrderWalk
 relationship Loum::Scope::faction
 relationship Loum::Scope::family
 relationship Loum::Type

@@ -265,6 +265,26 @@ public sealed class NeedLayerTests
     }
 
     [Fact]
+    public void Unassigning_a_move_paused_under_a_need_leaves_the_needs_walk_going()
+    {
+        // The paused order's walk was left already: its cancel stops nothing, the need's walk taking the unit on.
+        var (sim, jobs, look) = New(Data);
+        using var _ = sim;
+        var walker = Unit(sim, "walker");
+        sim.Send(0, new MoveUnit(walker, Far));
+        sim.Step();
+        SetSleep(sim, walker, 10);
+        sim.Step(); // the need's walk given
+
+        sim.Send(0, new Unassign(walker));
+        Steps(sim, 3);
+
+        Assert.Contains(new JobEnded(walker, Move, default, JobEnd.Cancelled, Task), jobs.Ended);
+        Assert.Equal(Spot, At(look, walker).Walk.Goal);
+        Assert.NotEqual(At(look, walker).At, At(look, walker).Walk.Goal); // still walking there
+    }
+
+    [Fact]
     public void A_new_move_under_a_need_replaces_the_waiting_one()
     {
         var (sim, jobs, _) = New(Data);

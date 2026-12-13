@@ -359,10 +359,18 @@ public sealed class Spawning : ISystem
     }
 
     /// <summary>
-    /// True when a living entity has <paramref name="id"/>, as the last slot left them: what a handler asks before it
-    /// gives the unit a job (decision 513), which Spawning refuses for an id neither alive nor asked for. One lookup.
+    /// True when a living entity has <paramref name="id"/>, as the last slot left them: what a system's pass asks of a
+    /// unit an event names, which may be gone since (decision 513). One lookup.
     /// </summary>
     public bool IsAlive(SimId id) => !Find(id).IsNone;
+
+    /// <summary>
+    /// True when a living entity has <paramref name="id"/> or its spawn is asked already this tick (decisions 507 and
+    /// 513): what a handler asks before it gives the unit a job, a unit spawned by an earlier command of the tick taking
+    /// it at the slot right after it's made, its requests coming after its spawn's. The tick's requests scanned only for
+    /// an id no living entity has.
+    /// </summary>
+    public bool IsAliveOrAsked(SimId id) => Target(id) is not null;
 
     /// <summary>
     /// True when the removal of <paramref name="id"/> is asked already for the next slot: what a handler or a pass asks

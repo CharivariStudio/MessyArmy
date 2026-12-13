@@ -6,6 +6,7 @@ using Messy.Game;
 using Messy.Game.Commands;
 using Messy.Presenter;
 using Messy.Tests.Data;
+using GameCommands = Messy.Game.LoumCommands; // the game's catalogue, not this assembly's own
 
 namespace Messy.Tests.Presenter;
 
@@ -103,7 +104,7 @@ public sealed class BuildingPlacementTests
     [Fact]
     public void Each_refusal_is_said_as_a_rejection_of_place_building_says_it()
     {
-        var place = LoumCommands
+        var place = GameCommands
             .Catalogue.Commands.ToArray()
             .AsValueEnumerable()
             .Single(static command => command.Name == "place_building");

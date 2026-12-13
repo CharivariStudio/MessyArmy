@@ -19,7 +19,8 @@ namespace Messy.Game.Systems;
 /// Nothing weighs an order against a unit's own goals (decision 413); a move is a job of its own, a <see cref="MoveJob"/>
 /// on the task layer through Loum's <see cref="Assigning"/> (decision 513), replacing the unit's task as the last order
 /// wins, waiting under a job above (a need seen to), sent on again once that ends, completed once its walk ends and
-/// cancelled when the walk refuses it. A load across a data edit moves a unit
+/// cancelled when the walk refuses it; its walk marked as the order's (<see cref="OrderWalk"/>), so a move cancelled
+/// (<see cref="Unassign"/>) or replaced by another task stops its unit where it is. A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
 /// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
 /// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
@@ -75,6 +76,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly Spawning _spawning;
     private readonly MoverQuery _movers; // decision 513: the move orders running
     private readonly int _moveLayer; // decision 513: a move order's layer, its entry's
+    private readonly StrayQuery _strays; // decision 513: units walking a move order's walk whose order is gone
     private readonly PathSearches _searches; // decision 415: Loum's path workers, asked on one tick and taken on a later one
     private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
@@ -92,11 +94,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly Map? _ways;
 
     [NotSimState("scratch: this tick's orders, empty between ticks")]
-    private (SimId Unit, Position To, CommandStamp Stamp, int Outcome)[] _orders = new (
+    private (SimId Unit, Position To, CommandStamp Stamp, int Outcome, bool Job)[] _orders = new (
         SimId,
         Position,
         CommandStamp,
-        int
+        int,
+        bool
     )[16];
 
     [NotSimState("scratch: the orders' places sorted by unit, empty between ticks")]
@@ -141,6 +144,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _assigning = setup.Assigning();
         _assigning.Register<MoveJob>();
         _moveLayer = _assigning.LayerOf<MoveJob>();
+        _strays = StrayQuery.Build(setup.World);
         _spawning = setup.Spawning();
         _movers = MoverQuery.Build(setup.World);
         _random = setup.Random;
@@ -194,20 +198,22 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         // the pass checks the unit and its route, as a move refused there is still the last order (its job then
         // cancelled). Under a job above the task (a need seen to), it waits, the walk not started: given when that ends.
         var unit = command.Value.Unit;
-        if (_spawning.IsAlive(unit) && !_spawning.DespawnAsked(unit))
+        var job = _spawning.IsAliveOrAsked(unit) && !_spawning.DespawnAsked(unit);
+        if (job)
         {
             var active = _assigning.ActiveLayer(unit);
             var waits = active >= 0 && active < _moveLayer;
             _assigning.Assign(unit, new MoveJob(command.Value.To, waits ? 0 : tick.Number - 1, 0)); // seen: its walk given now
             if (waits)
                 return;
+            _spawning.Add<OrderWalk>(unit); // its walk the order's, stopped if the order goes otherwise
         }
         if (_count == _orders.Length)
         {
             Array.Resize(ref _orders, _orders.Length * 2);
             Array.Resize(ref _byUnit, _byUnit.Length * 2);
         }
-        _orders[_count] = (command.Value.Unit, command.Value.To, command.Stamp, Pending);
+        _orders[_count] = (command.Value.Unit, command.Value.To, command.Stamp, Pending, job);
         _byUnit[_count] = (command.Value.Unit.Value, _count);
         _count++;
     }
@@ -230,6 +236,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         var edited = _mapping.EditedOn(tick); // decision 507: what the map's system edited this tick, read once its commands ran
         var opened = _mapping.OpenedOn(tick);
         var sent = _sent.Due(now); // decision 513: the walks passes asked before this tick
+        Stop(); // decision 513: before any unit walks its tick
         foreach (var chunk in _walkers.Chunks)
         {
             var units = chunk.SimId;
@@ -274,7 +281,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
                 {
                     _refused.Add(units[row].Value); // decision 513: a move job it was sent for ends cancelled
                 }
-                if (last >= 0)
+                // Decision 513: an order whose move job a later command of the tick cancelled or replaced with another
+                // task is no order: its end said so. One given no job (its unit spawned by a later command) is given.
+                if (last >= 0 && _orders[byUnit[last].Order].Job && !_assigning.Holds<MoveJob>(units[row]))
+                    Drop(byUnit, last, units[row]);
+                else if (last >= 0)
                     Give(byUnit, last, units[row], positions[row], ref walks[row], mobiles[row].Kind, now);
             }
         }
@@ -301,6 +312,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             if (job.Sent == now - 1 && _refused.Contains(row.SimId.Value))
             {
                 _assigning.Cancel<MoveJob>(row.SimId); // the walk it sent was refused, no route left: it goes nowhere
+                _spawning.Remove<OrderWalk>(row.SimId); // its walk, unchanged, no order's to stop
                 continue;
             }
             var fresh = job.Seen != now - 1;
@@ -309,13 +321,32 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             {
                 Send(tick, row.SimId, job.To);
                 job.Sent = now;
+                _spawning.Add<OrderWalk>(row.SimId);
                 continue;
             }
             if (row.Walk.Goal != row.Position)
                 continue; // under way
             _assigning.Complete<MoveJob>(row.SimId); // its walk ended, arrived or stopped where its way ended
+            _spawning.Remove<OrderWalk>(row.SimId);
         }
         _refused.Clear();
+    }
+
+    // Decision 513: each unit walking a move order's walk whose order is gone, cancelled (`Unassign`) or replaced by
+    // another task, stops where it is, before any unit walks its tick, and loses its mark. One whose order a new move
+    // order replaced still holds a move order, its new walk taking over from the step it's on as an order replacing an
+    // order always did; one whose order waits under a need still holds it, the need's walk taking over. A pass over the
+    // mark's tables without a move order: the few units it matches.
+    private void Stop()
+    {
+        foreach (var row in _strays)
+        {
+            // Under a job above (a need seen to), its walk is that job's: the order paused had left it already.
+            var active = _assigning.ActiveLayer(row.SimId);
+            if (active < 0 || active >= _moveLayer)
+                row.Walk = Standing(row.Position);
+            _spawning.Remove<OrderWalk>(row.SimId);
+        }
     }
 
     // A unit spawned in play placed as a starting unit is (decision 412, #108): on the centre of one of the two tiles
@@ -552,6 +583,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         var outcome = Order(unit, position, ref walk, kind, now, order.To);
         if (outcome != Taken)
             order.Outcome = outcome;
+    }
+
+    // The unit's orders of this tick dropped, its move job gone: neither given nor rejected.
+    private void Drop(ReadOnlySpan<(long Unit, int Order)> byUnit, int last, SimId unit)
+    {
+        for (var i = last; i >= 0 && byUnit[i].Unit == unit.Value; i--)
+            _orders[byUnit[i].Order].Outcome = Taken;
     }
 
     // An order to `to` given to the unit as `Give` says, or a goal an edit closed moved as one (decision 440): its
@@ -1548,7 +1586,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             _rejections.Reject(_orders[i].Stamp, outcome);
             // Decision 513: the move job its handler gave ends with it, cancelled; a unit that isn't alive got none.
             if (outcome != (int)MoveRefusal.NoSuchUnit)
+            {
                 _assigning.Cancel<MoveJob>(_orders[i].Unit);
+                _spawning.Remove<OrderWalk>(_orders[i].Unit); // the walk it goes on with, as a refused order leaves it
+            }
         }
     }
 

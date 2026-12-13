@@ -21,7 +21,7 @@ public class ScopedWhileBenchmarks
     private const int Weak = 3;
 
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs
-    private WhileService _whiles = null!;
+    private WhileSystem _whiles = null!;
     private StatsSystem _stats = null!;
     private Workers _workers = null!;
     private Entity _faction;
@@ -105,7 +105,7 @@ public class ScopedWhileBenchmarks
                 companions.Live
             )
         );
-        _whiles = new WhileService(
+        _whiles = new WhileSystem(
             _world,
             [
                 new SimContent.GaugeInfo(_gauge, happiness, [0, 2_000, 5_000], 200, zones)

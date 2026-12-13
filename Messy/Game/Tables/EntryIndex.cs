@@ -93,8 +93,8 @@ internal sealed class EntryIndex<TEntry>
             );
 
     /// <summary>
-    /// The entry numbered <paramref name="number"/> as the data's id: what <c>Spawning.Spawn</c> takes (decision 507),
-    /// <c>Constructing</c> spawning a building's entity from its number.
+    /// The entry numbered <paramref name="number"/> as the data's id: what <c>SpawnSystem.Spawn</c> takes (decision
+    /// 507), <c>ConstructionSystem</c> spawning a building's entity from its number.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is no entry's.</exception>
     /// <exception cref="InvalidOperationException">The index is a test's own: it names no entry of the data.</exception>

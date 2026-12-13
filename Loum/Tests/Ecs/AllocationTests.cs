@@ -1641,11 +1641,11 @@ public partial class AllocationTests
 
     private sealed class Granting : Loum.Core.ISystem, Loum.Core.ICommandHandler<Grant>
     {
-        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Core.SpawnSystem _spawning;
 
         public Granting(Loum.Core.SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             setup.Handle(this);
         }
 
@@ -1667,7 +1667,7 @@ public partial class AllocationTests
     public void Ticks_granting_traits_and_flipping_bits_allocate_nothing_once_their_tables_are_made()
     {
         // Decision 511: each tick six requests, a grant computed again for two masons, their bits and tags in step, and
-        // the while service and the stats summing what busy gives. The first ticks make Flecs' tables, the world's.
+        // the while system and the stats summing what busy gives. The first ticks make Flecs' tables, the world's.
         var data = Core.TestSims.Load(Core.TraitComponentsTests.Text);
         using var sim = new Loum.Core.Sim(
             1,
@@ -1802,12 +1802,12 @@ public partial class AllocationTests
 
     private sealed class Hatching : Loum.Core.ISystem, Loum.Core.ICommandHandler<Hatch>
     {
-        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Core.SpawnSystem _spawning;
         private readonly Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> _walker;
 
         public Hatching(Loum.Core.SystemSetup setup, Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> walker)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _walker = walker;
             setup.Handle(this);
         }
@@ -1891,11 +1891,11 @@ public partial class AllocationTests
 
     private sealed class Turning : Loum.Core.ISystem, Loum.Core.ICommandHandler<Turn>
     {
-        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Core.SpawnSystem _spawning;
 
         public Turning(Loum.Core.SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             setup.Handle(this);
         }
 
@@ -1936,21 +1936,21 @@ public partial class AllocationTests
         );
 
         Assert.Equal(0, managedBytes);
-        var holder = sim.Spawning.Find(new Loum.Core.SimId(next));
+        var holder = sim.SpawnSystem.Find(new Loum.Core.SimId(next));
         Assert.True(sim.World.Has<Asleep>(holder) && sim.World.Get<Facing>(holder) == new Facing(1, 0));
-        Assert.False(sim.World.Has<Asleep>(sim.Spawning.Find(new Loum.Core.SimId(next - 1))));
+        Assert.False(sim.World.Has<Asleep>(sim.SpawnSystem.Find(new Loum.Core.SimId(next - 1))));
     }
 
     // Each tick, in its pass, a unit given a Facing and Asleep and the one before it losing them, and every tenth tick a
     // walker spawned and the oldest unit removed: what the second slot applies (decision 512).
     private sealed class Shifting : Loum.Core.ISystem
     {
-        private readonly Loum.Core.Spawning _spawning;
+        private readonly Loum.Core.SpawnSystem _spawning;
         private readonly Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> _walker;
 
         public Shifting(Loum.Core.SystemSetup setup, Loum.Authoring.Id<Loum.Tests.Authoring.UnitEntry> walker)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _walker = walker;
         }
 
@@ -1996,11 +1996,11 @@ public partial class AllocationTests
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(sim.Step, times: 200);
 
         Assert.Equal(0, managedBytes);
-        var holder = sim.Spawning.Find(new Loum.Core.SimId(500 + sim.Tick));
+        var holder = sim.SpawnSystem.Find(new Loum.Core.SimId(500 + sim.Tick));
         Assert.True(sim.World.Has<Asleep>(holder) && sim.World.Get<Facing>(holder) == new Facing(1, 0));
-        Assert.False(sim.World.Has<Asleep>(sim.Spawning.Find(new Loum.Core.SimId(500 + sim.Tick - 1))));
+        Assert.False(sim.World.Has<Asleep>(sim.SpawnSystem.Find(new Loum.Core.SimId(500 + sim.Tick - 1))));
         Assert.Equal(1_000 + 23, sim.State.Read().NextSimId - 1); // a walker every tenth tick: 23 in 230 ticks
-        Assert.True(sim.Spawning.Find(new Loum.Core.SimId(23)).IsNone); // and as many removed
+        Assert.True(sim.SpawnSystem.Find(new Loum.Core.SimId(23)).IsNone); // and as many removed
     }
 
     [Fact]
@@ -2030,6 +2030,6 @@ public partial class AllocationTests
     {
         using var sim = Walkers();
 
-        AllocationGuard.AssertNone(() => _ = sim.Spawning.Find(new Loum.Core.SimId(1_000)), times: 1_000);
+        AllocationGuard.AssertNone(() => _ = sim.SpawnSystem.Find(new Loum.Core.SimId(1_000)), times: 1_000);
     }
 }

@@ -33,7 +33,7 @@ public sealed partial class MovementTests
     /// Decision 415's k: an order's first waypoint comes that many ticks after the order runs, so a unit standing
     /// sets off that much later, and arrives that much later than its route's effort says.
     /// </summary>
-    internal const int Delay = Walking.SearchDelay;
+    internal const int Delay = MovementSystem.SearchDelay;
 
     /// <summary><paramref name="ticks"/> ticks of <paramref name="sim"/>.</summary>
     internal static void Steps(Sim sim, int ticks)
@@ -133,7 +133,7 @@ public sealed partial class MovementTests
     // The effort the walk prices the straight line from `from` to `to` at, for a walker on `map`: -1 when it isn't
     // open to one (a tile it can't cross, or such a tile's corner or edge).
     internal static long Line(MessyMap map, Position from, Position to) =>
-        Walking.Straight(map, map.Terrains.Kind(MessyTerrains.Walk), from, to, out var effort) ? effort : -1;
+        MovementSystem.Straight(map, map.Terrains.Kind(MessyTerrains.Walk), from, to, out var effort) ? effort : -1;
 
     // What a walker on `map` taking `next` at `from` on its way to `goal` pulled straight across (decision 420's
     // note): the route's legs from `from` to `next`, priced as the walk prices a line, the first straight from `from`
@@ -380,7 +380,7 @@ public sealed partial class MovementTests
             var (_, at, walk) = look.Units()[0];
             long dx = at.X - before.X,
                 dy = at.Y - before.Y;
-            var walked = Walking.SquareRoot((dx * dx) + (dy * dy));
+            var walked = MovementSystem.SquareRoot((dx * dx) + (dy * dy));
             Assert.Equal(goal, walk.Next); // the goal itself, the one leg
             // On the line, x = -3 y, give or take the rounding of each stretch's end and of the position.
             Assert.InRange(Math.Abs((at.X - origin.X) + (3 * (at.Y - origin.Y))), 0, 12);
@@ -391,7 +391,7 @@ public sealed partial class MovementTests
             before = at;
         }
         Assert.Equal(goal, before);
-        Assert.Equal(Walking.Standing(goal), look.Units()[0].Walk);
+        Assert.Equal(MovementSystem.Standing(goal), look.Units()[0].Walk);
     }
 
     [Fact]
@@ -537,7 +537,8 @@ public sealed partial class MovementTests
     [Fact]
     public void A_point_off_the_map_goes_to_the_tile_of_the_map_nearest_it()
     {
-        // Where a load onto a smaller map leaves a unit (Walking.Repair): past the map's right edge and above its top.
+        // Where a load onto a smaller map leaves a unit (MovementSystem.Repair): past the map's right edge and above
+        // its top.
         Assert.Equal(new Position(15_999, 3_250), Reached(new Position(20_500, 3_250), (15, 3), (15, 7)));
         Assert.Equal(new Position(2_500, 0), Reached(new Position(2_500, -4_000), (2, 0), (3, 0)));
         Assert.Equal(new Position(3_000, 0), Reached(new Position(2_999, -4_000), (2, 1), (3, 0)));
@@ -582,7 +583,7 @@ public sealed partial class MovementTests
         sim.Send(0, new MoveUnit(unit, origin));
         Steps(sim, Delay + 2);
 
-        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((origin, MovementSystem.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
     }
 
@@ -617,7 +618,7 @@ public sealed partial class MovementTests
         var places = map.SpawnPlaces();
         Assert.Equal(2, places.Length);
         Assert.Contains(at, places);
-        Assert.Equal(Walking.Standing(at), walk);
+        Assert.Equal(MovementSystem.Standing(at), walk);
         Assert.Equal(7, look.Units().Length);
         using var other = New(threads: threads == 1 ? 4 : 1);
         var otherLook = Look.On(other);
@@ -999,7 +1000,7 @@ public sealed partial class MovementTests
             var (_, at, walk) = look.Units()[0];
             long dx = at.X - before.X,
                 dy = at.Y - before.Y;
-            var moved = Walking.SquareRoot((dx * dx) + (dy * dy));
+            var moved = MovementSystem.SquareRoot((dx * dx) + (dy * dy));
             var same = walk.Left > 0 && step == (walk.StepStart, walk.StepEnd);
             var pace = same ? StretchPace(map, walk.StepStart, walk.StepEnd) : 4;
             Assert.True(moved <= ((500 + pace - 1) / pace) + 1, $"{moved} milli-tiles on tick {tick}, at {pace}.");
@@ -1021,7 +1022,7 @@ public sealed partial class MovementTests
     // The effort a milli-tile of the stretch from `start` to `end` takes: four times what its tile costs a walker.
     private static long StretchPace(MessyMap map, Position start, Position end)
     {
-        Walking.Stretch(start, end, out _, out var x, out var y);
+        MovementSystem.Stretch(start, end, out _, out var x, out var y);
         return 4L * map.Cost(ByFoot, x, y);
     }
 
@@ -1400,7 +1401,7 @@ public sealed partial class MovementTests
         Assert.Empty(walked.Rejected);
         Assert.Equal(goal, walked.Path[^1]);
         Assert.Equal(Delay + ((walked.Pulled + 499) / 500), walked.Path.Count);
-        Assert.True(walked.Waypoints.Count > Walking.MostTurns, $"{walked.Waypoints.Count} waypoints");
+        Assert.True(walked.Waypoints.Count > MovementSystem.MostTurns, $"{walked.Waypoints.Count} waypoints");
         // The route itself, from the search: more turns than one answer holds.
         using var probe = New(map: map);
         var route = Route(map, SimColumns.Maps(probe)[0], walked.From, goal);
@@ -1414,7 +1415,7 @@ public sealed partial class MovementTests
                 turns++;
             (before, at) = (after, turn);
         }
-        Assert.True(turns > Walking.MostTurns, $"{turns} turns on the route, {route.Count} points");
+        Assert.True(turns > MovementSystem.MostTurns, $"{turns} turns on the route, {route.Count} points");
     }
 
     [Fact]
@@ -1462,11 +1463,11 @@ public sealed partial class MovementTests
             sim.Step();
         Assert.NotEqual(at, look.Units()[0].At);
         sim.Step();
-        Assert.Equal((at, Walking.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((at, MovementSystem.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
 
         sim.Send(0, new MoveUnit(unit, at));
         sim.Step();
-        Assert.Equal((at, Walking.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((at, MovementSystem.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
     }
 
@@ -1602,8 +1603,8 @@ public sealed partial class MovementTests
                     .JoinToString("\n");
                 File.WriteAllText(Path.Combine(folder.FullName, "jobs.yaml"), jobs);
             }
-            // Decision 511: Messy's code reads `builder` (Constructing's builders, #282), so a sim of its data declares
-            // it; unless the text does, a file of its own declares it, held by none of the text's units.
+            // Decision 511: Messy's code reads `builder` (ConstructionSystem's builders, #282), so a sim of its data
+            // declares it; unless the text does, a file of its own declares it, held by none of the text's units.
             if (!DeclaresBuilder().IsMatch(text))
             {
                 File.WriteAllText(
@@ -1855,26 +1856,26 @@ public sealed partial class MovementTests
     [Fact]
     public void A_distance_is_rounded_to_the_nearest_milli_tile()
     {
-        Assert.Equal(0, Walking.Rounded(0));
-        Assert.Equal(1, Walking.Rounded(2)); // 1.41
-        Assert.Equal(2, Walking.Rounded(3)); // 1.73
-        Assert.Equal(2, Walking.Rounded(6)); // 2.45
-        Assert.Equal(3, Walking.Rounded(7)); // 2.65
-        Assert.Equal(7_726, Walking.Rounded((7_321L * 7_321) + (2_468L * 2_468))); // 7,725.8
+        Assert.Equal(0, MovementSystem.Rounded(0));
+        Assert.Equal(1, MovementSystem.Rounded(2)); // 1.41
+        Assert.Equal(2, MovementSystem.Rounded(3)); // 1.73
+        Assert.Equal(2, MovementSystem.Rounded(6)); // 2.45
+        Assert.Equal(3, MovementSystem.Rounded(7)); // 2.65
+        Assert.Equal(7_726, MovementSystem.Rounded((7_321L * 7_321) + (2_468L * 2_468))); // 7,725.8
     }
 
     [Fact]
     public void The_integer_square_root_is_floored()
     {
-        Assert.Equal(0, Walking.SquareRoot(0));
-        Assert.Equal(1, Walking.SquareRoot(1));
-        Assert.Equal(1, Walking.SquareRoot(3));
-        Assert.Equal(2, Walking.SquareRoot(4));
-        Assert.Equal(46_340, Walking.SquareRoot(2_147_483_647));
-        Assert.Equal(3_037_000_499, Walking.SquareRoot(long.MaxValue));
+        Assert.Equal(0, MovementSystem.SquareRoot(0));
+        Assert.Equal(1, MovementSystem.SquareRoot(1));
+        Assert.Equal(1, MovementSystem.SquareRoot(3));
+        Assert.Equal(2, MovementSystem.SquareRoot(4));
+        Assert.Equal(46_340, MovementSystem.SquareRoot(2_147_483_647));
+        Assert.Equal(3_037_000_499, MovementSystem.SquareRoot(long.MaxValue));
         for (var n = 0L; n < 10_000; n++)
         {
-            var root = Walking.SquareRoot(n);
+            var root = MovementSystem.SquareRoot(n);
             Assert.True(root * root <= n && (root + 1) * (root + 1) > n, $"{n}");
         }
     }

@@ -16,16 +16,16 @@ internal delegate (SimId Target, Position Spot)? NeedTarget(SimId unit, Ref<Trai
 /// interrupts what the unit does, the player's order it holds on a layer under the need's (<c>interrupts: order</c>),
 /// or its work or nothing at all (<c>interrupts: work</c>), each from where the need's zones say down, or where a trait
 /// it holds moves it (<c>interrupts_at</c>), gives it an <see cref="ImproveNeedJob"/> above its task, which pauses under
-/// it, and sends it to the need's target (<see cref="NeedTarget"/>) through <see cref="Walking"/>; one need at a time.
-/// A zone of that need that no longer interrupts what's under it completes the job, the task resuming and walking its
-/// unit back. Added after the walk, which it sends units with. Using the building, and so raising the need, comes with
-/// #326's PR 4.
+/// it, and sends it to the need's target (<see cref="NeedTarget"/>) through <see cref="MovementSystem"/>; one need at a
+/// time. A zone of that need that no longer interrupts what's under it completes the job, the task resuming and walking
+/// its unit back. Added after the walk, which it sends units with. Using the building, and so raising the need, comes
+/// with #326's PR 4.
 /// </summary>
-internal sealed class SeeingToNeeds : ISystem
+internal sealed class NeedsSystem : ISystem
 {
     private readonly Assigning _assigning;
-    private readonly Spawning _spawning;
-    private readonly Walking _walking;
+    private readonly SpawnSystem _spawning;
+    private readonly MovementSystem _walking;
 
     // S1: a seam fixed at setup, pure (#326's PR 4 puts the building picked behind it); it holds no state of its own.
     private readonly NeedTarget _targets;
@@ -56,13 +56,13 @@ internal sealed class SeeingToNeeds : ISystem
 
     private readonly SeerQuery _seers;
 
-    internal SeeingToNeeds(SystemSetup setup, Walking walking, NeedTarget? targets = null)
+    internal NeedsSystem(SystemSetup setup, MovementSystem walking, NeedTarget? targets = null)
     {
         _walking = walking;
         _targets = targets ?? NoTarget;
         _assigning = setup.Assigning();
         _assigning.Register<ImproveNeedJob>();
-        _spawning = setup.Spawning();
+        _spawning = setup.SpawnSystem();
         _needLayer = _assigning.LayerOf<ImproveNeedJob>();
         _layers = _assigning.Layers;
         _seers = SeerQuery.Build(setup.World);

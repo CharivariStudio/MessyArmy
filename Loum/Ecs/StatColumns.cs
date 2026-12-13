@@ -155,7 +155,7 @@ internal struct StatPercent : IStatColumn
 /// <summary>
 /// A unit's own modifiers on the stat, summed per part (decision 172): what the traits it holds in
 /// play give, its stacks counted, and what its <c>while</c>s' grant blocks write (decisions 175, 219
-/// and 351), written by the while service, added by the stats system to its chain's.
+/// and 351), written by the while system, added by the stats system to its chain's.
 /// Zeros on every unit with the stat; 32 bytes, not one int, so not an <see cref="IStatColumn"/>.
 /// </summary>
 [Derived]

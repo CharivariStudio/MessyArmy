@@ -17,8 +17,8 @@ namespace Loum.Core;
 /// per-tick checks of the <c>while</c>s. A placing instance, run before the decay (decision 164),
 /// only places new units, on the ticks something spawned, so a unit's first zone and thresholds
 /// come from its starting value. A unit that changes zone or flips a threshold is marked for the
-/// while service and the stats system, and counted (decision 181); its trait bits changed
-/// (decision 209) are what the <c>while</c> service compares (decision 216). Split over the
+/// while system and the stats system, and counted (decision 181); its trait bits changed
+/// (decision 209) are what the <c>while</c> system compares (decision 216). Split over the
 /// workers one gauge, then one stat, at a time (decision 186): a unit's bits and mark are written
 /// by one worker a pass, and the events merged after each gauge are one pass of the stream, which
 /// sorts it by <see cref="SimId"/> only when something can depend on that (decisions 402 and 405),
@@ -654,8 +654,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // Each row's thresholds on one stat against its value as read (decision 152): a bit on turns
     // off once the value is past its bound by the margin, a bit off turns on at its bound, so the
     // bit is the condition and the margin's memory at once. A unit with a bit flipped is marked
-    // for the while service and the stats system; returns how many were. Placing, only the units
-    // the while service never evaluated: those spawned since. One tight loop a threshold over the
+    // for the while system and the stats system; returns how many were. Placing, only the units
+    // the while system never evaluated: those spawned since. One tight loop a threshold over the
     // part's rows, the values as read computed once.
     private static int Check(
         Query.Chunk part,
@@ -685,7 +685,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         var words = bits.Own.Words;
         var seen = part.Words(7, bits.Seen);
         var seenWords = bits.Seen.Words;
-        var evaluated = bits.TraitCount; // Seen's bit saying the while service evaluated the unit
+        var evaluated = bits.TraitCount; // Seen's bit saying the while system evaluated the unit
         var changed = 0;
         foreach (var threshold in thresholds)
         {

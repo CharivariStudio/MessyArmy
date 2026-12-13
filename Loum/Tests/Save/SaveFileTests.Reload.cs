@@ -307,11 +307,11 @@ public sealed partial class SaveFileTests
 
         using var loaded = load.Sim!; // !: Reloaded checked
         for (var id = 1L; id <= 8; id++)
-            Assert.Equal(Cub(loaded, id), loaded.Spawning.Find(new SimId(id))); // the cubs, the loaded world's
+            Assert.Equal(Cub(loaded, id), loaded.SpawnSystem.Find(new SimId(id))); // the cubs, the loaded world's
         for (var id = 9L; id <= 11; id++)
         {
-            Assert.True(loaded.Spawning.Find(new SimId(id)).IsNone, $"the pup {id} found an entity");
-            Assert.True(loaded.Spawning.SlotOf(new SimId(id)).IsNone, $"the pup {id}'s slot holds one");
+            Assert.True(loaded.SpawnSystem.Find(new SimId(id)).IsNone, $"the pup {id} found an entity");
+            Assert.True(loaded.SpawnSystem.SlotOf(new SimId(id)).IsNone, $"the pup {id}'s slot holds one");
         }
     }
 

@@ -828,7 +828,7 @@ public sealed class HooksTests
     public void A_zones_own_hooks_fire_on_entering_it_and_on_leaving_it()
     {
         // The zone and what it includes are held at that moment: `serene`'s own block's hooks and
-        // `glad`'s, though the while service writes the zone's includes later in the tick.
+        // `glad`'s, though the while system writes the zone's includes later in the tick.
         var text = Written()
             .Replace(
                 "serene: { from: 60 } }",
@@ -927,7 +927,7 @@ public sealed class HooksTests
     [Fact]
     public void A_trait_a_holding_while_grants_fires_its_hooks()
     {
-        // Decision 175's sources: a grant's trait counts as the unit's own, as the while service holds it.
+        // Decision 175's sources: a grant's trait counts as the unit's own, as the while system holds it.
         var text = Written((" GRUNT ", ", while: [ { when: { has: raging }, grants: { include: [ poked ] } } ] "))
             .Replace(
                 "    fiery:",

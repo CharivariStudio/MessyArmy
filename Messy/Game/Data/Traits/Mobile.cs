@@ -31,7 +31,7 @@ public partial struct MobileData
     /// </summary>
     public Id<BodyEntry>? Body;
 
-    // Its walk starts where it stands, placed by Messy's start (Mapping) or by the walk's first pass over a unit
+    // Its walk starts where it stands, placed by Messy's start (MapSystem) or by the walk's first pass over a unit
     // spawned in play (#108), its goal there; where it stands, its `Position`, is `placed`'s (decision 508). Its kind
     // of movement is one the terrains list, or `check` refused the data; were none to list it, its route kind's place
     // is -1, one that crosses nothing and is never searched for.

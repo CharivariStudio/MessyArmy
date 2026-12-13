@@ -80,7 +80,7 @@ public sealed class BodyTests(ITestOutputHelper output)
             pathWorkers: threads - 1
         );
         made = map is null
-            ? MessySystems.Add(sim, Bodied, Walking.SearchDelay, search)
+            ? MessySystems.Add(sim, Bodied, MovementSystem.SearchDelay, search)
             : MessySystems.Add(sim, map, search: search);
         return sim;
     }

@@ -266,8 +266,8 @@ public sealed class ClientMapTests
     [Fact]
     public void A_building_added_to_the_sims_map_reaches_the_sessions_map_by_its_own_key()
     {
-        // The map's own door call (#280): Constructing adds it from PlaceBuilding's handler; a test adds it between two
-        // ticks, which the door takes the same way.
+        // The map's own door call (#280): ConstructionSystem adds it from PlaceBuilding's handler; a test adds it
+        // between two ticks, which the door takes the same way.
         var (session, map) = New();
         using var _ = session;
         var (x, y) = FreeForWarehouse(map);
@@ -285,8 +285,8 @@ public sealed class ClientMapTests
         AssertMirrors(map, session.Map);
     }
 
-    // A placement sent as a player sends it: Constructing runs it on its tick, and the session's map takes its building
-    // as it takes a map object, by its own key (decisions 506 and 507).
+    // A placement sent as a player sends it: ConstructionSystem runs it on its tick, and the session's map takes its
+    // building as it takes a map object, by its own key (decisions 506 and 507).
     [Fact]
     public void A_building_placed_by_its_command_reaches_the_sessions_map()
     {

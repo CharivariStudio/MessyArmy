@@ -54,7 +54,7 @@ public sealed class SystemSetup
     private readonly SimContent _content;
     private readonly SimEvents _events;
     private readonly CommandQueue _commands;
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly Assigning _assigning;
     private readonly string _system;
     private readonly World _world;
@@ -73,7 +73,7 @@ public sealed class SystemSetup
         SimEvents events,
         string system,
         CommandQueue commands,
-        Spawning spawning,
+        SpawnSystem spawning,
         Assigning assigning,
         int pathWorkers = 0,
         bool searching = false,
@@ -242,21 +242,21 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// The sim's Spawning system (decision 507), every system's to share: a command's handler or a system's pass asks it
+    /// The sim's SpawnSystem (decision 507), every system's to share: a command's handler or a system's pass asks it
     /// for an entity of an entry, or for one's removal or change, the <see cref="SimId"/> given at once, the entity made,
     /// removed or changed right after the tick's commands for a handler's ask, after the game's systems for a pass's
     /// (decision 512). Kept in a <c>readonly</c> field, as a service is.
     /// </summary>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
-    public Spawning Spawning()
+    public SpawnSystem SpawnSystem()
     {
         Open();
         return _spawning;
     }
 
     /// <summary>
-    /// The sim's jobs (decision 512), every system's to share, as Spawning is: a job's system registers its component
-    /// and assigns, any order of the player's cancels. Kept in a <c>readonly</c> field, as a service is.
+    /// The sim's jobs (decision 512), every system's to share, as SpawnSystem is: a job's system registers its
+    /// component and assigns, any order of the player's cancels. Kept in a <c>readonly</c> field, as a service is.
     /// </summary>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
     public Assigning Assigning()

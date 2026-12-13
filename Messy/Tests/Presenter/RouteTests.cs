@@ -19,7 +19,7 @@ public sealed class RouteTests
     {
         var call = typeof(SimSession).GetMethod("Route");
         var source = typeof(Sim).Assembly.GetType("Loum.Core.IRouteSource`1");
-        var walking = typeof(MessyMap).Assembly.GetType("Messy.Game.Systems.Walking", throwOnError: true)!; // !: thrown if not
+        var walking = typeof(MessyMap).Assembly.GetType("Messy.Game.Systems.MovementSystem", throwOnError: true)!; // !: thrown if not
 #if LOUM_NAMES
         Assert.NotNull(call);
         Assert.NotNull(source);

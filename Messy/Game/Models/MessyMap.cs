@@ -506,14 +506,14 @@ public sealed partial class MessyMap : IPlacementGround
     /// crosses, through no corner of one it can't, the walk's own rule. What <c>run</c>'s watcher tells a walker's
     /// way cut by, after an edit: Messy.Cli's alone, which sees it through <c>InternalsVisibleTo</c>.
     /// </summary>
-    internal bool Open(int kind, Position from, Position to) => Walking.Straight(this, kind, from, to, out _);
+    internal bool Open(int kind, Position from, Position to) => MovementSystem.Straight(this, kind, from, to, out _);
 
     /// <summary>
     /// <paramref name="placed"/> put on the map in play, a building (decision 498, #280): it blocks what its kind's
     /// shapes cover where it stands, its masks joined to those already there, as the map's own objects are from its
-    /// making. Constructing's alone (decision 507), which has <c>Mapping.Edited</c> edit the routes with it, after
-    /// asking <c>Placement.Check</c> whether it may stand there: nothing here refuses a blocked sub-tile. A presenter's
-    /// map takes it through the map's door (decision 506).
+    /// making. ConstructionSystem's alone (decision 507), which has <c>MapSystem.Edited</c> edit the routes with it,
+    /// after asking <c>Placement.Check</c> whether it may stand there: nothing here refuses a blocked sub-tile. A
+    /// presenter's map takes it through the map's door (decision 506).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">It stands off the map or isn't one of <see cref="Objects"/>.</exception>
     internal void Add(PlacedObject placed)
@@ -607,8 +607,9 @@ public sealed partial class MessyMap : IPlacementGround
     /// <paramref name="placed"/> taken off the map in play, a building (#280, <c>RemoveBuilding</c>): each tile its
     /// shapes cut gets the mask the objects still standing there give, as the map's own are made, and is no longer cut
     /// when none cuts it. Masks are joined (<see cref="Add"/>), so they're made again, never taken apart: another
-    /// object's blocked sub-tiles on the same tile stay blocked. Constructing's alone (decision 507), which has
-    /// <c>Mapping.Edited</c> edit the routes with it. A presenter's map takes it through the map's door (decision 506).
+    /// object's blocked sub-tiles on the same tile stay blocked. ConstructionSystem's alone (decision 507), which has
+    /// <c>MapSystem.Edited</c> edit the routes with it. A presenter's map takes it through the map's door (decision
+    /// 506).
     /// </summary>
     /// <exception cref="ArgumentException">No such object stands on the map.</exception>
     internal void Remove(PlacedObject placed)
@@ -1304,7 +1305,7 @@ public sealed partial class MessyMap : IPlacementGround
     /// to the nearest free sub-tile. There, as anywhere objects stand, a point the walk can't come to in a straight
     /// line from its cell's centre, a shape covering it or lying between (decision 454: no line touches a shape), is
     /// that centre instead, the nearest place it can reach (decision 440). Null when it can cross no tile. The point
-    /// may be off the map, where a load onto a smaller one leaves a unit (<see cref="Walking.Repair"/>).
+    /// may be off the map, where a load onto a smaller one leaves a unit (<see cref="MovementSystem.Repair"/>).
     /// </summary>
     internal Position? Reachable(int kind, Position point) =>
         NearestPlace(kind, point) is { } nearest ? ComeTo(kind, nearest) : null;

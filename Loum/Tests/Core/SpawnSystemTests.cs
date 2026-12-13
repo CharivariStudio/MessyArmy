@@ -7,10 +7,10 @@ using Loum.TestSupport;
 namespace Loum.Tests.Core;
 
 /// <summary>
-/// The Spawning system (decision 507): a command's handler asks it for an entity, the id given at once from the sim's
+/// The SpawnSystem (decision 507): a command's handler asks it for an entity, the id given at once from the sim's
 /// counter, and it's made, or removed, at the system's slot right after the commands, in id order.
 /// </summary>
-public sealed class SpawningTests
+public sealed class SpawnSystemTests
 {
     private static readonly GameData Data = Load();
 
@@ -34,11 +34,11 @@ public sealed class SpawningTests
     // A spawn asked with what's refused: 0 a SimId, 1 a shared banner, 2 a nest on a pup, 3 an entry of another load.
     private readonly record struct SpawnWrong(int How);
 
-    // Asks the Spawning system what its commands say; when told to keep, keeps what it gave or refused, and the nests
+    // Asks the SpawnSystem what its commands say; when told to keep, keeps what it gave or refused, and the nests
     // of what it was given as its pass, the first after the slot, reads them.
     private sealed class Spawner : ISystem, ICommandHandler<SpawnBeast>, ICommandHandler<DespawnBeast>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly World _world;
         private readonly Id<BeastEntry> _cub;
         private readonly Id<BeastEntry> _pup;
@@ -46,7 +46,7 @@ public sealed class SpawningTests
 
         public Spawner(SystemSetup setup, GameData data, bool keep)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _world = setup.World;
             _cub = data.Find<BeastEntry>("cub");
             _pup = data.Find<BeastEntry>("pup");
@@ -65,8 +65,8 @@ public sealed class SpawningTests
         // What EntryOf said of each despawn's id, before it was asked.
         public List<Id<BeastEntry>?> Entries { get; } = [];
 
-        // Its Spawning, for a test's read between two ticks.
-        public Spawning Spawning => _spawning;
+        // Its SpawnSystem, for a test's read between two ticks.
+        public SpawnSystem SpawnSystem => _spawning;
 
         public List<(long Id, int Eggs)> Nests { get; } = [];
 
@@ -117,13 +117,13 @@ public sealed class SpawningTests
     {
         private static readonly GameData Other = Load();
 
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly Id<BeastEntry> _cub;
         private readonly Id<BeastEntry> _pup;
 
         public Wrong(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _cub = Data.Find<BeastEntry>("cub");
             _pup = Data.Find<BeastEntry>("pup");
             setup.Handle<SpawnWrong>(this);
@@ -155,7 +155,7 @@ public sealed class SpawningTests
     // Asks for a cub in its pass, made at the second slot (decision 512): SecondSlotTests has the rest.
     private sealed class AskingInItsPass(SystemSetup setup) : ISystem
     {
-        private readonly Spawning _spawning = setup.Spawning();
+        private readonly SpawnSystem _spawning = setup.SpawnSystem();
         private readonly Id<BeastEntry> _cub = Data.Find<BeastEntry>("cub");
 
         public List<SimId> Given { get; } = [];
@@ -296,14 +296,14 @@ public sealed class SpawningTests
     }
 
     [Fact]
-    public void The_spawning_system_added_as_a_game_system_refuses_to_run()
+    public void The_spawn_system_added_as_a_game_system_refuses_to_run()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
-        sim.Add(static setup => setup.Spawning());
+        sim.Add(static setup => setup.SpawnSystem());
 
         var error = Assert.Throws<InvalidOperationException>(sim.Step);
 
-        Assert.StartsWith("The Spawning system runs at its own slot", error.Message);
+        Assert.StartsWith("The SpawnSystem runs at its own slot", error.Message);
     }
 
     [Fact]
@@ -363,13 +363,13 @@ public sealed class SpawningTests
         sim.Send(0, new DespawnBeast(4)); // asked already: still alive until the slot, refused
         sim.Step();
 
-        Assert.Same(cub, spawner.Spawning.EntryOf<BeastEntry>(new SimId(1))); // the start's
-        Assert.Same(pup, spawner.Spawning.EntryOf<BeastEntry>(new SimId(9)));
+        Assert.Same(cub, spawner.SpawnSystem.EntryOf<BeastEntry>(new SimId(1))); // the start's
+        Assert.Same(pup, spawner.SpawnSystem.EntryOf<BeastEntry>(new SimId(9)));
         Assert.Equal([null, cub, cub], spawner.Entries); // 10 not made yet when asked; 4 alive, its removal asked or not
         Assert.Single(spawner.Refused);
-        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(new SimId(4))); // removed
-        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(new SimId(42))); // never given
-        Assert.Null(spawner.Spawning.EntryOf<BeastEntry>(default));
+        Assert.Null(spawner.SpawnSystem.EntryOf<BeastEntry>(new SimId(4))); // removed
+        Assert.Null(spawner.SpawnSystem.EntryOf<BeastEntry>(new SimId(42))); // never given
+        Assert.Null(spawner.SpawnSystem.EntryOf<BeastEntry>(default));
     }
 
     [Fact]
@@ -385,7 +385,7 @@ public sealed class SpawningTests
         sim.Step();
 
         Assert.Equal(4, wrong.Refused.Count);
-        Assert.StartsWith("A spawn's SimId is the Spawning system's to give", wrong.Refused[0]);
+        Assert.StartsWith("A spawn's SimId is the SpawnSystem's to give", wrong.Refused[0]);
         Assert.StartsWith("Banner isn't a [State], a [Derived] or a [Fixed]", wrong.Refused[1]);
         Assert.StartsWith("This `beasts` entry's prefab gives no Nest", wrong.Refused[2]);
         Assert.StartsWith("This id of `beasts` comes from another load of the data", wrong.Refused[3]);
@@ -412,10 +412,10 @@ public sealed class SpawningTests
     public void A_spawn_asked_between_two_ticks_is_refused_saying_why()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
-        Spawning? spawning = null;
+        SpawnSystem? spawning = null;
         sim.Add(setup =>
         {
-            spawning = setup.Spawning();
+            spawning = setup.SpawnSystem();
             return new AskingInItsPass(setup);
         });
 
@@ -432,7 +432,7 @@ public sealed class SpawningTests
     }
 
     [Fact]
-    public void The_spawning_service_is_the_factorys_alone()
+    public void The_spawn_system_is_the_factorys_alone()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
         SystemSetup? kept = null;
@@ -442,7 +442,7 @@ public sealed class SpawningTests
             return new AskingInItsPass(setup);
         });
 
-        Assert.Throws<InvalidOperationException>(() => kept!.Spawning()); // !: Add ran the factory
+        Assert.Throws<InvalidOperationException>(() => kept!.SpawnSystem()); // !: Add ran the factory
     }
 
     [Fact]
@@ -538,7 +538,7 @@ public sealed class SpawningTests
 
         Assert.Equal(10, living.Count); // 1, 3 to 8, 10 to 12: 2 and 9 removed
         foreach (var (id, entity) in living)
-            Assert.Equal(entity, sim.Spawning.Find(id));
+            Assert.Equal(entity, sim.SpawnSystem.Find(id));
     }
 
     [Fact]
@@ -550,8 +550,8 @@ public sealed class SpawningTests
         Assert.Equal(13, next);
         foreach (var id in (long[])[2, 9, next, next + 1, 1_000, 0, -1])
         {
-            Assert.True(sim.Spawning.Find(new SimId(id)).IsNone, $"{id} found an entity");
-            Assert.True(sim.Spawning.SlotOf(new SimId(id)).IsNone, $"{id}'s slot holds one"); // not only Find's check
+            Assert.True(sim.SpawnSystem.Find(new SimId(id)).IsNone, $"{id} found an entity");
+            Assert.True(sim.SpawnSystem.SlotOf(new SimId(id)).IsNone, $"{id}'s slot holds one"); // not only Find's check
         }
     }
 
@@ -569,8 +569,8 @@ public sealed class SpawningTests
 
         Assert.Equal(5_003, living.Count); // past SimContent's batch of 4,096
         foreach (var (id, entity) in living)
-            Assert.Equal(entity, sim.Spawning.Find(id));
-        Assert.True(sim.Spawning.Find(new SimId(5_004)).IsNone);
+            Assert.Equal(entity, sim.SpawnSystem.Find(id));
+        Assert.True(sim.SpawnSystem.Find(new SimId(5_004)).IsNone);
     }
 
     [Fact]
@@ -585,22 +585,22 @@ public sealed class SpawningTests
         sim.Step();
 
         Assert.Empty(spawner.Refused);
-        Assert.True(sim.Spawning.Find(new SimId(9)).IsNone);
-        Assert.True(sim.Spawning.SlotOf(new SimId(9)).IsNone); // made then removed at the slot: no stale slot
-        Assert.Equal(Of(sim.World, 10), sim.Spawning.Find(new SimId(10))); // the next spawn's id is the next one
-        Assert.False(sim.Spawning.Find(new SimId(10)).IsNone);
+        Assert.True(sim.SpawnSystem.Find(new SimId(9)).IsNone);
+        Assert.True(sim.SpawnSystem.SlotOf(new SimId(9)).IsNone); // made then removed at the slot: no stale slot
+        Assert.Equal(Of(sim.World, 10), sim.SpawnSystem.Find(new SimId(10))); // the next spawn's id is the next one
+        Assert.False(sim.SpawnSystem.Find(new SimId(10)).IsNone);
     }
 
     [Fact]
-    public void An_entity_removed_outside_the_spawning_system_finds_none()
+    public void An_entity_removed_outside_the_spawn_system_finds_none()
     {
         using var sim = New(out _);
         sim.Step();
 
         sim.World.Delete(Of(sim.World, 3)); // a test's door, past the lookup: its slot still holds the handle
 
-        Assert.False(sim.Spawning.SlotOf(new SimId(3)).IsNone);
-        Assert.True(sim.Spawning.Find(new SimId(3)).IsNone);
+        Assert.False(sim.SpawnSystem.SlotOf(new SimId(3)).IsNone);
+        Assert.True(sim.SpawnSystem.Find(new SimId(3)).IsNone);
     }
 
     [Fact]
@@ -620,11 +620,11 @@ public sealed class SpawningTests
             var living = Living(loaded);
             Assert.Equal(Ids(played), Ids(loaded));
             foreach (var (id, entity) in living)
-                Assert.Equal(entity, loaded.Spawning.Find(id));
+                Assert.Equal(entity, loaded.SpawnSystem.Find(id));
             // The loaded world's handles, not the saved one's: a removal and a spawn in play shifted the saved ones.
-            Assert.Contains(living, unit => unit.Entity != played.Spawning.Find(unit.Id));
-            Assert.True(loaded.Spawning.Find(new SimId(2)).IsNone);
-            Assert.True(loaded.Spawning.Find(new SimId(9)).IsNone);
+            Assert.Contains(living, unit => unit.Entity != played.SpawnSystem.Find(unit.Id));
+            Assert.True(loaded.SpawnSystem.Find(new SimId(2)).IsNone);
+            Assert.True(loaded.SpawnSystem.Find(new SimId(9)).IsNone);
         }
         finally
         {

@@ -742,7 +742,7 @@ public sealed partial class SaveFileTests
         using (var loaded = fits.Sim)
         {
             Assert.Null(fits.Refusal); // with room for both, it loads
-            Assert.False(loaded!.Spawning.Find(new SimId(1)).IsNone); // !: no refusal, a sim
+            Assert.False(loaded!.SpawnSystem.Find(new SimId(1)).IsNone); // !: no refusal, a sim
         }
         Sim? built = null;
 

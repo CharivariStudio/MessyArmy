@@ -25,7 +25,7 @@ public readonly record struct GaugeZone
 
 /// <summary>
 /// A unit changed zone in a gauge (decisions 159, 161, 162 and 174): published by the threshold pass,
-/// read by the while service, events and presenters.
+/// read by the while system, events and presenters.
 /// </summary>
 /// <param name="Entity">The unit.</param>
 /// <param name="Unit">Its stable id, for a save or a presenter; <c>default</c> for an entity the sim didn't number.</param>

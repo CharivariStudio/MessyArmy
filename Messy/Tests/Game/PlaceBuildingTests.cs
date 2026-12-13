@@ -746,7 +746,7 @@ public sealed class PlaceBuildingTests
     );
 
     // Two buildings share a point where one stands on the other's free centre tile (decision 500): a removal takes off
-    // its own building's map object, found by its entity's entry (Spawning's EntryOf), and frees its own tiles, the
+    // its own building's map object, found by its entity's entry (SpawnSystem's EntryOf), and frees its own tiles, the
     // other's object, tiles and entity left as they were, whichever of the two is removed.
     [Theory]
     [InlineData("well", "pen")]
@@ -875,8 +875,9 @@ public sealed class PlaceBuildingTests
     }
 
     // A tick may take a building off and place another on its freed tiles, the new one standing once the commands ran.
-    // A second removal of the first on that tick is refused NoSuchBuilding: its entity still stands until the Spawning
-    // slot, but its removal is asked already, and the building now at its point is the new one, which it leaves be.
+    // A second removal of the first on that tick is refused NoSuchBuilding: its entity still stands until the
+    // SpawnSystem slot, but its removal is asked already, and the building now at its point is the new one, which it
+    // leaves be.
     [Fact]
     public void A_building_placed_where_one_was_removed_on_the_same_tick_stands_and_a_second_removal_is_refused()
     {

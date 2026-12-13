@@ -117,7 +117,7 @@ internal sealed partial class SimContent
     }
 
     // Decision 512: each job granting a trait, its component the granter, its entry's `grants` the trait's bit: given
-    // and taken with the job at the Spawning slot as a [Grants] is (decision 511). By the jobs' entries' order.
+    // and taken with the job at SpawnSystem's slot as a [Grants] is (decision 511). By the jobs' entries' order.
     private void AddJobGrants(List<(ulong Granter, int TagBit, int Trait, string Name)> grants)
     {
         var table = (SectionTable<JobEntry>)_tables[typeof(JobEntry)];

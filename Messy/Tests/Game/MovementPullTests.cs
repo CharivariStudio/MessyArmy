@@ -61,13 +61,13 @@ public sealed class MovementPullTests
         var from = new Position(500, 500);
         var to = new Position(2_500, 1_500);
 
-        Walking.Stretch(from, to, out var first, out var x, out var y);
+        MovementSystem.Stretch(from, to, out var first, out var x, out var y);
         Assert.Equal((new Position(1_000, 750), 0, 0), (first, x, y));
-        Walking.Stretch(first, to, out var second, out x, out y);
+        MovementSystem.Stretch(first, to, out var second, out x, out y);
         Assert.Equal((new Position(1_500, 1_000), 1, 0), (second, x, y));
-        Walking.Stretch(second, to, out var third, out x, out y);
+        MovementSystem.Stretch(second, to, out var third, out x, out y);
         Assert.Equal((new Position(2_000, 1_250), 1, 1), (third, x, y));
-        Walking.Stretch(third, to, out var last, out x, out y);
+        MovementSystem.Stretch(third, to, out var last, out x, out y);
         Assert.Equal((to, 2, 1), (last, x, y));
         Assert.Equal(8_944, MovementTests.Line(grass, from, to));
         Assert.Equal(11_180, MovementTests.Line(dirt, from, to));
@@ -124,12 +124,12 @@ public sealed class MovementPullTests
         // the point is on by the floor rule being across it. The rock at (0, 1), west of the edge at x = 1,000.
         Assert.Equal(-1, Line(left, (1_000, 1_500), (200, 1_500)));
         Assert.Equal(3_200, Line(open, (1_000, 1_500), (200, 1_500)));
-        Walking.Stretch(new Position(1_000, 1_500), new Position(200, 1_500), out _, out var x, out var y);
+        MovementSystem.Stretch(new Position(1_000, 1_500), new Position(200, 1_500), out _, out var x, out var y);
         Assert.Equal((0, 1), (x, y));
         // A stretch's end rounded onto a corner the line passes within half a milli-tile of: the four tiles round it
         // are checked, the rock among them.
         Assert.Equal(-1, Line(corner, (500, 999), (1_500, 1_001)));
-        Walking.Stretch(new Position(500, 999), new Position(1_500, 1_001), out var end, out _, out _);
+        MovementSystem.Stretch(new Position(500, 999), new Position(1_500, 1_001), out var end, out _, out _);
         Assert.Equal(new Position(1_000, 1_000), end);
         Assert.Equal(4_000, Line(open, (500, 999), (1_500, 1_001)));
     }

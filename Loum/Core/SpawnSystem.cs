@@ -5,9 +5,9 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// The Spawning system (decision 507): what anything that wants an entity in play asks, and what removes one, or adds a
+/// The SpawnSystem (decision 507): what anything that wants an entity in play asks, and what removes one, or adds a
 /// component to one or removes one from it (decision 510). A system takes it from its setup
-/// (<see cref="SystemSetup.Spawning"/>) and asks in a command's handler or in its pass: a spawn's <see cref="SimId"/> is
+/// (<see cref="SystemSetup.SpawnSystem"/>) and asks in a command's handler or in its pass: a spawn's <see cref="SimId"/> is
 /// given at once, from the sim's counter, in asking order, so the handler can say "42 placed" on its tick; the entity is
 /// made, removed or changed at one of the system's two slots in the tick, so nothing appears, vanishes or changes table
 /// in the middle of a query. What the commands asked is applied at the first, right after them and before any other
@@ -52,7 +52,7 @@ namespace Loum.Core;
 /// two ticks.
 /// </para>
 /// </remarks>
-public sealed class Spawning : ISystem
+public sealed class SpawnSystem : ISystem
 {
     private readonly World _world;
     private readonly SimContent _content;
@@ -93,20 +93,20 @@ public sealed class Spawning : ISystem
     /// <summary>
     /// Decision 511's derived state kept in step after the slot's changes: each changed unit's grants computed again, its
     /// table traits' tags with them; null on a sim whose game names no trait and grants none. Set by the sim once its
-    /// while service is made.
+    /// while system is made.
     /// </summary>
-    [NotSimState("the sim's own service, made with it: derived state lives in the components")]
-    internal TraitHolding? Holding { get; set; }
+    [NotSimState("the sim's own system, made with it: derived state lives in the components")]
+    internal TraitHoldingSystem? Holding { get; set; }
 
     /// <summary>
     /// Decision 512's jobs: told each job's change as the slot applies it, and each removal, so its index and events
     /// follow; set by the sim once it makes them.
     /// </summary>
-    [NotSimState("the sim's own service, made with it: what it keeps is derived from the components")]
+    [NotSimState("the sim's own system, made with it: what it keeps is derived from the components")]
     internal Assigning? Assigning { get; set; }
 
     /// <summary>The sim's, the start spawned already and written in <paramref name="bySimId"/>.</summary>
-    internal Spawning(World world, SimContent content, SimStateCell state, EntitiesBySimId bySimId)
+    internal SpawnSystem(World world, SimContent content, SimStateCell state, EntitiesBySimId bySimId)
     {
         _world = world;
         _content = content;
@@ -142,7 +142,7 @@ public sealed class Spawning : ISystem
         if (typeof(TValue) == typeof(SimId))
         {
             throw new ArgumentException(
-                "A spawn's SimId is the Spawning system's to give: ask without one.",
+                "A spawn's SimId is the SpawnSystem's to give: ask without one.",
                 nameof(value)
             );
         }
@@ -399,7 +399,7 @@ public sealed class Spawning : ISystem
         if (_phase != SpawnPhase.Commands)
         {
             throw new InvalidOperationException(
-                "The Spawning system runs at its own slots, right after the commands and after the game's systems, run by the sim: never add it as a system nor run it (decisions 507 and 512)."
+                "The SpawnSystem runs at its own slots, right after the commands and after the game's systems, run by the sim: never add it as a system nor run it (decisions 507 and 512)."
             );
         }
         _phase = SpawnPhase.Passes;
@@ -535,7 +535,7 @@ public sealed class Spawning : ISystem
     private Entity ChangeTarget<T>(SimId id)
         where T : unmanaged
     {
-        if (typeof(T).Assembly == typeof(Spawning).Assembly)
+        if (typeof(T).Assembly == typeof(SpawnSystem).Assembly)
         {
             throw new InvalidOperationException(
                 $"{typeof(T).Name} is Loum's own: its systems give it and take it off, never a game's handler (decision 510)."

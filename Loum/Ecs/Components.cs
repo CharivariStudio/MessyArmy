@@ -89,7 +89,7 @@ public sealed class TagAttribute : Attribute
 {
     /// <summary>
     /// How it's held (decision 511): in the entity's table unless set, or <see cref="Storage.Bits"/>, a bit in Loum's
-    /// own word set of tags, flipped in place by <c>Spawning.Add</c> and <c>Remove</c> with no table changing, read by a
+    /// own word set of tags, flipped in place by <c>SpawnSystem.Add</c> and <c>Remove</c> with no table changing, read by a
     /// query's masked walk, saved by name.
     /// </summary>
     public Storage Storage { get; set; }

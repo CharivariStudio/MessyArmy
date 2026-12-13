@@ -592,13 +592,13 @@ public sealed class FootprintTests
 
     // The walk on `map`, with the map's system that holds its routes (decision 507), on a sim of its own with no unit:
     // what a test asks the way of.
-    private static Walking WalkOn(Sim sim, MessyMap map)
+    private static MovementSystem WalkOn(Sim sim, MessyMap map)
     {
-        Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        MapSystem? mapping = null;
+        sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
         var made = mapping!; // !: Add ran the factory
-        Walking? walking = null;
-        sim.Add(setup => walking = new Walking(setup, made));
+        MovementSystem? walking = null;
+        sim.Add(setup => walking = new MovementSystem(setup, made));
         return walking!; // !: Add ran the factory
     }
 
@@ -615,9 +615,9 @@ public sealed class FootprintTests
 
         var next = walk.NextWaypoint(from, new Position(20_500, 5_500), Walk);
 
-        Assert.False(Walking.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
+        Assert.False(MovementSystem.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
         Assert.Equal(new Position(9_500, 5_500), next);
-        Assert.True(Walking.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
+        Assert.True(MovementSystem.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
     }
 
     [Fact]
@@ -703,7 +703,7 @@ public sealed class FootprintTests
         sim.Step();
 
         var moved = new Position(40_000, 32_250);
-        Assert.Equal((moved, Walking.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((moved, MovementSystem.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(moved.X, moved.Y), new MapPoint(500, 500)));
         sim.Send(0, new MoveUnit(look.Units()[0].Id, MessyMap.Centre(45, 32)));
         Assert.True(Arrives(sim, look, MessyMap.Centre(45, 32)) > 0, $"It never left: at {look.Units()[0].At}.");

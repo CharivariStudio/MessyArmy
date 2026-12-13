@@ -76,7 +76,7 @@ public enum JobEnd : byte
 }
 
 /// <summary>
-/// A unit started a job (decision 512): published as the Spawning slot gives it, after the job it replaces ended. The
+/// A unit started a job (decision 512): published as SpawnSystem's slot gives it, after the job it replaces ended. The
 /// moment; what a unit holds is the snapshot's. A job started under the unit's active one starts paused.
 /// </summary>
 /// <param name="Unit">The unit.</param>
@@ -86,7 +86,7 @@ public enum JobEnd : byte
 [SavedEvent(Version = 2)] // decision 513 adds the layer
 public readonly record struct JobStarted(SimId Unit, Ref<JobEntry> Kind, SimId Target, int Layer);
 
-/// <summary>A unit's job ended (decision 512): published as the Spawning slot takes it, saying how.</summary>
+/// <summary>A unit's job ended (decision 512): published as SpawnSystem's slot takes it, saying how.</summary>
 /// <param name="Unit">The unit.</param>
 /// <param name="Kind">The job's entry in <c>jobs:</c>: its kind.</param>
 /// <param name="Target">What it worked on.</param>

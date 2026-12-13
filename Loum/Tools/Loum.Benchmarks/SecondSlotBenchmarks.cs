@@ -6,7 +6,7 @@ using Loum.Core;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// The Spawning system's second slot (decision 512): a tick whose system asks 10,000 adds of a [State], each to a unit
+/// The SpawnSystem's second slot (decision 512): a tick whose system asks 10,000 adds of a [State], each to a unit
 /// of its own spread across the population, from its pass, applied after the game's systems, against the same asked by
 /// one command's handler, applied at the first slot, and a tick asking nothing. Each unit has a stat decaying, so the
 /// tick has Loum's passes to run. A new sim each iteration, two ticks in, the third measured.
@@ -83,12 +83,12 @@ public class SecondSlotBenchmarks
     // Asks a Position for every `stride`th unit, `Adds` of them, in its handler or, once told, in its pass.
     private sealed class Asking : ISystem, ICommandHandler<AskAdds>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly int _stride;
 
         public Asking(SystemSetup setup, int stride)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _stride = stride;
             setup.Handle(this);
         }

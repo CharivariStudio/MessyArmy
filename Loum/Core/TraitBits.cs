@@ -6,7 +6,7 @@ namespace Loum.Core;
 /// <summary>
 /// An entity's traits and <c>while</c>s as bits (decisions 199, 203, 209, 210 and 216), in
 /// components the bake sizes. On each unit: <see cref="Own"/>, the traits it holds in play (its
-/// zones', set by the threshold pass, and its grants', by the <c>while</c> service);
+/// zones', set by the threshold pass, and its grants', by the <c>while</c> system);
 /// <see cref="Seen"/>, those bits with its template's traits as the service last evaluated
 /// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per
 /// <c>while</c> of the data that isn't a zone's, set while it holds; <see cref="Effects"/>, the
@@ -79,7 +79,7 @@ internal sealed class TraitBits
 
     /// <summary>
     /// One bit per linked stat (decision 305), set once the stat has started since its trait was
-    /// last gained (decision 279) and cleared when the trait goes: the edge the while service
+    /// last gained (decision 279) and cleared when the trait goes: the edge the while system
     /// starts a stat on. Whether the unit holds the stat is its trait's bit in <see cref="Own"/>.
     /// Null with no linked stat.
     /// </summary>
@@ -87,8 +87,8 @@ internal sealed class TraitBits
 
     /// <summary>
     /// The named traits the components a unit holds grant it (decision 511, <c>[Grants]</c>), computed again at the
-    /// Spawning slot from what it holds after its changes: the fourth source <see cref="Own"/> is made whole from, as
-    /// <see cref="Effects"/> is, each with what it includes. Null when no component grants a trait.
+    /// SpawnSystem slot from what it holds after its changes: the fourth source <see cref="Own"/> is made whole from,
+    /// as <see cref="Effects"/> is, each with what it includes. Null when no component grants a trait.
     /// </summary>
     public WordsComponent? Granted { get; }
 

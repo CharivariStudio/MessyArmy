@@ -11,7 +11,7 @@ namespace Messy.Game.Systems;
 /// under either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
 /// of its structure (decision 434, <see cref="IMapSource"/>). Nothing is written.
 /// </summary>
-internal sealed partial class Walking : IRouteSource<Position>, IMapSource
+internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSource
 {
     /// <inheritdoc/>
     public Map? Routes => _ways;

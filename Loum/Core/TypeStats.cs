@@ -168,15 +168,20 @@ internal sealed class TypeStats
     }
 
     /// <summary>The settling as one of the sim's systems, run after the <c>while</c>s' grants.</summary>
-    internal ISystem Settling(World world, Events<TemplateZoneChanged> changes) => new Settler(this, world, changes);
+    internal ISystem System(World world, Events<TemplateZoneChanged> changes) =>
+        new TypeStatsSystem(this, world, changes);
 
-    private sealed class Settler : ISystem
+    /// <summary>
+    /// The types' own stats computed again after the <c>while</c>s' grants (decision 334), as one of the sim's systems:
+    /// <see cref="Settle"/> on the sim's thread, a unit's second stats pass for the types.
+    /// </summary>
+    private sealed class TypeStatsSystem : ISystem
     {
         private readonly TypeStats _stats;
         private readonly World _world;
         private readonly Events<TemplateZoneChanged> _changes;
 
-        public Settler(TypeStats stats, World world, Events<TemplateZoneChanged> changes)
+        public TypeStatsSystem(TypeStats stats, World world, Events<TemplateZoneChanged> changes)
         {
             _stats = stats;
             _world = world;

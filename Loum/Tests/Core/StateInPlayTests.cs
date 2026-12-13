@@ -7,7 +7,7 @@ using Loum.TestSupport;
 namespace Loum.Tests.Core;
 
 /// <summary>
-/// A unit's state added and removed in play (decision 510): a command's handler asks the Spawning system to add a
+/// A unit's state added and removed in play (decision 510): a command's handler asks the SpawnSystem to add a
 /// component to an entity or take one off, applied at the system's slot right after the commands, in id order with its
 /// spawns and removals, each id's in the order they were asked. Saved as any component, a load giving it back.
 /// </summary>
@@ -42,18 +42,18 @@ public sealed class StateInPlayTests
         RemoveSimId, // refused: Loum's own
     }
 
-    // What a handler asks of the Spawning system for `Id`, `Value` a Pace's.
+    // What a handler asks of the SpawnSystem for `Id`, `Value` a Pace's.
     private readonly record struct Change(long Id, How How, int Value = 0);
 
-    // Asks the Spawning system what its commands say, and keeps each refusal and each spawn's id.
+    // Asks the SpawnSystem what its commands say, and keeps each refusal and each spawn's id.
     private sealed class Changer : ISystem, ICommandHandler<Change>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly Id<BeastEntry> _cub;
 
         public Changer(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _cub = Data.Find<BeastEntry>("cub");
             setup.Handle(this);
         }
@@ -420,7 +420,7 @@ public sealed class StateInPlayTests
         Assert.True(sim.World.Has<SimId>(Of(sim.World, 1)));
     }
 
-    // A system that asks nothing: what a test takes the Spawning system from. A pass's asks are SecondSlotTests'.
+    // A system that asks nothing: what a test takes the SpawnSystem from. A pass's asks are SecondSlotTests'.
     private sealed class Quiet : ISystem
     {
         public void Run(in Tick tick) { }
@@ -430,10 +430,10 @@ public sealed class StateInPlayTests
     public void A_change_asked_between_two_ticks_is_refused_saying_why()
     {
         using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
-        Spawning? spawning = null;
+        SpawnSystem? spawning = null;
         sim.Add(setup =>
         {
-            spawning = setup.Spawning();
+            spawning = setup.SpawnSystem();
             return new Quiet();
         });
         sim.Step();

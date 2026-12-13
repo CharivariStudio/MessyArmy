@@ -1804,24 +1804,24 @@ public sealed class RunCommandTests
                 "--at",
                 "2",
                 "--edit",
-                "38,22,1,22",
+                "40,0,1,44",
                 "rock",
                 "--at",
                 "20",
                 "--place",
                 "warehouse",
-                "43,29",
+                "45,41",
                 "--at",
-                "250",
+                "255",
                 "--search",
                 search,
             ]);
 
             Assert.Equal(0, code);
-            Assert.Contains("  tick 20  edit 38,22 1x22 rock", lines);
-            Assert.Contains("  tick 250  place warehouse 43,29", lines);
+            Assert.Contains("  tick 20  edit 40,0 1x44 rock", lines);
+            Assert.Contains("  tick 255  place warehouse 45,41", lines);
             // The reroute the warehouse's: after it's placed, none before.
-            var placed = Array.IndexOf(lines, "  tick 250  place warehouse 43,29");
+            var placed = Array.IndexOf(lines, "  tick 255  place warehouse 45,41");
             Assert.Single(
                 lines[(placed + 1)..],
                 static l => l.Contains("  unit 1  rerouted at ", StringComparison.Ordinal)
@@ -1885,9 +1885,10 @@ public sealed class RunCommandTests
     [Fact]
     public void A_walker_whose_way_on_was_asked_before_an_edit_goes_round_it_with_no_reroute_said()
     {
-        // Decision 450, amending 432: ordered, its way on asked; a wall put right in front of it before the answer
-        // comes. The edit asks it again of the map as edited, due on the same tick: the answer goes round the wall,
-        // so the walker never asks again where it stands, and nothing but the edit and its arrival is said.
+        // Decision 450, amending 432: ordered west, where no other unit of the start stands, its way on asked; a wall
+        // put right in front of it before the answer comes. The edit asks it again of the map as edited, due on the
+        // same tick: the answer goes round the wall, so the walker never asks again where it stands, and nothing but
+        // the edit and its arrival is said.
         using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
         var output = new StringWriter { NewLine = "\n" };
         var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--edit", "0,0,1,1", "rock"])!; // !: one it reads
@@ -1896,16 +1897,16 @@ public sealed class RunCommandTests
         var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
         int x = at.X / 1000,
             y = at.Y / 1000;
-        sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 8, y)));
+        sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x - 8, y)));
         walkers!.Ordering(unit); // !: Watch ran the factory
         sim.Step();
-        var wall = SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x + 1, y - 2, 1, 5);
+        var wall = SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x - 1, y - 2, 1, 5);
         walkers.Editing(sim.Send(0, wall), new RunCommand.TerrainEdit(wall.X, wall.Y, 1, 5, "rock", null));
         MovementTests.Steps(sim, 300);
 
         var said = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, said.Length);
-        Assert.Equal($"  tick 2  edit {x + 1},{y - 2} 1x5 rock", said[0]);
+        Assert.Equal($"  tick 2  edit {x - 1},{y - 2} 1x5 rock", said[0]);
         Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[1]);
     }
 
@@ -1913,10 +1914,10 @@ public sealed class RunCommandTests
     public void An_edit_that_changes_tiles_and_a_building_on_one_tick_are_each_said_as_changing_the_map()
     {
         // Grass turned to dirt, the building beside it: two edits of the map, the edit's its own.
-        var said = SaidOfAPlace(static (x, y) => (x + 4, y), static (_, _, _, _) => { }, edit: "dirt");
+        var said = SaidOfAPlace(static (x, y) => (x + 5, y), static (_, _, _, _) => { }, edit: "dirt");
         var (x, y) = FirstTile();
 
-        Assert.Equal([$"  tick 1  edit {x - 4},{y} 1x1 dirt", $"  tick 1  place warehouse {x + 4},{y}"], said);
+        Assert.Equal([$"  tick 1  edit {x - 4},{y} 1x1 dirt", $"  tick 1  place warehouse {x + 5},{y}"], said);
     }
 
     // What the walkers' watcher of `run` says, on open grass, of an edit sent before tick 1 + `before` and the
@@ -1968,18 +1969,18 @@ public sealed class RunCommandTests
     [Fact]
     public void A_walker_an_edit_moves_off_its_tile_is_printed_moved_then_arrived()
     {
-        // Decision 442: unit 1 sent eight tiles east, its tile turned to rock under it part-way: moved, said once,
-        // no way cut said of it besides, and it arrives.
+        // Decision 442: unit 1 sent eight tiles west, where no other unit of the start stands, its tile turned to rock
+        // under it part-way: moved, said once, no way cut said of it besides, and it arrives.
         var said = SaidOfAnEdit(
-            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x + 3, y, 1, 1),
+            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x - 3, y, 1, 1),
             "rock",
             static (sim, unit, x, y) =>
             {
-                sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 8, y)));
+                sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x - 8, y)));
                 var look = MovementTests.Look.On(sim);
-                for (var tick = 0; tick < 200 && look.Units()[0].At.X / 1000 != x + 3; tick++)
-                    sim.Step(); // until it's on the third tile east, part-way across it
-                Assert.Equal(x + 3, look.Units()[0].At.X / 1000);
+                for (var tick = 0; tick < 200 && look.Units()[0].At.X / 1000 != x - 3; tick++)
+                    sim.Step(); // until it's on the third tile west, part-way across it
+                Assert.Equal(x - 3, look.Units()[0].At.X / 1000);
             }
         );
 
@@ -2107,10 +2108,10 @@ public sealed class RunCommandTests
     [Fact]
     public void Place_prints_the_tick_its_building_stands()
     {
-        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "warehouse", "42,26", "--at", "3");
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--place", "warehouse", "42,32", "--at", "3");
 
         Assert.Equal(0, code);
-        Assert.Contains("  tick 3  place warehouse 42,26", lines);
+        Assert.Contains("  tick 3  place warehouse 42,32", lines);
         Assert.DoesNotContain(lines, static l => l.Contains("rejected", StringComparison.Ordinal));
     }
 
@@ -2178,14 +2179,14 @@ public sealed class RunCommandTests
     [Fact]
     public void Build_prints_the_sites_points_with_each_row_and_the_tick_its_built()
     {
-        string[] args = ["--ticks", "600", "--every", "200", "--place", "warehouse", "42,26", "--at", "2"];
-        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--build", "42,26", "2,3,4"]);
+        string[] args = ["--ticks", "600", "--every", "200", "--place", "warehouse", "42,32", "--at", "2"];
+        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--build", "42,32", "2,3,4"]);
         var rows = lines
             .AsValueEnumerable()
-            .Where(static l => l.StartsWith("  site 42,26  ", StringComparison.Ordinal));
+            .Where(static l => l.StartsWith("  site 42,32  ", StringComparison.Ordinal));
         var built = lines
             .AsValueEnumerable()
-            .Where(static l => l.EndsWith("  site 42,26 built", StringComparison.Ordinal));
+            .Where(static l => l.EndsWith("  site 42,32 built", StringComparison.Ordinal));
 
         Assert.Equal(0, code);
         Assert.NotEmpty(rows.ToArray());
@@ -2194,7 +2195,7 @@ public sealed class RunCommandTests
         Assert.StartsWith("  tick ", line, StringComparison.Ordinal);
         var after = lines.AsSpan(Array.IndexOf(lines, line) + 1).ToArray();
         Assert.Contains(after, static l => l.TrimStart().StartsWith("600 ", StringComparison.Ordinal)); // a row came after it
-        Assert.DoesNotContain(after, static l => l.StartsWith("  site 42,26  ", StringComparison.Ordinal)); // without it
+        Assert.DoesNotContain(after, static l => l.StartsWith("  site 42,32  ", StringComparison.Ordinal)); // without it
         Assert.DoesNotContain(lines, static l => l.Contains("rejected", StringComparison.Ordinal));
     }
 
@@ -2203,8 +2204,8 @@ public sealed class RunCommandTests
     [Fact]
     public void A_build_order_rejected_is_printed_by_its_reason()
     {
-        string[] args = ["--ticks", "5", "--edit", "38,0,1,64", "rock", "--at", "1", "--place", "warehouse", "42,26"];
-        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--at", "1", "--build", "42,26", "2", "--at", "3"]);
+        string[] args = ["--ticks", "5", "--edit", "38,0,1,64", "rock", "--at", "1", "--place", "warehouse", "42,32"];
+        var (code, lines) = Run([GameDataFileTests.Folder, .. args, "--at", "1", "--build", "42,32", "2", "--at", "3"]);
 
         Assert.Equal(0, code);
         Assert.Contains("  tick 3  build order 3 rejected: Unreachable", lines);
@@ -2221,17 +2222,17 @@ public sealed class RunCommandTests
     }
 
     [Theory]
-    [InlineData("There's no mobile unit 999: the start spawns units 1 to ", "--build", "42,26", "999")]
-    [InlineData("--at 6 isn't a tick this run reaches: 1 to 5.", "--build", "42,26", "2", "--at", "6")]
+    [InlineData("There's no mobile unit 999: the start spawns units 1 to ", "--build", "42,32", "999")]
+    [InlineData("--at 6 isn't a tick this run reaches: 1 to 5.", "--build", "42,32", "2", "--at", "6")]
     [InlineData(
         "--at 3 is before the building stands: --build comes after --place's tick, 3.",
         "--place",
         "warehouse",
-        "42,26",
+        "42,32",
         "--at",
         "3",
         "--build",
-        "42,26",
+        "42,32",
         "2",
         "--at",
         "3"
@@ -2240,11 +2241,11 @@ public sealed class RunCommandTests
         "--build comes the tick after --place's, 6, which this run doesn't reach (1 to 5)",
         "--place",
         "warehouse",
-        "42,26",
+        "42,32",
         "--at",
         "5",
         "--build",
-        "42,26",
+        "42,32",
         "2"
     )]
     public void A_build_the_run_cant_send_is_refused_before_it_starts(string said, params string[] words)
@@ -2263,7 +2264,7 @@ public sealed class RunCommandTests
         try
         {
             var path = Path.Combine(folder.FullName, "a.sav");
-            string[] args = ["--ticks", "5", "--place", "warehouse", "42,26", "--at", "2", "--save-at", "3", path];
+            string[] args = ["--ticks", "5", "--place", "warehouse", "42,32", "--at", "2", "--save-at", "3", path];
             var (code, _) = Run([GameDataFileTests.Folder, .. args]);
             using var dump = new StringWriter();
 
@@ -2275,7 +2276,7 @@ public sealed class RunCommandTests
                 static l => l.StartsWith("table Messy::Game::BuildingTile: 1 rows", StringComparison.Ordinal)
             );
             Assert.True(at >= 0, "No building in the dump.");
-            Assert.Equal("  0: At.X=42500 At.Y=26500 Building=buildings.warehouse", lines[at + 1]);
+            Assert.Equal("  0: At.X=42500 At.Y=32500 Building=buildings.warehouse", lines[at + 1]);
         }
         finally
         {
@@ -2286,13 +2287,13 @@ public sealed class RunCommandTests
     [Fact]
     public void A_unit_a_building_is_placed_on_is_printed_moved_off_it()
     {
-        // Decision 442: unit 1, standing, a warehouse placed on its tile: moved off, said so, by the building, and so is
-        // each unit standing on another tile the warehouse covers, three of them, each its line.
-        var said = SaidOfAPlace(static (x, y) => (x, y), static (_, _, _, _) => { });
+        // Decision 442: unit 1, standing, a warehouse placed on its tile, its centre a tile east: moved off, said so, by
+        // the building, and so is each unit standing on another tile the warehouse covers, three of them, each its line.
+        var said = SaidOfAPlace(static (x, y) => (x + 1, y), static (_, _, _, _) => { });
         var (x, y) = FirstTile();
 
         Assert.Equal(5, said.Length);
-        Assert.Equal($"  tick 1  place warehouse {x},{y}", said[0]);
+        Assert.Equal($"  tick 1  place warehouse {x + 1},{y}", said[0]);
         Assert.Matches(
             $"^  tick 1  unit 1  moved from {x}\\.500,{y}\\.500 to [0-9.]+,[0-9.]+, its tile closed by the building$",
             said[1]
@@ -2344,13 +2345,13 @@ public sealed class RunCommandTests
     public void An_edit_and_a_building_on_one_tick_are_each_said_and_the_edit_still_says_it_changed_nothing()
     {
         // The edit to the terrain its tiles have, the building beside it: the map's one edit is the building's.
-        var said = SaidOfAPlace(static (x, y) => (x + 4, y), static (_, _, _, _) => { }, edit: "grass");
+        var said = SaidOfAPlace(static (x, y) => (x + 5, y), static (_, _, _, _) => { }, edit: "grass");
         var (x, y) = FirstTile();
 
         Assert.Equal(
             [
                 $"  tick 1  edit {x - 4},{y} 1x1 grass: its tiles were that already",
-                $"  tick 1  place warehouse {x + 4},{y}",
+                $"  tick 1  place warehouse {x + 5},{y}",
             ],
             said
         );
@@ -2509,7 +2510,7 @@ public sealed class RunCommandTests
 #if LOUM_NAMES
             Assert.Equal(0, code);
             Assert.Contains(
-                $"Map read from {path}: 64 by 64 tiles, terrains grass, dirt, rock; 225 map object(s); read-only",
+                $"Map read from {path}: 64 by 64 tiles, terrains grass, dirt, rock; 220 map object(s); read-only",
                 lines
             );
             Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal));
@@ -2726,7 +2727,7 @@ public sealed class RunCommandTests
     [InlineData("--watch")]
     [InlineData("--edit", "1,1,2,2", "rock")]
     [InlineData("--place", "warehouse", "1,1")]
-    [InlineData("--build", "42,26", "2")]
+    [InlineData("--build", "42,32", "2")]
     public void A_run_with_orders_refuses_another_order_a_reload_an_edit_or_a_building_saying_why(params string[] words)
     {
         var (code, lines) = Run([GameDataFileTests.Folder, "--orders", "4", .. words]);

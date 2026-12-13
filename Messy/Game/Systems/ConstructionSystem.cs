@@ -11,37 +11,38 @@ namespace Messy.Game.Systems;
 /// <summary>
 /// Building sites placed in play (decisions 497, 498 and 507): it handles <see cref="PlaceBuilding"/>, a building
 /// holding <c>constructible</c>, checked by <see cref="Placement"/> against <c>footprint</c>'s tiles, put on the
-/// map through <see cref="Mapping"/>, and spawned as its entity at its point, its <c>placed</c> <see cref="Position"/>,
-/// given its <see cref="Construction"/> unless its <c>points</c> are 0 (decision 510);
-/// and <see cref="RemoveBuilding"/>, its mirror (#280): the entity's own building, which Spawning gives back from its
-/// id, and its point, read among the entities that stand without <c>mobile</c>'s <see cref="Mobile"/>, find the map
+/// map through <see cref="MapSystem"/>, and spawned as its entity at its point, its <c>placed</c>
+/// <see cref="Position"/>, given its <see cref="Construction"/> unless its <c>points</c> are 0 (decision 510);
+/// and <see cref="RemoveBuilding"/>, its mirror (#280): the entity's own building, which SpawnSystem gives back from
+/// its id, and its point, read among the entities that stand without <c>mobile</c>'s <see cref="Mobile"/>, find the map
 /// object its placement added, taken off the map, its tiles freed, and the entity despawned. And who builds them (#282):
 /// <see cref="AssignBuilder"/> gives a unit holding <c>builder</c> (what <c>jobs.build</c> requires, read through
 /// <see cref="Assigning.CanTake{T}"/>) a <see cref="BuildJob"/> on the task layer, its spot beside the site, a site
 /// built already refused; its pass reads each builder whose job is active, its <c>placed</c> <see cref="Position"/>,
 /// <c>mobile</c>'s <see cref="Walk"/> and <see cref="Mobile"/> and <c>builder</c>'s <see cref="TraitComponents.Builder"/>,
-/// and walks it to its spot (<see cref="Walking.Send"/>), the walk marked as its task's (<see cref="OrderWalk"/>) until
-/// it's there; a spot no route reaches is rejected on its order's tick and its job cancelled, and a job whose site is
-/// gone is cancelled, its unit stopped where it is (decision 513). Then it builds (decision 502): each site's builders
-/// standing at their spot start it once they fill <c>constructible.requires.families</c> (each family's count, then
-/// <c>any</c>), and from then on add their <c>builder.rate</c> each tick to its <see cref="Construction"/>, whoever is
-/// there; at its points' worth it's built, its construction taken off, every builder's job completed (paused ones too),
-/// and <see cref="SiteBuilt"/> told, its <c>on_built</c> hooks firing, the sites built on one tick in id order.
+/// and walks it to its spot (<see cref="MovementSystem.Send"/>), the walk marked as its task's
+/// (<see cref="OrderWalk"/>) until it's there; a spot no route reaches is rejected on its order's tick and its job
+/// cancelled, and a job whose site is gone is cancelled, its unit stopped where it is (decision 513). Then it builds
+/// (decision 502): each site's builders standing at their spot start it once they fill
+/// <c>constructible.requires.families</c> (each family's count, then <c>any</c>), and from then on add their
+/// <c>builder.rate</c> each tick to its <see cref="Construction"/>, whoever is there; at its points' worth it's built,
+/// its construction taken off, every builder's job completed (paused ones too), and <see cref="SiteBuilt"/> told, its
+/// <c>on_built</c> hooks firing, the sites built on one tick in id order.
 /// </summary>
-internal sealed class Constructing
+internal sealed class ConstructionSystem
     : ISystem,
         ICommandHandler<PlaceBuilding>,
         ICommandHandler<RemoveBuilding>,
         ICommandHandler<AssignBuilder>
 {
-    private readonly Mapping _mapping;
+    private readonly MapSystem _mapping;
     private readonly BuildingIndices _buildings;
     private readonly PlacementRules _rules;
     private readonly CommandRejections _rejections;
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly StandingQuery _standing;
     private readonly Assigning _assigning;
-    private readonly Walking _walking;
+    private readonly MovementSystem _walking;
     private readonly BuilderQuery _builders;
 
     private readonly SiteQuery _sites;
@@ -75,13 +76,13 @@ internal sealed class Constructing
     )]
     private readonly List<CommandStamp> _unreachable = [];
 
-    internal Constructing(SystemSetup setup, Mapping mapping, Walking walking)
+    internal ConstructionSystem(SystemSetup setup, MapSystem mapping, MovementSystem walking)
     {
         _mapping = mapping;
         _buildings = mapping.Map.Objects.Buildings;
         _rules = new PlacementRules(_buildings, mapping.Map.Terrains);
         _rejections = setup.Rejections();
-        _spawning = setup.Spawning();
+        _spawning = setup.SpawnSystem();
         _standing = StandingQuery.Build(setup.World);
         _answer = new PlaceAnswer(_buildings.MostTiles);
         _assigning = setup.Assigning();
@@ -101,13 +102,13 @@ internal sealed class Constructing
             _familyOf[number] = faction.Is.AsRef;
         }
 
-        // Decision 513: Walking stops a task's walk once its unit holds nothing on the move's layer, so a build is there
-        // too; the data says where each job is. Walking is set up first, its move job registered.
+        // Decision 513: MovementSystem stops a task's walk once its unit holds nothing on the move's layer, so a build is there
+        // too; the data says where each job is. MovementSystem is set up first, its move job registered.
         _buildLayer = _assigning.LayerOf<BuildJob>();
         if (_buildLayer != _assigning.LayerOf<MoveJob>())
         {
             throw new InvalidOperationException(
-                "jobs.build is on jobs.move's layer, the task's: Walking stops a task's walk by that layer (decision 513)."
+                "jobs.build is on jobs.move's layer, the task's: MovementSystem stops a task's walk by that layer (decision 513)."
             );
         }
         _walking = walking;
@@ -129,7 +130,8 @@ internal sealed class Constructing
             ref var job = ref builder.BuildJob;
             var unit = builder.SimId;
             // Its site removed: nothing left to build. A removal's despawn applies at the slot before this pass, so the
-            // site is gone by now. Its walk keeps its mark, so Walking stops the unit where it is (decision 513).
+            // site is gone by now. Its walk keeps its mark, so MovementSystem stops the unit where it is (decision
+            // 513).
             if (!_spawning.IsAlive(job.Target))
             {
                 _assigning.Cancel<BuildJob>(unit);
@@ -147,7 +149,7 @@ internal sealed class Constructing
                 _working.Add((job.Target, unit, builder.HasBuilder ? builder.Builder.Rate.Value : 0));
                 continue;
             }
-            // On its way: to the spot, or to where its kind reaches it now, where Walking takes a walk sent there, a map
+            // On its way: to the spot, or to where its kind reaches it now, where MovementSystem takes a walk sent there, a map
             // edit since it was sent having moved it as it moves an order onto a closed point, the walk given all the
             // same. A walk it didn't send (a move's onto the spot, which the job replaced) made its own, once.
             var kind = builder.Mobile.Kind;
@@ -312,10 +314,10 @@ internal sealed class Constructing
             return;
         }
         var id = command.Value.Building;
-        // An id whose removal is asked already this tick still stands until the Spawning slot: refused before its point
-        // finds a building of its key placed there since, on the same tick. Its map object is the one at its point of
-        // its own building: two buildings may share a point, one's free centre tile under the other (decision 500), but
-        // never of one key, whose covered tiles would overlap.
+        // An id whose removal is asked already this tick still stands until SpawnSystem's slot: refused before its
+        // point finds a building of its key placed there since, on the same tick. Its map object is the one at its
+        // point of its own building: two buildings may share a point, one's free centre tile under the other (decision
+        // 500), but never of one key, whose covered tiles would overlap.
         if (
             _spawning.DespawnAsked(id)
             || NumberOf(id) is not { } number
@@ -342,8 +344,8 @@ internal sealed class Constructing
             _mapping.Edited(tick, left, top, right - left, bottom - top);
     }
 
-    // The number of the building the entity `id` was spawned from, Spawning's mirror of its spawn; null when no entity
-    // alive has that id, or it isn't a building's.
+    // The number of the building the entity `id` was spawned from, SpawnSystem's mirror of its spawn; null when no
+    // entity alive has that id, or it isn't a building's.
     private int? NumberOf(SimId id) =>
         _spawning.EntryOf<BuildingEntry>(id) is { } entry
         && _buildings.Index.NumberOf(entry.AsRef) is >= 0 and var number

@@ -73,7 +73,7 @@ public sealed class TraitBitsTests
             "linked",
             Assert
                 .Throws<ArgumentException>(() =>
-                    new WhileService(
+                    new WhileSystem(
                         world,
                         [],
                         new WhileRegistry(),

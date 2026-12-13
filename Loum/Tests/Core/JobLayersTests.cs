@@ -61,14 +61,14 @@ public sealed class JobLayersTests
 
     private static int Grit(Sim sim, long unit) =>
         sim
-            .World.GetStat(sim.Spawning.Find(Id(unit)), sim.Content.KeyOf(Data.Stat(new StatKey("grit", "value"))))
+            .World.GetStat(sim.SpawnSystem.Find(Id(unit)), sim.Content.KeyOf(Data.Stat(new StatKey("grit", "value"))))
             .Value;
 
-    private static DigJob DigOf(Sim sim, long unit) => sim.World.Get<DigJob>(sim.Spawning.Find(Id(unit)));
+    private static DigJob DigOf(Sim sim, long unit) => sim.World.Get<DigJob>(sim.SpawnSystem.Find(Id(unit)));
 
     private static int At(Sim sim, long unit)
     {
-        var entity = sim.Spawning.Find(Id(unit));
+        var entity = sim.SpawnSystem.Find(Id(unit));
         return sim.World.Has<Trot>(entity) ? sim.World.Get<Trot>(entity).At : 0;
     }
 
@@ -77,7 +77,7 @@ public sealed class JobLayersTests
     {
         var tags = sim.World.TagWords!.Value; // !: the test game's layers are tags held as bits
         var words = new ulong[tags.Words];
-        var entity = sim.Spawning.Find(Id(unit));
+        var entity = sim.SpawnSystem.Find(Id(unit));
         if (sim.World.HasWords(entity, tags))
             sim.World.GetWords(entity, tags, words);
         var urge = sim.World.HeldOf<Active.Urge>()!.Bit; // !: registered
@@ -395,7 +395,7 @@ public sealed class JobLayersTests
     }
 
     [Fact]
-    public void Spawning_says_whether_a_unit_lives_and_holds_a_named_trait_as_conditions_read_it()
+    public void SpawnSystem_says_whether_a_unit_lives_and_holds_a_named_trait_as_conditions_read_it()
     {
         // What a game's system asks of one unit (decision 513): a quirk moving its thresholds, a grant among them.
         using var sim = New();
@@ -403,18 +403,18 @@ public sealed class JobLayersTests
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Step();
 
-        Assert.Equal((true, false), (sim.Spawning.IsAlive(Id(1)), sim.Spawning.IsAlive(Id(99))));
-        Assert.True(sim.Spawning.Holds(Id(1), strong)); // its own
-        Assert.True(sim.Spawning.Holds(Id(5), strong)); // the vole's, from its clan's `shared`
-        Assert.False(sim.Spawning.Holds(Id(4), strong));
-        Assert.True(sim.Spawning.Holds(Id(1), digging)); // granted by its job
-        Assert.False(sim.Spawning.Holds(Id(2), digging));
-        Assert.False(sim.Spawning.Holds(Id(99), strong));
-        Assert.False(sim.Spawning.Holds(Id(1), default));
+        Assert.Equal((true, false), (sim.SpawnSystem.IsAlive(Id(1)), sim.SpawnSystem.IsAlive(Id(99))));
+        Assert.True(sim.SpawnSystem.Holds(Id(1), strong)); // its own
+        Assert.True(sim.SpawnSystem.Holds(Id(5), strong)); // the vole's, from its clan's `shared`
+        Assert.False(sim.SpawnSystem.Holds(Id(4), strong));
+        Assert.True(sim.SpawnSystem.Holds(Id(1), digging)); // granted by its job
+        Assert.False(sim.SpawnSystem.Holds(Id(2), digging));
+        Assert.False(sim.SpawnSystem.Holds(Id(99), strong));
+        Assert.False(sim.SpawnSystem.Holds(Id(1), default));
     }
 
     [Fact]
-    public void Spawning_refuses_a_layers_bit_asked_of_it_directly()
+    public void SpawnSystem_refuses_a_layers_bit_asked_of_it_directly()
     {
         using var sim = New();
         var refused = new List<string>();
@@ -572,15 +572,15 @@ public sealed class JobLayersTests
 
     private readonly record struct AskBit(SimId Unit);
 
-    // Asks Spawning to set and to clear a layer's bit itself, which Assigning alone does; keeps the refusals.
+    // Asks SpawnSystem to set and to clear a layer's bit itself, which Assigning alone does; keeps the refusals.
     private sealed class BitAsker : ISystem, ICommandHandler<AskBit>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly List<string> _refused;
 
         public BitAsker(SystemSetup setup, List<string> refused)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _refused = refused;
             setup.Handle(this);
         }

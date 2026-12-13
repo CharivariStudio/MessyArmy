@@ -19,7 +19,7 @@ internal sealed partial class SimContent
     /// </summary>
     public HeldData? Held { get; private set; }
 
-    /// <summary>The static part of <see cref="TraitHolding"/>: what <see cref="Held"/> says.</summary>
+    /// <summary>The static part of <see cref="TraitHoldingSystem"/>: what <see cref="Held"/> says.</summary>
     /// <param name="Tables">Each named trait stored as a table with a component: its bit, its tag.</param>
     /// <param name="Grants">Each grant: the granting component's id, its bit in the tag words for a code tag held as bits (-1 for none), the granted trait's bit, the component's saved name.</param>
     /// <param name="PrefabHeld">Each prefab's named traits its tags hold, <see cref="TraitBits.Own"/>'s words; looked up only.</param>

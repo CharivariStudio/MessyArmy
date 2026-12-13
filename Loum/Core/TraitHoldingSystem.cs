@@ -4,19 +4,19 @@ namespace Loum.Core;
 
 /// <summary>
 /// Keeps decision 511's derived state in step with the bits, the one truth for held: a unit's <see cref="TraitBits.Granted"/>
-/// from the components it holds that grant a trait, computed again at the Spawning slot for each unit a request touched,
+/// from the components it holds that grant a trait, computed again at SpawnSystem's slot for each unit a request touched,
 /// its own bits then made whole as the effects pass makes them and the unit marked; and the tag of each named trait
 /// stored as a table, held while the trait's bit is, its own or its prefab's. A load and a hot reload set the tags again
 /// from the bits under the data's storage then (<see cref="TagAll"/>), a tag being derived, never saved. As a system,
-/// right after the stats' first pass, it marks the units the slot granted to: the while service and the stats' second
+/// right after the stats' first pass, it marks the units the slot granted to: the while system and the stats' second
 /// pass then sum their modifiers, as they do an effect's, a mark set before that first pass being cleared by it.
 /// </summary>
-internal sealed class TraitHolding : ISystem
+internal sealed class TraitHoldingSystem : ISystem
 {
     private readonly World _world;
     private readonly TraitBits _bits;
     private readonly SimContent.HeldData _data;
-    private readonly WhileService _whiles;
+    private readonly WhileSystem _whiles;
     private readonly StatMarks _marks;
 
     // S1: scratch, a unit at a time on the sim's thread.
@@ -44,7 +44,13 @@ internal sealed class TraitHolding : ISystem
     [NotSimState("scratch: the units granted to at this tick's slot, marked in this tick's pass, none between ticks")]
     private readonly List<Entity> _granting = [];
 
-    public TraitHolding(World world, TraitBits bits, SimContent.HeldData data, WhileService whiles, StatMarks marks)
+    public TraitHoldingSystem(
+        World world,
+        TraitBits bits,
+        SimContent.HeldData data,
+        WhileSystem whiles,
+        StatMarks marks
+    )
     {
         _world = world;
         _bits = bits;
@@ -64,7 +70,7 @@ internal sealed class TraitHolding : ISystem
     /// <summary>
     /// The unit's grants computed again from the components it holds now (decision 511), after the slot's changes: when
     /// they changed, its <see cref="TraitBits.Granted"/> written, its own bits made whole, its tags set as its bits say and
-    /// the unit marked for the while service and the stats' second pass. Nothing for an entity holding no trait.
+    /// the unit marked for the while system and the stats' second pass. Nothing for an entity holding no trait.
     /// </summary>
     public void Grant(Entity unit)
     {
@@ -97,7 +103,7 @@ internal sealed class TraitHolding : ISystem
         _granting.Add(unit); // marked after the stats' first pass, which would clear a mark set now
     }
 
-    /// <summary>Marks each unit the slot granted to, still alive, for the while service and the stats' second pass.</summary>
+    /// <summary>Marks each unit the slot granted to, still alive, for the while system and the stats' second pass.</summary>
     public void Run(in Tick tick)
     {
         foreach (var unit in _granting)
@@ -165,7 +171,7 @@ internal sealed class TraitHolding : ISystem
         }
     }
 
-    // Marks a unit for the while service and the stats' second pass (decision 181), as the effects pass does; one with no
+    // Marks a unit for the while system and the stats' second pass (decision 181), as the effects pass does; one with no
     // stat holds no mark, so the service visits every unit this tick instead.
     private void Mark(Entity unit)
     {

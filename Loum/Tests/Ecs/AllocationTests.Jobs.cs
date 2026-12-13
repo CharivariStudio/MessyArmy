@@ -7,7 +7,7 @@ using Loum.Tests.Support;
 namespace Loum.Tests.Ecs;
 
 // Jobs in play allocate no managed byte once their buffers have grown (C# rule X5, decisions 49 and 512): a tick that
-// assigns, one that replaces, one that cancels, each through Spawning's slot with its index and events; and reading the
+// assigns, one that replaces, one that cancels, each through SpawnSystem's slot with its index and events; and reading the
 // index. The first ticks make Flecs' tables and grow the index's dictionaries and crews, the world's and the service's.
 public partial class AllocationTests
 {
@@ -181,7 +181,7 @@ public partial class AllocationTests
     [Fact]
     public void Ticks_completing_jobs_from_a_pass_allocate_no_managed_byte()
     {
-        // Decision 512: a pass completing a site's crew, read through On, applied at Spawning's second slot.
+        // Decision 512: a pass completing a site's crew, read through On, applied at SpawnSystem's second slot.
         var completed = 0;
         using var sim = WarmJobs(s => s.Add(setup => new Finishing(setup, () => completed++)));
         for (var unit = 1; unit <= Diggers; unit++)

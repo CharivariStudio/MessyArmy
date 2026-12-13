@@ -164,25 +164,25 @@ event Loum::Core::ZoneChanged v1 32 bytes
 event Messy::Game::SiteBuilt v1 16 bytes
   Site.Value I64 @0 8
   Building Entity @8 8
-table Messy::Game::BuildingTile v1 of Messy.Game.Systems.Mapping 12 bytes
+table Messy::Game::BuildingTile v1 of Messy.Game.Systems.MapSystem 12 bytes
   At.X I32 @0 4
   At.Y I32 @4 4
   Building Ref Messy.Game.BuildingEntry @8 4
-table Messy::Game::PlacedTile v1 of Messy.Game.Systems.Mapping 12 bytes
+table Messy::Game::PlacedTile v1 of Messy.Game.Systems.MapSystem 12 bytes
   At.X I32 @0 4
   At.Y I32 @4 4
   Object Ref Messy.Game.MapObjectEntry @8 4
-table Messy::Game::SentWalk v1 of Messy.Game.Systems.Walking 16 bytes
+table Messy::Game::SentWalk v1 of Messy.Game.Systems.MovementSystem 16 bytes
   Unit.Value I64 @0 8
   To.X I32 @8 4
   To.Y I32 @12 4
-table Messy::Game::TerrainTile v1 of Messy.Game.Systems.Mapping 4 bytes
+table Messy::Game::TerrainTile v1 of Messy.Game.Systems.MapSystem 4 bytes
   Terrain Ref Messy.Game.TerrainEntry @0 4
-stream Messy.Game.Systems.Mapping
-stream Messy.Game.Systems.Walking
-stream Messy.Game.Systems.Constructing
-stream Messy.Game.Systems.SeeingToNeeds
+stream Messy.Game.Systems.MapSystem
+stream Messy.Game.Systems.MovementSystem
+stream Messy.Game.Systems.ConstructionSystem
+stream Messy.Game.Systems.NeedsSystem
 reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
 reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged
 reader Loum.Core.EffectsSystem Messy::Game::SiteBuilt
-reader Messy.Game.Systems.SeeingToNeeds Loum::Core::ZoneChanged
+reader Messy.Game.Systems.NeedsSystem Loum::Core::ZoneChanged

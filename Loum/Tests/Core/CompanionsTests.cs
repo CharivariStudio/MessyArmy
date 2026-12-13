@@ -164,7 +164,7 @@ public sealed class CompanionsTests
     [Fact]
     public void A_units_chunk_reads_its_templates_views_up_their_relationships()
     {
-        // Decision 255: once a chunk, as the `while` service does, each the companion's own.
+        // Decision 255: once a chunk, as the `while` system does, each the companion's own.
         using var sim = New();
         var companions = sim.Content.Companions;
         var marked = new ulong[companions.View.Words];

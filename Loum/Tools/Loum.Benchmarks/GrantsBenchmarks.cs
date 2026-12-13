@@ -7,7 +7,7 @@ namespace Loum.Benchmarks;
 
 /// <summary>
 /// A famine's tick after its threshold pass (decisions 173, 175, 181 and 219): every unit marked,
-/// its own sums set from its zone's trait's bit by the while service, then the stat they grant
+/// its own sums set from its zone's trait's bit by the while system, then the stat they grant
 /// computed again by the stats system's second pass. Every unit starving: the same sums, so one computation a
 /// chunk. Must report 0 bytes allocated. At 1 and 4 threads (decision 182).
 /// </summary>
@@ -17,7 +17,7 @@ public class GrantsBenchmarks
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs
     private Query _marked = null!;
     private StatMarks _marks = null!;
-    private WhileService _whiles = null!;
+    private WhileSystem _whiles = null!;
     private StatsSystem _stats = null!;
     private Workers _workers = null!;
 
@@ -53,7 +53,7 @@ public class GrantsBenchmarks
         var starving = new StatMods(-2_000, 0, 0, 0, 0, 0, 0, 0);
         var whiles = new WhileRegistry();
         int[] zones = [whiles.AddZone(0, 0), whiles.AddZone(0, 1), whiles.AddZone(0, 2)];
-        _whiles = new WhileService(
+        _whiles = new WhileSystem(
             _world,
             [new SimContent.GaugeInfo(hungerGauge, hunger, [0, 2_000, 5_000], 200, zones) { ZoneTraits = [0, 1, 2] }],
             whiles,

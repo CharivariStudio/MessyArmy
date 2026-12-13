@@ -6,7 +6,7 @@ using Loum.Values;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// A famine's spike in the <c>while</c> service (decisions 200, 204 and 216): every unit's zone
+/// A famine's spike in the <c>while</c> system (decisions 200, 204 and 216): every unit's zone
 /// trait flipped as the threshold pass flips it, every unit marked, so every unit's bits compared,
 /// its <c>while</c> (<c>[ { is: units.goblin }, { has: starving } ]</c>, behind its carrier)
 /// evaluated by the interpreter, its holds bit and its grant's trait written, its sums set and the
@@ -23,7 +23,7 @@ public class WhileBenchmarks
     private Query _units = null!;
     private StatMarks _marks = null!;
     private TraitBits _bits = null!;
-    private WhileService _whiles = null!;
+    private WhileSystem _whiles = null!;
     private StatsSystem _stats = null!;
     private Workers _workers = null!;
     private bool _on;
@@ -71,7 +71,7 @@ public class WhileBenchmarks
                 Granted = [1UL << Weak],
             }
         );
-        _whiles = new WhileService(
+        _whiles = new WhileSystem(
             _world,
             [
                 new SimContent.GaugeInfo(hungerGauge, happiness, [0, 2_000, 5_000], 200, zones)

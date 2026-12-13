@@ -280,7 +280,7 @@ public sealed class TraitEffectsTests
     [Fact]
     public void An_added_traits_whiles_run_the_tick_it_comes()
     {
-        // Decision 252: `rally` carries a `while`; the while service evaluates it the tick it's added.
+        // Decision 252: `rally` carries a `while`; the while system evaluates it the tick it's added.
         var data = Load(
             (" GRUNT ", ", on_poke: [ add: { traits: [ rally ] } ] "),
             ("TRAITS", "rally: { while: [ { when: { has: raging }, grants: { include: [ bold ] } } ] }")
@@ -599,7 +599,7 @@ public sealed class TraitEffectsTests
     [Fact]
     public void An_added_traits_whiles_run_the_tick_it_comes_on_a_unit_holding_no_stat()
     {
-        // Decision 348: a stone holds no stat, so no mark finds it: the while service visits every
+        // Decision 348: a stone holds no stat, so no mark finds it: the while system visits every
         // unit that tick instead.
         var text = Written(
                 (

@@ -11,6 +11,10 @@ namespace Loum.GodotKit;
 /// <c>looks.Of(Buildings.Warehouse)</c> is a <c>BuildingLook</c>. The one place a mod's looks built in memory, or a test's
 /// own, would change (decision 107). Godot's main thread only.
 /// </summary>
+/// <example>
+/// A building's look read by its handle, its prefab put in the scene:
+/// <code source="Docs/Presenter/Snippets/Kit/Looks.cs" region="Of" lang="csharp"/>
+/// </example>
 public interface ILooks
 {
     /// <summary>

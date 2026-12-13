@@ -58,13 +58,13 @@
   </PropertyGroup>
 
   <!-- The analyzer profile, picked by path (see "Enforcing the rules" in Docs/Architecture.md):
-       sim for the engine and the game rules, presenter for the kit and the presenter, none for
-       the tools and the tests. -->
+       sim for the engine and the game rules, presenter for the kit, the presenter and the presenter
+       docs' snippets (#339), none for the tools and the tests. -->
   <PropertyGroup>
     <_LoumPath>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))/</_LoumPath>
     <LoumProfile>none</LoumProfile>
     <LoumProfile Condition="'$(_LoumPath)' == 'Loum/' or $(_LoumPath.StartsWith('Messy/Game/'))">sim</LoumProfile>
-    <LoumProfile Condition="'$(_LoumPath)' == '/' or '$(_LoumPath)' == './'">presenter</LoumProfile>
+    <LoumProfile Condition="'$(_LoumPath)' == '/' or '$(_LoumPath)' == './' or '$(_LoumPath)' == 'Docs/Presenter/Snippets/'">presenter</LoumProfile>
   </PropertyGroup>
 
   <!-- The presenter profile's bans (#104, "Presenters" in Docs/Architecture.md): the kit and the

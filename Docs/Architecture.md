@@ -9285,6 +9285,16 @@ back into C# everywhere.
   - **Examples compile**: snippets in a project of `Messy.slnx`, under the presenter profile's bans, each a `#region`
     pulled by a comment's `<example>` or a Manual page, so an API change breaks the build instead of leaving a wrong
     example.
+    - Built in #339 (the examples): `Docs/Presenter/Snippets/Snippets.csproj`, in `Messy.slnx` under the presenter
+      profile (`Directory.Build.props` picks it by its folder), compiles the snippets on `Loum.Presentation`,
+      Messy.Game and Messy.Content. Those needing Godot, the kit or Messy's presenter services sit in its `Kit/` folder
+      and compile in `Messy.csproj`, the plan's fallback: a `ProjectReference` to `Messy.csproj` builds, but an
+      `[Inject]` node needs a composition in its own assembly, with the kit's global setup, which is compiled into the
+      game's, and Messy's services (`ISoundPlayer`, `Sounds`, `MessyScenes`, the looks' `Of`) are internal there. An
+      `<example>`'s `source` is a path from the repo's root: DocFX reads the assemblies, whose symbols have no source
+      file to be relative to, so it reads it from the metadata's `codeSourceBasePath`, which `docfx.json` (#337) sets
+      to the repo's root. DocFX warns of a missing file but renders a missing region as an empty block, saying
+      nothing, so `DocExamplesTests` checks every `<code source region>` of the doc comments names a region there.
   - **What's available is tracked**: a snapshot test of the presenter's public API (PublicApiGenerator with Verify),
     its types read from DocFX's filter, which also checks that nothing the filter lists is banned. A change to the
     presenter's API shows as a `.received` diff in its PR, approved as the generators' snapshots are.

@@ -11,6 +11,14 @@ namespace Loum.Presentation;
 /// never the live sim. Building it allocates nothing, but for its columns growing past the most entities seen so far,
 /// and the map's changes past the most a snapshot took.
 /// </summary>
+/// <example>
+/// Each unit's position, drawn between the last two ticks:
+/// <code source="Docs/Presenter/Snippets/SnapshotChannels.cs" region="Positions" lang="csharp"/>
+/// The jobs started in the frame's ticks, and each unit's active job:
+/// <code source="Docs/Presenter/Snippets/SnapshotChannels.cs" region="Jobs" lang="csharp"/>
+/// The units holding a named trait:
+/// <code source="Docs/Presenter/Snippets/SnapshotChannels.cs" region="Traits" lang="csharp"/>
+/// </example>
 public sealed class Snapshot
 {
     private readonly Sim _sim;

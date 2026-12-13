@@ -33,6 +33,13 @@
     <Content Include="override.cfg" />
   </ItemGroup>
 
+  <!-- The presenter docs' examples that need Godot, the kit or the presenter's services (decision 514, #339): compiled
+       here, where an [Inject] node has its composition and those services are visible, never used by the game. The
+       others are Docs/Presenter/Snippets/Snippets.csproj's. -->
+  <ItemGroup>
+    <Compile Include="Docs/Presenter/Snippets/Kit/**/*.cs" />
+  </ItemGroup>
+
   <!-- A Release or export build fails when something it ships has no entry in THIRD_PARTY_NOTICES.md (#57). -->
   <Import Project="Loum/Tools/Notices/Notices.targets" />
 

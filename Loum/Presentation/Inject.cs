@@ -7,6 +7,10 @@ namespace Loum.Presentation;
 /// </summary>
 /// <param name="tag">The binding's tag, for a type bound more than once; none for the untagged one.</param>
 /// <param name="ordinal">When it's filled among the node's other members, the lowest first.</param>
+/// <example>
+/// A node given the game's console:
+/// <code source="Docs/Presenter/Snippets/Kit/Injection.cs" region="Inject" lang="csharp"/>
+/// </example>
 [AttributeUsage(
     AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Method | AttributeTargets.Parameter,
     Inherited = true
@@ -39,6 +43,10 @@ public sealed class LoumCompositionAttribute(Type composition) : Attribute
 /// several services; a subclass keeps its base's.
 /// </summary>
 /// <param name="service">The interface or class it's provided as.</param>
+/// <example>
+/// A service of the game's scene, provided by a node of it and found by another:
+/// <code source="Docs/Presenter/Snippets/Kit/Injection.cs" region="SceneServices" lang="csharp"/>
+/// </example>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class ProvideToSceneAttribute(Type service) : Attribute
 {
@@ -53,5 +61,9 @@ public sealed class ProvideToSceneAttribute(Type service) : Attribute
 /// <see cref="InjectAttribute"/>: nothing is filled in the constructor, and the build can't see whether a scene has
 /// one.
 /// </summary>
+/// <example>
+/// A service of the game's scene, provided by a node of it and found by another:
+/// <code source="Docs/Presenter/Snippets/Kit/Injection.cs" region="SceneServices" lang="csharp"/>
+/// </example>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class InjectFromSceneAttribute : Attribute;

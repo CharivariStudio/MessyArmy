@@ -10,6 +10,10 @@ namespace Loum.Presentation.Console;
 /// </summary>
 /// <param name="name">What's typed: lowercase words of letters, digits and <c>_</c>, joined by <c>.</c>
 /// (<c>camera.goto</c>).</param>
+/// <example>
+/// A command over the session's map, added while its owner holds it:
+/// <code source="Docs/Presenter/Snippets/ConsoleCommands.cs" region="Command" lang="csharp"/>
+/// </example>
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class ConsoleCommandAttribute(string name) : Attribute
 {
@@ -26,6 +30,10 @@ public sealed class ConsoleCommandAttribute(string name) : Attribute
 /// builds; the parser is added to the console at run time, <c>console.Context.Parsers.Add(new PositionParser())</c>.
 /// </summary>
 /// <param name="type">The type it reads.</param>
+/// <example>
+/// A point typed in tiles, read as the sim's milli-tiles:
+/// <code source="Docs/Presenter/Snippets/ConsoleCommands.cs" region="Parser" lang="csharp"/>
+/// </example>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class ConsoleParserAttribute(Type type) : Attribute
 {

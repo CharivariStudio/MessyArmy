@@ -119,6 +119,11 @@ resharper_heap_view_can_avoid_closure_highlighting = none
 [addons/**.cs]
 resharper_check_namespace_highlighting = none
 
+# The presenter docs' snippets that need Godot (#339) sit with the others, in Docs/Presenter/Snippets/Kit/, but compile
+# in Messy.csproj, whose namespaces follow the repo's folders: they keep the snippets' namespace, Messy.Snippets.
+[Docs/Presenter/Snippets/Kit/**.cs]
+resharper_check_namespace_highlighting = none
+
 # Messy.Game's folders sort its files by kind of code (#314), but its types keep the namespaces saves and random streams
 # name them by (decision 62), so a namespace can't follow its folder there either.
 [Messy/Game/**.cs]

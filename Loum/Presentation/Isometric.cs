@@ -10,6 +10,10 @@ namespace Loum.Presentation;
 /// its y down to the left, and tile <c>(0, 0)</c>'s top corner is the origin. Every value is a double: a milli-tile
 /// of the largest map stays far above their precision, so a point drawn and clicked back is the same milli-tile.
 /// </summary>
+/// <example>
+/// A click to the milli-tile a command names, and a unit's point back to the map's pixels:
+/// <code source="Docs/Presenter/Snippets/IsometricView.cs" region="ClickAndBack" lang="csharp"/>
+/// </example>
 public sealed class Isometric
 {
     /// <summary>A projection for tiles <paramref name="tileWidth"/> pixels wide and half that tall.</summary>

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "../../.godot/mono/temp/bin/Debug",
+          "files": ["Loum.dll", "Messy.Content.dll", "Messy.Game.dll", "Messy.dll"]
+        }
+      ],
+      "dest": "../../artifacts/docs-api",
+      "codeSourceBasePath": ".",
+      "filter": "filterConfig.yml",
+      "namespaceLayout": "flattened",
+      "memberLayout": "samePage",
+      "enumSortOrder": "declaringOrder"
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": ["index.md", "toc.yml", "manual/**.md", "manual/**/toc.yml"]
+      },
+      {
+        "src": "../../artifacts/docs-api",
+        "files": ["**.yml"],
+        "dest": "api"
+      }
+    ],
+    "output": "../../artifacts/docs",
+    "template": ["default", "modern"],
+    "globalMetadata": {
+      "_appName": "Loum presenter",
+      "_appTitle": "Loum presenter",
+      "_enableSearch": true,
+      "_disableContribution": true
+    }
+  }
+}

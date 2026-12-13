@@ -215,8 +215,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **X8.** On the presenter's surface, a doc comment is written for the developer who integrates the sim (decision
   514). The surface is what `BannedSymbols.Presenter.txt` leaves open to a presenter (`Loum.Presentation` and its
   namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s commands,
-  their refusals and the values they carry) and Messy's presenter services (`ISoundPlayer`, `IMusicPlayer`,
-  `MessyScenes`, the looks); DocFX's filter, `Docs/Presenter/filterConfig.yml` (#337), lists it. There:
+  their refusals and the values they carry); DocFX's filter, `Docs/Presenter/filterConfig.yml` (#337), lists it
+  (Messy's presenter services, internal, are the Manual's alone). There:
   - the `<summary>` says what the member is and when to use it, in words for someone who doesn't know the sim's
     inside, and reads alone: no issue or decision number;
   - the why and the history go to `<remarks>`, the numbers with them;

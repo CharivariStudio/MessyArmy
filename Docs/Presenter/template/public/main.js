@@ -45,7 +45,11 @@ function openLinked() {
 // "decision N" to that decision in Docs/Architecture.md, where Loum/Tools/DecisionAnchors gives each its anchor
 // (Forgejo prefixes the id with "user-content-"). In "decisions N and M", "N, M and K" or "N to M", each number links
 // to its own. Code, and what's already a link, stay as they are.
-const reference = /(?<![\w&])#(\d+)\b|\b(decisions?) (\d+(?: to \d+)?(?:(?:, \d+(?: to \d+)?)*,? and \d+(?: to \d+)?)?)\b/g
+const number = String.raw`\d+(?: to \d+)?`
+const reference = new RegExp(
+  String.raw`(?<![\w&])#(\d+)\b|\b(decisions?) (${number}(?:(?:, ${number})*,? and ${number})?)\b`,
+  'g',
+)
 
 function linkRemarks() {
   for (const remarks of document.querySelectorAll('article div.markdown.remarks')) {

@@ -6,13 +6,14 @@
 //   dotnet run --file Loum/Tools/DecisionAnchors/DecisionAnchors.cs -- --check    changes nothing, fails if an
 //                                                                                 anchor is missing or stale (CI)
 //
-// A decision is defined by a bullet (or a paragraph) opening on a bold title, whose first lines hold a parenthesis
+// A decision is defined by a bullet or a paragraph opening on a bold title, whose first three lines hold a parenthesis
 // that dates it and numbers it: `- **Title** (decided 2026-12-08, decision 506; #302)`, `(decided ..., amended
 // 2026-11-25, decision 483;`, `(decided ..., decisions 33 and 34)` or `decisions 182 to 189`. Every other "decision
 // N" is a mention. The tool removes every anchor of its own and writes them again, so a moved decision follows; only
-// the anchors change, never a word. It lists the numbers the file mentions that nothing defines, and a number defined
-// twice, anchored the first time.
+// the anchors change, never a word. It lists the numbers the file mentions that nothing defines (gaps, or decisions
+// kept elsewhere), and fails on a number defined twice, which one id can't tell apart.
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 var root = FindRoot();
@@ -32,7 +33,7 @@ for (var i = 0; i < lines.Length; i++)
     if (!definition.Success)
         continue;
     var anchors = "";
-    foreach (var number in List(definition.Groups["list"].Value))
+    foreach (var number in Numbers(definition.Groups["list"].Value))
     {
         if (defined.TryAdd(number, i))
             anchors += $"<a id=\"decision-{number}\"></a>";
@@ -45,14 +46,16 @@ for (var i = 0; i < lines.Length; i++)
 var result = string.Join('\n', lines);
 var mentioned = new SortedSet<int>();
 foreach (Match mention in Anchors.Mention().Matches(result))
-    mentioned.UnionWith(List(mention.Groups["list"].Value));
+    mentioned.UnionWith(Numbers(mention.Groups["list"].Value));
 mentioned.ExceptWith(defined.Keys);
 
 Console.WriteLine($"{defined.Count} decisions anchored.");
 if (mentioned.Count > 0)
-    Console.WriteLine($"Mentioned, defined nowhere in the file: {string.Join(", ", mentioned)}.");
+    Console.WriteLine($"Mentioned, defined nowhere in the file: {mentioned.AsValueEnumerable().JoinToString(", ")}.");
 foreach (var line in twice)
-    Console.WriteLine($"Defined twice, anchored the first time: {line}.");
+    Console.Error.WriteLine($"Defined twice: {line}: give one of them its own number.");
+if (twice.Count > 0)
+    return 1;
 
 if (result == text)
 {
@@ -87,12 +90,12 @@ static string Opening(string[] lines, int first)
 }
 
 // A list's numbers, "N to M" each one between.
-static List<int> List(string list)
+static List<int> Numbers(string list)
 {
     var numbers = new List<int>();
     foreach (Match item in Anchors.ListItem().Matches(list))
     {
-        var number = int.Parse(item.Groups["number"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var number = int.Parse(item.Groups["number"].Value, CultureInfo.InvariantCulture);
         var from = item.Groups["to"].Success && numbers.Count > 0 ? numbers[^1] + 1 : number;
         for (var n = from; n <= number; n++)
             numbers.Add(n);
@@ -113,29 +116,30 @@ static string FindRoot()
 
 internal static partial class Anchors
 {
-    // A list of decisions: "N", "N and M", "N, M and K", "N to M".
-    private const string List = @"(?<list>\d+(?: to \d+)?(?:(?:, \d+(?: to \d+)?)*,? and \d+(?: to \d+)?)?)";
+    /// <summary>A list of decisions: "N", "N and M", "N, M and K", "N to M".</summary>
+    private const string NumberList = @"(?<list>\d+(?: to \d+)?(?:(?:, \d+(?: to \d+)?)*,? and \d+(?: to \d+)?)?)";
 
-    // An anchor this tool wrote.
+    /// <summary>An anchor this tool wrote.</summary>
     [GeneratedRegex("""<a id="decision-\d+"></a>""")]
-    public static partial Regex Own();
+    internal static partial Regex Own();
 
-    // A bullet or a paragraph opening on a bold title, matched up to its "**".
+    /// <summary>A bullet or a paragraph opening on a bold title, matched up to its "**".</summary>
     [GeneratedRegex(@"^\s*(?:(?:[-*]|\d+\.) )?\*\*")]
-    public static partial Regex Title();
+    internal static partial Regex Title();
 
-    // Any list item, where a bullet's continuation lines stop.
+    /// <summary>Any list item, where a bullet's continuation lines stop.</summary>
     [GeneratedRegex(@"^\s*(?:[-*]|\d+\.) ")]
-    public static partial Regex Item();
+    internal static partial Regex Item();
 
-    // The parenthesis that defines: its dates, then its numbers.
-    [GeneratedRegex(@"\((?:decided )?\d{4}-\d{2}-\d{2}(?:, [a-z]+ \d{4}-\d{2}-\d{2})*, decisions? " + List)]
-    public static partial Regex Definition();
+    /// <summary>The parenthesis that defines: its dates, then its numbers.</summary>
+    [GeneratedRegex(@"\((?:decided )?\d{4}-\d{2}-\d{2}(?:, [a-z]+ \d{4}-\d{2}-\d{2})*, decisions? " + NumberList)]
+    internal static partial Regex Definition();
 
-    [GeneratedRegex(@"\bdecisions? " + List)]
-    public static partial Regex Mention();
+    /// <summary>Any "decision N" or "decisions N and M" of the file, defining or not.</summary>
+    [GeneratedRegex(@"\bdecisions? " + NumberList)]
+    internal static partial Regex Mention();
 
-    // A number of a list, "to" when it ends a range.
+    /// <summary>A number of a list, "to" when it ends a range.</summary>
     [GeneratedRegex(@"(?<to> to )?(?<number>\d+)")]
-    public static partial Regex ListItem();
+    internal static partial Regex ListItem();
 }

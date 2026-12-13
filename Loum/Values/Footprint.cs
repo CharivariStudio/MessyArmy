@@ -176,11 +176,11 @@ public sealed class TileMasks : IEquatable<TileMasks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>.
     /// </exception>
-    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     public static TileMasks? FromRows(int subTiles, IReadOnlyList<string> rows, out string? problem)
     {
         ThrowIfNoSide(subTiles);
-        ArgumentNullException.ThrowIfNull(rows);
+        RowsLegend.ThrowIfNull(rows);
         var n = subTiles;
         problem = null;
         if (rows.Count == 0 || rows.Count % n != 0 || rows.Count > MaxSide * n)
@@ -232,7 +232,7 @@ public sealed class TileMasks : IEquatable<TileMasks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="subTiles"/> isn't one of <see cref="Sides"/>.
     /// </exception>
-    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     public static TileMasks Of(int subTiles, params string[] rows) =>
         FromRows(subTiles, rows, out var problem) ?? throw new ArgumentException($"The block {problem}", nameof(rows));
 
@@ -292,9 +292,7 @@ internal readonly record struct RowsLegend(
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
     internal string? Problem(IReadOnlyList<string> rows)
     {
-        ArgumentNullException.ThrowIfNull(rows);
-        foreach (var row in rows)
-            ArgumentNullException.ThrowIfNull(row, nameof(rows));
+        ThrowIfNull(rows);
         if (rows.Count == 0 || rows[0].Length == 0)
             return $"has no {Cell}: write a row of {Cell}s at least.";
         for (var y = 0; y < rows.Count; y++)
@@ -311,6 +309,15 @@ internal readonly record struct RowsLegend(
             }
         }
         return null;
+    }
+
+    /// <summary>Refuses <paramref name="rows"/> when it, or one of its rows, is null.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> or one of them is null.</exception>
+    internal static void ThrowIfNull(IReadOnlyList<string> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var row in rows)
+            ArgumentNullException.ThrowIfNull(row, nameof(rows));
     }
 
     /// <summary><paramref name="count"/> cells, for a message: "1 tile", "3 tiles".</summary>

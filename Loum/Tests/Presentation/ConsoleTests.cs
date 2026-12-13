@@ -677,11 +677,24 @@ public sealed partial class ConsoleTests
     }
 
     [Fact]
-    public void Arguments_the_console_never_made_are_refused()
+    public void Arguments_the_console_never_made_are_none()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => default(ConsoleArguments).Get<int>(0));
+        var none = default(ConsoleArguments);
 
-        Assert.Contains("the console's to make", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, none.Count);
+        Assert.Equal(7, none.Get(0, 7));
+        Assert.Throws<ArgumentOutOfRangeException>(() => none.Get<int>(0));
+    }
+
+    [Fact]
+    public void An_argument_past_those_typed_is_out_of_range()
+    {
+        var info = ((IConsoleCommands)_camera).Commands[Index(_camera, "camera.goto")];
+        var arguments = new ConsoleArguments("camera.goto 1", [0..11, 12..13], info, _console.Context);
+
+        Assert.Equal(1, arguments.Count);
+        Assert.Throws<ArgumentOutOfRangeException>(() => arguments.Get<int>(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => arguments.Get<int>(-1));
     }
 
     [Fact]

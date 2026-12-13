@@ -5,30 +5,36 @@
 namespace Game.Looks;
 
 /// <summary>
-/// What an entry of <c>critters:</c> shows (its <c>look_schema</c>, decisions 97 and 504), a property a slot,
-/// each entry's in <c>critters/&lt;key&gt;.tres</c>: a value the data writes is the data's, read-only in the
-/// inspector; an asset the data leaves out is the artist's, set there.
+/// What an entry of <c>critters:</c> in the game's data shows on screen: a property per slot of the section's
+/// <c>look_schema</c>. Read an entry's look by its handle from the kit's <see cref="global::Loum.GodotKit.ILooks"/>, <c>looks.Of(Critters.GoblinShaman)</c>.
+/// Each entry's look is the resource <c>res://Looks/critters/&lt;key&gt;.tres</c>:
+/// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the
+/// artist's, set there.
 /// </summary>
+/// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>
 [global::Godot.GlobalClass]
 public partial class CritterLook : global::Godot.Resource
 {
-    /// <summary><c>name</c>: text, the data's.</summary>
+    /// <summary>An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref="global::Loum.GodotKit.ILooks"/> rather than making one.</summary>
+    public CritterLook() { }
+
+    /// <summary><c>name</c>: a text the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public string Name { get; set; } = "";
 
-    /// <summary><c>tint</c>: a colour, the data's.</summary>
+    /// <summary><c>tint</c>: a colour the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public global::Godot.Color Tint { get; set; }
 
-    /// <summary><c>scale</c>: a number, the data's.</summary>
+    /// <summary><c>scale</c>: a number the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public float Scale { get; set; }
 
-    /// <summary><c>icon</c>: a texture, the data's or the artist's; null until one sets it.</summary>
+    /// <summary><c>icon</c>: a texture, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.Texture2D? Icon { get; set; }
 
-    /// <summary><c>body</c>: an animation, the data's or the artist's; null until one sets it.</summary>
+    /// <summary><c>body</c>: an animation, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.SpriteFrames? Body { get; set; }
 
@@ -36,11 +42,11 @@ public partial class CritterLook : global::Godot.Resource
     internal global::Game.SoundKey Cry =>
         global::System.Array.Find(global::Game.Sounds.All, key => key.Name == CryKey);
 
-    /// <summary>The name of <c>cry</c>'s sound key, as the game's sounds name it.</summary>
+    /// <summary><c>cry</c>: the name of the sound key it plays, as the game's sounds name it, which the artist picks in Godot's inspector.</summary>
     [global::Godot.Export]
     public string CryKey { get; set; } = "";
 
-    /// <summary><c>prefab</c>: a prefab, a scene instanced in the world, the data's or the artist's; null until one sets it.</summary>
+    /// <summary><c>prefab</c>: a prefab, a scene to instance in the world, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.PackedScene? Prefab { get; set; }
 }

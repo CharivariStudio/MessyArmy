@@ -6,16 +6,23 @@ namespace Game.Looks;
 
 /// <summary>
 /// What <c>critters.goblin_shaman</c> shows beyond every entry of <c>critters:</c>: the slots its own <c>look_schema</c>
-/// adds (decision 97).
+/// adds. <c>looks.Of(Critters.GoblinShaman)</c> gives it as its section's <see cref="CritterLook"/>: cast it
+/// to this class to read them. Its look is the resource <c>res://Looks/critters/goblin_shaman.tres</c>:
+/// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the
+/// artist's, set there.
 /// </summary>
+/// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>
 [global::Godot.GlobalClass]
 public sealed partial class GoblinShamanLook : CritterLook
 {
-    /// <summary><c>title</c>: text, the data's.</summary>
+    /// <summary>An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref="global::Loum.GodotKit.ILooks"/> rather than making one.</summary>
+    public GoblinShamanLook() { }
+
+    /// <summary><c>title</c>: a text the data writes, read-only in Godot's inspector.</summary>
     [global::Godot.Export]
     public string Title { get; set; } = "";
 
-    /// <summary><c>aura</c>: an animation, the data's or the artist's; null until one sets it.</summary>
+    /// <summary><c>aura</c>: an animation, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.SpriteFrames? Aura { get; set; }
 }

@@ -83,9 +83,22 @@ internal sealed partial class ContentCode
             CultureInfo.InvariantCulture,
             $"namespace {ns.Split('.').AsValueEnumerable().Select(static part => "@" + part).JoinToString('.')}\n{{\n"
         );
-        text.Append("    /// <summary>Our content, baked: the same data the YAML loads, as literals.</summary>\n");
+        text.Append("    /// <summary>\n");
+        text.Append(
+            "    /// The game's data, baked into the build: the same content its data folder's YAML loads, built from literals\n"
+        );
+        text.Append(
+            "    /// with no parsing. Start a game from <see cref=\"Data\"/>, as from data loaded from that folder.\n"
+        );
+        text.Append("    /// </summary>\n");
+        text.Append(
+            CultureInfo.InvariantCulture,
+            $"    /// <remarks>Written by the bake from {Xml(source)} on every build where the data changed (decisions 82, 114 and 115): never edit it.</remarks>\n"
+        );
         text.Append(CultureInfo.InvariantCulture, $"    public static class {Baked}\n    {{\n");
-        text.Append("        /// <summary>The content, built once: make sims from it as from loaded data.</summary>\n");
+        text.Append(
+            "        /// <summary>The game's content, built the first time it's read: what a game starts from.</summary>\n"
+        );
         text.Append("        public static global::Loum.Authoring.GameData Data { get; } = Build();\n\n");
         text.Append("        private static global::Loum.Authoring.GameData Build()\n        {\n");
         text.Append(
@@ -179,18 +192,42 @@ internal sealed partial class ContentCode
     }
 
     // `public static class Factions { ... Goblin ... }`: one handle per entry, its summary where the
-    // entry is written.
+    // entry is written, and its look's description when the data writes one.
     private static void WriteHandles(GameData data, SectionTable table, string source, StringBuilder text)
     {
         var key = table.Shape.Key;
         var places = data.Places.GetValueOrDefault(table.Shape.Type);
-        var example =
-            table.Keys.Count > 0
-                ? $": <c>data.Id({DataKeys.Handle(key, table.Keys[0])})</c> is the entry's id in that data"
-                : "";
         text.Append(
             CultureInfo.InvariantCulture,
-            $"\n    /// <summary>The handles of <c>{key}</c>' entries (decision 117){example}.</summary>\n"
+            $"\n    /// <summary>\n    /// The handles of the entries of <c>{key}:</c> in the game's data, a property per entry named after its key: how\n"
+        );
+        text.Append(
+            "    /// code names an entry, never by its key as a string, so that an entry renamed or removed in the data stops the\n"
+        );
+        text.Append("    /// build where it's named.");
+        if (table.Keys.Count > 0)
+        {
+            var first = DataKeys.Handle(key, table.Keys[0]);
+            text.Append(" Pass one wherever an entry is asked for: a presenter passes it to the calls that take\n");
+            // The looks Write looks generates read an entry's by its handle, when the section or one of its entries has a
+            // look schema (as LookCommand finds its sections).
+            text.Append(
+                HasLooks(data, table)
+                    ? string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"    /// an entry, such as <c>looks.Of({first})</c> for its look on screen, and the sim's code reads its id in the\n"
+                    )
+                    : "    /// an entry, and the sim's code reads its id in the\n"
+            );
+            text.Append(CultureInfo.InvariantCulture, $"    /// loaded data with <c>data.Id({first})</c>.\n");
+        }
+        else
+        {
+            text.Append('\n');
+        }
+        text.Append("    /// </summary>\n");
+        text.Append(
+            "    /// <remarks>Written by the bake from the data (decisions 117, 129 and 130): never edit it.</remarks>\n"
         );
         text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(key)}\n    {{\n");
         for (var i = 0; i < table.Keys.Count; i++)
@@ -201,9 +238,14 @@ internal sealed partial class ContentCode
                     CultureInfo.InvariantCulture,
                     $", written at {Xml(source)}/{Xml(Printable(places[i].File))}:{places[i].Line}"
                 );
+            var described = data
+                .Looks.Of(key, i)
+                .AsValueEnumerable()
+                .FirstOrDefault(static v => v.Field == "description" && v.Type == LookType.Text && v.Value.Length > 0);
+            var description = described is null ? "" : $" {Xml(OneLine(described.Value))}";
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"        /// <summary><c>{key}.{table.Keys[i]}</c>{at}.</summary>\n"
+                $"        /// <summary>The entry <c>{table.Keys[i]}</c> of <c>{key}:</c>{at}.{description}</summary>\n"
             );
             text.Append(
                 CultureInfo.InvariantCulture,
@@ -211,6 +253,19 @@ internal sealed partial class ContentCode
             );
         }
         text.Append("    }\n");
+    }
+
+    // Whether the section has looks: a look schema of its own, or one an entry adds.
+    private static bool HasLooks(GameData data, SectionTable table)
+    {
+        if (data.Looks.Schema(table.Shape.Key) is not null)
+            return true;
+        for (var i = 0; i < table.Keys.Count; i++)
+        {
+            if (data.Looks.Added(table.Shape.Key, i).Count > 0)
+                return true;
+        }
+        return false;
     }
 
     // `public static class Stats { public static class Hunger { ... Value ... } }` (decision 304):
@@ -230,7 +285,10 @@ internal sealed partial class ContentCode
         var stats = StatData.Trait.Key;
         text.Append(
             CultureInfo.InvariantCulture,
-            $"\n    /// <summary>The handles of the stats named traits declare (decision 304): <c>data.Stat({DataKeys.Handle(stats, keys[0])})</c> is the stat's key in that data.</summary>\n"
+            $"\n    /// <summary>\n    /// The handles of the stats the game's data declares, a class per trait declaring stats and a property per stat:\n    /// how code names a stat, never by its key as a string. Pass one wherever a stat is asked for: the sim's\n    /// code reads the stat in the loaded data with <c>data.Stat({DataKeys.Handle(stats, keys[0])})</c>.\n    /// </summary>\n"
+        );
+        text.Append(
+            "    /// <remarks>Written by the bake from the data (decision 304): never edit it. Every stat is a named trait's, declared under its <c>stats:</c>.</remarks>\n"
         );
         text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(stats)}\n    {{\n");
         string? open = null;
@@ -244,11 +302,14 @@ internal sealed partial class ContentCode
                     text.Append("        }\n\n");
                 text.Append(
                     CultureInfo.InvariantCulture,
-                    $"        /// <summary>The stats of <c>traits.{trait}</c>.</summary>\n        public static class {DataKeys.Pascal(trait)}\n        {{\n"
+                    $"        /// <summary>The handles of the stats the trait <c>{trait}</c> declares.</summary>\n        public static class {DataKeys.Pascal(trait)}\n        {{\n"
                 );
                 open = trait;
             }
-            text.Append(CultureInfo.InvariantCulture, $"            /// <summary><c>{key}</c>.</summary>\n");
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"            /// <summary>The stat <c>{name}</c> of the trait <c>{trait}</c>: <c>{key}</c> in the data.</summary>\n"
+            );
             text.Append(
                 CultureInfo.InvariantCulture,
                 $"            public static global::Loum.Authoring.StatKey {DataKeys.Pascal(name)} {{ get; }} = new({Text(trait)}, {Text(name)});\n"
@@ -388,6 +449,24 @@ internal sealed partial class ContentCode
     // Text for a comment: anything but printable ASCII as `?`, so nothing ends the line.
     private static string Printable(string text) =>
         new([.. text.AsValueEnumerable().Select(static c => c is >= ' ' and <= '~' ? c : '?')]);
+
+    // Text kept on a comment's line, every other character as written: a control character (CR, LF and NEL among them),
+    // a line or paragraph separator, or half of a surrogate pair alone, as a space.
+    private static string OneLine(string text)
+    {
+        var line = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsSurrogatePair(text, i))
+            {
+                line.Append(c).Append(text[++i]);
+                continue;
+            }
+            line.Append(char.IsControl(c) || char.IsSurrogate(c) || c is '\u2028' or '\u2029' ? ' ' : c);
+        }
+        return line.ToString();
+    }
 
     // Text for an XML doc comment.
     private static string Xml(string text) =>

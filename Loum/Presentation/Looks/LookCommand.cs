@@ -133,14 +133,12 @@ public static class LookCommand
             foreach (var section in sections)
             {
                 var type = classes[section.Key];
-                files.Add(Class(looks, target, type, GodotLookFiles.ClassText(type, section.Key, null, target)));
+                files.Add(Class(looks, target, type, GodotLookFiles.ClassText(type, section, null, target)));
                 foreach (var entry in section.Entries)
                 {
                     if (entryClasses.TryGetValue((section.Key, entry.Key), out var own))
                     {
-                        files.Add(
-                            Class(looks, target, own, GodotLookFiles.ClassText(own, section.Key, entry.Key, target))
-                        );
+                        files.Add(Class(looks, target, own, GodotLookFiles.ClassText(own, section, entry.Key, target)));
                     }
                 }
             }

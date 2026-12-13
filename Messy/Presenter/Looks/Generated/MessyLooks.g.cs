@@ -55,6 +55,7 @@ internal sealed class MessyLooks : global::Loum.GodotKit.LookService
     /// <summary>Every look of <c>jobs:</c>, in the data's order: what a loading screen preloads.</summary>
     public static global::System.Collections.Generic.IReadOnlyList<global::Loum.Presentation.Looks.LookId> Jobs { get; } =
     [
+        new("jobs", "build"),
         new("jobs", "improve_need"),
         new("jobs", "move"),
     ];
@@ -84,6 +85,8 @@ internal sealed class MessyLooks : global::Loum.GodotKit.LookService
     [
         new("traits", "berserk"),
         new("traits", "bored"),
+        new("traits", "builder"),
+        new("traits", "building"),
         new("traits", "cheerful"),
         new("traits", "clean"),
         new("traits", "cold"),

@@ -46,6 +46,22 @@ public static class SimUnits
         return new SimId(sim.World.Get<SimState>(sim.State.Entity).NextSimId);
     }
 
+    /// <summary>
+    /// Gives the unit <paramref name="unit"/> of <paramref name="sim"/> <paramref name="value"/> of a [State], between two
+    /// ticks, as a command's handler would on its tick, applied at once: what a game's systems give in play, on an entity
+    /// a test spawned (a site's construction).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// As <see cref="Spawning.Add{T}(SimId, in T)"/>'s: <typeparamref name="T"/> isn't a [State] a game gives, or no
+    /// living unit has that id.
+    /// </exception>
+    public static void Add<T>(Sim sim, SimId unit, in T value)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        sim.Spawning.AddNow(unit, value);
+    }
+
     /// <summary>Removes the unit <paramref name="unit"/> from <paramref name="sim"/>, between two ticks: it has died.</summary>
     /// <exception cref="InvalidOperationException">No living unit has that id.</exception>
     public static void Delete(Sim sim, SimId unit)

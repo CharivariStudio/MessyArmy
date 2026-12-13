@@ -19,8 +19,8 @@ namespace Messy.Game.Systems;
 /// Nothing weighs an order against a unit's own goals (decision 413); a move is a job of its own, a <see cref="MoveJob"/>
 /// on the task layer through Loum's <see cref="Assigning"/> (decision 513), replacing the unit's task as the last order
 /// wins, waiting under a job above (a need seen to), sent on again once that ends, completed once its walk ends and
-/// cancelled when the walk refuses it; its walk marked as the order's (<see cref="OrderWalk"/>), so a move cancelled
-/// (<see cref="Unassign"/>) or replaced by another task stops its unit where it is. A load across a data edit moves a unit
+/// cancelled when the walk refuses it; its walk marked as its task's (<see cref="OrderWalk"/>, a build's too), so a task
+/// cancelled (<see cref="Unassign"/>) with none on its layer since stops its unit where it is. A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
 /// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
 /// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
@@ -113,6 +113,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
 
     [NotSimState("scratch: the units whose walk a pass sent was refused this tick, empty between ticks")]
     private readonly HashSet<long> _refused = [];
+
+    [NotSimState(
+        "scratch: the units stopped this tick, their task gone, whose walk sent last tick isn't given; empty between ticks"
+    )]
+    private readonly HashSet<long> _stopped = [];
 
     [NotSimState(
         "whether the path workers were handed what the units have in flight: when a search starts, never what it answers (decision 450)"
@@ -276,6 +281,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
                     last < 0
                     && sent > 0
                     && _sent.LastFor(units[row]) is { } to
+                    && !_stopped.Contains(units[row].Value)
                     && Order(units[row], positions[row], ref walks[row], mobiles[row].Kind, now, to) != Taken
                 )
                 {
@@ -290,6 +296,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             }
         }
         _sent.DropDue();
+        _stopped.Clear();
         if (_count > 0)
         {
             RejectRefused(byUnit);
@@ -332,19 +339,26 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _refused.Clear();
     }
 
-    // Decision 513: each unit walking a move order's walk whose order is gone, cancelled (`Unassign`) or replaced by
-    // another task, stops where it is, before any unit walks its tick, and loses its mark. One whose order a new move
-    // order replaced still holds a move order, its new walk taking over from the step it's on as an order replacing an
-    // order always did; one whose order waits under a need still holds it, the need's walk taking over. A pass over the
-    // mark's tables without a move order: the few units it matches.
+    // Decision 513: each unit walking its task's walk (a move order's, a build's) whose task is gone, cancelled
+    // (`Unassign`, a build's site removed) and none on its layer since, stops where it is, before any unit walks its
+    // tick, and loses its mark; a walk its task's pass sent last tick isn't given. One whose task another replaced still
+    // holds a task, its new walk taking over from the step it's on as an order replacing an order always did; one whose
+    // task waits under a need still holds it, the need's walk taking over. A pass over the mark's tables: the few units
+    // walking for a task, each looked up in the jobs' index.
     private void Stop()
     {
         foreach (var row in _strays)
         {
-            // Under a job above (a need seen to), its walk is that job's: the order paused had left it already.
+            // Its task's walk, or one a new task takes over from the step it's on: the move's layer is the task's.
+            if (!_assigning.Of(row.SimId, _moveLayer).IsNone)
+                continue;
+            // Under a job above (a need seen to), its walk is that job's: the task paused had left it already.
             var active = _assigning.ActiveLayer(row.SimId);
             if (active < 0 || active >= _moveLayer)
+            {
                 row.Walk = Standing(row.Position);
+                _stopped.Add(row.SimId.Value); // a walk its task's pass sent last tick, not given yet, is no one's now
+            }
             _spawning.Remove<OrderWalk>(row.SimId);
         }
     }
@@ -628,10 +642,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         return Taken;
     }
 
-    // True when a route leads from `from` to `goal`, a point of the map, for the kind at `kind`: what the search
-    // would find, known at once (Map.Reaches). False from a point off the map, where a load onto a smaller one
-    // can leave a unit, and for a kind that isn't one.
-    private bool Reaches(Position from, Position goal, int kind) =>
+    /// <summary>
+    /// True when a route leads from <paramref name="from"/> to <paramref name="goal"/>, a point of the map, for the kind
+    /// at <paramref name="kind"/>: what the search would find, known at once (<c>Map.Reaches</c>); what a job's pass asks
+    /// before it sends its unit (#282). False from a point off the map, where a load onto a smaller one can leave a unit,
+    /// and for a kind that isn't one.
+    /// </summary>
+    internal bool Reaches(Position from, Position goal, int kind) =>
         _ways is { } ways
         && (uint)kind < (uint)ways.Kinds
         && _map.Holds(from)

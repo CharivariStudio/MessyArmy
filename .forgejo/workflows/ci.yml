@@ -122,15 +122,15 @@ jobs:
       - name: Checksums folder
         run: mkdir -p artifacts/checksums/jpsw
       - name: Checksums, Debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/linux-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/linux-debug-1.txt
       - name: Checksums, Debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-debug-4.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/linux-debug-4-paths-3.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/linux-debug-4-paths-3.txt
       - name: The data with its units as points, for JPSW
         run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
-        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/linux-debug-1.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       # Kept for `checksums` and `compare`, below, and to read when one fails.
@@ -213,9 +213,9 @@ jobs:
       - name: Checksums folder
         run: mkdir -p artifacts/checksums
       - name: Checksums, native debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/linux-native-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/linux-native-debug-1.txt
       - name: Checksums, native debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-native-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-native-debug-4.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       - name: Keep the checksums
@@ -255,9 +255,9 @@ jobs:
       - name: Checksums folder
         run: mkdir -p artifacts/checksums
       - name: Checksums, Release, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/linux-release-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/linux-release-1.txt
       - name: Checksums, Release, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-release-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-release-4.txt
       # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
       # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
       - name: Build the game, Release
@@ -265,9 +265,9 @@ jobs:
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/linux-profile-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/linux-profile-1.txt
       - name: Checksums, Profile, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-profile-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-profile-4.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -c Release -- checksums artifacts/checksums
       - name: Keep the checksums
@@ -425,35 +425,35 @@ jobs:
       - name: Checksums folder, JPSW
         run: mkdir artifacts/checksums/jpsw
       - name: Checksums, Debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/windows-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/windows-debug-1.txt
       - name: Checksums, Debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-debug-4.txt
       - name: Checksums, Debug, 4 threads, 3 path workers
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/windows-debug-4-paths-3.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/windows-debug-4-paths-3.txt
       - name: The data with its units as points, for JPSW
         run: dotnet run --project Messy/Cli --no-build -- points Messy/Data artifacts/data-points
       - name: Checksums, Debug, 1 thread, JPSW
-        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/windows-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run artifacts/data-points --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/windows-debug-1.txt
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/windows-release-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/windows-release-1.txt
       - name: Checksums, Release, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-release-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-release-4.txt
       - name: Build the game, Release
         run: dotnet build Messy.csproj -c Release
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/windows-profile-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/windows-profile-1.txt
       - name: Checksums, Profile, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-profile-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-profile-4.txt
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
       - name: Checksums, native debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 1 --checksums artifacts/checksums/windows-native-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 1 --checksums artifacts/checksums/windows-native-debug-1.txt
       - name: Checksums, native debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-native-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --place warehouse 43,29 --at 250 --build 43,29 2,3,4 --at 260 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-native-debug-4.txt
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
       - name: Keep the checksums

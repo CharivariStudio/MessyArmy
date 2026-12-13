@@ -13,6 +13,14 @@ public readonly partial struct Berserk;
 [global::Loum.Ecs.TraitComponent("bored")]
 public readonly partial struct Bored;
 
+/// <summary><c>traits.builder</c> as a component: <c>Read&lt;Builder&gt;</c> matches what holds it, <c>b.Builder.Rate</c> its stat.</summary>
+[global::Loum.Ecs.TraitComponent("builder", "rate")]
+public readonly partial struct Builder;
+
+/// <summary><c>traits.building</c> as a component: <c>With&lt;Building&gt;</c> matches what holds it.</summary>
+[global::Loum.Ecs.TraitComponent("building")]
+public readonly partial struct Building;
+
 /// <summary><c>traits.cheerful</c> as a component: <c>With&lt;Cheerful&gt;</c> matches what holds it.</summary>
 [global::Loum.Ecs.TraitComponent("cheerful")]
 public readonly partial struct Cheerful;
@@ -144,6 +152,10 @@ public readonly partial struct Warm;
 /// <summary>The data's jobs by key (decision 512): what <c>[Job]</c> ties a job's component to its entry by.</summary>
 public static class Jobs
 {
+    /// <summary><c>jobs.build</c>.</summary>
+    [global::Loum.Core.HeldOn(typeof(global::Messy.Game.TraitComponents.Active.Task))]
+    public const string Build = "build";
+
     /// <summary><c>jobs.improve_need</c>.</summary>
     [global::Loum.Core.HeldOn(typeof(global::Messy.Game.TraitComponents.Active.Need))]
     public const string ImproveNeed = "improve_need";

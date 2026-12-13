@@ -470,6 +470,27 @@ public sealed class Spawning : ISystem
         }
     }
 
+    /// <summary>
+    /// Gives the entity of <paramref name="id"/> <paramref name="value"/> of a [State] between two ticks, at once: the
+    /// tests' door (<c>SimUnits</c>), through the same request as a command's handler, <see cref="Add{T}(SimId, in T)"/>.
+    /// </summary>
+    internal void AddNow<T>(SimId id, in T value)
+        where T : unmanaged
+    {
+        var phase = _phase;
+        _phase = SpawnPhase.Commands;
+        try
+        {
+            Add(id, value);
+            Apply();
+        }
+        finally
+        {
+            _phase = phase;
+            Clear();
+        }
+    }
+
     private Entity Prefab<T>(Id<T> entry)
         where T : struct, ISpawnData<T>
     {

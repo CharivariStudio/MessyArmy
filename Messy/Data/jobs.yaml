@@ -14,3 +14,9 @@ jobs:                             # Loum's jobs (decisions 512 and 513): what a 
     move:                         # the player's move order (decision 513): replaced by the next order, waits under a need
       layer: task
       look: { name: Moving, description: "" }
+
+    build: # a builder raising a site (#282): the player's order, replaced by the next one, waits under a need
+      layer: task
+      look: { name: Build, description: "" }
+      requires: [ builder ]  # who may take it: CanTake<BuildJob>, the UI's filter
+      grants: building # held while on the job, paused too: joy drains 10 % faster

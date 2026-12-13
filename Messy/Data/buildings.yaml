@@ -234,10 +234,12 @@ buildings:
         ] }
         constructible: { points: 1000 }                # TODO: value, requires
         destructible: { health: 1000, defense: 50 }  # TODO: values
-        while:
-          - when: { has: happy, scope: faction }  # bonuses only while the faction is happy
-            grants:
-              scope: faction                      # held by the faction: every goblin builds faster
-              modifiers:
-                - { stat: builder.rate, percent: 10 }   # TODO: real market bonuses
+        # TODO(#318): back once a building's `while` reads and grants to its faction (decision 242's flow up, its
+        # first user): until then `scope: faction` finds no faction below a building and the `while` is left out (decision 241).
+        # while:
+        #   - when: { has: happy, scope: faction }  # bonuses only while the faction is happy
+        #     grants:
+        #       scope: faction                      # held by the faction: every goblin builds faster
+        #       modifiers:
+        #         - { stat: builder.rate, percent: 10 }   # TODO: real market bonuses
         slots: { relic: 1 }

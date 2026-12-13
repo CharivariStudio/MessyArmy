@@ -18,6 +18,11 @@ namespace Loum.Values;
 public readonly record struct Bounded(int Value, int Min, int Max, int Base)
 {
     /// <summary>
+    /// What a stat's value is held in: hundredths, its two decimals (the data's conventions), so <c>rate: 20</c> is 2000.
+    /// </summary>
+    public const int Scale = 100;
+
+    /// <summary>
     /// The value as read (decision 152): <c>(base + flat) × (100 + percent) / 100</c>, the percent
     /// never below -100 and the division toward zero (the data's conventions), kept within the limits.
     /// </summary>

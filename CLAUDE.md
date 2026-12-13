@@ -180,7 +180,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   decision 511).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--build 30,30 2,3 [--at 21]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -227,13 +227,18 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   edited map, due on its tick (decision 450); `--place`, a building placed with its footprint's centre on that tile by a `PlaceBuilding` sent before tick `--at`
   (#280, decision 498), said `place warehouse 30,30` the tick it stands or `rejected:` with its reason (`OffMap`,
   `NotBuildable`, `Blocked`, `NoSuchBuilding`), then each walker rerouted round it and each unit it moved off, as an
-  edit's; a key the data hasn't is refused before the run; a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
+  edit's; a key the data hasn't is refused before the run; `--build`, the units given set to build the site standing on
+  that tile (#282), an `AssignBuilder` each sent before tick `--at` (the one after `--place`'s unless said), each order
+  rejected said `build order N rejected:` with its reason (`NotABuilder`, `NoSuchUnit`, `Unreachable`), the site's
+  points built with each row, `site 30,30  487/1000 points` (`, not started` while its builders don't fill its
+  families), and `site 30,30 built` the tick it is, `no site under construction at` a tile where none stands; a unit no
+  mobile one, or a tick before the building stands, refused before the run; a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
   stands and which by key in a table of its own (`BuildingTile`, #280; its entity by its template's table), so
   a save taken after an edit, `--save-at`, loads back onto the edited map, a hot reload (`--watch`) keeps the edit, and
   a save of format 4, from before, gets the seed's map; a data edit of `map.size` doesn't change a loaded map;
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
-  split (a run whose passes then never split fails), and every one of them a `--move`, an `--edit` across its way and a `--place` across its way on (#280),
+  split (a run whose passes then never split fails), and every one of them a `--move`, an `--edit` across its way, a `--place` across its way on (#280) and a `--build` of that warehouse by three units (#282),
   so the builds are compared through an edit of the map too (decision 432), one Debug run with `--path-workers 3`
   among them, and one under `--search jpsw`, on `points`' copy, compared apart, Linux's against Windows' (its
   checksums aren't the Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
@@ -313,8 +318,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   (`[TraitData]`, `mobile` in `Mobile.cs`; `Messy.Game.Traits`) and `Blocks/` (`[BlockData]`; `Messy.Game.Blocks`);
   `Docs/DesignerGuide.md` is the designers' guide to writing the data. The rest of `Messy/Game/` is sorted by kind of
   code (#314), a type a file, with its refusal enum or small helpers: `Components/` (`Position`, `Walk`, `Mobile`,
-  the jobs `MoveJob` and `ImproveNeedJob`),
-  `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`), `Queries/`, `Systems/` (`Mapping`,
+  `OrderWalk`, a site's `Construction`, the jobs `MoveJob`, `ImproveNeedJob` and `BuildJob`),
+  `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`, `AssignBuilder`), `Events/` (a game's
+  events, `[HookEvent]`: `SiteBuilt`), `Queries/`, `Systems/` (`Mapping`,
   `Walking`, `Constructing`, `SeeingToNeeds`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
   `Tables/` and `Models/` (the sim's state outside the components: `MessyMap`'s files, `MessyTerrains`,
   `MessyObjects`, `SentWalks`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
@@ -471,7 +477,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   order, one id's requests in the order asked, then each changed unit's `[Grants]` computed again (decision 511); a
   system's pass asks the same, on the sim's thread only, applied at its second slot, after the game's systems and before
   Loum's own passes, which see it on that tick (decision 512, #326), a pass spawning from a loop over its rows asking in
-  `SimId` order, its ids given in asking order. The tests' `SimUnits.Spawn` and `Delete` go through it, applied at once
+  `SimId` order, its ids given in asking order. The tests' `SimUnits.Spawn`, `Add` (a [State] a system gives in play) and `Delete` go through it, applied at once
   between two ticks. A system's pass sends a unit with `Walking.Send(tick, unit, to)` (decision 513, #326), given on the
   next tick before that tick's player's orders, which replace it, and saved while it waits (`SentWalks`).
 - A unit's job goes through the sim's `Assigning` (decision 512, #326, `Loum/Core/Assigning.cs`; named for what it does,

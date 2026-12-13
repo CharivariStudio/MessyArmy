@@ -285,6 +285,38 @@ public sealed class NeedLayerTests
     }
 
     [Fact]
+    public void A_move_resumed_and_unassigned_before_its_walk_is_given_stops_where_it_is()
+    {
+        // Decision 513: the need seen to, the move resumes and its pass sends the unit on, the walk given the tick after;
+        // unassigned on that tick, the unit stops before the walk is given, which then isn't.
+        var (sim, jobs, look) = New(Data);
+        using var _ = sim;
+        var walker = Unit(sim, "walker");
+        sim.Send(0, new MoveUnit(walker, Far));
+        sim.Step();
+        SetSleep(sim, walker, 10);
+        Steps(sim, 3);
+        SimStats.Set(sim, walker, Sleep, 9_000);
+        for (var tick = 0; tick < 10 && jobs.Ended.Count == 0; tick++)
+            sim.Step(); // the need's job completed on the last tick
+        sim.Step(); // the move resumed, its walk sent
+
+        sim.Send(0, new Unassign(walker));
+        sim.Step();
+        var stopped = At(look, walker).At;
+        Steps(sim, 5);
+
+        Assert.Equal(
+            [
+                new JobEnded(walker, Improve, walker, JobEnd.Completed, Need),
+                new JobEnded(walker, Move, default, JobEnd.Cancelled, Task),
+            ],
+            jobs.Ended
+        );
+        Assert.Equal((stopped, stopped), (At(look, walker).At, At(look, walker).Walk.Goal));
+    }
+
+    [Fact]
     public void A_new_move_under_a_need_replaces_the_waiting_one()
     {
         var (sim, jobs, _) = New(Data);

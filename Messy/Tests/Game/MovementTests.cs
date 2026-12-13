@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Loum.Authoring;
 using Loum.Core;
 using Loum.TestSupport;
@@ -17,7 +18,7 @@ public readonly partial struct LookQuery;
 /// units start, <c>MoveUnit</c>, the cheapest route round what a unit can't cross, waypoint by waypoint, and the pace
 /// a tile's cost sets, on the real data and on exact grids.
 /// </summary>
-public sealed class MovementTests
+public sealed partial class MovementTests
 {
     // The real data with its units as points (#213): these tests are of a point's walk, under either search; bodies
     // are BodyTests' and RealDataBodyTests'.
@@ -1572,6 +1573,10 @@ public sealed class MovementTests
         """;
 
     // `text` loaded as a data folder of one file.
+    // A line declaring the key `builder`, as a trait's entry is: not a comment, nor a key ending in it.
+    [GeneratedRegex(@"^\s*builder:", RegexOptions.Multiline)]
+    private static partial Regex DeclaresBuilder();
+
     internal static DataLoad LoadText(string text)
     {
         var folder = Directory.CreateTempSubdirectory("messy-movement-");
@@ -1579,13 +1584,32 @@ public sealed class MovementTests
         {
             File.WriteAllText(Path.Combine(folder.FullName, "messy.yaml"), text);
             // Decision 513: Messy's code ties its jobs to their entries, so a sim of its data has them; Messy's own,
-            // unless the text writes its own.
+            // unless the text writes its own, less what they require and grant (#282), traits of the real data the
+            // text needn't declare: the code ties a job by its key alone.
             if (
                 !text.StartsWith("jobs:", StringComparison.Ordinal)
                 && !text.Contains("\njobs:", StringComparison.Ordinal)
             )
             {
-                File.WriteAllText(Path.Combine(folder.FullName, "jobs.yaml"), GameDataFileTests.Text("jobs.yaml"));
+                var jobs = GameDataFileTests
+                    .Text("jobs.yaml")
+                    .Split('\n')
+                    .AsValueEnumerable()
+                    .Where(static line =>
+                        !line.TrimStart().StartsWith("requires:", StringComparison.Ordinal)
+                        && !line.TrimStart().StartsWith("grants:", StringComparison.Ordinal)
+                    )
+                    .JoinToString("\n");
+                File.WriteAllText(Path.Combine(folder.FullName, "jobs.yaml"), jobs);
+            }
+            // Decision 511: Messy's code reads `builder` (Constructing's builders, #282), so a sim of its data declares
+            // it; unless the text does, a file of its own declares it, held by none of the text's units.
+            if (!DeclaresBuilder().IsMatch(text))
+            {
+                File.WriteAllText(
+                    Path.Combine(folder.FullName, "builder.yaml"),
+                    "traits:\n  types:\n    builder: { stats: { rate: { start: 20 } } }\n"
+                );
             }
             return GameData.LoadFolder(folder.FullName, LoumGame.Definition, folder.FullName);
         }

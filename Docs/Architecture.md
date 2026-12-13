@@ -8501,6 +8501,27 @@ back into C# everywhere.
       the tick it's asked, each refusal, the stats on the first tick, the same checksum at 1 and 4 threads, the
       continuation across a load (`SaveKit.Continuation`) and a spawn after a load; `AllocationTests`: a tick with no
       request allocates nothing, and ticks with requests no managed byte once its buffers have grown.
+  - **Built in #282** (`Constructing` builds; `Construction` given in play):
+    - **`Construction(Points, Progress, Part, Started)`**, a [State] `Constructing` gives a site as it's placed
+      (`Spawning.Add`, decision 510), not baked: taken off once built, so a placed building holding none is built and
+      `SiteQuery` holds only sites under construction; a building of `points: 0` gets none, built as it's placed.
+      `Points` is the data's at placement (a data edit since doesn't reach it, the user, 2026-12-13); `Progress` whole
+      points, `Part` the next point's share in a tick's rates, so a save loaded under another `ticks_per_second` keeps
+      what was built (the user, 2026-12-13).
+    - **The pass:** each builder at its spot adds its `builder.rate` (hundredths of a point per second, `Bounded.Scale`
+      in Loum) each tick, a point being `Bounded.Scale × ticks_per_second` of them; a builder that lost `builder` adds
+      none. Built at its points: every holder of a build job on it completed (paused ones too, not a need seen to
+      there), its `Construction` taken off, and `SiteBuilt(Site, Building)` told, a `[HookEvent("built")]` (decision
+      342) whose `on_built` hooks fire on the building, the sites of one tick in id order (decision 402). An order for a
+      built site is refused `AlreadyBuilt`.
+    - **The CLI:** `run --build <x,y> <unit>,<unit> [--at <tick>]` sends the builders to the site standing on that tile
+      (the one after `--place`'s tick unless said), printing each rejection, the site's points with each row and the
+      tick it's built; every CI checksums run builds its placed warehouse with three units.
+    - **Tests' door:** `SimUnits.Add` (`Spawning.AddNow`) gives a [State] between two ticks.
+    - **Tested** (`ConstructionTests`, `RunCommandTests`): the construction placed, progress per tick and none while
+      walking, rates summed and modified, the families, built (jobs, construction, event, refusal), two built on one
+      tick, a need seen to at a site not ended, a save mid-construction carried on, no allocation with builders at work.
+    - **Split out:** a site's health growing with its construction, with `destructible`, #343; the Godot side, #345.
 - **One trait owns a component, and `placed` owns `Position`** (decided 2026-12-09, decision 508; asked in #280, answered
   there, no issue of its own). A building's entity needs a `Position` (decision 507). It came from `mobile`'s bake, so
   only moving units had one, and a second trait baking it would have overwritten the first in silence:
@@ -9208,6 +9229,25 @@ back into C# everywhere.
       results do.
     - **The save's schema:** `Constructing`'s stream is listed after `Walking`'s
       (`SaveSchemaTests`' snapshot); a save of before loads and runs on.
+  - **Built in #282** (a build job on the task layer, and its walk stopped as a move's):
+    - **`BuildJob(Target, Spot, Sent)`** (`jobs.build`, `requires: [builder]`, `grants: building`), given by
+      `AssignBuilder` (refusals `NoSuchUnit`, `NotABuilder`, `NoSuchSite`, `Unreachable`, `AlreadyBuilt`), its spot the
+      tile below the footprint's middle column, or above at the map's bottom edge. `Constructing`'s pass, over
+      `[Active<BuildJob>(Write = true)]`, sends each builder neither there nor on its way (`Walking.Send`), its spot
+      the point its kind reaches (`Reachable`), kept; a walk given to a moved goal (an edit as it's given) is taken as
+      its own; no route (`Walking.Reaches`, made internal), or the walk refused the tick after it was sent (`Sent`,
+      ticks counting from 1), cancels the job, the order rejected `Unreachable` on its own tick, sorted by command
+      (decision 402); a site gone cancels it. `Constructing` refuses a data whose `build` isn't on `move`'s layer.
+    - **A task's walk stops once its task is gone** (the user, 2026-12-13, extending this decision's "a move's walk is
+      the order's" to builds): `OrderWalk` marks a build's walk too (sent, or a move's walk onto the spot taken as its
+      own), taken off on arrival and when the job is cancelled for no route (its walk going on, as a refused order
+      leaves it); a site removed keeps it, so its builder stops. `StrayQuery` is `With<OrderWalk>` alone, `Stop` asking
+      the jobs' index whether the unit holds a job on the task layer, so a replaced task's walk is taken over and only
+      a cancelled one stops; a unit it stops has the walk a pass sent it last tick, not given yet, dropped (`_stopped`),
+      which a move resumed after a need and unassigned the next tick lacked before.
+    - **Tested** (`AssignBuilderTests`, `NeedLayerTests`): the job and its spot, the walk there and back after a need,
+      each refusal and the rejections' order, the stop on `Unassign` and on a site removed, before the walk is given
+      too, a build replacing a move and the reverse, a spot closed by an edit, the first tick, the layer check.
 - **The presenter's documentation: a Manual and an API reference built by DocFX, for the developer who integrates the
   sim** (decided 2026-12-13, decision 514; #336). A game developer putting the sim in an engine needs one place to
   look, as Unity's Manual and Scripting API are, and the team needs to see what a presenter has. Until now the guides
@@ -9360,6 +9400,12 @@ back into C# everywhere.
     given passed `check`. Completion offers the section's ids, then `any`, inside a quota, and no id for its value
     alone (`families: |`), a number; hovering `any` says what it counts, with its bounds. Messy's
     `constructible.requires.families` stays an `IdMap` until #282 swaps it.
+  - **Built in #282:** `Constructing` reads each building's `requires.families` once (`BuildingIndices.Families`) and
+    each unit entry's family (its `is:` faction's `is:`), then asks `FilledBy` of the families of a site's builders
+    standing at their spot, each tick until it's filled: until then the site takes no progress; once filled it's
+    `Started` (a field of its `Construction`) and goes on with whoever is there, the quota never asked again. Tested on
+    a hut waiting for a scout and `any: 1`: a goblin alone, or two orcs, never start it; a goblin and an orc do, and
+    the orc alone goes on.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

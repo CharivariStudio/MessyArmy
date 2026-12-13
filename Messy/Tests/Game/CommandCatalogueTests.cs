@@ -37,12 +37,17 @@ public sealed class CommandCatalogueTests
     {
         Assert.Equal(
             [
+                "assign_builder(unit, site)",
                 "move_unit(unit, to)",
                 "place_building(building, x, y)",
                 "remove_building(building)",
                 "set_terrain(x, y, width, height, terrain)",
             ],
             Commands()
+        );
+        Assert.Equal(
+            nameof(BuilderRefusal.NotABuilder),
+            Info("assign_builder").Reason((int)BuilderRefusal.NotABuilder)
         );
         Assert.Equal(nameof(PlaceRefusal.Blocked), Info("place_building").Reason((int)PlaceRefusal.Blocked));
         Assert.Equal(

@@ -116,16 +116,22 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         _ = CallDeferred(MethodName.WriteLooksAfterBuild);
     }
 
-    /// <inheritdoc/>
-    // Play's build is done (the C# build comes first, decision 448): the looks written before the game runs when the
-    // data changed. Never stops Play: what failed is said.
+    /// <summary>
+    /// When Play's build is done, writes the looks again before the game runs if the data changed, unless unticked in
+    /// the Loum dock. Never stops Play: what failed is said in the Output panel.
+    /// </summary>
+    // The C# build comes first, decision 448.
     public override bool _Build()
     {
         WriteLooksAfterBuild();
         return true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Puts the kit's tools in the editor: the looks' inspector, the tools' menu under Project > Tools > Loum, the Loum
+    /// dock with its boxes, and the writes that follow the editor (a scene's footprint on saving it, the sounds when a
+    /// bank is reimported).
+    /// </summary>
     public override void _EnterTree()
     {
         var settings = EditorInterface.Singleton.GetEditorSettings();
@@ -169,7 +175,10 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         EditorInterface.Singleton.GetResourceFilesystem().ResourcesReimported += WriteSoundsOnBanks;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Takes the kit's tools out of the editor, the plugin disabled or the editor quitting, once the writes running
+    /// have ended and been said.
+    /// </summary>
     public override void _ExitTree()
     {
         SceneSaved -= WriteSavedFootprint;
@@ -196,9 +205,11 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         _dock = null;
     }
 
-    /// <inheritdoc/>
-    // Polls the saves' writes while they run, and stops itself once none does: Godot starts it when ready, a save
-    // again.
+    /// <summary>
+    /// Follows the footprints' writes a scene's save started, saying each as it ends, with a progress window while
+    /// they take long; it stops itself once none runs, a save starting it again.
+    /// </summary>
+    // Godot starts it when ready.
     public override void _Process(double delta)
     {
         Said(_writes.Finished());

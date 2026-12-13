@@ -217,8 +217,8 @@ public sealed class SimSession : IDisposable, ICommandSink
 
 #if LOUM_NAMES
     /// <summary>
-    /// The waypoints a unit will walk through from where it stands to its goal, for a debug view of its route. Dev
-    /// builds only: it's absent from a release build, so a release presenter can't depend on it. Asking changes nothing
+    /// Dev builds only: the waypoints a unit will walk through from where it stands to its goal, for a debug view of
+    /// its route. It's absent from a release build, so a release presenter can't depend on it. Asking changes nothing
     /// in the sim. Call it between two steps, as <see cref="Send{T}"/>, and sparingly: each waypoint is a search, so
     /// ask for a debug view's walkers once a tick, not for every unit every frame.
     /// </summary>
@@ -244,9 +244,9 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// How the map is cut up for route searches, for one route kind: its pieces and the portals between them, for a
-    /// debug view that draws them. Dev builds only. Keep it, and ask again after the game edits its map: it's the map
-    /// as it is when asked. Call it between two steps, as <see cref="Send{T}"/>.
+    /// Dev builds only: how the map is cut up for route searches, for one route kind, its pieces and the portals
+    /// between them, for a debug view that draws them. Keep it, and ask again after the game edits its map: it's the
+    /// map as it is when asked. Call it between two steps, as <see cref="Send{T}"/>.
     /// </summary>
     /// <remarks>Decision 434; a map edited in play, decision 432.</remarks>
     /// <param name="kind">
@@ -265,7 +265,7 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// What crossing each tile of the map costs one route kind, for a debug view of the costs. Dev builds only. Keep
+    /// Dev builds only: what crossing each tile of the map costs one route kind, for a debug view of the costs. Keep
     /// it, and ask again after the game edits its map: it's the map as it is when asked. Call it between two steps, as
     /// <see cref="Send{T}"/>.
     /// </summary>
@@ -288,11 +288,11 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// A unit's whole route over the map's pieces, <paramref name="structure"/>, for a debug view: where it stands, its
-    /// next waypoint and the route from there to its goal, the portals it crosses or the box its route was searched in,
-    /// and which pieces it can reach. Dev builds only. Asking changes nothing in the sim, but costs a search and a leg
-    /// for each piece crossed: ask for the selected unit when it moved, not for every unit every frame. Call it between
-    /// two steps, as <see cref="Send{T}"/>.
+    /// Dev builds only: a unit's whole route over the map's pieces, <paramref name="structure"/>, for a debug view:
+    /// where it stands, its next waypoint and the route from there to its goal, the portals it crosses or the box its
+    /// route was searched in, and which pieces it can reach. Asking changes nothing in the sim, but costs a search and
+    /// a leg for each piece crossed: ask for the selected unit when it moved, not for every unit every frame. Call it
+    /// between two steps, as <see cref="Send{T}"/>.
     /// </summary>
     /// <remarks>Decision 434; the box a route near its goal is searched in, decision 447.</remarks>
     /// <param name="unit">The unit, by <see cref="Snapshot.IdOf"/>.</param>

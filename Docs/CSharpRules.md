@@ -219,6 +219,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   (Messy's presenter services, internal, are the Manual's alone). There:
   - the `<summary>` says what the member is and when to use it, in words for someone who doesn't know the sim's
     inside, and reads alone: no issue or decision number;
+  - a member that exists in dev builds only says so first, its summary starting "Dev builds only:", since the
+    reference reads the Debug build;
+  - an override of Godot's says what this node does there, never `<inheritdoc/>`, which comes out empty: no
+    GodotSharp XML sits beside the assemblies;
   - the why and the history go to `<remarks>`, the numbers with them;
   - an `<example>`, a compiled snippet, wherever the use isn't plain from the signature.
 

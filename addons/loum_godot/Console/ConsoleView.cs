@@ -58,7 +58,10 @@ public sealed partial class ConsoleView : Control
     /// <summary>Whether it's open.</summary>
     public bool IsOpen => Visible;
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Hides it until opened, adds its <see cref="ToggleAction"/> on the key under Esc when the project has none, and
+    /// hooks its line: Enter runs it, typing updates the hint, a completion picked completes the word.
+    /// </summary>
     public override void _Ready()
     {
         Visible = false;
@@ -72,7 +75,7 @@ public sealed partial class ConsoleView : Control
         _completions.ItemActivated += index => Complete(_completions.GetItemText((int)index));
     }
 
-    /// <inheritdoc/>
+    /// <summary>In a dev build, starts showing Godot's warnings and errors in the log.</summary>
     public override void _EnterTree()
     {
 #if LOUM_NAMES
@@ -81,7 +84,7 @@ public sealed partial class ConsoleView : Control
 #endif
     }
 
-    /// <inheritdoc/>
+    /// <summary>In a dev build, stops showing Godot's warnings and errors in the log.</summary>
     public override void _ExitTree()
     {
 #if LOUM_NAMES
@@ -144,7 +147,10 @@ public sealed partial class ConsoleView : Control
         return node.GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Takes the console's keys before the game sees them: the <see cref="ToggleAction"/> key opens or closes it, and
+    /// while it's open Esc closes it, Tab completes the word, and Up and Down browse what was typed.
+    /// </summary>
     public override void _Input(InputEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
@@ -178,7 +184,10 @@ public sealed partial class ConsoleView : Control
         GetViewport().SetInputAsHandled();
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Hides the completions once the caret leaves the word they complete, and draws the log again when it changed:
+    /// idle, it reads one number a frame.
+    /// </summary>
     public override void _Process(double delta)
     {
         if (_completions.Visible && _input.CaretColumn != _listedAt)

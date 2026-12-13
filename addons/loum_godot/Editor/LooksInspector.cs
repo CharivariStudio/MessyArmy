@@ -24,10 +24,16 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
     // them, which then leaves it to Godot (else each ask asks again, until the editor's stack overflows).
     private bool _making;
 
-    /// <inheritdoc/>
+    /// <summary>Made by the kit's editor plugin as it enters the editor.</summary>
+    public LooksInspector() { }
+
+    /// <summary>True for a look Write looks wrote, whose slots it then shows; false for anything else.</summary>
     public override bool _CanHandle(GodotObject @object) => @object is not null && LookInspection.IsLook(@object);
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Shows a slot the data owns read-only, with its source under it and an Edit in YAML button, and returns true;
+    /// returns false for a slot the data leaves out, which keeps Godot's own editor, the artist's.
+    /// </summary>
     // Godot's names, as its EditorInspectorPlugin declares them.
     public override bool _ParseProperty(
         GodotObject @object,

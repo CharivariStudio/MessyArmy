@@ -1,0 +1,22 @@
+# The Manual's sidebar: a page per task or concept, in the order a presenter is written. Each file's name is kept
+# when its title changes, so links to it, and a translated Manual mirroring these pages, keep working.
+- name: Getting started
+  href: getting-started.md
+- name: The session and the snapshot
+  href: session-and-snapshot.md
+- name: Commands and rejections
+  href: commands-and-rejections.md
+- name: The map and the isometric view
+  href: map-and-isometric-view.md
+- name: Looks
+  href: looks.md
+- name: Scenes and the loading screen
+  href: scenes-and-loading-screen.md
+- name: Audio
+  href: audio.md
+- name: Services by [Inject]
+  href: services.md
+- name: The console
+  href: console.md
+- name: Editor tools
+  href: editor-tools.md

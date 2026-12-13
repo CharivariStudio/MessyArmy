@@ -13,7 +13,8 @@ namespace Loum.GodotKit;
 /// lookup is a read, which threads may share. The scripts are kept for the game's life, so no loader thread builds
 /// their bridge again. The scripts are those Godot lists for the assembly (<see cref="AssemblyHasScriptsAttribute"/>),
 /// by their <see cref="ScriptPathAttribute"/>: a Godot object of a type with none, made by a <c>Resource</c> script's
-/// constructor on a loader thread, isn't covered (the kit's README says so). The smoke run checks the cache holds them all.
+/// constructor on a loader thread, isn't covered (the Manual's scenes page says so). The smoke run checks the cache
+/// holds them all.
 /// </summary>
 internal static class ScriptWarmup
 {

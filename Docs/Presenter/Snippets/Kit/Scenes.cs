@@ -32,3 +32,26 @@ internal sealed partial class PlayMenu : Control
     }
 }
 #endregion
+
+#region Overlay
+/// <summary>A pause menu over the game, shown and taken away by its key.</summary>
+internal sealed partial class PauseCommands : Node
+{
+    // A key of the game's own, beside its others (Messy's are in MessyScenes): the scene's res:// path, or its uid://.
+    private static readonly SceneKey PauseMenu = new("res://Messy/Presenter/PauseMenu.tscn");
+
+    [Inject]
+    internal ISceneService Scenes { get; set; } = null!; // !: filled by the composition, in the constructor
+
+    public async Task Pause()
+    {
+        // Over the world, fixed on screen; false when it can't load, or it's loaded already (said in the output).
+        if (!await Scenes.Load(PauseMenu, SceneLayer.Overlay))
+            return;
+        if (Scenes.TryGet<Control>(PauseMenu, out var menu)) // its root, once it's shown
+            menu.GrabFocus();
+    }
+
+    public Task<bool> Resume() => Scenes.Unload(PauseMenu); // gone at the next frame's start
+}
+#endregion

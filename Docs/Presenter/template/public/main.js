@@ -33,4 +33,7 @@ function openLinked() {
 
 export default {
   start: foldRemarks,
+  // Mermaid names each diagram's SVG after the clock unless its ids are deterministic: two diagrams drawn in the same
+  // millisecond then share one, and the second is drawn into the first's (seen with three on a page).
+  mermaid: { deterministicIds: true },
 }

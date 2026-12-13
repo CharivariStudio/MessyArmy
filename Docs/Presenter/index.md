@@ -5,46 +5,26 @@ and run the same on every machine. The **presenter** is what the player sees and
 moving, the sounds, the menus, the clicks turned into orders. Messy's presenter is a Godot project; another engine's
 would be another presenter over the same sim.
 
-This site is for the developer who writes a presenter: the Manual explains how its parts fit, and the Scripting API
-lists every type and member a presenter may use, and nothing else.
+This site is for the developer who writes a presenter: the **Manual** explains how its parts fit, a page per task,
+and the **Scripting API** lists every type and member a presenter may use, and nothing else.
 
-## A client of the sim
+## The Manual
 
-The presenter is a client of the sim, as a game's client is of its server. It never holds the sim's objects, not
-even to read them:
+- [Getting started: a game on screen](manual/getting-started.md): the sim in a Godot scene, its units drawn, and
+  what a presenter may reach.
+- [The session and the snapshot](manual/session-and-snapshot.md): a frame, from the clock's ticks to the views.
+- [Commands and rejections](manual/commands-and-rejections.md): the player's orders, and why one was refused.
+- [The map and the isometric view](manual/map-and-isometric-view.md): the presenter's copy of the map, and the
+  projection between the sim's tiles and the screen.
+- [Looks](manual/looks.md): what each entry of the data shows, set by the designer and the artist.
+- [Scenes and the loading screen](manual/scenes-and-loading-screen.md): the game's screens, loaded in the background.
+- [Audio](manual/audio.md): sounds and music by their keys.
+- [Services by `[Inject]`](manual/services.md): how a node receives the presenter's services.
+- [The console](manual/console.md): the in-game console, and adding a command to it.
+- [Editor tools](manual/editor-tools.md): the kit's tools in Godot's editor, which write what the art says into the
+  game's data.
 
-- **State comes as data**, through a [SimSession](xref:Loum.Presentation.SimSession): the
-  [Snapshot](xref:Loum.Presentation.Snapshot) of the units after each frame's ticks, the session's copy of the map,
-  [ClientMap](xref:Loum.Presentation.ClientMap), kept up to date by the snapshot's changes, the looks of the data's
-  entries, and the answers to its queries.
-- **Changes go as commands**, sent with [SimSession.Send](xref:Loum.Presentation.SimSession.Send*): a
-  [MoveUnit](xref:Messy.Game.MoveUnit), a [PlaceBuilding](xref:Messy.Game.Commands.PlaceBuilding). The sim runs each
-  at its tick, or rejects it with a reason the presenter shows (a
-  [MoveRefusal](xref:Messy.Game.MoveRefusal), a [PlaceRefusal](xref:Messy.Game.Commands.PlaceRefusal)).
-- **The data's entries are named by handles**, generated from the game's data in
-  [Messy.Content](xref:Messy.Content): `Factions.Goblin`, `Buildings.Warehouse`, never a string.
-
-The build holds the line: the presenter's projects are compiled with a ban list that refuses the sim's own
-namespaces (`Loum.Core`, `Loum.Authoring`, `Loum.Ecs`) and the sim's map objects. A value of the sim's types may pass
-through untouched, the `Sim` handed to a session or a unit's `SimId` put in a command, but none of their members can
-be used.
-
-What a presenter may reach, its surface against the sim's inside:
-
-```mermaid
-flowchart LR
-    presenter["<b>The presenter</b><br/>the game's Godot project<br/><br/>views, menus, input<br/>the Godot kit, Loum.GodotKit<br/>the game's sounds, scenes and looks"]
-    surface["<b>The presenter's surface</b><br/>this site's Scripting API<br/><br/>Loum.Presentation: the session, the snapshot,<br/>the client's map, the console, looks, scenes, audio<br/>Messy.Game's commands and their refusals,<br/>MessyGame.New, the placement and map rules<br/>Messy.Content: the data's handles<br/>Loum.Values: footprints and shapes"]
-    sim["<b>The sim's inside</b><br/>banned to the presenter<br/><br/>Loum.Core: the Sim, its systems and ticks<br/>Loum.Ecs: the world's entities<br/>Loum.Authoring: the data's loader<br/>Messy.Game's systems and map"]
-
-    presenter -->|"reads the state,<br/>sends the commands"| surface
-    surface <-->|"the session: commands in,<br/>run at their tick; the snapshot,<br/>map changes and answers out"| sim
-
-    classDef banned stroke-dasharray: 6 4
-    class sim banned
-```
-
-## Where to start
+## The Scripting API
 
 - **The session and the snapshot**: [SimSession](xref:Loum.Presentation.SimSession) and
   [Snapshot](xref:Loum.Presentation.Snapshot), in [Loum.Presentation](xref:Loum.Presentation).

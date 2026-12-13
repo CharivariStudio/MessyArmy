@@ -9316,12 +9316,13 @@ back into C# everywhere.
     `SimSession.Route`, `Costs`, `Structure`, `Chain`). `filterConfig.yml` is the surface as DocFX's filter, a rule per
     namespace or per type, `Messy.Game`'s beyond its commands being what decision 506 lets a presenter use
     (`MessyGame`, its banned `Map` left out by a member rule, `MapRules`, `Placement`, `PlacementRules`, `PlaceAnswer`,
-    `IPlacementGround`, `BuildingEntry`, `TerrainEntry`, `Mobile`; answered on PR #344); it leaves out what the compilers write (a record's `Equals`, operators, `Deconstruct`, by
-    `[CompilerGenerated]`; Godot's nested `MethodName`, `PropertyName` and `SignalName` classes, and its
-    `[ScriptPath]` in declarations), and DocFX's default filter the `[EditorBrowsable(Never)]` doors. Messy's
-    presenter services are internal, so only the looks' resource classes, which are public, have pages. DocFX can't
-    give one namespace of an assembly a sidebar of its own under one filter, so "Editor tools" is an entry of the top
-    bar opening `Loum.GodotKit.Editor`'s page, the namespace listed in the reference's sidebar with the others.
+    `IPlacementGround`, `BuildingEntry`, `TerrainEntry`, `Mobile`; answered on PR #344); it leaves out what the
+    compilers write (a record's `Equals`, operators, `Deconstruct`, by `[CompilerGenerated]`; Godot's nested
+    `MethodName`, `PropertyName` and `SignalName` classes, and its `[ScriptPath]` in declarations), and DocFX's default
+    filter the `[EditorBrowsable(Never)]` doors. Messy's presenter services are internal, so only the looks' resource
+    classes, which are public, have pages. DocFX can't give one namespace of an assembly a sidebar of its own under one
+    filter, so "Editor tools" is an entry of the top bar opening `Loum.GodotKit.Editor`'s page, the namespace listed in
+    the reference's sidebar with the others.
 - **A presenter reads its commands' rejections in the snapshot, each frame** (decided 2026-12-13, decision 515; #349,
   found writing #339's examples). `CommandRejected(Player, Sequence, Reason)` was a presentation event ("Presentation
   events") that only the console could read: `SimSession.TakeRejections` internal, one taker per session, so a game's

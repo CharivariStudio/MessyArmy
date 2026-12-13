@@ -6,16 +6,19 @@ using Loum.Presentation.Console;
 namespace Loum.GodotKit.Console;
 
 /// <summary>
-/// The in-game console's view (#227, ConsoleView.tscn): the console's log, the line typed, its hint and its
-/// completions, over everything, opened and closed by the <see cref="ToggleAction"/> key (the one under Esc unless
-/// rebound in Project Settings > Input Map). Loaded once as an overlay at the game's start, it lives as
-/// long as the game, on a canvas layer of its own above the other overlays (the menu's, a HUD's). While it's open its
-/// line has the keyboard, and the keys it doesn't take stop at it: the game's <c>_UnhandledInput</c> gets none, and a
-/// node polling keys skips them while <see cref="Typing"/>; a click outside its panel still reaches the game. Enter
-/// runs the line, Tab completes the word, Up and Down browse what was typed, Esc closes. Its look is the scene's:
-/// restyle it in the editor. In a dev build it shows Godot's warnings and errors too (<c>ConsoleLogger</c>), each
-/// starting <see cref="GodotLine"/>.
+/// The in-game console's view, the scene <c>ConsoleView.tscn</c>: the console's log, the line being typed, its hint
+/// and its completions, drawn over everything. Load it once, as an overlay, when the game starts
+/// (<see cref="KitScenes.Console"/>): it lives as long as the game. The <see cref="ToggleAction"/> key opens and closes
+/// it, the key under Esc unless rebound in Project Settings > Input Map. Enter runs the line, Tab completes the word,
+/// Up and Down browse what was typed, Esc closes. While it's open its line has the keyboard, and the keys it doesn't
+/// take stop at it: the game's <c>_UnhandledInput</c> gets none, and a node that polls the keyboard skips its keys
+/// while <see cref="Typing"/>; a click outside its panel still reaches the game. Its look is the scene's: restyle it
+/// in the editor. In a dev build it shows Godot's warnings and errors too, each starting <see cref="GodotLine"/>.
 /// </summary>
+/// <remarks>
+/// #227. It draws on a canvas layer of its own, above the other overlays (the menu's, a HUD's). Godot's lines come
+/// through the kit's <c>ConsoleLogger</c>.
+/// </remarks>
 public sealed partial class ConsoleView : Control
 {
     /// <summary>The input action that opens and closes it: added, on the key under Esc, when the project has none.</summary>
@@ -110,6 +113,8 @@ public sealed partial class ConsoleView : Control
     }
 
     /// <summary>Runs <paramref name="line"/> as if typed and entered: its answer comes in the log.</summary>
+    /// <param name="line">The line, a command and its values: <c>pause off</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is null.</exception>
     public void Run(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
@@ -127,10 +132,11 @@ public sealed partial class ConsoleView : Control
     internal LineEdit Line => _input;
 
     /// <summary>
-    /// While it's open, the keys its line doesn't take (F1, F2…) stop here: the game's <c>_UnhandledInput</c> gets
-    /// none. The overlay comes after the world in the tree, so it's asked first. Input a node polls, <c>Input.IsActionPressed</c>
-    /// or <c>Input.GetVector</c>, isn't an event: such a node checks <see cref="Typing"/> itself.
+    /// While it's open, stops the keys its line doesn't take (F1, F2…): the game's <c>_UnhandledInput</c> gets none.
+    /// Input a node polls, <c>Input.IsActionPressed</c> or <c>Input.GetVector</c>, isn't an event: such a node checks
+    /// <see cref="Typing"/> itself.
     /// </summary>
+    /// <remarks>The overlay comes after the world in the tree, so it's asked first.</remarks>
     public override void _UnhandledInput(InputEvent @event)
     {
         if (Visible && @event is InputEventKey)
@@ -141,6 +147,9 @@ public sealed partial class ConsoleView : Control
     /// Whether a line of text has the keyboard in <paramref name="node"/>'s viewport (the console's, or any other): a
     /// node polling the keyboard in <c>_Process</c> skips its keys then.
     /// </summary>
+    /// <param name="node">The node asking, usually <c>this</c>.</param>
+    /// <returns>True while a <c>LineEdit</c> or a <c>TextEdit</c> of that viewport has the keyboard.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is null.</exception>
     public static bool Typing(Node node)
     {
         ArgumentNullException.ThrowIfNull(node);

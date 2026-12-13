@@ -7,32 +7,42 @@ using Loum.Presentation.Console;
 namespace Loum.GodotKit;
 
 /// <summary>
-/// The kit's sim node (#104, "Presenter layers" in Docs/Architecture.md): it starts the game's session, steps the sim
-/// at the data's tick rate from a fixed-step clock in <see cref="_Process"/>, and builds the snapshot once after a
-/// frame's steps, its change lists emptied after a frame with none. The presenter's nodes read <see cref="Session"/>'s
-/// snapshot and <see cref="Alpha"/> in their own
-/// <c>_Process</c>, which runs after this one (<see cref="Node.ProcessPriority"/>). A game makes its session in
-/// <see cref="Start"/>, and there its <see cref="Commands"/>, the sim's commands in the console (#227), which the host
-/// adds, answers after each step and abandons when the game ends; and its <see cref="GameCommands"/>, console commands of
-/// the game's over the session, which the host adds and removes with the sim's. Its own commands: <c>pause</c> and
-/// <c>step</c>.
+/// The node that runs the game's sim in Godot: it starts the game's session when it's ready, runs the sim's ticks
+/// every frame at the data's tick rate, and ends the session when it leaves the tree. A game derives it once, as a
+/// node of its game scene, and makes its session in <see cref="Start"/>. The game's other nodes read
+/// <see cref="Session"/>'s snapshot and <see cref="Alpha"/> in their own <c>_Process</c>, which runs after this one's,
+/// and send the player's orders through <see cref="Session"/>. It puts its own <c>pause</c> and <c>step</c> in the
+/// in-game console, with the sim's commands (<see cref="Commands"/>) and the game's (<see cref="GameCommands"/>).
 /// </summary>
+/// <remarks>
+/// #104; "Presenter layers" in Docs/Architecture.md. The ticks come from a fixed-step clock (<c>TickClock</c>) in
+/// <see cref="_Process"/>; the snapshot is built once after a frame's steps, its change lists emptied after a frame
+/// with none. It processes before the presenter's nodes through <see cref="Node.ProcessPriority"/>. The sim's commands
+/// in the console are #227's: the host adds them, answers them after each step and abandons them when the game ends.
+/// </remarks>
 public abstract partial class SimHost : Node
 {
     private TickClock? _clock;
 
     /// <summary>
-    /// The game's seed, so a demo is repeatable: set in the inspector, or on the command line after Godot's own
-    /// arguments, <c>godot-mono --path . -- --seed 7</c>, which wins.
+    /// The seed the game starts from: the same seed gives the same game, so a demo is repeatable. Set it in the
+    /// inspector; a seed on the command line after Godot's own arguments, <c>godot-mono --path . -- --seed 7</c>, wins
+    /// over it. From <see cref="_Ready"/> on, it holds the seed the game started from.
     /// </summary>
     [Export]
     public ulong Seed { get; set; } = 1;
 
-    /// <summary>Whether the sim stands still: no tick runs, the snapshot keeps its values, its change lists empty.</summary>
+    /// <summary>
+    /// Whether the sim is paused: no tick runs while it's true, and the game draws on, the snapshot keeping its values
+    /// and its change lists empty. The console's <c>pause</c> sets it.
+    /// </summary>
     [Export]
     public bool Paused { get; set; }
 
-    /// <summary>The session, from <see cref="_Ready"/> on, while <see cref="Running"/>.</summary>
+    /// <summary>
+    /// The game's session: read its snapshot, its map and its looks, and send the player's orders through it. There
+    /// from <see cref="_Ready"/> on, while <see cref="Running"/>.
+    /// </summary>
     /// <exception cref="InvalidOperationException">The node isn't ready yet, or its sim failed: check <see cref="Running"/> first.</exception>
     public SimSession Session =>
         _session
@@ -47,32 +57,48 @@ public abstract partial class SimHost : Node
     internal IConsole Console { get; set; } = null!; // !: filled by the composition, in the constructor
 
     /// <summary>
-    /// The sim's commands in the console, made by the game in <see cref="Start"/> with its catalogue,
-    /// <c>new SimCommands(LoumCommands.Catalogue, session, Console)</c>; none when the game shows them nowhere.
+    /// The sim's commands in the in-game console, each typed by its name and its values (<c>move_unit 1 40,30</c>). Set
+    /// it in <see cref="Start"/> from the game's catalogue, <c>new SimCommands(LoumCommands.Catalogue, session,
+    /// Console)</c>: the host adds them to the console, answers each once its tick has run, and abandons those still
+    /// waiting when the game ends. Leave it null, the default, for a game that shows them nowhere.
     /// </summary>
     protected SimCommands? Commands { get; set; }
 
     /// <summary>
-    /// The game's console commands over its session, not the sim's: one object, made by the game in <see cref="Start"/>
-    /// (Messy's <c>can_place</c>, computed from the session's copy of the map), added after the sim's, and removed with
-    /// them when the game ends or the sim fails, so none outlives its session; none when the game has none.
+    /// The game's own console commands, worked out on its session rather than sent to the sim: one object with
+    /// <c>[ConsoleCommand]</c> methods, set in <see cref="Start"/> (Messy's <c>can_place</c>, answered from the
+    /// session's copy of the map). The host adds it after the sim's commands and removes it with them when the game
+    /// ends or the sim fails, so none outlives its session. Leave it null, the default, for none.
     /// </summary>
     protected IConsoleCommands? GameCommands { get; set; }
 
-    /// <summary>Whether the session runs: false before <see cref="_Ready"/>, and after a start or a tick that failed.</summary>
+    /// <summary>
+    /// Whether the sim runs: false before <see cref="_Ready"/>, after a start or a tick that failed, the game then
+    /// quitting, and once the node has left the tree. Check it before reading <see cref="Session"/> from a node that
+    /// may come first.
+    /// </summary>
     public bool Running => _session is not null;
 
-    /// <summary>How far the frame is from the last tick to the next, 0 to 1: interpolate between a channel's previous and current values by it.</summary>
+    /// <summary>
+    /// How far the frame is between the last tick and the next, from 0 to 1: interpolate a channel's previous and
+    /// current values by it, so that what moves on screen moves smoothly between ticks. 0 before the game starts.
+    /// </summary>
     public float Alpha => _clock?.Alpha ?? 0;
 
-    /// <summary>The game's session, its sim made from <paramref name="seed"/>, the game's systems added: the session owns the sim.</summary>
+    /// <summary>
+    /// Makes the game's session, once, as the node gets ready: the sim made from the data and <paramref name="seed"/>,
+    /// the game's systems added, handed to a new <see cref="SimSession"/>, which owns it from then on. Set
+    /// <see cref="Commands"/> and <see cref="GameCommands"/> here too, when the game has them.
+    /// </summary>
+    /// <param name="seed">The seed to start from: the command line's, or else <see cref="Seed"/>.</param>
+    /// <returns>The game's session.</returns>
     protected abstract SimSession Start(ulong seed);
 
     /// <summary>
     /// Starts the game: makes its session through <see cref="Start"/>, with the command line's <c>--seed</c> or else
-    /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds to the console the host's commands, the
-    /// sim's and the game's. A start that fails quits Godot with exit code 1, the error in its output. The host
-    /// processes before every other node from then on, so the presenter's nodes read the frame's snapshot.
+    /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds the host's commands, the sim's and the
+    /// game's to the console. A start that fails quits Godot with exit code 1, the error in its output. From then on
+    /// the host processes before every other node, so the game's nodes read the frame's snapshot.
     /// </summary>
     /// <remarks>
     /// It tells <c>LoumNative</c> where <c>loum_native</c> is first, beside the game's assemblies: Godot loads them
@@ -150,7 +176,17 @@ public abstract partial class SimHost : Node
         }
     }
 
-    /// <summary>Runs <paramref name="ticks"/> ticks at once, outside the clock, and builds the snapshot: for a headless check.</summary>
+    /// <summary>
+    /// Runs <paramref name="ticks"/> ticks at once, outside the frame's clock, then builds the snapshot and answers the
+    /// console's commands whose tick has run: for a headless check that drives the sim itself, as the smoke run does.
+    /// </summary>
+    /// <param name="ticks">How many ticks to run; 0 runs none and only empties the snapshot's change lists.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The node isn't ready yet, or its sim failed: check <see cref="Running"/> first. Or the session refused the
+    /// step, as <see cref="SimSession.Step"/> says. What a tick throws here is the caller's: unlike a frame's tick, it
+    /// doesn't quit the game.
+    /// </exception>
     public void StepNow(int ticks) => StepAndAnswer(ticks);
 
     /// <summary>
@@ -164,8 +200,10 @@ public abstract partial class SimHost : Node
         _session = null;
     }
 
-    /// <summary>Stops the sim, no tick running until <c>pause off</c>; the game draws on.</summary>
+    /// <summary>Pauses the sim, no tick running until <c>pause off</c>; the game draws on.</summary>
+    /// <remarks>The console's <c>pause</c>: this summary is its help. It sets <see cref="Paused"/>.</remarks>
     /// <param name="on">True to pause, false to run again.</param>
+    /// <returns>What the console says: <c>paused</c> or <c>running</c>.</returns>
     [ConsoleCommand("pause")]
     public string Pause(bool on = true)
     {
@@ -174,7 +212,12 @@ public abstract partial class SimHost : Node
     }
 
     /// <summary>Runs ticks at once while paused, then says the tick it's at.</summary>
+    /// <remarks>The console's <c>step</c>: this summary is its help. It steps as <see cref="StepNow"/> does.</remarks>
     /// <param name="ticks">How many, 1 unless said.</param>
+    /// <returns>
+    /// <c>tick N</c>, the tick the sim is at; a failure when the sim isn't paused, when <paramref name="ticks"/> is
+    /// below 1, or when a tick failed, which quits the game as a frame's tick does.
+    /// </returns>
     [ConsoleCommand("step")]
     public ConsoleResult StepCommand(int ticks = 1)
     {

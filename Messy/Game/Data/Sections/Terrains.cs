@@ -5,11 +5,13 @@ using Messy.Game.Traits;
 namespace Messy.Game;
 
 /// <summary>
-/// A terrain (<c>terrains:</c>, decision 425): what a tile of the map is, by its key, and what crossing it costs each
-/// kind of movement, and whether a building may stand on it (decision 497). A unit moving by a kind the terrain doesn't
-/// list can't cross it, so <c>cost: {}</c> is a terrain nothing crosses. What it looks like is the presenter's, by its
-/// key: no look color here.
+/// A terrain of the game's data, an entry of its <c>terrains:</c> section: what a tile of the map is (grass, water,
+/// rock), what crossing it costs each kind of movement, and whether a building may stand on it. Named in code by its
+/// handle, <c>Terrains.Rock</c>, and on the session's map by its name, <c>terrains.rock</c>; a <c>SetTerrain</c> turns
+/// tiles to it. A unit moving by a kind the terrain doesn't list can't cross it, so <c>cost: {}</c> is a terrain
+/// nothing crosses. What it looks like is the presenter's, by its key.
 /// </summary>
+/// <remarks>Decision 425; whether a building may stand on it is decision 497's. No look color here.</remarks>
 [SectionData("terrains")]
 public partial struct TerrainEntry
 {
@@ -22,8 +24,9 @@ public partial struct TerrainEntry
     public NameMap Cost;
 
     /// <summary>
-    /// The tile is buildable
+    /// Whether a building may stand on a tile of it: <c>buildable: true</c> in the data; left out, it may not.
     /// </summary>
+    /// <remarks>Decision 497.</remarks>
     public bool? Buildable;
 
     private static void Check(in TerrainEntry terrain, Id<TerrainEntry> self, DataCheck check)

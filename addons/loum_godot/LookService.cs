@@ -55,17 +55,23 @@ public interface ILooks
 }
 
 /// <summary>
-/// The kit's <see cref="ILooks"/> on Godot's resources (decision 504): each look the <c>.tres</c> at
-/// <c>&lt;folder&gt;/&lt;section&gt;/&lt;key&gt;.tres</c>, loaded through <c>ResourceLoader</c> when first asked for and
-/// kept (Loum's <see cref="LookStore{T}"/>), or beforehand on Godot's loader threads, the game's scripts warmed up first
-/// as the scenes' are (<see cref="ScriptWarmup"/>, #240). A game derives it once, naming its looks' folder: the service
-/// Write looks writes does. What can't load is said in Godot's output, once.
+/// The kit's <see cref="ILooks"/>, reading each look from its Godot resource under one folder: loaded the first time
+/// it's asked for and kept, or beforehand, in the background, by <see cref="Preload"/>. A game doesn't derive it by
+/// hand: the looks service the editor's Write looks generates derives it, naming the game's looks folder. A look that
+/// can't load is reported once in Godot's output.
 /// </summary>
+/// <remarks>
+/// Decision 504. Each look is the <c>.tres</c> at <c>&lt;folder&gt;/&lt;section&gt;/&lt;key&gt;.tres</c>, loaded
+/// through <c>ResourceLoader</c> and kept by Loum's <see cref="LookStore{T}"/>; a preload loads on Godot's loader
+/// threads, the game's scripts warmed up first as the scenes' are (<c>ScriptWarmup</c>, #240).
+/// </remarks>
 public abstract class LookService : ILooks
 {
     private readonly LookStore<Resource> _store;
 
-    /// <summary>The looks under <paramref name="folder"/>, a <c>res://</c> path.</summary>
+    /// <summary>Reads the looks under <paramref name="folder"/>, the folder Write looks writes them into.</summary>
+    /// <param name="folder">The looks' folder, a <c>res://</c> path.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="folder"/> is null.</exception>
     protected LookService(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);

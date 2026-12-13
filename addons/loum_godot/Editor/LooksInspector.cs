@@ -4,12 +4,16 @@ using Godot;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// The inspector of a look Write looks wrote (decision 504): each slot the data owns (decision 100) shown read-only, its
-/// source under it, "set in buildings.yaml:24", and an Edit in YAML button opening that line (<see cref="LookInspection"/>);
-/// a slot the data leaves out keeps Godot's own editor: the artist's. Added by <see cref="LoumEditorPlugin"/>. Its
+/// What Godot's inspector shows of a look the editor's Write looks wrote: each slot the game's data sets is shown
+/// read-only, with where it's set under it ("set in buildings.yaml:24") and an Edit in YAML button that opens that
+/// line; each slot the data leaves out keeps Godot's own editor, for the artist to set. The kit's editor plugin
+/// (<see cref="LoumEditorPlugin"/>) adds it: a game never makes one. Only the editor's builds have it.
+/// </summary>
+/// <remarks>
+/// Decision 504; the data owns the slots it sets, decision 100. Read through the kit's <c>LookInspection</c>. Its
 /// buttons call its method by name through a group, as the Loum dock's do, never a closure: an assembly reload keeps
 /// only a Godot object and a callable naming a method on one.
-/// </summary>
+/// </remarks>
 [Tool]
 public sealed partial class LooksInspector : EditorInspectorPlugin
 {
@@ -31,12 +35,20 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
     public LooksInspector() { }
 
     /// <summary>True for a look Write looks wrote, whose slots it then shows; false for anything else.</summary>
+    /// <param name="object">What the inspector is about to show.</param>
     public override bool _CanHandle(GodotObject @object) => @object is not null && LookInspection.IsLook(@object);
 
     /// <summary>
     /// Shows a slot the data owns read-only, with its source under it and an Edit in YAML button, and returns true;
     /// returns false for a slot the data leaves out, which keeps Godot's own editor, the artist's.
     /// </summary>
+    /// <param name="object">The look inspected.</param>
+    /// <param name="type">The slot's type, as Godot gives it.</param>
+    /// <param name="name">The slot's name.</param>
+    /// <param name="hintType">How Godot's editor of the slot is hinted.</param>
+    /// <param name="hintString">The hint's text.</param>
+    /// <param name="usageFlags">How the slot is used: stored, shown in the editor.</param>
+    /// <param name="wide">Whether the slot's editor takes the inspector's whole width.</param>
     // Godot's names, as its EditorInspectorPlugin declares them.
     public override bool _ParseProperty(
         GodotObject @object,

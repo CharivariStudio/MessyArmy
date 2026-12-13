@@ -4,19 +4,21 @@ using Messy.Game.Traits;
 namespace Messy.Game;
 
 /// <summary>
-/// Represent any building entry of the game
+/// A building of the game's data, an entry of its <c>buildings:</c> section: what a <c>PlaceBuilding</c> places, named
+/// in code by its handle, <c>Buildings.Warehouse</c>. Its traits say what it is: <c>constructible</c> for one the
+/// player builds, <c>footprint</c> for the tiles it covers, <c>placed</c> for one that stands on the map.
 /// </summary>
+/// <remarks>
+/// The data's check refuses a <c>constructible</c> building without a <c>footprint</c> (decision 503) or without
+/// <c>placed</c> (decision 508).
+/// </remarks>
 [SectionData("buildings", Spawns = true)]
 public partial struct BuildingEntry
 {
-    /// <summary>
-    /// Allow building to have traits
-    /// </summary>
+    /// <summary>Its traits, from its <c>traits:</c> block in the data.</summary>
     public TraitBlock Traits;
 
-    /// <summary>
-    /// Building could be linked to a faction
-    /// </summary>
+    /// <summary>The faction it belongs to; left out for a building of none.</summary>
     public Id<FactionEntry>? Faction;
 
     // Decision 503: a building that can be built needs the tiles it stands on, its `footprint` trait. One placed

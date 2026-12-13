@@ -5,12 +5,17 @@ using Loum.Presentation.Looks;
 namespace Loum.GodotKit;
 
 /// <summary>
-/// The looks a presenter reads (decision 504): each entry's look resource, the class Write looks generates for its
-/// section, by its <see cref="LookId"/>. A node takes it by <c>[Inject]</c>, bound in the game's composition to the
-/// service Write looks writes (Messy's <c>MessyLooks</c>), whose typed <c>Of</c>s read it by the bake's handle:
-/// <c>looks.Of(Buildings.Warehouse)</c> is a <c>BuildingLook</c>. The one place a mod's looks built in memory, or a test's
-/// own, would change (decision 107). Godot's main thread only.
+/// What each entry of the game's data shows on screen: its look, a Godot resource with a slot per thing it shows (a
+/// building's name, icon, scene), which the artist fills in Godot's inspector. A node takes it by <c>[Inject]</c> and
+/// reads an entry's look by the entry's handle, through the typed <c>Of</c> the game's generated looks add:
+/// <c>looks.Of(Buildings.Warehouse)</c> is a <c>BuildingLook</c>. Use it from Godot's main thread only.
 /// </summary>
+/// <remarks>
+/// Decision 504: each look is the class Write looks generates for its section, read by its <see cref="LookId"/>.
+/// Bound in the game's composition to the service Write looks writes (Messy's <c>MessyLooks</c>), whose typed
+/// <c>Of</c>s read it by the bake's handle. The one place a mod's looks built in memory, or a test's own, would change
+/// (decision 107).
+/// </remarks>
 /// <example>
 /// A building's look read by its handle, its prefab put in the scene:
 /// <code source="Docs/Presenter/Snippets/Kit/Looks.cs" region="Of" lang="csharp"/>
@@ -18,10 +23,15 @@ namespace Loum.GodotKit;
 public interface ILooks
 {
     /// <summary>
-    /// The look <paramref name="id"/> names, as a <typeparamref name="T"/>: loaded the first time it's asked for, kept
-    /// after. One that's missing, or of another type, is said once and given empty: its slots unset, as an artist's not
-    /// set yet.
+    /// The look <paramref name="id"/> names, as its section's class <typeparamref name="T"/>: loaded the first time
+    /// it's asked for, kept after. One that's missing, or of another class, is reported once and given empty, its slots
+    /// unset as an artist's not set yet: the game never stops on a look. A game reads it by the entry's handle, through
+    /// the typed <c>Of</c> its generated looks add, rather than by id.
     /// </summary>
+    /// <typeparam name="T">
+    /// The look's class, which the editor's Write looks generated: its section's, or an entry's own deriving it.
+    /// </typeparam>
+    /// <param name="id">The look, by its section and key.</param>
     /// <exception cref="ArgumentException"><paramref name="id"/> names no look (<c>default</c>).</exception>
     [SuppressMessage(
         "Naming",
@@ -32,9 +42,13 @@ public interface ILooks
         where T : Resource, new();
 
     /// <summary>
-    /// The looks <paramref name="ids"/> name loaded in the background (decision 480), their progress reported, so that a
-    /// later <see cref="Of{T}"/> takes each at once: what a loading screen waits on.
+    /// Loads the looks <paramref name="ids"/> name in the background, so that a later <see cref="Of{T}"/> gives each at
+    /// once: what a loading screen waits on before the scene that shows them.
     /// </summary>
+    /// <remarks>Decision 480.</remarks>
+    /// <param name="ids">The looks: a section's whole set, as the game's generated looks list it, or any.</param>
+    /// <param name="progress">Told how far the loads are, from 0 to 1: a loading screen's bar.</param>
+    /// <returns>Done once every look has loaded, or failed to and been reported.</returns>
     /// <exception cref="ArgumentException">One of <paramref name="ids"/> names no look (<c>default</c>).</exception>
     Task Preload(IReadOnlyList<LookId> ids, IProgress<float>? progress = null);
 }

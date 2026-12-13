@@ -225,7 +225,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
     GodotSharp XML sits beside the assemblies;
   - a constructor C# would write itself is written out, empty, to carry its summary: the reference lists it all the
     same;
-  - the why and the history go to `<remarks>`, the numbers with them;
+  - the why and the history go to `<remarks>`, the numbers with them. The site shows `<remarks>` folded under a
+    closed "Remarks" and muted (`Docs/Presenter/template/`), so they can hold the maintainers' detail without
+    crowding the page;
   - an `<example>`, a compiled snippet, wherever the use isn't plain from the signature.
 
   Elsewhere, comments stay as X3 has them. *(compiler: CS1591 on the kit, `addons/loum_godot/`, as on Loum; review

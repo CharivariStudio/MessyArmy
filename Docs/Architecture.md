@@ -9387,9 +9387,11 @@ back into C# everywhere.
   (decision 506's prediction, "the command's answer wins").
   - **`Snapshot.Rejections`**: the session player's rejections since the snapshot before, in the order the sim refused
     them, built in `Snapshot.Build` as the job moments are, empty and allocating nothing when none was refused.
-  - **Any number of readers**, each pairing a rejection with its command by `Sequence`, which `Send` returns; a later
-    rejection (a move's `Unreachable`) comes in a later frame's list by the same sequence. The console is one reader:
-    `SimCommands` keeps the lines whose sequences it sent, and the one-taker rule goes.
+  - **Any number of readers**, each pairing a rejection with its command by `Sequence`, which `Send` returns; a
+    rejection a game gives after its command's tick comes in a later frame's list by the same sequence. Messy gives
+    none: a move's `Unreachable` is refused on the order's own tick, reachability being known at once (corrected
+    2026-12-14, found in #361 and #350; `SessionTests` pins it). The console is one reader: `SimCommands` keeps the
+    lines whose sequences it sent, and the one-taker rule goes.
   - **Why**: decision 506's state as data through the session, one thing to receive per frame, what a networked client
     would get too.
   - **Set aside**: a public taker, one per session (the console or the game, never both); a subscription, a callback

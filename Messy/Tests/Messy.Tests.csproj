@@ -25,6 +25,11 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Verify.Xunit" />   <!-- the game's schema snapshot (decision 376) -->
+    <!-- The presenter's public API snapshot (#341): PublicApiGenerator writes it from a copy Cecil makes of each
+         assembly, DocFX's filter (read with YamlDotNet) deciding what the copy keeps public. -->
+    <PackageReference Include="PublicApiGenerator" />
+    <PackageReference Include="Mono.Cecil" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <ItemGroup>

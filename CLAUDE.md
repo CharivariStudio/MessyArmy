@@ -61,7 +61,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - Generators (`Loum/Tools/Loum.Generators`): their snapshot tests are in
   `Loum/Tools/Loum.Generators.Tests`. When generated code changes on purpose, the test writes a
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
-  it to `.verified` (that's the approval). Never accept one unread.
+  it to `.verified` (that's the approval). Never accept one unread. The presenter's public API is a snapshot too
+  (#341, `Messy/Tests/Presenter/PresenterApiTests.cs`, Debug only, its types those of `Docs/Presenter/filterConfig.yml`
+  but `Messy.Content`'s, after a build of `Messy.csproj`): a change to it writes `Messy/Tests/Snapshots/`'s
+  `.received`, approved the same way.
 - The presenter's DI (decision 477): a node receives a client service by `[Inject]` (`addons/loum_godot/README.md`,
   "Giving a node a service"), bound in `Messy/Presenter/Composition.cs`; a service only some scenes have, from a node of
   its scene, `[ProvideToScene(typeof(T))]` on the provider and `[InjectFromScene]` on a partial property (decision 486,

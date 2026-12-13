@@ -31,6 +31,9 @@
     <!-- Snapshot tests of the generators' output (Loum.Generators.Tests) -->
     <PackageVersion Include="Verify.Xunit" Version="31.12.5" />
     <PackageVersion Include="Verify.SourceGenerators" Version="2.5.0" />
+    <!-- The presenter's public API as a snapshot (Messy.Tests, #341), and the Cecil it reads it with: test-only. -->
+    <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
+    <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <!-- Benchmarks (Loum.Benchmarks): time and allocations per call, decision 49 -->
     <!-- 0.16.0-preview.2: preview until 0.16.0 ships; .NET 11 moniker (0.15.8 has none, so it can't run net11 out of process). -->
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />

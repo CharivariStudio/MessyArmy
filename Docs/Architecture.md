@@ -9288,6 +9288,19 @@ back into C# everywhere.
   - **What's available is tracked**: a snapshot test of the presenter's public API (PublicApiGenerator with Verify),
     its types read from DocFX's filter, which also checks that nothing the filter lists is banned. A change to the
     presenter's API shows as a `.received` diff in its PR, approved as the generators' snapshots are.
+    - **Built in #341**: `PresenterApiTests` (`Messy/Tests/Presenter/`), PublicApiGenerator 11.5.4 and Mono.Cecil
+      0.11.6, test-only. `ApiFilter` reads `filterConfig.yml` as DocFX 2.81 does (rules in order, the first match
+      deciding, a symbol shown only if its containers are, DocFX's default `[EditorBrowsable(Never)]` rule after the
+      file's) on the documentation ids Cecil's symbols give (`DocIds`), and refuses a key or a `type` it doesn't know.
+      `PresenterSurface` reads each assembly with Cecil, makes internal in a copy what the filter leaves out and drops
+      the attributes its `attributeRules` hide, and PublicApiGenerator writes the copy's public API: Loum's and
+      Messy.Game's from the Debug build the tests reference, and the Godot project's `Messy.dll` (the kit and Messy's
+      looks) from `.godot/mono/temp/bin/Debug/`, read without loading Godot, so `Messy.Tests` doesn't reference
+      `Messy.csproj` (refused when its folder's Loum or Messy.Game isn't the tests'). A rule naming one type or member
+      exactly must find it, which DocFX doesn't check. The snapshot and the checks run in Debug only, the reference's.
+      `Messy.Content` is in the checks but not the snapshot: its handles are written from the data, so a designer's
+      edit would ask an approval that isn't about the API. Unlike the reference, a type's bases leave out an interface
+      the surface doesn't have (`SimSession`'s `ICommandSink`), and a compiler-declared default constructor shows.
   - **Read locally, and as a CI artifact**: `dotnet docfx Docs/Presenter/docfx.json --serve` after a build, and each
     master run's site uploaded as an artifact.
   - **The docs cost CI no build** (the user): the site is built from the assemblies a job already built, a step at the

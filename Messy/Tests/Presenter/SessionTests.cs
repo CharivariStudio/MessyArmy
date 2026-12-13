@@ -86,6 +86,40 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_move_no_route_answers_is_rejected_in_its_own_tick_s_snapshot_by_its_number_typed()
+    {
+        // An island of grass walled in by water, east of the centre (MovementTests' own): no route leads there.
+        var map = MovementTests.Map(
+            64,
+            static (x, y) =>
+                x is >= 44 and <= 50 && y is >= 28 and <= 34 && (x is 44 or 50 || y is 28 or 34) ? "water" : "grass"
+        );
+        using var session = new SimSession(MovementTests.New(map: map));
+        var positions = session.Snapshot.Component<Position>();
+        var unit = session.Snapshot.IdOf(0);
+        var west = positions.Current(0) with { X = positions.Current(0).X - 6_000 };
+        session.Send(new MoveUnit(unit, west));
+        session.Step(1);
+
+        // Sent while it walks: refused on the order's tick all the same.
+        var order = session.Send(new MoveUnit(unit, new Position(47_300, 31_800)));
+        var refused = new List<(int Frame, long Sequence, MoveRefusal Why, string Name)>();
+        for (var frame = 1; frame <= 60; frame++)
+        {
+            session.Step(1);
+            foreach (var rejection in session.Snapshot.Rejections)
+            {
+                _ = rejection.Is(out MoveRefusal why);
+                refused.Add((frame, rejection.Sequence, why, rejection.Name));
+            }
+        }
+
+        var (at, sequence, reason, name) = Assert.Single(refused);
+        Assert.Equal((order, MoveRefusal.Unreachable, "Unreachable"), (sequence, reason, name));
+        Assert.Equal(1, at); // whether a route leads there is known at once: never a later frame
+    }
+
+    [Fact]
     public void Several_steps_give_the_tick_before_the_last_and_the_moves_of_them_all()
     {
         // A first unit sent across the map walks every tick once its first waypoint has come, `Delay` ticks after

@@ -126,8 +126,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   snake_case (`move_unit`, or `[ConsoleName]`), its fields in order, its rejections' reasons by the enum its record
   names, `[Refusals(typeof(MoveRefusal))]`; `[DevOnly]` and `[ConsoleHidden]` on the record. `SimCommands` puts them
   in the console, sent through the `SimSession`: a line stays pending until its tick has run, then says `ran` or
-  `rejected: <reason>`, a later rejection (a move's `Unreachable`) a line of its own; the kit's `SimHost` answers them
-  after each step. In the game (#227): the kit's `Console/ConsoleView.tscn`, loaded once by the Bootstrap, opened by the
+  `rejected: <reason>` (Messy's `Unreachable` too, a move no route answers being refused on its tick), a rejection
+  a game gives after the tick a line of its own; the kit's `SimHost` answers them
+  after every step, as it must: they're read from that step's `Snapshot.Rejections` (decision 515, #350), any number
+  of readers each pairing a rejection with its order by the sequence `Send` returned, its reason typed
+  (`r.Is(out MoveRefusal why)`, `Snapshot.Rejected(order, out PlaceRefusal why)`). In the game (#227): the kit's `Console/ConsoleView.tscn`, loaded once by the Bootstrap, opened by the
   key under Esc (the `loum_console` action), Godot's warnings and errors mirrored in a dev build; `IConsole` bound in
   the kit's global setup; `SimHost`'s own `pause` and `step`; Messy's `can_place` (#280: `yes` or `no: <refusal>`,
   answered on the client from the session's map, `BuildingPlacement`, through `SimHost.GameCommands`); Messy's

@@ -48,6 +48,19 @@ namespace Loum.Presentation
         public int TerrainOf<T>(Loum.Authoring.EntryKey<T> terrain)
             where T :  struct, Loum.Authoring.ISectionData<T> { }
     }
+    public readonly struct CommandRefusal : System.IEquatable<Loum.Presentation.CommandRefusal>
+    {
+        public string Name { get; }
+        public int Value { get; }
+        public bool Equals(Loum.Presentation.CommandRefusal other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public bool Is<TRefusal>(out TRefusal reason)
+            where TRefusal :  struct, System.Enum { }
+        public override string ToString() { }
+        public static bool operator !=(Loum.Presentation.CommandRefusal left, Loum.Presentation.CommandRefusal right) { }
+        public static bool operator ==(Loum.Presentation.CommandRefusal left, Loum.Presentation.CommandRefusal right) { }
+    }
     public sealed class ContentLooks
     {
         public const int None = -1;
@@ -240,6 +253,20 @@ namespace Loum.Presentation
         public ProvideToSceneAttribute(System.Type service) { }
         public System.Type Service { get; }
     }
+    public readonly struct Rejection : System.IEquatable<Loum.Presentation.Rejection>
+    {
+        public string Name { get; }
+        public Loum.Presentation.CommandRefusal Refusal { get; }
+        public long Sequence { get; }
+        public bool Equals(Loum.Presentation.Rejection other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public bool Is<TRefusal>(out TRefusal reason)
+            where TRefusal :  struct, System.Enum { }
+        public override string ToString() { }
+        public static bool operator !=(Loum.Presentation.Rejection left, Loum.Presentation.Rejection right) { }
+        public static bool operator ==(Loum.Presentation.Rejection left, Loum.Presentation.Rejection right) { }
+    }
     public enum ScreenDirection
     {
         East = 0,
@@ -317,6 +344,7 @@ namespace Loum.Presentation
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsEnded { get; }
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsStarted { get; }
         public Loum.Presentation.SnapshotMap Map { get; }
+        public System.ReadOnlySpan<Loum.Presentation.Rejection> Rejections { get; }
         public Loum.Presentation.Channel<int> Templates { get; }
         public Loum.Presentation.SimTime Time { get; }
         public Loum.Presentation.SnapshotTraits Traits { get; }
@@ -325,6 +353,8 @@ namespace Loum.Presentation
             where T :  unmanaged, System.IEquatable<T> { }
         public Loum.Core.SimId IdOf(int slot) { }
         public Loum.Presentation.Channel<Loum.Presentation.UnitJob> Jobs(int layer) { }
+        public bool Rejected<TRefusal>(long sequence, out TRefusal reason)
+            where TRefusal :  struct, System.Enum { }
     }
     public sealed class SnapshotMap
     {

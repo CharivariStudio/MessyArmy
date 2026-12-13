@@ -64,6 +64,14 @@ public sealed class PresenterBanTests
             using var started = new SimSession(game.Sim);
             _ = session.Map.Width + session.Map.At(0, 0) + session.Map.Radius(session.Map.Walker);
             _ = session.Snapshot.Map.Changes.Length + Messy.Game.MapRules.SubTilesOf();
+            foreach (var rejection in session.Snapshot.Rejections)
+            {
+                _ = rejection.Sequence + rejection.Name.Length + rejection.Refusal.Value + rejection.Refusal.Name.Length;
+                _ = rejection.Is(out System.DayOfWeek day) && rejection.Refusal.Is(out day) && day == System.DayOfWeek.Monday;
+                _ = rejection == rejection && rejection.Refusal != rejection.Refusal;
+                _ = rejection.ToString() + rejection.Refusal.ToString() + rejection.GetHashCode();
+            }
+            _ = session.Snapshot.Rejected(session.Send(0), out System.DayOfWeek _);
             """
         );
 

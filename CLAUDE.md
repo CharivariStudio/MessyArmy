@@ -137,7 +137,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   region="StartAndStep"/>`, the path from the repo's root) or a Manual page. `Snippets.csproj` (in `Messy.slnx`, under the
   presenter profile's bans) builds those on `Loum.Presentation`, Messy.Game and Messy.Content; those needing Godot, the
   kit or the presenter's services (an `[Inject]` node, `ISoundPlayer`, `MessyScenes`) are in `Kit/`, compiled in
-  `Messy.csproj`. `DocExamplesTests` fails when an `<example>` names a file or region that isn't there (DocFX renders a
+  `Messy.csproj` but for Godot's export builds. `DocExamplesTests` fails when an `<example>` names a file or region that isn't there (DocFX renders a
   missing region empty, silently).
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it

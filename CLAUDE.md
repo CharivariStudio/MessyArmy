@@ -123,6 +123,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   answered on the client from the session's map, `BuildingPlacement`, through `SimHost.GameCommands`); Messy's
   `PositionParser` (tiles typed, `40,30.5`). How to add a command: `addons/loum_godot/README.md`, "Adding a console command". The smoke run opens it, runs `pause`,
   `step`, a `set_terrain` and a `can_place`, and checks two rejections said by their reasons.
+- The presenter's docs (decision 514; #337): a site under `Docs/Presenter/`, built by DocFX (a pinned local tool,
+  `dotnet-tools.json`), its Scripting API read from the Debug assemblies of `.godot/mono/temp/bin/Debug/` (the Godot
+  assembly's editor tools are compiled in Debug only, `TOOLS`), never from the projects. Read it: `dotnet build
+  Messy.csproj`, then `dotnet docfx Docs/Presenter/docfx.json --serve` (http://localhost:8080; the site in
+  `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale page in
+  until it's deleted). `--warningsAsErrors` is what CI will run. What the reference shows is
+  `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside `BannedSymbols.Presenter.txt`.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its

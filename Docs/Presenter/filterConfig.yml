@@ -1,0 +1,74 @@
+# The presenter's surface (decision 514): what the API reference shows, an allow list beside the deny list of
+# Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt. DocFX's filter format: the rules are tried in order, the first
+# that matches a symbol decides, and a namespace left out hides everything in it. A namespace's or a type's uid is its
+# full name (a generic type's with its arity, `Channel`1`); a rule's `type` is Namespace or Type. Only public and
+# protected members ever show (DocFX's default), so nothing internal or private is listed whatever this file says.
+#
+# Read by a test (#341) to snapshot the same surface: one entry per namespace or per type, its uid anchored.
+apiRules:
+  # --- What the compiler writes itself: a record's Equals, GetHashCode, ToString, operators and Deconstruct.
+  - exclude:
+      hasAttribute:
+        uid: System.Runtime.CompilerServices.CompilerGeneratedAttribute
+
+  # --- The namespaces the surface spans. Their parents (Loum, Messy, Messy.Game, Messy.Presenter) are let through
+  # so that DocFX reaches their children, the parents' own types being left out by the type rules below.
+  - include: { uidRegex: ^Loum$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Presentation$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Presentation\.Audio$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Presentation\.Console$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Presentation\.Looks$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Presentation\.Scenes$, type: Namespace }
+  - include: { uidRegex: ^Loum\.Values$, type: Namespace }
+  - include: { uidRegex: ^Loum\.GodotKit$, type: Namespace }
+  - include: { uidRegex: ^Loum\.GodotKit\.Console$, type: Namespace }
+  - include: { uidRegex: ^Loum\.GodotKit\.Editor$, type: Namespace }
+  - include: { uidRegex: ^Messy$, type: Namespace }
+  - include: { uidRegex: ^Messy\.Content$, type: Namespace }
+  - include: { uidRegex: ^Messy\.Game$, type: Namespace }
+  - include: { uidRegex: ^Messy\.Game\.Commands$, type: Namespace }
+  - include: { uidRegex: ^Messy\.Presenter$, type: Namespace }
+  - include: { uidRegex: ^Messy\.Presenter\.Looks$, type: Namespace }
+  - exclude: { uidRegex: .*, type: Namespace }
+
+  # --- Godot's generators nest MethodName, PropertyName and SignalName in every script class, for the engine's
+  # bindings: a node's own members are on its page.
+  - exclude: { uidRegex: ^(Loum\.GodotKit|Messy\.Presenter)\..+\.(MethodName|PropertyName|SignalName)$, type: Type }
+
+  # --- Whole namespaces: every public type in them, and the types nested in those.
+  - include: { uidRegex: ^Loum\.Presentation\., type: Type }
+  - include: { uidRegex: ^Loum\.GodotKit\., type: Type }
+  - include: { uidRegex: ^Messy\.Content\., type: Type }
+
+  # --- Loum.Values: the types a presenter carries (the map's footprints and shapes, as ClientMap and the editor
+  # tools hand them out).
+  - include: { uidRegex: ^Loum\.Values\.TileOffset$, type: Type }
+  - include: { uidRegex: ^Loum\.Values\.TileMasks$, type: Type }
+  - include: { uidRegex: ^Loum\.Values\.TileRows$, type: Type }
+  - include: { uidRegex: ^Loum\.Values\.Footprint$, type: Type }
+  - include: { uidRegex: ^Loum\.Values\.Shapes$, type: Type }
+  - include: { uidRegex: ^Loum\.Values\.Footprints$, type: Type }
+
+  # --- Messy.Game: its commands, their refusals and the values they carry.
+  - include: { uidRegex: ^Messy\.Game\.MoveUnit$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.MoveRefusal$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.SetTerrain$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.TerrainRefusal$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceBuilding$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceRefusal$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveBuilding$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveRefusal$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Position$, type: Type }
+
+  # --- Messy's presenter services: the look of each section of the data, a resource class per section that Write
+  # looks writes into this namespace (decision 504). The services behind the kit's interfaces (MessyLooks,
+  # ISoundPlayer, IMusicPlayer, MessyScenes) are internal to the game's assembly, so they have no page.
+  - include: { uidRegex: ^Messy\.Presenter\.Looks\., type: Type }
+
+  # --- Everything else in the namespaces above (Loum's, Messy.Game's and Messy.Presenter's other types) is not the
+  # presenter's surface.
+  - exclude: { uidRegex: .*, type: Type }
+
+# The attributes a declaration shows: all but Godot's [ScriptPath], which its generator writes on every script class.
+attributeRules:
+  - exclude: { uidRegex: ^Godot\.ScriptPathAttribute$, type: Type }

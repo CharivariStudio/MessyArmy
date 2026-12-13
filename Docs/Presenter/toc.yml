@@ -1,0 +1,9 @@
+# The site's top bar. "Scripting API" opens the reference generated from the assemblies (docfx.json's metadata),
+# whose own sidebar is the namespaces it lists; "Editor tools" opens the kit's editor namespace in it.
+# The Manual's pages come with #340, under manual/.
+- name: Manual
+  href: index.md
+- name: Scripting API
+  topicUid: Loum.Presentation
+- name: Editor tools
+  topicUid: Loum.GodotKit.Editor

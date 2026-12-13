@@ -9307,6 +9307,19 @@ back into C# everywhere.
     - the docs built on their own in CI, or on PRs: a build, or time, on every run, for checks their writer runs
       locally.
   - Its steps: #337 to #342 (milestone "Presenter documentation").
+  - **Built in #337**: DocFX 2.81.0 (its `net11.0` build, no roll-forward) in `dotnet-tools.json`; `docfx.json`,
+    `toc.yml` and `index.md` in `Docs/Presenter/`, the modern template drawing Mermaid; the metadata written to
+    `artifacts/docs-api/`, the site to `artifacts/docs/`. The four assemblies and their XML files are read from one
+    folder, the Godot project's output, where its build copies the three it references. That folder is Debug's,
+    `.godot/mono/temp/bin/Debug/`, not Release's: Godot's SDK defines `TOOLS` in Debug only, so the kit's editor tools,
+    `Loum.GodotKit.Editor`, exist in no Release assembly; Debug also shows what dev builds alone have (`LOUM_NAMES`:
+    `SimSession.Route`, `Costs`, `Structure`, `Chain`). `filterConfig.yml` is the surface as DocFX's filter, a rule per
+    namespace or per type; it leaves out what the compilers write (a record's `Equals`, operators, `Deconstruct`, by
+    `[CompilerGenerated]`; Godot's nested `MethodName`, `PropertyName` and `SignalName` classes, and its
+    `[ScriptPath]` in declarations), and DocFX's default filter the `[EditorBrowsable(Never)]` doors. Messy's
+    presenter services are internal, so only the looks' resource classes, which are public, have pages. DocFX can't
+    give one namespace of an assembly a sidebar of its own under one filter, so "Editor tools" is an entry of the top
+    bar opening `Loum.GodotKit.Editor`'s page, the namespace listed in the reference's sidebar with the others.
 - **A presenter reads its commands' rejections in the snapshot, each frame** (decided 2026-12-13, decision 515; #349,
   found writing #339's examples). `CommandRejected(Player, Sequence, Reason)` was a presentation event ("Presentation
   events") that only the console could read: `SimSession.TakeRejections` internal, one taker per session, so a game's

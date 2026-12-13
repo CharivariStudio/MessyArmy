@@ -6,7 +6,7 @@ using Loum.Presentation;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// The kit's editor plugin, which puts Loum's tools in Godot's editor:
+/// Editor only: the kit's editor plugin, which puts Loum's tools in Godot's editor:
 /// <list type="bullet">
 /// <item><description>
 /// Write footprints, Write sounds and Write looks, in Project &gt; Tools &gt; Loum and in the Loum dock. Each runs when
@@ -23,7 +23,7 @@ namespace Loum.GodotKit.Editor;
 /// </description></item>
 /// </list>
 /// Enable it in Project Settings &gt; Plugins (<c>addons/loum_godot/plugin.cfg</c>); it finds the game through
-/// <see cref="EditorGame.Setting"/>. Only the editor's builds have it.
+/// <see cref="EditorGame.Setting"/>.
 /// </summary>
 /// <remarks>
 /// #143; the looks' inspector is decision 504's, the footprint on saving #149's. The saves' writes run in turn

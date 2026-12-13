@@ -9298,6 +9298,12 @@ back into C# everywhere.
       `main.js` `start` folding each remarks section into a `<details>` (copying its partials to change their markup
       would tie the site to one DocFX's), and `main.css` styling it with Bootstrap's theme variables. The rest of the
       surface follows in PRs of its own.
+    - **Built in #338, complete: three points of consistency (the user).** X8 gives a member that returns a value a
+      `<returns>` only when its summary doesn't already say what it returns, as the sample does; a type the editor's
+      builds alone have (`#if TOOLS`) starts its summary "Editor only:", as a dev-only member does "Dev builds only:",
+      the kit's six such public types so written (`EditorGame`, `EditorToolRunner`, `LooksInspector`,
+      `LoumEditorPlugin`, `SoundsSource`, `SoundsTool`); and `PlaceAnswer.Tiles`' `PlaceTile` and `TileStatus` are let
+      through `Docs/Presenter/filterConfig.yml`, so the reference has their pages.
   - **Diagrams wherever an order or a flow is explained**, in Mermaid: text in the pages, rendered by the site and by
     Forgejo, reviewed in a diff as code is. The first: a frame (the sim's steps, `Snapshot.Build`, the views), a
     command's way (sent, run at its tick, `ran` or rejected, a later rejection), the Bootstrap's sequence and a scene

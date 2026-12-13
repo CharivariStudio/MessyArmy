@@ -9253,10 +9253,10 @@ back into C# everywhere.
   - **The docs cost CI no build** (the user): the site is built from the assemblies a job already built, a step at the
     end of `native-debug` (whose `dotnet test Messy.slnx` builds Loum, Messy.Content, Messy.Game and `Messy.csproj`
     in Debug; amended 2026-12-13 from `release`'s Release build, with the Debug build above; `native-debug` rather
-    than `fast`, the gate), on master pushes only, as `coverage` and `sanitize` are (decision 473's note). It runs with `--warningsAsErrors`: a broken link, a
-    missing region or a type the filter names but no assembly has fails it, fixed by a follow-up PR. `Docs/**` stays
-    without a run, so a Manual edit alone runs nothing: whoever writes it builds the site locally first, as a PR
-    touching the presenter's surface does.
+    than `fast`, the gate), on master pushes only, as `coverage` and `sanitize` are (decision 473's note). It runs
+    with `--warningsAsErrors`: a broken link, a missing region or a type the filter names but no assembly has fails
+    it, fixed by a follow-up PR. `Docs/**` stays without a run, so a Manual edit alone runs nothing: whoever writes it
+    builds the site locally first, as a PR touching the presenter's surface does.
   - **Set aside**:
     - Docusaurus or MkDocs with a C#-to-Markdown generator: a second toolchain (Node or Python), and the links
       between the pages and the code unchecked;

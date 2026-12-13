@@ -9160,6 +9160,15 @@ back into C# everywhere.
         assignments among 1M, 12.4 ms on master and 16.2 ms here, twice: each assignment now flips its unit's layer bit
         at the slot and settles its layers. Needs, the stats pass, zones and decision 305's mass change: unchanged
         beyond run-to-run noise (zones flipping sign case by case, up to 13 %, as before).
+      - **The assignment's cost won back** (#326's follow-up, the user's go after #333; the tables in its PR): the
+        index a record per unit, found by an array by `SimId` − 1, its layers held and asked as masks, the active one the
+        lowest bit, read once per ask; the ask's entity checked once for its requests; the slot's sort skipped when the
+        requests came in id order; a word component read with its check in one native call (`World.TryGetWords`), at
+        the tag flip and in `Grant`; the layer bits flipped by `Applied` from the index, no request of their own.
+        `JobsBenchmarks`' 10,000 assignments among 1M: 16.4 ms on master, 13.3 ms after (12.4 before the layers); the rest
+        the layer bit's write, kept (two native calls), and the layers' bookkeeping, not measured apart.
+        `JobLayersBenchmarks` unchanged. `jobs.layers` takes 64 at most,
+        a unit's mask (an error at the list; `Assigning` refuses more when content is built by hand).
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

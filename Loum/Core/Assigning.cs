@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Loum.Authoring;
 using Loum.Ecs;
@@ -76,12 +77,28 @@ public sealed class Assigning : ICommandHandler<Unassign>
     private CommandRejections? _rejections;
 
     [NotSimState(
-        "derived from the job components, filled again by a load: each unit's job on each layer, its kind, target and place in its crew; looked up only (D2)"
+        "derived from the job components, filled again by a load: each unit's record by SimId - 1, its number + 1, 0 for none, as the SimId lookup (decision 141): no hashing; looked up only (D2)"
     )]
-    private readonly Dictionary<(long Unit, int Layer), Held> _held = [];
+    private int[] _recordOf = [];
 
-    [NotSimState("derived: each unit holding a job, its active layer, the highest it holds; looked up only (D2)")]
-    private readonly Dictionary<long, int> _active = [];
+    [NotSimState(
+        "derived: each record's layers held, as the last slot left them, and asked and held as this tick's asks leave them, as masks"
+    )]
+    private Record[] _records = [];
+
+    [NotSimState(
+        "derived: each record's job on each layer, Layers a record: its kind, target and place in its crew, and its kind as this tick's asks leave it"
+    )]
+    private Job[] _jobs = [];
+
+    [NotSimState("derived: how many records were ever in use, the rest of _records unused")]
+    private int _recordsUsed;
+
+    [NotSimState("derived: the records freed, given again first")]
+    private int[] _freeRecords = [];
+
+    [NotSimState("derived: how many of _freeRecords are free")]
+    private int _freeRecordCount;
 
     [NotSimState("derived: who works on each target, by its crew's number; looked up only (D2)")]
     private readonly Dictionary<long, int> _crewOf = [];
@@ -107,11 +124,6 @@ public sealed class Assigning : ICommandHandler<Unassign>
     [NotSimState("scratch: how many of _asks are asked")]
     private int _asked;
 
-    [NotSimState(
-        "scratch: each unit's job on a layer as this tick's asks leave it, its kind or -1; looked up only (D2)"
-    )]
-    private readonly Dictionary<(long Unit, int Layer), int> _pending = [];
-
     /// <summary>The sim's, made with it once its content is built.</summary>
     internal Assigning(
         World world,
@@ -132,6 +144,12 @@ public sealed class Assigning : ICommandHandler<Unassign>
         foreach (var kind in _kinds)
             _byType.Add(kind.Type, kind);
         var layers = content.JobLayers;
+        if (layers.Count > JobLayerKeys.Most) // the data refuses it: content built by hand
+        {
+            throw new InvalidOperationException(
+                $"The data declares {layers.Count} job layers; a unit's are held as a mask's bits, {JobLayerKeys.Most} at most (decision 513)."
+            );
+        }
         _bits = new int[layers.Count];
         for (var l = 0; l < layers.Count; l++)
         {
@@ -217,14 +235,21 @@ public sealed class Assigning : ICommandHandler<Unassign>
         CheckTargets(unit);
 #endif
         var layer = kind.Layer;
-        var before = PendingActive(unit);
-        var old = Current(unit, layer);
+        var record = RecordOf(unit);
+        var held = record < 0 ? 0 : Viewed(_records[record]);
+        var old = record < 0 ? -1 : Current(record, layer);
+        var entity = _spawning.JobTarget(unit); // checked once, each request of the ask on it
         if (old >= 0 && old != kind.Entry)
-            _spawning.RemoveJob(unit, _kinds[old].Component); // another kind's component: the new one replaces none
-        _spawning.AddJob(unit, job); // the same kind's: its value replaced
-        _pending[(unit.Value, layer)] = kind.Entry;
-        Flip(unit, before);
-        Ask(unit, new Asked(unit, kind.Entry, layer, job.Target, Starts: true, JobEnd.Replaced));
+            _spawning.RemoveJob(unit, entity, _kinds[old].Component); // another kind's component: the new one replaces none
+        _spawning.AddJob(unit, entity, job); // the same kind's: its value replaced
+        if (record < 0)
+            record = NewRecord(unit);
+        var bit = 1UL << layer;
+        ref var asked = ref _records[record];
+        asked.Touched |= bit;
+        asked.View = held | bit;
+        _jobs[(record * _bits.Length) + layer].Pending = kind.Entry;
+        Ask(unit, entity, new Asked(unit, kind.Entry, layer, job.Target, Starts: true, JobEnd.Replaced));
     }
 
     /// <summary>
@@ -252,7 +277,12 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// <paramref name="unit"/>'s active job, the highest it holds (decision 513), its kind, target and layer, as the last
     /// Spawning slot left it; none when it holds none. A lookup a layer above it.
     /// </summary>
-    public JobRef Of(SimId unit) => _active.TryGetValue(unit.Value, out var layer) ? Of(unit, layer) : default;
+    public JobRef Of(SimId unit)
+    {
+        var record = RecordOf(unit);
+        var top = record < 0 ? -1 : Top(_records[record].Held); // a record asked of alone this tick holds none yet
+        return top < 0 ? default : Of(unit, top);
+    }
 
     /// <summary>
     /// <paramref name="unit"/>'s job on <paramref name="layer"/>, active or paused, as the last Spawning slot left it;
@@ -263,9 +293,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
     {
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _bits.Length);
-        return _held.TryGetValue((unit.Value, layer), out var held)
-            ? new JobRef(_kinds[held.Kind].Ref, held.Target, layer)
-            : default;
+        var record = RecordOf(unit);
+        if (record < 0 || (_records[record].Held & (1UL << layer)) == 0)
+            return default;
+        ref readonly var job = ref _jobs[(record * _bits.Length) + layer];
+        return new JobRef(_kinds[job.Kind].Ref, job.Target, layer);
     }
 
     /// <summary>
@@ -278,14 +310,19 @@ public sealed class Assigning : ICommandHandler<Unassign>
         where T : unmanaged, IJob
     {
         var kind = KindOf<T>();
-        return Current(unit, kind.Layer) == kind.Entry;
+        var record = RecordOf(unit);
+        return record >= 0 && Current(record, kind.Layer) == kind.Entry;
     }
 
     /// <summary>
     /// The layer of <paramref name="unit"/>'s active job (decision 513), as this tick's asks before leave it, else as the
     /// last slot did: what a handler asks before it starts a walk a job above would pause. -1 when it holds none.
     /// </summary>
-    public int ActiveLayer(SimId unit) => PendingActive(unit);
+    public int ActiveLayer(SimId unit)
+    {
+        var record = RecordOf(unit);
+        return record < 0 ? -1 : Top(Viewed(_records[record]));
+    }
 
     /// <summary>
     /// The layer of <typeparamref name="T"/> (decision 513), its place in <c>jobs.layers</c> from 0, the top one: a job's
@@ -337,7 +374,8 @@ public sealed class Assigning : ICommandHandler<Unassign>
     {
         var unit = command.Value.Unit;
         var bottom = _bits.Length - 1;
-        var held = bottom < 0 ? -1 : Current(unit, bottom);
+        var record = RecordOf(unit);
+        var held = bottom < 0 || record < 0 ? -1 : Current(record, bottom);
         if (held < 0)
         {
             var reason = _spawning.Find(unit).IsNone ? UnassignRefusal.NoSuchUnit : UnassignRefusal.NoJob;
@@ -351,39 +389,54 @@ public sealed class Assigning : ICommandHandler<Unassign>
     internal IReadOnlyList<JobKind> Kinds => _kinds;
 
     /// <summary>
-    /// Spawning's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed and its bits
-    /// flipped. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c> by an assignment), then the
-    /// assigned one starts; then the unit's active layer is settled again.
+    /// Spawning's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed, on the unit's
+    /// <paramref name="entity"/>. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c> by an
+    /// assignment), then the assigned one starts; then the unit's active layer is settled again, its bits flipped with it.
     /// </summary>
-    internal void Applied(int ask)
+    internal void Applied(int ask, Entity entity)
     {
         var (unit, kind, layer, target, starts, how) = _asks[ask];
-        if (_held.Remove((unit.Value, layer), out var held))
+        var record = RecordOf(unit); // made by the ask, freed only once the asks are cleared
+        var bit = 1UL << layer;
+        var held = _records[record].Held;
+        ref var job = ref _jobs[(record * _bits.Length) + layer];
+        if ((held & bit) != 0)
         {
-            Leave(held.Target, held.Slot);
-            _ended?.Publish(new JobEnded(unit, _kinds[held.Kind].Ref, held.Target, how, layer)); // an assignment's: replaced
+            Leave(job.Target, job.Slot);
+            _ended?.Publish(new JobEnded(unit, _kinds[job.Kind].Ref, job.Target, how, layer)); // an assignment's: replaced
         }
+        var after = starts ? held | bit : held & ~bit;
+        _records[record].Held = after;
+        var (was, top) = (Top(held), Top(after));
         if (starts)
         {
-            _held.Add(
-                (unit.Value, layer),
-                new Held(kind, target, Join(target, new JobHolder(unit, layer, Active: false)))
-            ); // settled below
+            job.Kind = kind;
+            job.Target = target;
+            job.Slot = Join(target, new JobHolder(unit, layer, Active: layer == top));
             _started?.Publish(new JobStarted(unit, _kinds[kind].Ref, target, layer));
         }
-        Settle(unit);
+        // The unit's active layer settled: its holdings on other layers told whether theirs is the active one, the old
+        // active one's and the new one's alone changing.
+        if (was >= 0 && was != top && was != layer)
+            Mark(record, was, active: false);
+        if (top >= 0 && top != was && top != layer)
+            Mark(record, top, active: true);
+        if (top != was)
+            Flip(entity, was, top);
     }
 
     /// <summary>Spawning's, at its slot: the entity of <paramref name="unit"/> removed, its jobs, if any, with it.</summary>
     internal void Removed(SimId unit)
     {
-        if (!_active.Remove(unit.Value))
+        var record = RecordOf(unit);
+        if (record < 0)
             return;
-        for (var layer = 0; layer < _bits.Length; layer++)
+        for (var held = _records[record].Held; held != 0; held &= held - 1)
         {
-            if (_held.Remove((unit.Value, layer), out var held))
-                Leave(held.Target, held.Slot);
+            ref readonly var job = ref _jobs[(record * _bits.Length) + BitOperations.TrailingZeroCount(held)];
+            Leave(job.Target, job.Slot);
         }
+        FreeRecord(unit, record);
     }
 
     /// <summary>How many jobs systems registered so far: what <see cref="Forget"/> takes, the sim's, around a system's setup.</summary>
@@ -408,8 +461,16 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// <summary>Spawning's, as it clears its requests: the asks were this tick's.</summary>
     internal void ClearAsks()
     {
+        foreach (ref readonly var ask in _asks.AsSpan(0, _asked))
+        {
+            var record = RecordOf(ask.Unit);
+            if (record < 0)
+                continue; // its unit removed, or its record cleared by an ask before of the same unit
+            _records[record].Touched = 0;
+            if (_records[record].Held == 0)
+                FreeRecord(ask.Unit, record);
+        }
         _asked = 0;
-        _pending.Clear();
     }
 
     /// <summary>
@@ -418,8 +479,9 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// </summary>
     internal bool Fill()
     {
-        _held.Clear();
-        _active.Clear();
+        Array.Clear(_recordOf);
+        _recordsUsed = 0;
+        _freeRecordCount = 0;
         _crewOf.Clear();
         _frees = 0;
         for (var crew = 0; crew < _sizes.Length; crew++)
@@ -436,18 +498,22 @@ public sealed class Assigning : ICommandHandler<Unassign>
             kind.Holders(_world, holders);
             foreach (var (unit, target) in holders)
             {
-                if (!_held.TryAdd((unit.Value, kind.Layer), new Held(kind.Entry, target, -1)))
+                var record = RecordOf(unit);
+                if (record < 0)
+                    record = NewRecord(unit);
+                var bit = 1UL << kind.Layer;
+                if ((_records[record].Held & bit) != 0)
                     return false;
-                _active[unit.Value] = _active.TryGetValue(unit.Value, out var active)
-                    ? Math.Min(active, kind.Layer)
-                    : kind.Layer;
+                _records[record].Held |= bit;
+                _jobs[(record * _bits.Length) + kind.Layer] = new Job { Kind = kind.Entry, Target = target };
                 held.Add((unit, kind.Layer, target));
             }
         }
         foreach (var (unit, layer, target) in held)
         {
-            var active = _active[unit.Value] == layer;
-            Place(new JobHolder(unit, layer, active), Join(target, new JobHolder(unit, layer, active)));
+            var record = RecordOf(unit);
+            var active = Top(_records[record].Held) == layer;
+            _jobs[(record * _bits.Length) + layer].Slot = Join(target, new JobHolder(unit, layer, active));
             if (active)
                 SetBits(unit, layer);
         }
@@ -462,9 +528,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         var entity = _spawning.Find(unit);
         var tags = _world.TagWords!.Value; // !: a layer's bit is a tag held as bits, which comes with the word set
         Span<ulong> words = stackalloc ulong[tags.Words];
-        if (_world.HasWords(entity, tags))
-            _world.GetWords(entity, tags, words);
-        else
+        if (!_world.TryGetWords(entity, tags, words))
             words.Clear();
         foreach (var bit in _bits)
             TraitBits.Clear(words, bit);
@@ -480,50 +544,66 @@ public sealed class Assigning : ICommandHandler<Unassign>
                 $"{typeof(T).Name} isn't a job's component: tie it to its entry in the data's `jobs:`, [State, Job(Jobs.X)] (decision 512)."
             );
 
-    // The kind of the job the unit holds on `layer` as this tick's asks leave it, else as the index does; -1 for none.
-    private int Current(SimId unit, int layer)
-    {
-        if (_pending.TryGetValue((unit.Value, layer), out var kind))
-            return kind;
-        return _held.TryGetValue((unit.Value, layer), out var held) ? held.Kind : -1;
-    }
+    // The unit's record, -1 for none: one read of an array by SimId, as the SimId lookup's (decision 141).
+    private int RecordOf(SimId unit) =>
+        unit.Value > 0 && unit.Value <= _recordOf.Length ? _recordOf[unit.Value - 1] - 1 : -1;
 
-    // The unit's active layer as this tick's asks leave it: the highest it holds a job on; -1 for none. A unit no ask
-    // of this tick touched is the index's, one lookup.
-    private int PendingActive(SimId unit)
+    // A record for `unit`, which has none, an emptied one first, its layers held and asked none. Room made for every id
+    // up to the unit's, as the SimId lookup does: a unit asked of is alive or asked for, so its id was given.
+    private int NewRecord(SimId unit)
     {
-        if (_pending.Count == 0 || !AskedOf(unit))
-            return _active.TryGetValue(unit.Value, out var active) ? active : -1;
-        for (var layer = 0; layer < _bits.Length; layer++)
+        if (unit.Value > _recordOf.Length)
+            Array.Resize(ref _recordOf, (int)Math.Min(Math.Max(_recordOf.Length * 2L, unit.Value), Array.MaxLength));
+        var record = _freeRecordCount > 0 ? _freeRecords[--_freeRecordCount] : _recordsUsed++;
+        if (record == _records.Length)
         {
-            if (Current(unit, layer) >= 0)
-                return layer;
+            Array.Resize(ref _records, Math.Max(8, _records.Length * 2));
+            Array.Resize(ref _jobs, _records.Length * _bits.Length);
         }
-        return -1;
+        _records[record] = default;
+        _recordOf[unit.Value - 1] = record + 1;
+        return record;
     }
 
-    // True when an ask of this tick is the unit's.
-    private bool AskedOf(SimId unit)
+    // The record of `unit` given back, its unit holding no job and asked of no more this tick, or removed.
+    private void FreeRecord(SimId unit, int record)
     {
-        for (var layer = 0; layer < _bits.Length; layer++)
-        {
-            if (_pending.ContainsKey((unit.Value, layer)))
-                return true;
-        }
-        return false;
+        _recordOf[unit.Value - 1] = 0;
+        if (_freeRecordCount == _freeRecords.Length)
+            Array.Resize(ref _freeRecords, Math.Max(8, _freeRecords.Length * 2));
+        _freeRecords[_freeRecordCount++] = record;
     }
 
-    // The bits follow the unit's active layer, which was `before` the ask just made: the old one's cleared, the new
-    // one's set, so exactly one is set on a unit holding a job.
-    private void Flip(SimId unit, int before)
+    // The layers a record holds as this tick's asks leave them, else as the last slot did.
+    private static ulong Viewed(in Record record) => record.Touched != 0 ? record.View : record.Held;
+
+    // The highest layer of `layers`, the lowest bit set: the active one (decision 513); -1 for none.
+    private static int Top(ulong layers) => layers == 0 ? -1 : BitOperations.TrailingZeroCount(layers);
+
+    // The kind of the job a record holds on `layer` as this tick's asks leave it, else as the index does; -1 for none.
+    private int Current(int record, int layer)
     {
-        var after = PendingActive(unit);
-        if (after == before)
-            return;
-        if (before >= 0)
-            _spawning.ClearLayerBit(unit, _bits[before]);
-        if (after >= 0)
-            _spawning.SetLayerBit(unit, _bits[after]);
+        var bit = 1UL << layer;
+        ref readonly var held = ref _records[record];
+        ref readonly var job = ref _jobs[(record * _bits.Length) + layer];
+        if ((held.Touched & bit) != 0)
+            return (held.View & bit) != 0 ? job.Pending : -1;
+        return (held.Held & bit) != 0 ? job.Kind : -1;
+    }
+
+    // The bits follow the unit's active layer, `was` before the ask applied and `top` after it, on its entity at the
+    // slot: the old one's cleared, the new one's set, so exactly one is set on a unit holding a job. Read and written once.
+    private void Flip(Entity entity, int was, int top)
+    {
+        var tags = _world.TagWords!.Value; // !: a layer's bit is a tag held as bits, which comes with the word set
+        Span<ulong> words = stackalloc ulong[tags.Words];
+        if (!_world.TryGetWords(entity, tags, words))
+            words.Clear(); // an entity of no prefab: given the words now, once
+        if (was >= 0)
+            TraitBits.Clear(words, _bits[was]);
+        if (top >= 0)
+            TraitBits.Set(words, _bits[top]);
+        _world.SetWords(entity, tags, words);
     }
 
     private void End(SimId unit, JobKind kind, JobEnd how)
@@ -532,35 +612,17 @@ public sealed class Assigning : ICommandHandler<Unassign>
         CheckTargets(unit);
 #endif
         var layer = kind.Layer;
-        if (Current(unit, layer) != kind.Entry || _spawning.DespawnAsked(unit))
+        var record = RecordOf(unit);
+        if (record < 0 || Current(record, layer) != kind.Entry || _spawning.DespawnAsked(unit))
             return;
-        var before = PendingActive(unit);
-        _spawning.RemoveJob(unit, kind.Component);
-        _pending[(unit.Value, layer)] = -1;
-        Flip(unit, before);
-        Ask(unit, new Asked(unit, -1, layer, default, Starts: false, how));
-    }
-
-    // The unit's active layer settled from the index, and each of its holdings told whether it's the active one.
-    private void Settle(SimId unit)
-    {
-        var top = -1;
-        for (var layer = 0; layer < _bits.Length && top < 0; layer++)
-        {
-            if (_held.ContainsKey((unit.Value, layer)))
-                top = layer;
-        }
-        if (top < 0)
-        {
-            _active.Remove(unit.Value);
-            return;
-        }
-        _active[unit.Value] = top;
-        for (var layer = top; layer < _bits.Length; layer++)
-        {
-            if (_held.TryGetValue((unit.Value, layer), out var held))
-                Mark(held.Target, held.Slot, layer == top);
-        }
+        var held = Viewed(_records[record]);
+        var entity = _spawning.JobTarget(unit); // checked once, each request of the ask on it
+        _spawning.RemoveJob(unit, entity, kind.Component);
+        var bit = 1UL << layer;
+        ref var asked = ref _records[record];
+        asked.Touched |= bit;
+        asked.View = held & ~bit;
+        Ask(unit, entity, new Asked(unit, -1, layer, default, Starts: false, how));
     }
 
 #if LOUM_NAMES
@@ -569,21 +631,21 @@ public sealed class Assigning : ICommandHandler<Unassign>
     // asked of. A job's steps are its other fields.
     private void CheckTargets(SimId unit)
     {
-        Entity entity = default;
-        for (var layer = 0; layer < _bits.Length; layer++)
+        var record = RecordOf(unit);
+        // Those asked of this tick left out: what the asks say, the component not changed yet.
+        var checks = record < 0 ? 0 : _records[record].Held & ~_records[record].Touched;
+        var entity = checks == 0 ? Entity.None : _spawning.Find(unit);
+        if (entity.IsNone)
+            return;
+        for (var held = checks; held != 0; held &= held - 1)
         {
-            if (_pending.ContainsKey((unit.Value, layer)) || !_held.TryGetValue((unit.Value, layer), out var held))
-                continue; // asked of this tick: what the asks say, the component not changed yet
-            if (entity.IsNone)
-                entity = _spawning.Find(unit);
-            if (entity.IsNone)
-                return;
-            var kind = _kinds[held.Kind];
+            var job = _jobs[(record * _bits.Length) + BitOperations.TrailingZeroCount(held)];
+            var kind = _kinds[job.Kind];
             var target = kind.TargetOf(_world, entity);
-            if (target != held.Target)
+            if (target != job.Target)
             {
                 throw new InvalidOperationException(
-                    $"Unit {unit.Value}'s {kind.Type.Name} works on {target.Value}, but it was given on {held.Target.Value}: a job's target is fixed for its life, another target another Assign; its steps are its other fields (decision 512)."
+                    $"Unit {unit.Value}'s {kind.Type.Name} works on {target.Value}, but it was given on {job.Target.Value}: a job's target is fixed for its life, another target another Assign; its steps are its other fields (decision 512)."
                 );
             }
         }
@@ -591,11 +653,11 @@ public sealed class Assigning : ICommandHandler<Unassign>
 #endif
 
     // Keeps the ask and has Spawning tell it back at the slot, right after the changes asked before it.
-    private void Ask(SimId unit, in Asked ask)
+    private void Ask(SimId unit, Entity entity, in Asked ask)
     {
         if (_asked == _asks.Length)
             Array.Resize(ref _asks, _asks.Length * 2);
-        _spawning.Notice(unit, _asked);
+        _spawning.Notice(unit, entity, _asked);
         _asks[_asked++] = ask;
     }
 
@@ -650,21 +712,19 @@ public sealed class Assigning : ICommandHandler<Unassign>
         Free(crew);
     }
 
-    // The holder at `slot` of the target's crew told whether its job is its unit's active one.
-    private void Mark(SimId target, int slot, bool active)
+    // A record's job on `layer` told, in its target's crew, whether it's its unit's active one.
+    private void Mark(int record, int layer, bool active)
     {
-        if (slot < 0 || !_crewOf.TryGetValue(target.Value, out var crew))
+        ref readonly var job = ref _jobs[(record * _bits.Length) + layer];
+        if (job.Slot < 0 || !_crewOf.TryGetValue(job.Target.Value, out var crew))
             return;
         var holders = _crews[crew];
-        holders[slot] = holders[slot] with { Active = active };
+        holders[job.Slot] = holders[job.Slot] with { Active = active };
     }
 
     // The index told `holder`'s place in its crew, its unit's job on its layer.
-    private void Place(JobHolder holder, int slot)
-    {
-        var key = (holder.Unit.Value, holder.Layer);
-        _held[key] = _held[key] with { Slot = slot };
-    }
+    private void Place(JobHolder holder, int slot) =>
+        _jobs[(RecordOf(holder.Unit) * _bits.Length) + holder.Layer].Slot = slot;
 
     // A crew's number, an emptied one first, else a new one.
     private int Crew()
@@ -693,8 +753,26 @@ public sealed class Assigning : ICommandHandler<Unassign>
     // before ending replaced; or the job held there ending `How`.
     private readonly record struct Asked(SimId Unit, int Kind, int Layer, SimId Target, bool Starts, JobEnd How);
 
-    // A unit's job on one layer as the index holds it: its kind, its target, and its place in that target's crew, -1
-    // for no target.
+    // A unit's layers, each a bit, the top one the lowest (decision 513): those it holds a job on as the last slot left
+    // them (`Held`), those this tick's asks touched (`Touched`), and those it holds as the asks leave them (`View`,
+    // read where `Touched` is set).
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct Held(int Kind, SimId Target, int Slot);
+    private struct Record
+    {
+        public ulong Held;
+        public ulong Touched;
+        public ulong View;
+    }
+
+    // A unit's job on one layer as the index holds it: its kind, its target, and its place in that target's crew, -1
+    // for no target, read where its record holds the layer; and the kind this tick's asks leave there (`Pending`), read
+    // where its record's View holds it.
+    [StructLayout(LayoutKind.Auto)]
+    private struct Job
+    {
+        public int Kind;
+        public SimId Target;
+        public int Slot;
+        public int Pending;
+    }
 }

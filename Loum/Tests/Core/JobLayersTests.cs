@@ -132,13 +132,18 @@ public sealed class JobLayersTests
         sim.Send(0, new AssignDigger(Id(1), Id(9)));
         sim.Step();
         sim.Send(0, new GoRest(Id(1), Id(7), 0));
-        for (var tick = 0; tick < Resting.Restful; tick++)
+        sim.Step();
+        var paused = sim.Assigning.On(Id(9)).ToArray();
+        for (var tick = 1; tick < Resting.Restful; tick++)
             sim.Step(); // rested at its spot: completed in the last tick's pass, at the second slot
         var (rested, bits, depth, grit) = (sim.Assigning.Of(Id(1)), Bits(sim, 1), DigOf(sim, 1).Depth, Grit(sim, 1));
+        var resumed = sim.Assigning.On(Id(9)).ToArray();
 
         sim.Step();
 
         Assert.Equal((new JobRef(Dig, Id(9), Task), 1, 2_500), (rested, depth, grit)); // resting's grant gone
+        Assert.Equal([new JobHolder(Id(1), Task, false)], paused);
+        Assert.Equal([new JobHolder(Id(1), Task, true)], resumed); // its crew told its dig is active again
         Assert.Equal([Task], bits);
         Assert.Equal(2, DigOf(sim, 1).Depth); // digging again
         Assert.Equal([new JobEnded(Id(1), Rest, Id(7), JobEnd.Completed, Urge)], moments.Ended);
@@ -240,6 +245,40 @@ public sealed class JobLayersTests
         Assert.Equal([Urge], Bits(sim, 1));
         Assert.Equal([], Bits(sim, 2)); // no job, no bit
         Assert.Equal(2_100, Grit(sim, 1)); // digging's grant gone with its job, resting's kept
+    }
+
+    [Fact]
+    public void Asks_of_one_tick_leave_the_bit_of_the_layer_their_last_leaves_active()
+    {
+        // The bits flipped as each ask is applied at the slot, in the order asked: the last one's active layer's alone.
+        using var sim = New();
+        sim.Send(0, new AssignDigger(Id(1), Id(9)));
+        sim.Send(0, new AssignDigger(Id(3), Id(9)));
+        sim.Step();
+
+        sim.Send(0, new GoRest(Id(1), Id(7), 0)); // a rest over its dig, the dig then unassigned
+        sim.Send(0, new Unassign(Id(1)));
+        sim.Send(0, new AssignDigger(Id(2), Id(9))); // a dig given and unassigned
+        sim.Send(0, new Unassign(Id(2)));
+        sim.Send(0, new GoRest(Id(3), Id(7), 0)); // a rest over its dig, then another dig under the rest
+        sim.Send(0, new AssignDigger(Id(3), Id(8)));
+        sim.Send(0, new GoRest(Id(4), Id(7), 0)); // a rest, then a dig under it
+        sim.Send(0, new AssignDigger(Id(4), Id(8)));
+        sim.Step();
+
+        Assert.Equal(
+            [
+                [Urge],
+                [],
+                [Urge],
+                [Urge],
+            ],
+            new[] { Bits(sim, 1), Bits(sim, 2), Bits(sim, 3), Bits(sim, 4) }
+        );
+        Assert.Equal(
+            [Urge, -1, Urge, Urge],
+            ValueEnumerable.Range(1, 4).Select(u => sim.Assigning.ActiveLayer(Id(u))).ToArray()
+        );
     }
 
     [Fact]

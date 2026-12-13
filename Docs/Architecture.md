@@ -8934,9 +8934,10 @@ back into C# everywhere.
       to cancel). `CanTake<T>` reads what conditions read: the unit's own bits, its template's, its type's passed down.
     - **The grant** is a source of the `Granted` words beside `[Grants]`: the job's component the granter, its entry's
       trait the bit, among what the stats' second pass sums in play; the inspector says `granted by` the component.
-    - **The index:** a dictionary from unit to (kind, target), and crews by target, each a pooled array sorted by
-      `SimId`; `Fill` rebuilds it after a load (a unit holding two jobs refused `BlockCorrupt`), a hot reload going
-      through the same load.
+    - **The index:** a record per unit holding a job, found by an array by `SimId` − 1 as the SimId lookup (no hash;
+      decision 513's note, the speed-up after #333), and crews by target, each a pooled array sorted by `SimId`;
+      `Fill` rebuilds it after a load (a unit holding two jobs refused `BlockCorrupt`), a hot reload going through the
+      same load.
     - **The presenter:** `Snapshot.Jobs`, a `Channel<UnitJob>` (kind, the target's slot) read from the job components,
       one optional term a job, its chunks without one skipped (`IChannelSource.Holds`), at most 15 jobs; the moments,
       `Snapshot.JobsStarted` and `JobsEnded` (`JobMoment`, `JobHow`), taken by a watcher from the two streams, each in
@@ -9074,8 +9075,9 @@ back into C# everywhere.
         LOUM1018; registered after the tag (`JobRegistration.RegisterLayer`). When the sim is built each layer of the
         data is tied to its tag and each tag to its layer, either missing refused naming it.
       - **`Assigning`:** a job's layer is its kind's. The index holds a job per unit and layer and each unit's active
-        layer; each ask computes the unit's active layer as the tick's asks leave it and asks Spawning to clear the old
-        bit and set the new one (`SetLayerBit`, `ClearLayerBit`), before its notice, so exactly one bit is set on a unit
+        layer; as Spawning applies each ask at its slot (`Applied`), the index settles the unit's active layer and flips
+        its bits on the entity Spawning hands it, the old one's cleared and the new one's set (the speed-up after #333;
+        before, each ask asked Spawning for the two flips as requests of their own), so exactly one bit is set on a unit
         holding a job; Spawning refuses `Add` and `Remove` of a layer's bit asked by code. `Of(unit)` is the active job,
         `Of(unit, layer)` the one on a layer, `ActiveLayer(unit)` the active layer as this tick's asks leave it (what a
         handler asks before it starts a walk a job above would pause), `LayerOf<T>()` a job's or a bit's layer.
@@ -9158,6 +9160,15 @@ back into C# everywhere.
         assignments among 1M, 12.4 ms on master and 16.2 ms here, twice: each assignment now flips its unit's layer bit
         at the slot and settles its layers. Needs, the stats pass, zones and decision 305's mass change: unchanged
         beyond run-to-run noise (zones flipping sign case by case, up to 13 %, as before).
+      - **The assignment's cost won back** (#326's follow-up, the user's go after #333; the tables in its PR): the
+        index a record per unit, found by an array by `SimId` − 1, its layers held and asked as masks, the active one the
+        lowest bit, read once per ask; the ask's entity checked once for its requests; the slot's sort skipped when the
+        requests came in id order; a word component read with its check in one native call (`World.TryGetWords`), at
+        the tag flip and in `Grant`; the layer bits flipped by `Applied` from the index, no request of their own.
+        `JobsBenchmarks`' 10,000 assignments among 1M: 16.4 ms on master, 13.3 ms after (12.4 before the layers); the rest
+        the layer bit's write, kept (two native calls), and the layers' bookkeeping, not measured apart.
+        `JobLayersBenchmarks` unchanged. `jobs.layers` takes 64 at most,
+        a unit's mask (an error at the list; `Assigning` refuses more when content is built by hand).
   - **Set aside:**
     - needs as task jobs (`eat` in `jobs:`): a need replacing the task, its order lost or bookkept;
     - a separate `SeeingTo(need, target)`: what `ImproveNeedJob` is, outside the jobs' events and UI;

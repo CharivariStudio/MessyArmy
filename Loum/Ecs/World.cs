@@ -888,6 +888,26 @@ public sealed partial class World : IDisposable
         Status.Check(Native.Get(Handle, entity.Id, component.Id, MemoryMarshal.AsBytes(value)), "Getting words");
     }
 
+    /// <summary>
+    /// As <see cref="GetWords"/>, false when <paramref name="entity"/> holds none, owned or inherited: one native call
+    /// where <see cref="HasWords"/> then <see cref="GetWords"/> make two, for the slot's changes of each unit.
+    /// </summary>
+    internal bool TryGetWords(Entity entity, WordsComponent component, Span<ulong> value)
+    {
+        if (value.Length != component.Words)
+        {
+            throw new ArgumentException(
+                $"The component holds {component.Words} words, not {value.Length}.",
+                nameof(value)
+            );
+        }
+        var status = Native.Get(Handle, entity.Id, component.Id, MemoryMarshal.AsBytes(value));
+        if (status == LoumStatus.NotFound)
+            return false;
+        Status.Check(status, "Getting words");
+        return true;
+    }
+
     /// <summary>True when <paramref name="entity"/> has <paramref name="component"/>, owned or inherited.</summary>
     internal bool HasWords(Entity entity, WordsComponent component)
     {

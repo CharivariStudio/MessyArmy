@@ -1,5 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Engines;
 using Loum.Authoring;
 using Loum.Core;
 using Loum.TestGame;
@@ -12,9 +11,9 @@ namespace Loum.Benchmarks;
 /// one and the dig's finding none to run, its query walking the paused rows' bits. Loum's test game's <c>dig</c> and
 /// <c>rest</c>; every digger strong and holding grit, so the stats pass reads every unit. Each iteration's jobs given
 /// again in a tick not measured, so each measured tick is a job's second.
+/// It names no job of its own, so the command line's runs alone, `--job medium`, not beside it.
 /// </summary>
 [MemoryDiagnoser]
-[SimpleJob(RunStrategy.Monitoring, warmupCount: 2, iterationCount: 15)]
 [InvocationCount(1, 1)]
 public class JobLayersBenchmarks
 {

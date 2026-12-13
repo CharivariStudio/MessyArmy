@@ -101,6 +101,9 @@ internal static class JobLayerKeys
     // A job entry's own key naming its layer.
     private const string LayerKey = "layer";
 
+    /// <summary>The most layers a game declares: a unit's are held as a mask's bits (Assigning), one word.</summary>
+    public const int Most = 64;
+
     /// <summary>
     /// The layers <paramref name="layers"/> writes, top first, each said wrong at its place: a list of snake_case
     /// keys, each once, each a handle C# can name. The others are kept.
@@ -144,6 +147,13 @@ internal static class JobLayerKeys
                 continue;
             }
             read.Add(layer.Text);
+        }
+        if (read.Count > Most)
+        {
+            diagnostics.Error(
+                list.Range,
+                $"`{JobEntry.Section.Key}.{key.Text}` declares {read.Count} layers: {Most} at most, a unit's held as a mask's bits (decision 513)."
+            );
         }
         return [.. read];
     }

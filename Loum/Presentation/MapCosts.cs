@@ -4,13 +4,17 @@ using Loum.Core;
 namespace Loum.Presentation;
 
 /// <summary>
-/// What crossing each tile of the map costs one route kind, for a debug view of the costs (#111, decision 506): dev
-/// builds only, absent from a release build, so a release presenter can't depend on it. A query's answer
-/// (<see cref="SimSession.Costs"/>), the map's as it was when asked: each tile's cost, 0 where the kind can't cross it,
-/// whole (a tile a footprint or its body's radius closes every sub-tile of, decisions 460 and 474) or under JPSW a tile
-/// a footprint cuts (decision 433); the sub-tiles its body's radius closes on each tile; and the dearest any terrain
-/// costs it. Asked again after the game edited its map.
+/// Dev builds only: what crossing each tile of the map costs one route kind, for a debug view that shades the tiles by
+/// their cost. It's absent from a release build, so a release presenter can't depend on it. Ask the session for it,
+/// <see cref="SimSession.Costs"/>, and keep it: it's the map as it was when asked, so ask again when
+/// <see cref="ClientMap.Edits"/> changed. It holds each tile's cost (<see cref="Cost"/>), the dearest any terrain
+/// costs the kind (<see cref="Dearest"/>), to scale a shade by, and the parts of tiles the kind's body is too large to
+/// reach (<see cref="Closed"/>).
 /// </summary>
+/// <remarks>
+/// #111, decision 506: a query's answer. A tile the kind can't cross at all costs 0: one a footprint or its body's
+/// radius closes every sub-tile of (decisions 460 and 474), or, under JPSW, one a footprint cuts (decision 433).
+/// </remarks>
 public sealed class MapCosts
 {
     private readonly byte[] _costs;
@@ -36,20 +40,31 @@ public sealed class MapCosts
     /// <summary>The map's tiles along y.</summary>
     public int Height { get; }
 
-    /// <summary>The route kind it's of, by its place.</summary>
+    /// <summary>The route kind it's of, by its place in <see cref="ClientMap.RouteKinds"/>.</summary>
     public int Kind { get; }
 
-    /// <summary>The most crossing a tile of any terrain costs the kind, 0 when it crosses none.</summary>
+    /// <summary>The most crossing a tile of any terrain costs the kind; 0 when it crosses none.</summary>
     public int Dearest { get; }
 
-    /// <summary>What crossing tile <c>(x, y)</c> costs the kind; 0 where it can't cross it whole.</summary>
+    /// <summary>
+    /// What crossing a tile costs the kind; 0 where it can't cross the tile at all: a terrain it doesn't cross, a tile
+    /// the objects standing on it, or the kind's body, leave no way through, and under the JPSW search any tile an
+    /// object's footprint cuts.
+    /// </summary>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public int Cost(int x, int y) => _costs[Index(x, y)];
 
     /// <summary>
-    /// The sub-tiles of tile <c>(x, y)</c> the kind's body's radius closes (decision 474), as a tile's mask has them,
-    /// every one of a tile it closes whole, none its footprints block already; 0 for none.
+    /// The sub-tiles of a tile the kind's body is too large to reach, near what it can't cross, as
+    /// <see cref="ClientMap.Mask(int, int)"/> has a tile's sub-tiles: every one of a tile it can't reach at all, and
+    /// none that objects' footprints block already.
     /// </summary>
+    /// <remarks>Decision 474: a body's radius closes the sub-tiles near what its kind can't cross.</remarks>
+    /// <param name="x">The tile's column, from 0.</param>
+    /// <param name="y">The tile's row, from 0.</param>
+    /// <returns>The mask; 0 when the body closes none of the tile.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public ulong Closed(int x, int y) => _closed.TryGetValue(Index(x, y), out var closed) ? closed : 0;
 

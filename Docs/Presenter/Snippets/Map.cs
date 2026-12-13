@@ -7,8 +7,11 @@ namespace Messy.Snippets;
 internal sealed class MapSnippets(SimSession session)
 {
     #region Terrain
-    // A tile's terrain, by its place among the map's terrains; a terrain named by the bake's handle.
-    public bool IsWater(int x, int y) => session.Map.At(x, y) == session.Map.TerrainOf(Terrains.Water);
+    // A terrain named by the bake's handle, its place among the map's terrains looked up once: -1 if it has none.
+    private readonly int _water = session.Map.TerrainOf(Terrains.Water);
+
+    // A tile's terrain: its place among the map's terrains.
+    public bool IsWater(int x, int y) => session.Map.At(x, y) == _water;
     #endregion
 
     #region Changes

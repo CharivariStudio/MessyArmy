@@ -13,20 +13,44 @@ internal static class CommandsSnippets
     public static long MoveTo(SimSession session, int slot, Position to) =>
         session.Send(new MoveUnit(session.Snapshot.IdOf(slot), to));
     #endregion
-
-    #region Rejection
-    // The sim's commands in the console: each typed by its name and its fields, answered once its tick has run,
-    // "ran", or "rejected: " and its reason by its command's refusals (MoveRefusal.NoSuchUnit).
-    public static async Task<string?> MoveFromConsole(SimSession session, IConsole console)
-    {
-        console.Context.Parsers.Add(new TilesParser()); // move_unit's Position, before the commands that read it
-        var commands = new SimCommands(LoumCommands.Catalogue, session, console); // one per session
-        console.Add(commands);
-
-        var answer = console.Submit("move_unit 999999 3,4.5"); // pending until its tick has run
-        session.Step(1);
-        commands.Answer(); // after every step: what the ticks ran or rejected
-        return await answer == ConsoleStatus.Failed ? console.Log.Last?.Text : null; // "rejected: NoSuchUnit"
-    }
-    #endregion
 }
+
+#region Rejection
+/// <summary>
+/// The sim's commands in the console, for as long as a session runs: each typed by its name and its fields, answered
+/// once its tick has run, "ran", or "rejected: " and its reason by its command's refusals (MoveRefusal.NoSuchUnit).
+/// </summary>
+internal sealed class ConsoleSession : IDisposable
+{
+    private readonly SimSession _session;
+    private readonly IConsole _console;
+    private readonly SimCommands _commands;
+
+    // Once a session: the parsers of the game's own types first, then the commands that read them.
+    public ConsoleSession(SimSession session, IConsole console)
+    {
+        (_session, _console) = (session, console);
+        console.Context.Parsers.Add(new TilesParser()); // move_unit's Position
+        _commands = new SimCommands(LoumCommands.Catalogue, session, console); // one per session
+        console.Add(_commands);
+    }
+
+    // Once a frame: the ticks, then the answers to the lines whose tick has run.
+    public void Frame(int ticks)
+    {
+        _session.Step(ticks);
+        _commands.Answer();
+    }
+
+    // A line typed: pending until its tick has run; its answer, the log's last line once it's failed.
+    public async Task<string?> Run(string line) =>
+        await _console.Submit(line) == ConsoleStatus.Failed ? _console.Log.Last?.Text : null; // "rejected: NoSuchUnit"
+
+    // The session going: what still waits fails, saying why, and the commands leave the console.
+    public void Dispose()
+    {
+        _commands.Abandon("the game ended");
+        _console.Remove(_commands);
+    }
+}
+#endregion

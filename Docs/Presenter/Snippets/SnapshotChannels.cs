@@ -1,47 +1,48 @@
 using Loum.Presentation;
+using Loum.Presentation.Looks;
 using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Snippets;
 
 /// <summary>What a frame reads of a unit in the snapshot: its position, its job and its traits.</summary>
-internal static class SnapshotChannelsSnippets
+internal sealed class SnapshotChannelsSnippets(SimSession session)
 {
     #region Positions
-    // Asked once, after the session is made: the same channel every frame after.
-    public static void DrawUnits(SimSession session, Channel<Position> positions, float alpha)
+    // Asked once, the session made: the same channel every frame after.
+    private readonly Channel<Position> _positions = session.Snapshot.Component<Position>();
+
+    // Once a frame, after the session's step: each unit between the last two ticks, alpha of the way
+    // (TickClock.Alpha), smooth at any frame rate.
+    public void DrawUnits(float alpha)
     {
         for (var slot = 0; slot < session.Snapshot.Count; slot++)
         {
-            if (!positions.Has(slot))
+            if (!_positions.Has(slot))
                 continue; // no position: an entity that isn't on the map, or one gone
-            var (before, now) = (positions.Previous(slot), positions.Current(slot));
-            // Between the last two ticks, alpha of the way (TickClock.Alpha): smooth at any frame rate.
-            var x = Space.Tiles(before.X, now.X, alpha);
-            var y = Space.Tiles(before.Y, now.Y, alpha);
-            DrawUnit(slot, x, y);
+            var (before, now) = (_positions.Previous(slot), _positions.Current(slot));
+            DrawUnit(slot, Space.Tiles(before.X, now.X, alpha), Space.Tiles(before.Y, now.Y, alpha));
         }
     }
-
-    public static Channel<Position> Positions(SimSession session) => session.Snapshot.Component<Position>();
     #endregion
 
     #region Jobs
-    // Which units went to see to a need in the frame's ticks: a sound, a line in the log.
-    public static void ShowJobs(SimSession session)
+    // Looked up once: a job's kind is a number.
+    private readonly int _seeingToNeed = session.Looks.JobKind(Jobs.ImproveNeed);
+
+    // Which units went to see to a need in the frame's ticks (a sound, a line in the log), and each unit's job now.
+    public void ShowJobs()
     {
-        var seeingToNeed = session.Looks.JobKind(Jobs.ImproveNeed); // once: a kind is a number
-        foreach (var started in session.Snapshot.JobsStarted)
+        var snapshot = session.Snapshot;
+        foreach (var started in snapshot.JobsStarted)
         {
-            if (started.Kind == seeingToNeed)
+            if (started.Kind == _seeingToNeed)
                 Say($"unit in slot {started.Unit} sees to a need");
         }
 
-        // A unit's active job now: the top layer it holds one on, -1 for none.
-        var snapshot = session.Snapshot;
         for (var slot = 0; slot < snapshot.Count; slot++)
         {
-            var layer = snapshot.ActiveLayer(slot);
+            var layer = snapshot.ActiveLayer(slot); // the top layer it holds a job on, -1 for none
             if (layer < 0)
                 continue; // available
             var job = snapshot.Jobs(layer).Current(slot); // its target by its slot, Snapshot.NoSlot for none
@@ -51,15 +52,17 @@ internal static class SnapshotChannelsSnippets
     #endregion
 
     #region Traits
+    // Looked up once: -1 when the data has no such trait.
+    private readonly int _hungry = session.Snapshot.Traits.Of(Traits.Hungry);
+
     // The hungry units that have nothing to do: a filter of the UI.
-    public static void ListHungryAndIdle(SimSession session, List<int> into)
+    public void ListHungryAndIdle(List<int> into)
     {
         var snapshot = session.Snapshot;
-        var hungry = snapshot.Traits.Of(Traits.Hungry); // once: -1 when the data has no such trait
         into.Clear();
         for (var slot = 0; slot < snapshot.Count; slot++)
         {
-            if (snapshot.Traits.Has(slot, hungry) && snapshot.ActiveLayer(slot) < 0)
+            if (snapshot.Traits.Has(slot, _hungry) && snapshot.ActiveLayer(slot) < 0)
                 into.Add(slot);
         }
     }
@@ -69,5 +72,5 @@ internal static class SnapshotChannelsSnippets
 
     private static void Say(string line) { }
 
-    private static void ShowJob(int slot, Loum.Presentation.Looks.LookId look, int target) { }
+    private static void ShowJob(int slot, LookId look, int target) { }
 }

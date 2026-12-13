@@ -4,7 +4,9 @@
        page, compiled and never run, so an API change breaks the build instead of leaving a wrong example. Under the
        presenter profile's bans (Directory.Build.props picks it by this folder), so a snippet can't show what a
        presenter may not do. The snippets that need Godot, the kit or Messy's presenter services are in Kit/, compiled
-       in Messy.csproj: an [Inject] node needs its assembly's composition, and those services are internal there. -->
+       in Messy.csproj: an [Inject] node needs its assembly's composition, and those services are internal there.
+       X3 is set aside in both, on purpose: a snippet keeps the comments its reader needs, a <summary> on its types, and
+       none on the members a region shows, where a line comment says what an integrator wants to know. -->
 
   <PropertyGroup>
     <RootNamespace>Messy.Snippets</RootNamespace>

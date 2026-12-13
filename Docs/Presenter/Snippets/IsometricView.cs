@@ -4,20 +4,20 @@ using Messy.Game;
 namespace Messy.Snippets;
 
 /// <summary>The sim's milli-tiles to the map's pixels and back, through the one projection.</summary>
-internal static class IsometricSnippets
+internal sealed class IsometricSnippets(int tileWidth)
 {
     #region ClickAndBack
-    // Tiles 256 pixels wide and 128 tall: the tile set's size, set in one place.
-    private static readonly Isometric Projection = new(tileWidth: 256);
+    // As wide as the tile set's tiles, set there and nowhere else (Godot: TileSet.TileSize.X).
+    private readonly Isometric _projection = new(tileWidth);
 
     // A click, in the map's pixels (after the camera's transform): the milli-tile a command names, floored once.
-    public static Position Clicked(double x, double y)
+    public Position Clicked(double x, double y)
     {
-        var (milliX, milliY) = Projection.ScreenToMilliTiles(x, y);
+        var (milliX, milliY) = _projection.ScreenToMilliTiles(x, y);
         return new Position(milliX, milliY);
     }
 
     // And back: where a unit at that point is drawn. A point drawn and clicked gives the same milli-tile.
-    public static ScreenPoint Drawn(Position at) => Projection.MilliTilesToScreen(at.X, at.Y);
+    public ScreenPoint Drawn(Position at) => _projection.MilliTilesToScreen(at.X, at.Y);
     #endregion
 }

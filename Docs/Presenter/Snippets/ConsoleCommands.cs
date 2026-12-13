@@ -55,10 +55,19 @@ internal sealed class TilesParser : IConsoleParser<Position>
 
     public void Complete(ReadOnlySpan<char> start, ConsoleContext context, List<string> into) { } // nothing to offer
 
-    // Milli-tiles, the sim's unit, from tiles typed with a point whatever the culture.
+    // Milli-tiles, the sim's unit, from tiles typed with a point whatever the culture; null for no number, or one
+    // beyond the largest map (NaN and the infinities among them, which double reads whatever the styles).
     private static int? Tiles(ReadOnlySpan<char> text) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var tiles)
+        double.TryParse(
+            text,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out var tiles
+        )
+        && Math.Abs(tiles) <= MostTiles
             ? Space.MilliTiles(tiles)
             : null;
+
+    private const double MostTiles = 32768; // the largest map's side
 }
 #endregion

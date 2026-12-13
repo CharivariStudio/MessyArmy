@@ -34,8 +34,9 @@
   </ItemGroup>
 
   <!-- The presenter docs' examples that need Godot, the kit or the presenter's services (decision 514, #339): compiled
-       here, where an [Inject] node has its composition and those services are visible, never used by the game. The
-       others are Docs/Presenter/Snippets/Snippets.csproj's. -->
+       here, where an [Inject] node has its composition and those services are visible. Internal, and no Godot script
+       (no file is named after its class): the game never uses them, though the composition can build them up. The
+       others, and why their comments are as they are, are Docs/Presenter/Snippets/Snippets.csproj's. -->
   <ItemGroup>
     <Compile Include="Docs/Presenter/Snippets/Kit/**/*.cs" />
   </ItemGroup>

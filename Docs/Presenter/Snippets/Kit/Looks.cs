@@ -8,7 +8,7 @@ namespace Messy.Snippets;
 
 #region Of
 /// <summary>A warehouse drawn from its look: the scene the artist set as its prefab.</summary>
-public sealed partial class WarehouseView : Node2D
+internal sealed partial class WarehouseView : Node2D
 {
     [Inject]
     internal ILooks Looks { get; set; } = null!; // !: filled by the composition, in the constructor

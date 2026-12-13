@@ -7,7 +7,7 @@ namespace Messy.Snippets;
 
 #region PreloadAndSwitch
 /// <summary>A menu that loads the game behind it, then switches to it under the loading screen.</summary>
-public sealed partial class PlayMenu : Control
+internal sealed partial class PlayMenu : Control
 {
     [Inject]
     internal ISceneService Scenes { get; set; } = null!; // !: filled by the composition, in the constructor

@@ -9592,6 +9592,19 @@ back into C# everywhere.
   - **Set aside:** keeping 506's data-only hedge (a copy, and an index per UI question); the presenter reading the sim
     directly (views break on each sim refactor); read-only ECS queries as the presenter's API (views coupled to
     components).
+  - **Amended 2026-12-14 (#383, the user): the map's fixed facts are read once.** An answer is a list of one plain
+    type, so the map's names (text), its kinds' shapes and its route kinds can't be asked as they are.
+    - **Read once:** what can't change in a session (the map's size and sub-tiles, read-only, the walker, terrain and
+      kind names, each kind's shapes, route kinds with their names and radii), an immutable object on the session
+      like its looks, read as it starts and again after a load or a reload. It is the snapshot's fixed part, given
+      once, not a copy kept in step; the map door's push on open keeps these facts alone, never the grid or the
+      objects.
+    - **Asked:** what changes in play, `TilesOf()` and `PlacedOf()` (trees, boulders and buildings in one list, told
+      apart by kind number, the user), again on the snapshot's map-change moments.
+    - **The rule:** what can change in play is never among the fixed facts.
+    - **Set aside:** every fact by query (five to seven more queries, the sprawl #379's red team warned of, and text
+      can't cross, so a dev label goes); numbers asked and the static part read from the bake by handle (one rule,
+      but `--map`'s shapes and made-up terrains aren't in the bake).
   - **Built in #380** (mode A, queries' first step):
     - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
       answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler

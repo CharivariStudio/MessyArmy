@@ -72,3 +72,11 @@ seealso:
   altText: "The Manual: The session and the snapshot"
 ---
 
+
+---
+uid: Loum.Presentation.SimThread
+seealso:
+- linkType: HRef
+  linkId: ../manual/session-and-snapshot.html
+  altText: "The Manual: The session and the snapshot"
+---

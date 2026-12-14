@@ -13,13 +13,15 @@ namespace Loum.Presentation.Console;
 /// A rejection a game gives after the command's tick is a line of its own naming the line typed; Messy refuses its
 /// commands on their tick. A command sent another way, by a click, is no line's: nothing is said of it. The game's
 /// queries are in it too (<c>crew_of 42</c>): a typed query's line says its answer, an item a line, as soon as the
-/// session has it, at once or after the next step. In Godot, the kit's <c>SimHost</c> does all this for the game's
+/// session has it, at once or after a later step. In Godot, the kit's <c>SimHost</c> does all this for the game's
 /// <c>Commands</c>.
 /// </summary>
 /// <remarks>
 /// #226. It reads the rejections in the session's snapshot, <see cref="Snapshot.Rejections"/>, as any presenter does
 /// (decision 515), keeping those of the commands it sent: several on one session each answer their own lines. A late
-/// rejection is said for the last <see cref="Remembered"/> commands that ran.
+/// rejection is said for the last <see cref="Remembered"/> commands that ran. A command has run once the snapshot's last
+/// command taken reaches its number (#402): with the sim on a worker the tick it runs on is set as the worker takes it,
+/// so no tick worked out at sending could say.
 /// </remarks>
 /// <example>
 /// The game's commands in a console for as long as a session runs, answered after every step:
@@ -120,7 +122,6 @@ public sealed class SimCommands : IConsoleCommands
         var commands = _catalogue.Commands.Length;
         if (command >= commands)
             return Ask(command - commands, arguments);
-        var runsOn = _session.Tick + 1 + _session.InputDelay;
         long sequence;
         _values.Arguments = arguments;
         try
@@ -133,7 +134,7 @@ public sealed class SimCommands : IConsoleCommands
         }
 
         var answer = new TaskCompletionSource<ConsoleResult>();
-        _waiting.Add(new Sent(sequence, runsOn, arguments.Line, answer));
+        _waiting.Add(new Sent(sequence, arguments.Line, answer));
         return new ValueTask<ConsoleResult>(answer.Task);
     }
 
@@ -156,12 +157,12 @@ public sealed class SimCommands : IConsoleCommands
                 Refused(rejected);
         }
 
-        var tick = _session.Tick;
+        var taken = snapshot.Sequence; // the last command the sim had taken at the tick the frame reads (#402)
         var kept = 0;
         for (var i = 0; i < _waiting.Count; i++)
         {
             var sent = _waiting[i];
-            if (sent.RunsOn > tick)
+            if (sent.Sequence > taken)
             {
                 _waiting[kept++] = sent;
                 continue;
@@ -274,8 +275,8 @@ public sealed class SimCommands : IConsoleCommands
         return -1;
     }
 
-    // A command the console sent: its sequence, the tick it runs on, the line typed, and where its answer goes.
-    private sealed record Sent(long Sequence, long RunsOn, string Line, TaskCompletionSource<ConsoleResult> Answer);
+    // A command the console sent: its sequence, the line typed, and where its answer goes.
+    private sealed record Sent(long Sequence, string Line, TaskCompletionSource<ConsoleResult> Answer);
 
     // A query the console asked: its handle, and where its line's answer goes.
     private abstract class AskedLine

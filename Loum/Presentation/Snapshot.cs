@@ -291,7 +291,9 @@ public sealed class Snapshot
 
     /// <summary>
     /// The number of the last command the sim had taken for the session's player at the tick the frame reads: a
-    /// command numbered up to it has run. Mode B's alone, for its console's answers (#402).
+    /// command sent through the session and numbered up to it has run, in every mode, so the console says "ran" by it
+    /// (#402). Unchanged by a frame that ran no tick: a command the sim takes as it's sent, with no delay, hasn't run
+    /// until a tick has.
     /// </summary>
     internal long Sequence => _shown.Sequence;
 
@@ -360,7 +362,7 @@ public sealed class Snapshot
     /// <summary>
     /// Starts mode B (decision 517, amended, #401), between two ticks on the sim's thread, once the snapshot was built
     /// and before the worker runs: from then on the sim's thread publishes after each tick (<see cref="Publish"/>) and
-    /// the presenter's takes the newest at each frame (<see cref="Take"/>). The frame reads a copy of what it read.
+    /// the presenter's takes the newest at each frame (<see cref="Take()"/>). The frame reads a copy of what it read.
     /// </summary>
     /// <exception cref="InvalidOperationException">The snapshot wasn't built yet, or mode B has started already.</exception>
     internal void StartBuffers()
@@ -391,12 +393,19 @@ public sealed class Snapshot
     /// Mode B wasn't started; or the sim's thread couldn't make a channel asked for (<see cref="Component{T}"/> of a type
     /// that isn't a component, or a sparse one), which stays empty: thrown once, after the frame's buffer is taken.
     /// </exception>
-    internal bool Take()
+    internal bool Take() => Take(emptyWhenNone: true);
+
+    /// <summary>
+    /// As <see cref="Take()"/>; when <paramref name="emptyWhenNone"/> is false and none is new, the frame's lists are
+    /// left as they are: a settle within the frame a step began (#402), which must not empty what that step took.
+    /// </summary>
+    internal bool Take(bool emptyWhenNone)
     {
         var buffers =
             _writer.Buffers ?? throw new InvalidOperationException("Start the buffers (mode B) before taking one.");
-        Frame++;
         var taken = buffers.TryTake();
+        if (taken || emptyWhenNone)
+            Frame++;
         if (taken)
         {
             var front = buffers.Front;
@@ -406,7 +415,7 @@ public sealed class Snapshot
                 _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
             Show(front);
         }
-        else
+        else if (emptyWhenNone)
         {
             buffers.Front.ClearChanges();
         }

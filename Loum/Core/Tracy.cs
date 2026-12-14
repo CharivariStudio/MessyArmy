@@ -2,6 +2,7 @@ using System.Diagnostics;
 #if LOUM_PROFILE
 using System.Collections.Concurrent;
 using System.Text;
+using Loum.Ecs;
 using Loum.Interop;
 #endif
 
@@ -15,6 +16,22 @@ namespace Loum.Core;
 /// </summary>
 internal static class Tracy
 {
+    /// <summary>
+    /// The names of the zones Loum opens outside a tick (<see cref="BeginZone"/>), each made before the first tick: a
+    /// session's on its worker and on the presenter's thread (decision 517, #402).
+    /// </summary>
+    internal static class Zone
+    {
+        /// <summary>The snapshot copied and handed over after a tick, on the sim's worker.</summary>
+        public const string Publish = "Snapshot published";
+
+        /// <summary>The asks a frame handed over answered, on the sim's worker.</summary>
+        public const string Answers = "Asks answered";
+
+        /// <summary>The newest snapshot and answers taken, on the presenter's thread.</summary>
+        public const string Take = "Snapshot taken";
+    }
+
 #if LOUM_PROFILE
     // S1: the statics below are the profiler's, never the sim's: locations made once for the
     // process and each thread's open owners. No tick reads them to compute anything.
@@ -30,8 +47,10 @@ internal static class Tracy
     private static readonly ConcurrentDictionary<string, Type> ShortNames = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<(ulong Owner, string Member, int Line), ulong> Sites = new();
 
-    // The process's managed bytes at the last tick's end, every sim's: a plot of the whole process,
-    // its first tick's counting all since the process started.
+    // The sim's thread's managed bytes at its last tick's end, Loum's workers' for its passes with them: that thread's
+    // own, not the process's, which with the sim on a worker would count the presenter's frames (decision 517, #402).
+    // A thread's first tick counts all since the thread started.
+    [ThreadStatic]
     private static long _allocated;
 
     // Every zone and plot Loum opens on its own, made as Tracy is first used, before the first tick:
@@ -65,12 +84,10 @@ internal static class Tracy
     {
 #if LOUM_PROFILE
         End();
-        var allocated = GC.GetTotalAllocatedBytes(precise: true);
+        var allocated = Allocations.ManagedBytes;
         Plot(Location("Managed heap (bytes)"), GC.GetTotalMemory(forceFullCollection: false));
-        Plot(
-            Location("Managed bytes allocated in the tick"),
-            allocated - Interlocked.Exchange(ref _allocated, allocated)
-        );
+        Plot(Location("Managed bytes allocated in the tick"), allocated - _allocated);
+        _allocated = allocated;
         Plot(Location("Gen 0 collections"), GC.CollectionCount(0));
         Plot(Location("Gen 1 collections"), GC.CollectionCount(1));
         Plot(Location("Gen 2 collections"), GC.CollectionCount(2));
@@ -122,6 +139,27 @@ internal static class Tracy
     {
 #if LOUM_PROFILE
         _ = Native.loum_profile_zone_end(); // B1: on a path that already fails, the tick's own error is the one thrown
+#endif
+    }
+
+    /// <summary>
+    /// Begins a zone of Loum's own outside a tick, named <paramref name="name"/>: one of <see cref="Zone"/>'s names,
+    /// made before the first tick. Ended by <see cref="EndZone"/>.
+    /// </summary>
+    [Conditional("LOUM_PROFILE")]
+    internal static void BeginZone(string name)
+    {
+#if LOUM_PROFILE
+        Begin(Location(name));
+#endif
+    }
+
+    /// <summary>Ends the zone <see cref="BeginZone"/> began.</summary>
+    [Conditional("LOUM_PROFILE")]
+    internal static void EndZone()
+    {
+#if LOUM_PROFILE
+        End();
 #endif
     }
 
@@ -232,7 +270,8 @@ internal static class Tracy
             _ = Location(type);
             made++;
         }
-        // The tick's zone and plots (BeginTick, EndTick), and the zone that prepares a thread (PrepareThread).
+        // The tick's zone and plots (BeginTick, EndTick), the zone that prepares a thread (PrepareThread), and those
+        // outside a tick (Zone).
         string[] names =
         [
             "Tick",
@@ -242,6 +281,9 @@ internal static class Tracy
             "Gen 0 collections",
             "Gen 1 collections",
             "Gen 2 collections",
+            Zone.Publish,
+            Zone.Answers,
+            Zone.Take,
         ];
         foreach (var name in names)
             _ = Location(name);

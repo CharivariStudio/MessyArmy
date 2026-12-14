@@ -123,6 +123,7 @@ internal sealed class SnapshotWriter
             facts = _map.Open(_sim); // decisions 506 and 517: the door opened, the map's fixed facts read once
         built.Tick = tick;
         built.Edits = _map.Edits;
+        built.Sequence = _sim.NextSequence(_player) - 1; // a console's "ran", by sequence in every mode (#402)
         _built = true;
         return facts;
     }

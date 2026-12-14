@@ -32,3 +32,36 @@ internal sealed class SessionSnippets : IDisposable
 
     private static void Draw(SimTime time, int entities, float alpha) { }
 }
+
+/// <summary>A session whose sim runs on a thread of its own: each frame takes what it published, never waiting.</summary>
+internal sealed class WorkerSessionSnippets : IDisposable
+{
+    #region Worker
+    private readonly SimSession _session;
+
+    public WorkerSessionSnippets(ulong seed)
+    {
+        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
+        _session = new SimSession(game.Sim, thread: SimThread.Worker); // the sim leaves this thread at the first step
+    }
+
+    // Once a frame: the newest snapshot the sim's clock published, drawn by the session's alpha.
+    public void Frame()
+    {
+        _session.Step(0);
+        var snapshot = _session.Snapshot;
+        Draw(snapshot.Time, snapshot.Count, _session.Alpha);
+    }
+
+    // A paused game's step: one tick asked of the sim, whose snapshot a later frame takes.
+    public void StepOnce()
+    {
+        _session.Paused = true;
+        _session.Step(1);
+    }
+
+    public void Dispose() => _session.Dispose(); // the worker stopped, then the snapshot and the sim
+    #endregion
+
+    private static void Draw(SimTime time, int entities, float alpha) { }
+}

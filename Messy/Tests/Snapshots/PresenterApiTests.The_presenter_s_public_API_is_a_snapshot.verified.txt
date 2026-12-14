@@ -433,13 +433,16 @@ namespace Loum.Presentation
     }
     public sealed class SimSession : System.IDisposable
     {
-        public SimSession(Loum.Core.Sim sim, int player = 0, int inputDelay = 0) { }
+        public SimSession(Loum.Core.Sim sim, int player = 0, int inputDelay = 0, Loum.Presentation.SimThread thread = 0) { }
+        public float Alpha { get; }
         public bool DelayAnswers { get; set; }
         public int InputDelay { get; }
         public Loum.Presentation.ContentLooks Looks { get; }
         public Loum.Presentation.MapFacts Map { get; }
+        public bool Paused { get; set; }
         public int Player { get; }
         public Loum.Presentation.Snapshot Snapshot { get; }
+        public Loum.Presentation.SimThread Thread { get; }
         public long Tick { get; }
         public System.TimeSpan TickLength { get; }
         public Loum.Presentation.QueryHandle<TAnswer> Ask<TQuery, TAnswer>(in TQuery query)
@@ -448,7 +451,13 @@ namespace Loum.Presentation
         public void Dispose() { }
         public long Send<T>(in T command)
             where T :  unmanaged { }
+        public void Settle() { }
         public void Step(int ticks) { }
+    }
+    public enum SimThread
+    {
+        Caller = 0,
+        Worker = 1,
     }
     public readonly struct SimTime : System.IComparable<Loum.Presentation.SimTime>, System.IEquatable<Loum.Presentation.SimTime>
     {

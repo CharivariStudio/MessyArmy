@@ -503,7 +503,7 @@ public sealed class QueryConsoleTests : IDisposable
         var crew = queries.ToArray().AsValueEnumerable().Single(static query => query.Name == "crew_of");
         var entry = queries.ToArray().AsValueEnumerable().Single(static query => query.Name == "entry_of"); // #382
 #if !LOUM_NAMES
-        Assert.Equal(2, queries.Length);
+        Assert.Equal(4, queries.Length); // crew_of, entry_of, and the map's tiles_of and placed_of (#383)
 #endif
         Assert.Equal("target", crew.Fields[0].Name);
         Assert.StartsWith("Who works on Target", crew.Summary, StringComparison.Ordinal);

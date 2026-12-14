@@ -2,32 +2,34 @@ using Loum.Core;
 using Loum.Presentation;
 using Messy.Game;
 #if LOUM_NAMES
+using Loum;
 using Messy.Tests.Game;
 #endif
 
 namespace Messy.Tests.Presenter;
 
 /// <summary>
-/// A unit's route for the presenter's debug view (#111): <see cref="SimSession"/>'s dev-only call, the waypoints the
-/// walk will ask, asked now, the same as those it then walks, changing nothing in the sim; and none of it in a release
-/// build.
+/// A unit's route for the presenter's debug view (#111): the dev-only <c>RouteOf</c> query (decision 517, #381), the
+/// waypoints the walk will ask, asked now, the same as those it then walks, changing nothing in the sim; and none of it
+/// in a release build.
 /// </summary>
 public sealed class RouteTests
 {
     [Fact]
-    public void The_route_call_is_in_dev_builds_only()
+    public void The_route_query_is_in_dev_builds_only()
     {
-        var call = typeof(SimSession).GetMethod("Route");
-        var source = typeof(Sim).Assembly.GetType("Loum.Core.IRouteSource`1");
+        var query = typeof(SimSession).Assembly.GetType("Loum.Presentation.RouteOf");
+        var source = typeof(Sim).Assembly.GetType("Loum.Core.IRouteSource");
         var walking = typeof(MessyMap).Assembly.GetType("Messy.Game.Systems.MovementSystem", throwOnError: true)!; // !: thrown if not
+        Assert.Null(typeof(SimSession).GetMethod("Route")); // the session's special call it was
 #if LOUM_NAMES
-        Assert.NotNull(call);
+        Assert.NotNull(query);
         Assert.NotNull(source);
-        Assert.Contains(walking.GetInterfaces(), static type => type.Name == "IRouteSource`1");
+        Assert.Contains(walking.GetInterfaces(), static type => type.Name == "IRouteSource");
 #else
-        Assert.Null(call);
+        Assert.Null(query);
         Assert.Null(source);
-        Assert.DoesNotContain(walking.GetInterfaces(), static type => type.Name == "IRouteSource`1");
+        Assert.DoesNotContain(walking.GetInterfaces(), static type => type.Name == "IRouteSource");
 #endif
     }
 
@@ -72,9 +74,8 @@ public sealed class RouteTests
         var (session, _, look) = New(MovementTests.Zigzag());
         using var _ = session;
         var (unit, goal) = SendSouth(session, look);
-        var route = new List<Position>();
 
-        Assert.True(session.Route(unit, route));
+        var route = Asked.Route(session, unit);
 
         Assert.Equal(Walk(session, look, goal, static _ => { }), route);
         Assert.True(route.Count >= 4, $"{route.Count} waypoints"); // it turned at least once for each wall
@@ -92,9 +93,8 @@ public sealed class RouteTests
         var goal = new Position(origin.X + 10_000, origin.Y + 3_000);
         session.Send(new MoveUnit(unit, goal));
         session.Step(1);
-        var route = new List<Position>();
 
-        Assert.True(session.Route(unit, route));
+        var route = Asked.Route(session, unit);
 
         Assert.Equal(origin, look.Units()[0].At);
         Assert.Equal([origin, goal], route); // pulled to the one line (decision 420's note)
@@ -106,9 +106,7 @@ public sealed class RouteTests
         var (session, _, look) = New(MovementTests.Zigzag());
         using var _ = session;
         var (unit, goal) = SendSouth(session, look);
-        var route = new List<Position>();
-        Assert.True(session.Route(unit, route));
-        var now = new List<Position>();
+        var route = Asked.Route(session, unit);
         var asked = 0;
 
         Walk(
@@ -117,7 +115,7 @@ public sealed class RouteTests
             goal,
             next =>
             {
-                Assert.True(session.Route(unit, now));
+                var now = Asked.Route(session, unit);
                 if (look.Units()[0].At == goal)
                     return; // arrived: it stands, with no route
                 Assert.Equal(route[next..], now); // from the waypoint it walks to, to the goal
@@ -139,10 +137,9 @@ public sealed class RouteTests
         var (unit, _) = SendSouth(asked, askedLook);
         SendSouth(twin, twinLook);
         var before = askedSim.Checksum();
-        var route = new List<Position>();
 
         for (var i = 0; i < 3; i++)
-            Assert.True(asked.Route(unit, route));
+            Assert.NotEmpty(Asked.Route(asked, unit));
 
         Assert.Equal(before, askedSim.Checksum());
         asked.Step(20);
@@ -156,11 +153,8 @@ public sealed class RouteTests
     {
         var (session, _, look) = New(MovementTests.Grid(64));
         using var _ = session;
-        var route = new List<Position> { MessyMap.Centre(0, 0) };
 
-        Assert.True(session.Route(look.Units()[0].Id, route));
-
-        Assert.Empty(route); // cleared, and nothing added
+        Assert.Empty(Asked.Route(session, look.Units()[0].Id));
     }
 
     [Fact]
@@ -168,20 +162,26 @@ public sealed class RouteTests
     {
         var (session, _, _) = New(MovementTests.Grid(64));
         using var _ = session;
-        var route = new List<Position> { MessyMap.Centre(0, 0) };
 
-        Assert.False(session.Route(default, route));
-
-        Assert.Empty(route);
+        Assert.Empty(Asked.Route(session, default));
     }
 
     [Fact]
-    public void A_route_of_points_no_system_gives_is_refused()
+    public void A_route_asked_with_answers_delayed_comes_by_the_next_step()
     {
-        var (session, _, look) = New(MovementTests.Grid(64));
+        // Decision 517's dev delay, as a sim on a worker thread answers: waiting first, then the same route.
+        var (session, _, look) = New(MovementTests.Zigzag());
         using var _ = session;
+        var (unit, _) = SendSouth(session, look);
+        var now = Asked.Route(session, unit);
+        session.DelayAnswers = true;
 
-        Assert.Throws<InvalidOperationException>(() => session.Route(look.Units()[0].Id, new List<long>()));
+        var asked = session.RouteOf(unit);
+
+        Assert.True(asked.Waiting);
+        Assert.False(asked.TryGet(out var none) || !none.IsEmpty);
+        session.Step(0);
+        Assert.Equal(now, Asked.Items(asked).AsValueEnumerable().Select(static p => new Position(p.X, p.Y)).ToArray());
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class RouteTests
         var unit = look.Units()[0].Id;
         session.Dispose();
 
-        var refused = Assert.Throws<ObjectDisposedException>(() => session.Route(unit, new List<Position>()));
+        var refused = Assert.Throws<ObjectDisposedException>(() => session.RouteOf(unit));
 
         Assert.Equal(typeof(SimSession).FullName, refused.ObjectName); // the session's own check, not its sim's
     }

@@ -14,6 +14,9 @@ using Messy.Presenter.Looks;
 #if TOOLS
 using Loum.GodotKit.Editor;
 #endif
+#if LOUM_NAMES
+using Loum;
+#endif
 
 namespace Messy.Presenter;
 
@@ -273,8 +276,8 @@ public sealed partial class Smoke : Node
     // few tiles off, well inside the box round its goal (decision 447), its route is the box's: F3 outlines the box
     // and rings no portal. It's the box's and not the portals': the trip, a few tiles across water, has its cheapest
     // route within a few tiles of the goal, inside the box, so the box's search finds it and the portals' can't cost
-    // less; and the chain of a box's route crosses no portal (`SimSession.Chain`), so the view must ring none. A
-    // release build has neither view: nothing to check.
+    // less; and the chain of a box's route crosses no portal (the `ChainOf` query), so the view must ring none. Then
+    // both again with answers delayed (`Delayed`). A release build has neither view: nothing to check.
     private async Task<bool> Chained(MessySimHost host, Position to)
     {
 #if LOUM_NAMES
@@ -314,11 +317,56 @@ public sealed partial class Smoke : Node
             GD.PrintErr("smoke: F1 should draw every walker's route, unit 0's among them");
             return false;
         }
+        return await Delayed(host, mosaic, routes, jpsw);
 #else
         await Drawn();
+        return true;
 #endif
+    }
+
+#if LOUM_NAMES
+    // Answers a frame late, as a sim on a worker thread gives them (decision 517's dev delay): unit 0 walking a tick a
+    // frame, F1's view and F3's ask again each frame, and each draws what it last had while its answer waits, then the
+    // answer: never nothing, and new answers taken. Ticked by the console's step, which the next frame runs before the
+    // views, so no step between two frames lets an answer go before they read it.
+    private async Task<bool> Delayed(MessySimHost host, MosaicView mosaic, RoutesView routes, bool jpsw)
+    {
+        const int Frames = 4;
+        var (chains, routesTaken) = (mosaic.Taken, routes.Taken);
+        host.Session.DelayAnswers = true;
+        try
+        {
+            for (var frame = 0; frame < Frames; frame++)
+            {
+                _ = await host.StepCommand(1); // answered in the frame it runs, after its tick
+                _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                var drawn = mosaic.Drawn;
+                var shown = jpsw ? drawn.GridLines > 0 : drawn is { Tinted: > 0, ChainPoints: >= 2 };
+                if (!shown || routes.Drawn.Routes < 1)
+                {
+                    GD.PrintErr(
+                        $"smoke: with answers delayed, F3 ({drawn}) and F1 ({routes.Drawn}) should keep drawing while they wait"
+                    );
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            host.Session.DelayAnswers = false;
+        }
+        GD.Print(
+            $"smoke: with answers delayed, F3 took {mosaic.Taken - chains} chains and F1 {routes.Taken - routesTaken} routes in {Frames} frames"
+        );
+        if ((!jpsw && mosaic.Taken == chains) || routes.Taken == routesTaken)
+        {
+            GD.PrintErr("smoke: with answers delayed, F3 and F1 should still take their answers, a frame late");
+            return false;
+        }
+        await Drawn(); // the last asks answered as they now come, at once
         return true;
     }
+#endif
 
     // m5b's walk between two trunks (#132): a tile two map objects' footprints cut, the sub-tiles of its middle column
     // (or row) open between them, and the line along it clear of every shape two tiles either way (`Between`). Its
@@ -367,9 +415,7 @@ public sealed partial class Smoke : Node
         }
         var walked = new List<Position> { start };
 #if LOUM_NAMES
-        var route = new List<Position>();
-        _ = host.Session.Route(unit, route);
-        walked.AddRange(route);
+        walked.AddRange(Route(host, 0)); // unit 0's, its next waypoint first
 #endif
         var stood = new List<Position> { positions.Current(0) };
         if (!Stands(host, goal, stood))
@@ -435,8 +481,7 @@ public sealed partial class Smoke : Node
             }
             var radius = Body(host, 0);
 #if LOUM_NAMES
-            var route = new List<Position>();
-            _ = host.Session.Route(unit, route); // cleared, then its waypoints from its next on
+            var route = Route(host, 0); // unit 0's waypoints from its next on
             Position[] wrapped = [corner with { X = corner.X - 1, Y = corner.Y + 1 }, goal];
             GD.Print($"smoke: round the wall through {string.Join(", ", route)}");
             if (radius == 0 ? !route.AsValueEnumerable().SequenceEqual(wrapped) : !Arced(route, goal, corner, radius))
@@ -513,8 +558,7 @@ public sealed partial class Smoke : Node
             }
             var radius = Body(host, 0);
 #if LOUM_NAMES
-            var route = new List<Position>();
-            _ = host.Session.Route(unit, route); // cleared, then its waypoints from its next on
+            var route = Route(host, 0); // unit 0's waypoints from its next on
             GD.Print($"smoke: round the water through {string.Join(", ", route)}");
             var side = route.Count > 0 && route[0].X > goal.X ? eastX : westX;
             Position[] hugging = [new(side, topY), new(side, bottomY), goal];
@@ -2253,8 +2297,8 @@ public sealed partial class Smoke : Node
     private static bool Routed(MessySimHost host, MessyMap map, int walk, Position to)
     {
 #if LOUM_NAMES
-        var route = new List<Position>();
-        if (!host.Session.Route(host.Session.Snapshot.IdOf(0), route) || route.Count == 0)
+        var route = Route(host, 0);
+        if (route.Count == 0)
         {
             GD.PrintErr("smoke: unit 0 walks, but has no route");
             return false;
@@ -2278,6 +2322,20 @@ public sealed partial class Smoke : Node
 #endif
         return true;
     }
+
+#if LOUM_NAMES
+    // The route of the unit in `slot` as the debug view asks it (#111), the RouteOf query (decision 517): answered at
+    // once, the smoke run never delaying answers but where it checks the views do; empty for a unit standing still.
+    private static List<Position> Route(MessySimHost host, int slot)
+    {
+        if (!host.Session.RouteOf(host.Session.Snapshot.IdOf(slot)).TryGet(out var answer))
+            throw new InvalidOperationException("The route's answer waits: the smoke run asks it with no delay.");
+        var route = new List<Position>(answer.Length);
+        foreach (var waypoint in answer)
+            route.Add(new Position(waypoint.X, waypoint.Y));
+        return route;
+    }
+#endif
 
     // Steps until unit 0 stands on `to`, checking each tick that it stands on a tile a walker crosses: a tick a frame,
     // so the units' view draws every tick and eases the stop as it does at the clock's pace (#171).

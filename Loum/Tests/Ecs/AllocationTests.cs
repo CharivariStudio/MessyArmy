@@ -278,6 +278,32 @@ public partial class AllocationTests
     }
 
     [Fact]
+    public void A_whole_route_into_room_for_more_than_64_turns_and_the_callers_numbers_allocates_nothing()
+    {
+        // #381: the debug view's ChainOf asks whole routes again and again into room grown to the longest; past 64
+        // turns, the search's numbers can't go on the stack, so they go in the caller's.
+        var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
+        using var mosaic = new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
+        var points = new Loum.Core.MapPoint[256];
+        var numbers = new int[(points.Length * 2) + 1];
+        var routes = 0;
+        var searched = 0;
+        Loum.Core.MapPoint Centre(int tile) =>
+            new(((tile % map.Width) * 1_000) + 500, ((tile / map.Width) * 1_000) + 500);
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                var (from, goal) = map.Pairs[searched++ % map.Pairs.Length];
+                routes += mosaic.Route(0, Centre(from), Centre(goal), points, numbers, out _) > 0 ? 1 : 0;
+            },
+            times: 200
+        );
+
+        Assert.True(routes > 100, $"{routes} routes");
+    }
+
+    [Fact]
     public void A_tick_searching_300_long_routes_on_the_sims_thread_allocates_nothing()
     {
         // #196: with no path worker, the sim's thread searches every route itself when its answer is due, 300 a tick

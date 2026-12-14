@@ -92,17 +92,20 @@ flowchart TD
 
 ## Debug views, dev builds only
 
+Each asks the sim by dev-only queries ([Asking the sim](asking-the-sim.md#dev-builds-only)), and while an answer
+hasn't come, it draws what it last had.
+
 - The selected unit's route, a line through its waypoints to its goal, the next waypoint ringed:
-  [SimSession.Route](xref:Loum.Presentation.SimSession.Route*).
+  [RouteOf](queries/route-of.md).
 - **F1** every walker's route.
 - **F2** what each tile costs a walker, darker the dearer, the tiles it can't cross hatched, each sub-tile a footprint
-  blocks darker: [SimSession.Costs](xref:Loum.Presentation.SimSession.Costs*).
+  blocks darker: [CostsOf](queries/costs-of.md).
 - **F3** how the map is cut up for route searches (`MosaicView.cs`): each piece tinted by its region's cost and
   outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare; the storage tiles' edges
-  faint; the portals short bars; the selected unit's leg and its chain through the portals, the pieces it can't reach
-  hatched: [SimSession.Structure](xref:Loum.Presentation.SimSession.Structure*) and
-  [SimSession.Chain](xref:Loum.Presentation.SimSession.Chain*). Under JPSW (`-- --search jpsw`), F3 shows the tile
-  grid alone.
+  faint; the portals short bars: [PiecesOf](queries/pieces-of.md) and [PortalsOf](queries/portals-of.md). The selected
+  unit's leg and its chain through the portals, or the box its route was searched in, the pieces it can't reach
+  hatched: [ChainOf](queries/chain-of.md), [BoxOf](queries/box-of.md) and [ReachOf](queries/reach-of.md). Under JPSW
+  (`-- --search jpsw`), F3 shows the tile grid alone.
 
 ## Design notes
 
@@ -113,4 +116,5 @@ flowchart TD
 - Terrain visuals in the tile set, never the data: decision 425.
 - Map objects placed to the milli-tile, their footprints: decisions 437, 441 and 444; sub-tiles, decision 445; the
   objects drawn, [#131](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/131).
-- The debug views: [#111](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/111); the Mosaic's structure, decision 434.
+- The debug views: [#111](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/111); the Mosaic's structure, decision 434;
+  asking by dev-only queries, decision 517, [#381](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/381).

@@ -441,6 +441,10 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             var sentence = query.Summary.IndexOf(". ", StringComparison.Ordinal) is var end and >= 0
                 ? query.Summary.Substring(0, end + 1)
                 : query.Summary;
+            // A dev-only record's summary says so first (CSharpRules X8), as the method's own words already do.
+            const string Dev = "Dev builds only: ";
+            if (query.DevOnly && sentence.StartsWith(Dev, StringComparison.Ordinal) && sentence.Length > Dev.Length)
+                sentence = char.ToUpperInvariant(sentence[Dev.Length]) + sentence.Substring(Dev.Length + 1);
             var summary = sentence.Length == 0 ? "" : $" {Escaped(sentence)}";
             var dev = query.DevOnly ? "Dev builds only: asks" : "Asks";
             text.AppendLine(

@@ -80,8 +80,23 @@ internal sealed class GridMap : Map
     /// <inheritdoc/>
     public override int Route(int kind, MapPoint from, MapPoint goal, Span<MapPoint> points, out long cost)
     {
-        Check(kind, from, goal);
         Span<int> tiles = points.Length <= 64 ? stackalloc int[points.Length + 1] : new int[points.Length + 1];
+        return Route(kind, from, goal, points, tiles, out cost);
+    }
+
+    /// <inheritdoc/>
+    internal override int Route(
+        int kind,
+        MapPoint from,
+        MapPoint goal,
+        Span<MapPoint> points,
+        Span<int> numbers,
+        out long cost
+    )
+    {
+        Check(kind, from, goal);
+        ArgumentOutOfRangeException.ThrowIfLessThan(numbers.Length, points.Length + 1, nameof(numbers));
+        var tiles = numbers[..(points.Length + 1)];
         var count = _grids[kind].Route(Tile(from), Tile(goal), tiles, out cost);
         _ = Points(tiles, count, goal, points);
         return count == 0 ? 0 : Math.Max(count - 1, 1);

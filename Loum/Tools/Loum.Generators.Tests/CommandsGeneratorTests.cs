@@ -193,7 +193,7 @@ public class CommandsGeneratorTests
         /// <param name="Y">Down.</param>
         public readonly record struct At(int X, int Y) : IQuery<SimId>;
 
-        /// <summary>A unit's secret count, for a debug view.</summary>
+        /// <summary>Dev builds only: a unit's secret count, for a debug view.</summary>
         [DevOnly]
         public readonly record struct Peek(SimId Unit) : IQuery<int>;
 

@@ -135,9 +135,30 @@ public abstract class Map : IDisposable
     public abstract int Route(int kind, MapPoint from, MapPoint goal, Span<MapPoint> points, out long cost);
 
     /// <summary>
-    /// The box the route <see cref="Route"/> gives was found in (decisions 436 and 447), its first and last tile each
-    /// way; null when the route is the portals', or there's none, and under a search that has no box. A search, as
-    /// <see cref="Route"/>'s: a debug view's and a tool's (<c>run --orders</c>, decision 491), never the walk's.
+    /// <see cref="Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/>, its search's numbers in the caller's
+    /// <paramref name="numbers"/>, at least twice <paramref name="points"/>' length and one more: a debug view's query
+    /// asking long routes again and again allocates nothing (decision 517, #381).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A point is off the map, <paramref name="kind"/> isn't one of the map's, or <paramref name="numbers"/> is too
+    /// short.
+    /// </exception>
+    /// <exception cref="LoumNativeException">The map is freed.</exception>
+    internal abstract int Route(
+        int kind,
+        MapPoint from,
+        MapPoint goal,
+        Span<MapPoint> points,
+        Span<int> numbers,
+        out long cost
+    );
+
+    /// <summary>
+    /// The box the route <see cref="Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/> gives was found in
+    /// (decisions 436 and 447), its first and last tile each way; null when the route is the portals', or there's none,
+    /// and under a search that has no box. A search, as
+    /// <see cref="Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/>'s: a debug view's and a tool's
+    /// (<c>run --orders</c>, decision 491), never the walk's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
     /// <exception cref="LoumNativeException">The map is freed.</exception>

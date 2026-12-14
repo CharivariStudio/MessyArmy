@@ -200,8 +200,8 @@ internal sealed class Orders : IWatcher
 
     /// <summary>
     /// The orders to send before the next tick: each unit with none in flight and its next one drawn takes it. Its
-    /// route, as <see cref="Map.Route"/> gives it whole from where the unit stands, and whether the box found it
-    /// (decision 447), are asked now, between two ticks.
+    /// route, as <see cref="Map.Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/> gives it whole from where
+    /// the unit stands, and whether the box found it (decision 447), are asked now, between two ticks.
     /// </summary>
     public IReadOnlyList<Order> Due()
     {
@@ -447,7 +447,10 @@ internal sealed class Orders : IWatcher
         /// <summary>False when a stretch of its walk couldn't be priced, its effort then a little short.</summary>
         public bool Exact { get; set; } = true;
 
-        /// <summary><see cref="Map.Route"/>'s whole cost from where it was sent; -1 when not asked.</summary>
+        /// <summary>
+        /// <see cref="Map.Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/>'s whole cost from where it was
+        /// sent; -1 when not asked.
+        /// </summary>
         public long RouteCost { get; set; } = -1;
 
         /// <summary>Whether the box found its route (decision 447); null under JPSW, which has none.</summary>

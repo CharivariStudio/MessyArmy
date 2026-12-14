@@ -28,6 +28,21 @@
     href: queries/crew-of.md
   - name: EntryOf
     href: queries/entry-of.md
+  # The debug views' queries, dev builds only.
+  - name: RouteOf
+    href: queries/route-of.md
+  - name: CostsOf
+    href: queries/costs-of.md
+  - name: PiecesOf
+    href: queries/pieces-of.md
+  - name: PortalsOf
+    href: queries/portals-of.md
+  - name: ChainOf
+    href: queries/chain-of.md
+  - name: ReachOf
+    href: queries/reach-of.md
+  - name: BoxOf
+    href: queries/box-of.md
 - name: The map and the isometric view
   href: map-and-isometric-view.md
 - name: Looks

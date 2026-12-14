@@ -8,6 +8,9 @@ using Messy.Game;
 using Messy.Game.Commands;
 using Messy.Presenter;
 using Messy.Tests.Data;
+#if LOUM_NAMES
+using Loum;
+#endif
 
 namespace Messy.Tests.Presenter;
 
@@ -401,13 +404,14 @@ public sealed class ClientMapTests
     [Fact]
     public void The_costs_query_is_in_dev_builds_only()
     {
-        var costs = typeof(SimSession).GetMethod("Costs");
+        var query = typeof(SimSession).Assembly.GetType("Loum.Presentation.CostsOf");
         var type = typeof(SimSession).Assembly.GetType("Loum.Presentation.MapCosts");
+        Assert.Null(typeof(SimSession).GetMethod("Costs")); // the session's special call it was
 #if LOUM_NAMES
-        Assert.NotNull(costs);
+        Assert.NotNull(query);
         Assert.NotNull(type);
 #else
-        Assert.Null(costs);
+        Assert.Null(query);
         Assert.Null(type);
 #endif
     }
@@ -424,27 +428,64 @@ public sealed class ClientMapTests
         var closed = 0; // cells a radius closes, on every kind
         for (var kind = 0; kind < map.Terrains.Kinds; kind++)
         {
-            var costs = session.Costs(kind)!; // !: a kind the map's routes hold
-            Assert.Equal((map.Size, map.Size, kind), (costs.Width, costs.Height, costs.Kind));
-            var dearest = ValueEnumerable
-                .Range(0, map.Terrains.Count)
-                .Select(terrain => map.Terrains.Cost(kind, terrain))
-                .Max();
-            Assert.Equal(dearest, costs.Dearest);
+            var tiles = Asked.Items(session.CostsOf(kind));
+            Assert.Equal(map.Size * map.Size, tiles.Length);
+            var costs = Asked.Costs(session, kind);
+            Assert.Equal((map.Size, map.Size), (costs.Width, costs.Height));
+            var dearest = 0;
             for (var y = 0; y < map.Size; y++)
             {
                 for (var x = 0; x < map.Size; x++)
                 {
-                    if ((costs.Cost(x, y), costs.Closed(x, y)) != (map.Cost(kind, x, y), map.Closed(kind, x, y)))
+                    var tile = tiles[(y * map.Size) + x]; // row by row
+                    var mine = (tile.X, tile.Y, tile.Cost, tile.Closed);
+                    if (mine != (x, y, map.Cost(kind, x, y), map.Closed(kind, x, y)))
                         Assert.Fail($"Route kind {kind}'s tile ({x}, {y}) isn't the map's.");
+                    if ((costs.Cost(x, y), costs.Closed(x, y)) != (tile.Cost, tile.Closed))
+                        Assert.Fail($"Route kind {kind}'s tile ({x}, {y}) isn't the answer's once read.");
                     closed += costs.Closed(x, y) != 0 ? 1 : 0;
+                    dearest = Math.Max(dearest, tile.Cost);
                 }
             }
+            Assert.Equal(dearest, costs.Dearest);
         }
         Assert.True(closed > 0, "no radius closes a cell of the map: the data's bodies have none");
-        Assert.Null(session.Costs(map.Terrains.Kinds));
-        Assert.Null(session.Costs(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => session.Costs(0)!.Cost(map.Size, 0)); // !: as above
+        Assert.Empty(Asked.Items(session.CostsOf(map.Terrains.Kinds)));
+        Assert.Empty(Asked.Items(session.CostsOf(-1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Asked.Costs(session, 0).Cost(map.Size, 0));
+    }
+
+    [Fact]
+    public void Costs_read_from_an_answer_of_another_map_s_size_are_refused()
+    {
+        var (session, map) = New();
+        using var _ = session;
+        var asked = session.CostsOf(0);
+        Assert.True(asked.TryGet(out var tiles));
+        var costs = new MapCosts();
+
+        var refused = false;
+        try
+        {
+            costs.Read(map.Size - 1, map.Size, tiles); // a tile of the last column is off a map one column narrower
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            refused = true;
+        }
+
+        Assert.True(refused);
+        Assert.Equal((0, 0), (costs.Width, costs.Height)); // what it held: nothing yet
+    }
+
+    [Fact]
+    public void Costs_read_from_an_empty_answer_hold_no_tile_the_kind_crosses()
+    {
+        var costs = new MapCosts();
+
+        costs.Read(3, 2, default); // a route kind the map hasn't
+
+        Assert.Equal((3, 2, 0, 0), (costs.Width, costs.Height, costs.Dearest, costs.Cost(2, 1)));
     }
 #endif
 }

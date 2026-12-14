@@ -49,6 +49,8 @@ a `decision` issue, not the worker's to make: it stops and reports it, as it doe
 fetching from another source. A
 decision reaches master as soon as it's answered, so a branch never adds
 one, only "Built in" notes under its own, and parallel branches don't meet in `Docs/Architecture.md`.
+A decision written there gets its anchor, where the presenter's reference links it, from `dotnet run --file
+Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `-- --check`).
 
 ## Build and run
 

@@ -112,6 +112,10 @@ jobs:
       # its layout, CSharpier's (decisions 122 and 135). setup restored the pinned tool.
       - name: C# laid out
         run: dotnet csharpier check .
+      # Every decision of Docs/Architecture.md has its anchor, where the presenter's reference links it (#338). A PR
+      # of docs alone runs nothing, so a decision added without one fails the next run that does.
+      - name: Decisions anchored
+        run: dotnet run --file Loum/Tools/DecisionAnchors/DecisionAnchors.cs -- --check
       # The JPSW smoke run's tool (#213), a file of its own no project builds: compiled here so it can't rot, its run
       # local only, as Godot isn't on the runners.
       - name: The JPSW smoke tool builds

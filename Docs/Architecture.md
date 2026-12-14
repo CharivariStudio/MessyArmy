@@ -420,7 +420,7 @@ back into C# everywhere.
   a system whose result depends on order sorts by `SimId`. The compiler disposes the native
   iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past the
   loop.
-- **Five component marks, by who changes the value and where it lives** (decided 2026-10-30,
+- <a id="decision-42"></a>**Five component marks, by who changes the value and where it lives** (decided 2026-10-30,
   decision 42; `[Fixed]` and `[SharedFixed]` were `[Trait]` and `[SharedTrait]` until decision 155):
 
   | | per unit (copied to each instance at spawn) | per prefab (one value, inherited) |
@@ -444,14 +444,14 @@ back into C# everywhere.
   where nothing stops a system writing data; and a single writable `[Shared]`, which would make
   every prefab value part of the save. Each mark is on an `unmanaged` struct; anything else is a
   generator error.
-- **A query's targets are short strings, checked by the generator** (decided 2026-10-30, decision
+- <a id="decision-46"></a>**A query's targets are short strings, checked by the generator** (decided 2026-10-30, decision
   46): `"$need"` is a variable (one chunk per value, read back as `chunk.Need`), a bare `"food"` a
   fixed target, which becomes an `Entity` parameter of `Build` (`EatQuery.Build(world, food:
   content.Food)`), since data keys exist only once `GD.yaml` is loaded. Nothing stays a string at
   runtime. The generator checks each is an identifier and that a variable links two terms or more
   (a lone `$nede` is a typo). Ruled out: marker types per variable (more ceremony, the same
   checks), and no fixed targets (a native call per skipped chunk).
-- **Four term attributes** (decided 2026-10-30, decision 47): `[Read<T>]`, `[Write<T>]`,
+- <a id="decision-47"></a>**Four term attributes** (decided 2026-10-30, decision 47): `[Read<T>]`, `[Write<T>]`,
   `[With<T>]` (must match, no data read) and `[Without<T>]`, each with an optional target, plus
   `Optional = true` and `Name = "..."` on `Read` and `Write`. The component's mark decides what
   the chunk gives: a `Span` for a written `[State]`, a `ReadOnlySpan` for a read per-unit kind, a
@@ -465,7 +465,7 @@ back into C# everywhere.
   are taken, and two targets that would make the same parameter (`Food`, `food`) are an error.
   Ruled out: one attribute per access mode (six, repeating the target and name), and filters as
   named arguments of `Read` (a term reading nothing declared as `Read`).
-- **A query is a `readonly partial struct`** (decided 2026-10-30, decision 48): the generator
+- <a id="decision-48"></a>**A query is a `readonly partial struct`** (decided 2026-10-30, decision 48): the generator
   writes `Build(world, fixed targets)`, which makes the terms in declaration order, the loop and
   a typed chunk; the struct holds one reference to the binding's `Query`, so copies are the same
   query, freed with its world or by `Dispose`, and a default value throws a clear error (so does a
@@ -480,7 +480,7 @@ back into C# everywhere.
   struct with one of the five marks, with size, alignment and inherit-or-copy rule (the save
   schema and layout hash come with the save system). `Loum.Core` calls the engine's, then the
   game's, at startup.
-- **Generated code registers through one hidden door** (decided 2026-10-30, decision 43):
+- <a id="decision-43"></a>**Generated code registers through one hidden door** (decided 2026-10-30, decision 43):
   `World.Register<T>` stays internal; generated code in any assembly calls the public
   `Loum.Ecs.ComponentRegistration.Register<T>(world, kind)`, hidden from IntelliSense
   (`[EditorBrowsable(Never)]`), and an analyzer will forbid it in handwritten code. Each
@@ -492,7 +492,7 @@ back into C# everywhere.
   (`loum_ecs_add` refuses an id that holds data). Ruled out: `InternalsVisibleTo` from `Loum` to
   each game (the engine would name its games) and a public `Register<T>` (unmarked types could be
   registered).
-- **Generators are tested twice** (decided 2026-10-30, decision 41): behaviour tests in
+- <a id="decision-41"></a>**Generators are tested twice** (decided 2026-10-30, decision 41): behaviour tests in
   `Loum.Tests` run the generator on the test assembly itself and check its real output on real
   worlds; snapshot tests in `Loum/Tools/Loum.Generators.Tests` (Verify) run it on small sources
   and compare its code and diagnostics with the `.verified` files in `Snapshots/`, committed, so a
@@ -553,22 +553,22 @@ back into C# everywhere.
   inlined, with no `std::function`. Ruled out: `Iterations` doing all the work with no access at
   all (stricter, but not reusable for the next kind of per-world state), and returning
   `std::optional<std::reference_wrapper<T>>` (the same handle as a pointer, only wordier).
-- **An entity a query uses can't be deleted** (decided 2026-10-30, decision 35): each world
+- <a id="decision-35"></a>**An entity a query uses can't be deleted** (decided 2026-10-30, decision 35): each world
   counts how many live queries use each entity, a term's component or fixed target
   (`QueryUses` in `world_state.hpp`), counted in `query_new` and released in `query_free`, both
   at startup where allocating is fine. `loum_ecs_entity_delete` of a used entity is
   `LOUM_IN_USE`, in every build: Flecs refuses it only in Debug (its delete lock is compiled out
   in Release), and the query would keep a dead id. Deleting a query's own entity frees the query.
   Ruled out: forbidding deleting components and data entities at all, which hot reload will need.
-- **A world is lent for one call, never returned** (decided 2026-10-30, decision 36): the
+- <a id="decision-36"></a>**A world is lent for one call, never returned** (decided 2026-10-30, decision 36): the
   registry's `find` is private; `registry().with(handle, [&](ecs_world_t&, WorldState&) {...})`
   lends the world and our state for it (the loops and the query uses, kept together as the
   world's Flecs context) for the length of the call, and `with_query` does the same for a query.
   Every `extern "C"` function is `with_world(handle, ...)`, which also runs `boundary`. A world
   is used from one thread at a time: the registry's atomics make a stale handle detectable, not
   a destroy on another thread safe.
-- **What a loop deleted is no component until the loop ends** (decided 2026-10-30, decision 37):
-  a delete inside a loop waits for the last loop to end (decision 29), so Flecs still finds the
+- <a id="decision-37"></a>**What a loop deleted is no component until the loop ends** (decided 2026-10-30, decision 37):
+  a delete inside a loop waits for the last loop to end <a id="decision-29"></a>(decided 2026-10-30, decision 29), so Flecs still finds the
   entity alive; used as a component id or a pair target meanwhile, Flecs would queue an add after
   the delete and crash applying it (Release segfaults). Each world keeps the deletes made while
   loops run in a sorted list reserved with it (`loum_ecs_world_new`'s `max_pending_deletes`, 1024
@@ -579,7 +579,7 @@ back into C# everywhere.
   stays allowed (Flecs drops it). One delete past the list is `LOUM_ITERATING`: delete after the
   loop. Ruled out: making a deleted entity read as dead at once everywhere (reverses part of
   decision 29) and refusing deletes inside loops (each system would keep a command buffer).
-- **Components are capped** (decided 2026-10-30, decision 38): at most `LOUM_MAX_COMPONENT_SIZE`
+- <a id="decision-38"></a>**Components are capped** (decided 2026-10-30, decision 38): at most `LOUM_MAX_COMPONENT_SIZE`
   (64 KiB), far above any real component, so a wrong size can't make Flecs make allocations it
   doesn't check, and `LOUM_MAX_COMPONENT_ALIGNMENT` 16: Flecs allocates its columns by size only,
   so it can promise no more than `malloc` does (`max_align_t`). 64, the first cap chosen, came back
@@ -608,7 +608,7 @@ back into C# everywhere.
   query as another query's term, and a freed query that stayed findable until the loops ended.
   They also found that every test run loaded the Release native library, so Flecs' asserts had
   never run under the tests: CI now also runs the tests against the debug one (rule T2).
-- **Strict C++, checked twice** (decided 2026-10-30, decisions 33 and 34): the rules of
+- <a id="decision-33"></a><a id="decision-34"></a>**Strict C++, checked twice** (decided 2026-10-30, decisions 33 and 34): the rules of
   `loum_native` are written down once, with ids, in `Loum/Native/CppRules.md`, and two things
   check them:
   - **clang-tidy**, every family on (`bugprone`, `cert`, `clang-analyzer`, `concurrency`,
@@ -636,7 +636,7 @@ back into C# everywhere.
   functions and pointer parameters; the reviewer checks reference parameters and the C headers,
   which tidy can't see. Ruled out: the agent alone (nothing enforced), clang-tidy alone (blind to
   ownership and lifetime), and a lighter tidy profile without the style checks.
-- **CLion's settings are shared, with one path for the tools on every OS** (decided 2026-10-30,
+- <a id="decision-39"></a>**CLion's settings are shared, with one path for the tools on every OS** (decided 2026-10-30,
   decision 39): `Loum/Native/.idea/codeStyles`, `inspectionProfiles` and `editor.xml` are
   committed (the rest of `.idea` stays personal): Clang-Format with the pinned clang-format, and
   CLion's own "Unused include directive" off (it calls an include unused when what it provides
@@ -687,7 +687,7 @@ back into C# everywhere.
   names can't change behaviour, checksums or saves. Run-time entities (units, items) are never
   named. Later, the generator can write an id → name table beside a release build, to read
   its logs.
-- **Names are flat** (decided 2026-10-30, decision 44): `Messy::Game::NeedValue` is one name on
+- <a id="decision-44"></a>**Names are flat** (decided 2026-10-30, decision 44): `Messy::Game::NeedValue` is one name on
   one root entity, never a path. Flecs splits names on its separator, `.` by default, which our
   names never hold (they're an allow-list), so no scope entity is made for `Messy` or `units`.
   Scopes kept causing trouble: a component or a tag under one, or one used in a query or a pair,
@@ -696,7 +696,7 @@ back into C# everywhere.
   (plain scopes, the ancestors in `QueryUses` and in pending deletes). The explorer shows the same
   names. Ruled out: keeping scopes and refusing them everywhere (each new feature touching names
   would need checking again).
-- **A prefab keeps its list of per-unit components once it has spawned** (decided 2026-10-30,
+- <a id="decision-45"></a>**A prefab keeps its list of per-unit components once it has spawned** (decided 2026-10-30,
   decision 45): Flecs caches how it builds an instance of a prefab, with the components the prefab
   had at its first spawn, so a `[Fixed]` or `[State]` added to it later silently never reaches
   later instances. Deriving a prefab goes through the same cache, so the first spawn or the first
@@ -738,12 +738,12 @@ back into C# everywhere.
   kinds.
 - `Loum.Core` never references `Messy.Game`. `Messy.Game` plugs in through registration
   points: systems in order, trait words, effects, conditions, event and command kinds, channels.
-- **The tick core first** (decided 2026-10-31, decision 61). `Loum.Core` starts as the smallest
+- <a id="decision-61"></a>**The tick core first** (decided 2026-10-31, decision 61). `Loum.Core` starts as the smallest
   piece the rest plugs into: `Sim` owns the world (the game's components registered first),
   counts ticks and runs `Step()`; systems run in order; `SimRandom` gives each system its own
   stream. Next slices, each decided on its own: loading `GD.yaml` into prefabs, the needs system,
   commands with events and the snapshot, save and load.
-- **A system is a plain class** (decided 2026-10-31, decision 62). It builds its queries in its
+- <a id="decision-62"></a>**A system is a plain class** (decided 2026-10-31, decision 62). It builds its queries in its
   constructor from a `SystemSetup` (the world, its random stream) and runs once per tick in
   `Run(in Tick)`; the game adds systems with `sim.Add(setup => new NeedsSystem(setup))`, before
   the first `Step`, and the order of the `Add` calls is the order they run, the same on every
@@ -753,7 +753,7 @@ back into C# everywhere.
   its own concrete non-generic type (an interface would give several systems one stream, a
   generic type's name carries assembly versions). Renaming a system type reseeds its stream. Generated systems and delegates were
   set aside: more magic between the code and what runs, or state hidden in closures.
-- **Pure.DI wires the game, with a boundary around the sim** (decided 2026-10-31, decision
+- <a id="decision-64"></a>**Pure.DI wires the game, with a boundary around the sim** (decided 2026-10-31, decision
   64). Each program (the game, the headless runner, the tools) has a Pure.DI composition root:
   a source generator writes the wiring as plain `new` calls at build time, so a missing or
   circular dependency is a build error, and there's no reflection to behave differently in
@@ -763,19 +763,19 @@ back into C# everywhere.
   (decision 62). A system receives only sim-safe things: its `SystemSetup`, read-only game
   definitions and other sim services, never a sound, UI or presentation service; it talks to
   those through presentation events. The build enforces the boundary through project references
-  (decision 65): `Messy.Game` holds a sim-only composition (the systems and sim services), and
+  <a id="decision-65"></a>(decided 2026-10-31, decision 65): `Messy.Game` holds a sim-only composition (the systems and sim services), and
   the game-side services live in their own project (a future `Messy.Presentation`) with the
   main composition, which takes the sim composition's factories to fill `sim.Add`. `Messy.Game`
   never references that project, so a system can't even name a sound service: the compiler
   refuses it, no analyzer needed. One shared composition checked by an analyzer rule was set
   aside (a rule to write and keep), and so was a convention checked only in review. Pure.DI
-  arrives with the first real system, the needs system (decision 66), so the sim composition is
+  arrives with the first real system, the needs system <a id="decision-66"></a>(decided 2026-10-31, decision 66), so the sim composition is
   built and tested around real code, how a system gets its `SystemSetup` at `sim.Add` included;
   plumbing alone, ahead of it, was set aside. Reflex was the starting
   wish but is Unity-only; Microsoft.Extensions.DependencyInjection and DryIoc were set aside
   (they check the wiring at run time), and so was a container inside the sim that systems
   resolve from (hidden dependencies, lookups at run time).
-- **Logging: the standard `ILogger`, ZLogger behind it** (decided 2026-10-31, decision 67).
+- <a id="decision-67"></a>**Logging: the standard `ILogger`, ZLogger behind it** (decided 2026-10-31, decision 67).
   Loum and `Messy.Game` reference only `Microsoft.Extensions.Logging.Abstractions`; each
   program's composition root picks ZLogger and where it writes (console, file, the engine's
   log). A system gets an `ILogger<T>` through the sim composition: a logger only writes out, so
@@ -784,7 +784,7 @@ back into C# everywhere.
   logs are) or the test fails. It arrives with the needs system, as Pure.DI does. No logging in
   the sim (diagnostic events only) was set aside as heavy for a simple trace, and so was a Loum
   logging interface wrapping ZLogger (a wrapper over what is already the .NET standard).
-- **The needs slice goes in three reviewed steps** (decided 2026-11-02, decision 136), each
+- <a id="decision-136"></a>**The needs slice goes in three reviewed steps** (decided 2026-11-02, decision 136), each
   committed after review and a green CI, as the loading slice and the bake did (decisions 86 and
   118): n1, `SimId`, the stable id `Loum.Core` gives every spawned entity in spawn order (a
   `[State]`, the sim's counter), which saves, sorts (D5, D6) and the decay's phase need; n2, the
@@ -796,13 +796,13 @@ back into C# everywhere.
   each a slice of its own. Two steps (what an id is and how a need moves in one review) and no
   `SimId` yet (a phase of 0 crosses every threshold together; a spawn index is a `SimId` with no
   save or sort story) were set aside.
-- **ZLinq instead of LINQ, everywhere** (decided 2026-11-02, decision 137). Cysharp's ZLinq runs
+- <a id="decision-137"></a>**ZLinq instead of LINQ, everywhere** (decided 2026-11-02, decision 137). Cysharp's ZLinq runs
   LINQ over struct enumerators, spans included, without allocating, so the same query style
   works in a tick as in the loader. It replaces `System.Linq`; how (drop-in or explicit, what a
   Roslyn component does, how a stray `System.Linq` is caught) is decided with its step. It changes
   no ordering rule: no `Dictionary` or `HashSet` iterated in the sim (D2), every sort breaking its
   ties (D5).
-- **ZLinq written out, `System.Linq.Enumerable` banned** (decided 2026-11-02, decision 138). A
+- <a id="decision-138"></a>**ZLinq written out, `System.Linq.Enumerable` banned** (decided 2026-11-02, decision 138). A
   query says it's ZLinq: `chunk.NeedValue.AsValueEnumerable().Count(n => n.Value < 2_000)`; one
   that has to be an `IEnumerable<T>` (an API taking one) ends in `.ToArray()`, and a joined string
   uses `JoinToString`. BannedApiAnalyzers bans `System.Linq.Enumerable` and
@@ -815,7 +815,7 @@ back into C# everywhere.
   n1. ZLinq's drop-in generator (plain LINQ syntax routed to ZLinq by which extension method C#
   picks: a generator and a precedence rule to debug, and no sign on the line) and drop-in without
   the ban (a call on an `IEnumerable<T>` quietly staying on `System.Linq`) were set aside.
-- **`SimId` is a `long`, a component, counted by the sim from 1, never reused** (decided
+- <a id="decision-139"></a>**`SimId` is a `long`, a component, counted by the sim from 1, never reused** (decided
   2026-11-02, decision 139). `readonly record struct SimId(long Value) : IComparable<SimId>` in
   `Loum.Core`, a `[State]` on every entity the sim spawns (the start's units now; buildings,
   items, waste later); prefabs and keys are data and have none. Only the sim makes one (its
@@ -830,7 +830,7 @@ back into C# everywhere.
   own to map. An `int` (2.1 billion spawns reachable, and widening it breaks saves) and a C# table
   from `Entity` to `SimId` (state outside the components, a lookup for every phase, kept in step
   with every destroy) were set aside.
-- **A spawn writes its `SimId`s in the same native call** (decided 2026-11-02, decision 140).
+- <a id="decision-140"></a>**A spawn writes its `SimId`s in the same native call** (decided 2026-11-02, decision 140).
   `loum_ecs_spawn` takes one column of starting values (a component, its size, `count` values),
   which `ecs_bulk_init` puts in each instance as it creates it (`ids[1]`, `data[1]`), checked as
   `loum_ecs_set` checks a value; `Loum.Core` fills it with the next `count` ids from the sim's
@@ -839,7 +839,7 @@ back into C# everywhere.
   the open map-layout item). A `World.Set` per unit after the spawn (each a table move: a
   million at a 1M spawn) and a `SimId` on the prefab rewritten per instance (a call per unit
   still, and an id on data that has none) were set aside.
-- **Finding an entity by its `SimId` comes with its first user, as a dense array** (decided
+- <a id="decision-141"></a>**Finding an entity by its `SimId` comes with its first user, as a dense array** (decided
   2026-11-02, decision 141). Commands from the presenter and loading a save need it; neither
   exists yet, and n1 only hands ids out. When they come, it's an array indexed by `SimId - 1`
   (ids are dense: 1, 2, 3...): one read, no hash, no native call, 8 bytes per entity ever
@@ -863,7 +863,7 @@ back into C# everywhere.
   the units (decision 509), a slot for every id the saved counter gave, not the living. Measured by hand
   (`SpawningBenchmarks`, a removal between two ticks, its unit halfway through the tables; Ryzen 9 7950X, Release):
   94 µs at 1M units before, 0.31 µs after; 0.57 µs and 0.42 µs at 1k.
-- **A value with limits is a `Bounded`, which keeps itself in range** (decided 2026-11-02,
+- <a id="decision-142"></a>**A value with limits is a `Bounded`, which keeps itself in range** (decided 2026-11-02,
   decision 142). `Loum.Values` holds one type for every stat with limits (needs now; health,
   morale later): `Bounded`, whose `Value` has no public setter and changes only through
   `Change(delta, in Limits)` (since decision 150, `Change(delta)` on the chunk's view, against the
@@ -875,7 +875,7 @@ back into C# everywhere.
   within its limits", as SoftwareBrewer's `MinMaxProp` clamped on every set, in a span. Only the
   needs system clamping, once a tick (a value out of range between writers), and a helper every
   writer is asked to call (a convention only review holds) were set aside.
-- **The decay runs division-free, in SIMD** (decided 2026-11-02, decision 143). "Rates are
+- <a id="decision-143"></a>**The decay runs division-free, in SIMD** (decided 2026-11-02, decision 143). "Rates are
   continuous" is computed as `q + ((c + s) mod e < r ? 1 : 0)`: `q`, `r` the rate's quotient and
   remainder, `c = r·t mod e` once per chunk per tick, `s = r·(SimId mod e) mod e` the unit's
   phase offset, kept in its `Bounded` (written at spawn); the same decrements, exactly. (With a
@@ -887,7 +887,7 @@ back into C# everywhere.
   chosen before saves exist (a field added later is a migration), the loop body can change any
   time. The formula as written (the divisions on every unit, every tick) and the offset without
   SIMD were set aside.
-- **The SIMD decay reads memory directly, in the audited file** (decided 2026-11-02, decision
+- <a id="decision-144"></a>**The SIMD decay reads memory directly, in the audited file** (decided 2026-11-02, decision
   144; replaced by decision 150: split columns, portable SIMD, no `unsafe`). The kernel takes one `Span<Bounded>` (the phase is inside; with decision 145, also the
   chunk's `ReadOnlySpan<Effective>`, its length checked equal once per chunk), computes its bound once from that length, and runs `Vector256.LoadUnsafe` /
   `StoreUnsafe` with no check per load, the tail a scalar loop with the same math: 0.17 ms per need
@@ -900,7 +900,7 @@ back into C# everywhere.
   bounds-checked on every load (it needs the same reinterpretation, for a check the tests already
   make) and a C++ kernel (a struct twin and an ABI function for code C# runs well, and a team that
   writes C#; the path if a profile ever shows the decay hot, by "Moving to native") were set aside.
-- **Every modifiable stat has an effective value per unit, recomputed only when a modifier
+- <a id="decision-145"></a>**Every modifiable stat has an effective value per unit, recomputed only when a modifier
   changes** (decided 2026-11-02, decision 145). Modifiers are everywhere and come and go at any
   time: on a unit (a trait, an illness), on any prefab of its chain (a faction's research, a
   family trait), from the world (an aura, the weather). Each stat a system reads per tick is a
@@ -930,7 +930,7 @@ back into C# everywhere.
   buff moves a unit between tables twice, and every stat gets two paths and two invalidations);
   and computing base plus modifiers in each system every tick (every tick pays for every
   modifier, chain lookups included).
-- **A unit is marked for recompute by a byte of its own** (decided 2026-11-02, decision 146).
+- <a id="decision-146"></a>**A unit is marked for recompute by a byte of its own** (decided 2026-11-02, decision 146).
   `[State] StatsDirty { bool Value }`, a column of its own (one byte a unit, not a field of
   `Effective`, whose 48-byte stride would make the scan read the whole component), is `true` on
   every prefab, so each instance starts marked whatever spawned it, and a load does too
@@ -944,7 +944,7 @@ back into C# everywhere.
   reason) and a bitset by `SimId` (state outside Flecs against rule 1 of "Moving to native",
   needing decision 141's lookup array, and a bitset out of step leaves a unit never recomputed,
   silently).
-- **n2 splits in two, n2 and n2b** (decided 2026-11-02, decision 147), since decisions 145 and
+- <a id="decision-147"></a>**n2 splits in two, n2 and n2b** (decided 2026-11-02, decision 147), since decisions 145 and
   146 grew it. n2: `Bounded` (`Value`, `Acc`), `Effective` and `StatsDirty` in place of
   `NeedValue` and `NeedLimits`; the stats system, recomputing the marked units from the base
   (the phase the first time); the needs system with its SIMD kernel in the audited file, with the
@@ -954,7 +954,7 @@ back into C# everywhere.
   modifiable). Each step reviewed and committed after a green CI, none shipping code without a
   caller. Set aside: all of it in n2 (one large review, open questions blocking the decay) and
   n2 without the stats system (`Effective` filled by throwaway code meanwhile).
-- **The stat machinery is Loum's, generic over any `(Bounded, $stat)` pair** (decided
+- <a id="decision-148"></a>**The stat machinery is Loum's, generic over any `(Bounded, $stat)` pair** (decided
   2026-11-02, decision 148). `Bounded` in `Loum.Values`; the stats system and the decay system in
   `Loum.Core`; the storage in `Loum.Ecs` (`Limits`, `StatsDirty`, the columns of decision 150 and
   their chunk views, `BoundedSpan`), so `Loum.Values` stays a leaf that uses nothing else of Loum
@@ -967,7 +967,7 @@ back into C# everywhere.
   rule is a question for then). Set aside: the systems in `Messy.Game`, promoted later (nothing
   in them is Messy's, and a second decaying stat would copy them meanwhile), and everything in
   `Messy.Game` (undoing decision 142, and a second audited file).
-- **The sim runs Loum's stat systems itself, around the game's** (decided 2026-11-02, decision
+- <a id="decision-149"></a>**The sim runs Loum's stat systems itself, around the game's** (decided 2026-11-02, decision
   149). `Sim` builds them in its constructor and `Step` runs, in order: Loum's before (empty in
   n2; the expiry system in n2b), the game's in `Add` order (decision 62, unchanged), Loum's after
   (the stats system, then the decay system). The game adds only its own rules; `Add` refuses
@@ -981,7 +981,7 @@ back into C# everywhere.
   adding them with `sim.Add` (the order each game's to get right, forever, every mistake silent)
   and the same with the sim checking the order at the first `Step` (a rule every game meets by
   hand, for a freedom no game needs).
-- **A stat is stored as split columns, hidden in Loum** (decided 2026-11-02, decision 150). With
+- <a id="decision-150"></a>**A stat is stored as split columns, hidden in Loum** (decided 2026-11-02, decision 150). With
   a rate per unit (decision 145) the decay is bound by memory, and SIMD over struct columns needs
   shuffles: measured at 1M units, one need, the real Flecs layout (`Bounded` 16 B, `Effective`
   40 B): plain C# 1.75 ms, AVX2 loads and a transpose 1.23 ms (x86 only), AVX2 gather 4.51 ms.
@@ -1008,7 +1008,7 @@ back into C# everywhere.
   migration. Set aside: struct columns with a plain loop (1.75 ms; switching later changes the
   game-facing types) and struct columns with AVX2 in the audited file (1.23 ms on x86 only, two
   implementations of the math, pointers).
-- **A stat's columns are 32-bit** (decided 2026-11-02, decision 151). The decay reads every
+- <a id="decision-151"></a>**A stat's columns are 32-bit** (decided 2026-11-02, decision 151). The decay reads every
   column of every stat each tick, so its time is memory: halving the bytes (28 a stat instead of
   56) and doubling the lanes (eight per AVX2 instruction) took `StatsBenchmarks`, 1M units with
   two stats each on Flecs' storage, from 3.9 ms to 1.14 ms (0.87 µs at 1k, 4.3 µs at 10k, 48 µs at
@@ -1024,7 +1024,7 @@ back into C# everywhere.
   decaying each stat every N ticks in turn, exact at its ticks, divides the cost per tick by N at
   the price of bars moving in steps. Set aside: keeping 64-bit columns (2.4 times the time, for
   a range no stat of the slice needs).
-- **A modifier on a stat names what it changes: the value as read, the decay or a limit**
+- <a id="decision-152"></a>**A modifier on a stat names what it changes: the value as read, the decay or a limit**
   (decided 2026-11-02, decision 152). `GD.yaml` already writes moodlets: a starving unit's
   `{ stat: needs.happiness, flat: -20 }` while it starves, faction happiness averaging values
   "modifiers included". So a stat path alone (`needs.happiness`) modifies the value as read,
@@ -1045,7 +1045,7 @@ back into C# everywhere.
   the value as read only in chunks with a value modifier, found with one SIMD scan per chunk:
   `LevelsBenchmarks`, two states at 1M units: 1.9 ms before modifiers; 3.3 ms with no value
   modifier (the scan, then the stored values); 4.9 ms when every unit has one (49 µs at 10k).
-- **A prefab's modifiers reach its units by a walk up the chain at recompute** (decided
+- <a id="decision-153"></a>**A prefab's modifiers reach its units by a walk up the chain at recompute** (decided
   2026-11-02, decision 153). Each prefab keeps only the modifiers applied to it, `(PrefabMods,
   hunger)`, a `[SharedState]` the modifier service sets; adding or removing one is one write and
   the units below marked. The stats system, per marked chunk, finds its prefab (the chunk's `IsA`)
@@ -1059,7 +1059,7 @@ back into C# everywhere.
   below, stale if one update is missed, and a save rule to choose) and copying a prefab's
   modifiers into every unit (a faction's research written into a million units and taken back
   from each, and every later spawn having to receive it).
-- **Everything is composed of traits, and an entity is the list of its traits** (decided
+- <a id="decision-154"></a>**Everything is composed of traits, and an entity is the list of its traits** (decided
   2026-11-02, decision 154). The vision: clicking any entity shows the list of its traits, and
   that list says all it does, where each trait came from, and nothing acts outside it.
   - A trait is one word with its values on an entity: a `need`, `mobile`, a `modifier`, a
@@ -1094,7 +1094,7 @@ back into C# everywhere.
     every trait as a child entity on every unit (a dozen per unit for a list the prefab chain
     already gives), and a fixed effect per stat kind or a separate modifier concept (two ways to
     compose, against the vision).
-- **"Trait" is the gameplay word; the component mark becomes `[Fixed]`** (decided 2026-11-02,
+- <a id="decision-155"></a>**"Trait" is the gameplay word; the component mark becomes `[Fixed]`** (decided 2026-11-02,
   decision 155). Decision 42's `[Trait]` and `[SharedTrait]`, per-unit or per-prefab data from
   the data that never changes, are renamed `[Fixed]` and `[SharedFixed]`, opposite `[State]` and
   `[SharedState]`, so "trait" means only what designers and players see (decision 154). A
@@ -1103,7 +1103,7 @@ back into C# everywhere.
   ("perk": against the data's `traits:` and the game's language, and positive where `starving`
   isn't) and both keeping the word (they meet in the code, a trait definition stored as marked
   components, and every text about either turns ambiguous).
-- **Traits and modifiers come with their first user, the states slice** (decided 2026-11-02,
+- <a id="decision-156"></a>**Traits and modifiers come with their first user, the states slice** (decided 2026-11-02,
   decision 156). Nothing Messy runs today would call them: the data's static modifiers (brute's
   attack, worker's build rate) are on stats not yet in code, and every modifier on a need comes
   from a state's `while`. So, in order: r0, the `[Fixed]` rename (decision 155), one mechanical
@@ -1114,7 +1114,7 @@ back into C# everywhere.
   (decision 147). Set aside: n2b's three steps first, tested through test words only (a design
   mistake found only when states use them, after the commits), and n2b in one step (the largest
   diff yet, with no caller).
-- **n3 is the `run` command; Pure.DI and ZLogger come with Messy's first system** (decided
+- <a id="decision-157"></a>**n3 is the `run` command; Pure.DI and ZLogger come with Messy's first system** (decided
   2026-11-02, decision 157). Since decision 149 the sim runs Loum's stat systems itself, so
   `Messy.Game` has no system for a composition to build, and wiring Pure.DI now would be the
   plumbing ahead of real code that decision 66 set aside. n3 is `Messy/Cli run`: the start
@@ -1124,7 +1124,7 @@ back into C# everywhere.
   arrive with the states slice, whose systems need a composition and loggers. Set aside: n3 as
   planned (a composition of zero systems, its shape guessed) and no n3 (the first sight of the
   sim running a slice later, and a larger states slice).
-- **The states slice goes in four steps, ending with happiness reacting to hunger** (decided
+- <a id="decision-158"></a>**The states slice goes in four steps, ending with happiness reacting to hunger** (decided
   2026-11-02, decision 158), each reviewed and committed after a green CI. s1, states and levels:
   the `states:` section read and checked, each unit's level per state with the margin, computed
   by a Loum system after the decay, visible in `run` as the units per level; s2, named traits:
@@ -1139,7 +1139,7 @@ back into C# everywhere.
   aside: the whole states header in one slice (events, an effect runner and faction aggregates,
   each its own design area, the largest slice yet) and the traits machinery first (nothing
   visible until its last step, built ahead of its caller, against decision 156).
-- **A unit's level in a state is a column, updated by one Loum pass per state** (decided
+- <a id="decision-159"></a>**A unit's level in a state is a column, updated by one Loum pass per state** (decided
   2026-11-02, decision 159). `(StateLevel, hunger_level)`, a `[State]` holding the level's index,
   per unit and state; after the decay, a pass per state moves it up while the value reaches the
   next bound and down while it's below the current bound minus the margin, so a value at a bound
@@ -1157,7 +1157,7 @@ back into C# everywhere.
   Built in s1 as a scalar pass per state over a fixed-target query (cached, allocation-free):
   `LevelsBenchmarks`, two states, no change: 2.4 µs at 1k units, 20 µs at 10k, 0.19 ms at 100k,
   1.9 ms at 1M, about 1 ms a state at 1M, the decay's order; SIMD can come if a profile asks.
-- **A stat is named in the data by a path, a `Stat` resolved at load** (decided 2026-11-02,
+- <a id="decision-160"></a>**A stat is named in the data by a path, a `Stat` resolved at load** (decided 2026-11-02,
   decision 160). `stat: needs.hunger`, the data's existing form, reads into `Loum.Authoring`'s
   `Stat` type: `word.key` for a keyed word, `word.field` for a plain field (`destructible.health`,
   when that word is ported), and for a modifier a last part, `.decay`, `.max` or `.min` (decision
@@ -1171,7 +1171,7 @@ back into C# everywhere.
   hunger`, against the data's `stat: needs.happiness` and repeated for every word with stats)
   and a string resolved when the sim is built (a typo found late, without its line, against
   decision 116).
-- **A unit's first level is entered like any other** (decided 2026-11-02, decision 161). A
+- <a id="decision-161"></a>**A unit's first level is entered like any other** (decided 2026-11-02, decision 161). A
   state's level column starts at -1, no level, on every prefab; the first pass places the unit by
   its value (no margin from no level) and records the change, none → starving, so any spawner is
   covered as with the stats' first pass (decision 146). One rule: a unit is always in a level it
@@ -1181,7 +1181,7 @@ back into C# everywhere.
   placing it silently, grants without events (two kinds of change for every reader of the record,
   a missed case being a grant new units never get) and the level set at bake from the start value
   (not the value at spawn once modifiers exist, and the grants still to apply per unit).
-- **The sim's events are typed streams: systems publish structs, others read them** (decided
+- <a id="decision-162"></a>**The sim's events are typed streams: systems publish structs, others read them** (decided
   2026-11-02, decision 162). The first kind is `LevelChanged(Unit, State, From, To)`, from s1's
   level pass; deaths, spawns, eating, harvests and requests follow, each an unmanaged struct
   registered once as components are. A stream keeps two ticks of events and then drops them, so
@@ -1202,7 +1202,7 @@ back into C# everywhere.
   query over transient entities), Flecs observers (gameplay run mid-write in an order Flecs
   picks, the direct calls rule 3 refuses, and not movable to native) and a list only for level
   changes (each later kind of event its own mechanism).
-- **`run` shows each state's levels, and `--events` the level changes** (decided 2026-11-02,
+- <a id="decision-163"></a>**`run` shows each state's levels, and `--events` the level changes** (decided 2026-11-02,
   decision 163). Each row gains a column per state counting its units per level (`fed 3 ·
   hungry 3`); `--events` prints each `LevelChanged` with its tick, unit and levels, the event
   stream's first reader beside s4's grants, so s1 shows the mechanism end to end on the real
@@ -1210,7 +1210,7 @@ back into C# everywhere.
   panel of every unit's status needs no tags: the levels are in decision 159's columns, which the
   snapshot copies out. Set aside: counts only (the event stream unread until s4, nothing in s1
   showing it) and a table per state (the tick and units repeated, no information the counts lack).
-- **A new unit's first level comes from its starting value, before its first decay** (decided
+- <a id="decision-164"></a>**A new unit's first level comes from its starting value, before its first decay** (decided
   2026-11-02, decision 164). Placed after tick 1's decay, identical units starting at a bound
   split by phase: heat starts at 50 %, warm's bound, so the goblin whose phase loses a point on
   tick 1 started cold and the others warm, for the 40 seconds the margin then kept them apart, a
@@ -1226,7 +1226,7 @@ back into C# everywhere.
   0 (simpler, but identical units crossing thresholds together, variety then to come from the
   data or randomness at spawn, as RimWorld randomizes starting needs; and a stat starting at a
   bound would still be placed below it after the first decay).
-- **An entry's own words win over what it includes; two included traits writing the same key are
+- <a id="decision-165"></a>**An entry's own words win over what it includes; two included traits writing the same key are
   an error** (decided 2026-11-02, decision 165; its whole replacement became field by field in
   decision 278). With `include: [big_eater]` and its own
   `needs: { hunger: {...} }`, the entry's hunger replaces the included one whole, as a unit type's
@@ -1238,7 +1238,7 @@ back into C# everywhere.
   merging field by field (a word's values in no one place, the inspector explaining each field,
   against the replacement `is` already does) and the last one listed winning (an order that
   silently matters).
-- **An entity's static traits are built from the data when inspected; pairs come for the traits a
+- <a id="decision-166"></a>**An entity's static traits are built from the data when inspected; pairs come for the traits a
   condition queries** (decided 2026-11-02, decision 166). The list walks the entity's prefab, its
   entry, up the `is` chain, each level's own block then each `include` expanded, each line with
   its source, overridden words shown as replaced (decision 165); s4's instances follow. Nothing is
@@ -1249,7 +1249,7 @@ back into C# everywhere.
   definitions referenced, per-entity effects as instances, explanations built when shown. Set
   aside: a pair per trait on every prefab now (a copy of the data in the world, tables depending
   on it, for a query nothing in the data asks for yet).
-- **A named trait is written flat: its words under its key, `look` and `include` beside them**
+- <a id="decision-167"></a>**A named trait is written flat: its words under its key, `look` and `include` beside them**
   (decided 2026-11-02, decision 167). `traits: { glutton: { look: { name: Glutton, ... },
   include: [big_appetite], modifiers: [...] } }`: a trait reads as the bundle of words it is, and
   its `look` gives the inspector a name, a description and an icon, as every entry's does. `look`
@@ -1257,7 +1257,7 @@ back into C# everywhere.
   named either. Set aside: nested under `traits:` like other entries (`traits.glutton.traits`, a
   level that means nothing) and flat without `look` (the inspector showing only keys until
   localization exists).
-- **s2 shows an entry's trait tree with a `traits` command, from the data alone** (decided
+- <a id="decision-168"></a>**s2 shows an entry's trait tree with a `traits` command, from the data alone** (decided
   2026-11-02, decision 168). `Messy/Cli traits <data folder> units.grunt` prints the entry's
   traits: its own words, each `include` expanded as a tree, then up the `is` chain, each line with
   its source and overridden words shown as replaced, so designers check a composition right after
@@ -1266,7 +1266,7 @@ back into C# everywhere.
   <SimId>` can join in s4. Set aside: only the API until a presenter (nothing visible in s2, and
   `include` and overrides unchecked without code) and `run --inspect` now (a sim and a unit id
   for a question about the data alone).
-- **A stat path to a word not implemented yet is new, not an error** (decided 2026-11-02,
+- <a id="decision-169"></a>**A stat path to a word not implemented yet is new, not an error** (decided 2026-11-02,
   decision 169). `{ stat: combatant.attack, percent: 10 }` on `brute`, before any `combatant`
   word exists, is read and skipped in the sim, and reported as new at its line, as a planned word
   under `traits:` is (decision 108): `check` lists it in the developer's to-do with every place
@@ -1278,21 +1278,21 @@ back into C# everywhere.
   ported with the stat, the modifiers work with no data change. Set aside: always an error (the
   data stops loading until combat and building exist, against how planned words are treated) and
   read and ignored with no report (a misspelt word's name never reported).
-- **A modifier's `flat` is written in its stat's own design unit** (decided 2026-11-02, decision
+- <a id="decision-170"></a>**A modifier's `flat` is written in its stat's own design unit** (decided 2026-11-02, decision
   170). On a need, `{ stat: needs.happiness, flat: -20 }` is −20 %, written as the need's
   `start: 50` is, and the loader converts it with the stat's kind (−2 000 basis points); on a
   stat in points (health), points; on `.decay`, the rate's amount; `percent` is a percentage of
   what it modifies. Designers never see sim units (decision 99). Set aside: `flat` in sim units
   (`flat: -2000` for −20 %, against every other number of the data) and a unit per modifier
   (`flat: -20 %`, a second way to write units, when the stat already says its own).
-- **Loum's type for an entry's words is `Words`** (decided 2026-11-02, decision 171). Loum's
+- <a id="decision-171"></a>**Loum's type for an entry's words is `Words`** (decided 2026-11-02, decision 171). Loum's
   `traits:` section gives the bake a handle class `Traits` (`Traits.Glutton`), which clashed with
   the type of every entry's `traits` field; that type is renamed `Words` (`public Words Traits;`),
   as the data itself says a `traits:` block is a map of words, so the handle class keeps its
   section's name with no special case. Set aside: another class name for Loum's section's handles
   (`NamedTraits`, a special case beside `BakedContent`) and qualifying the clash wherever it
   meets (the files using traits and content together).
-- **A unit's own modifier sums are a column on every unit with the stat** (decided 2026-11-02,
+- <a id="decision-172"></a>**A unit's own modifier sums are a column on every unit with the stat** (decided 2026-11-02,
   decision 172). `(OwnMods, hunger)`, a `[State]` of eight ints (value, decay, min and max, each a
   flat and a percent sum), set to zeros with the stat's other columns at bake. The grant service
   (s4) adds or subtracts a source's modifiers and marks the unit (decision 146); the stats system,
@@ -1302,7 +1302,7 @@ back into C# everywhere.
   limits. Set aside: the column only on units with own modifiers (a table move on the first grant
   and the last removal, a unit flickering in and out of a level moving each time) and summing a
   unit's instances at recompute (a walk of its children per marked unit, a million in a famine).
-- **A grant takes effect in the tick its zone is entered; a chain advances one step a tick**
+- <a id="decision-173"></a>**A grant takes effect in the tick its zone is entered; a chain advances one step a tick**
   (decided 2026-11-03, decision 173). Loum's part of a tick becomes: the stats system, the
   placing zones pass, the decay, the zones pass, then the grants service (setting the own
   modifiers of the units the zones passes marked, decision 181) and the stats system again, which
@@ -1316,7 +1316,7 @@ back into C# everywhere.
   a rule at the cap, a tick's cost unpredictable against decision 49) and applying grants at the
   next tick's stats system (game systems on N+1 and the snapshot of N showing a starving unit
   without its -20: two ticks of lag on every grant, a presenter showing the two out of step).
-- **A `while` grant is held by the zone it comes from: no instance, the sums recomputed**
+- <a id="decision-175"></a>**A `while` grant is held by the zone it comes from: no instance, the sums recomputed**
   (decided 2026-11-03, decision 175). A unit's active `while` grants are exactly those of the
   zones its `GaugeZone` columns say it's in: no child entity, no record of its own. On a zone
   change the grants service recomputes the unit's `OwnMods` (decision 172) from every zone it's
@@ -1330,7 +1330,7 @@ back into C# everywhere.
   sim's worst spike, for a record repeating `GaugeZone`, the two able to disagree) and adding on
   entering and subtracting on leaving with no record (one missed exit leaving a modifier forever,
   silently: decision 154's "sums only").
-- **A zone is a named trait; conditions are `has`, `any`, lists and `not`** (decided 2026-11-03,
+- <a id="decision-176"></a>**A zone is a named trait; conditions are `has`, `any`, lists and `not`** (decided 2026-11-03,
   decision 176). Each zone of a gauge names a named trait that must exist in `traits:`, an error
   at its line if not: `zones: { freezing: 0, cold: 20, warm: 50 }` with `traits: { freezing: {
   look: {...}, modifiers: [...], drain: [...] } }`. A unit in the zone has that trait: its words
@@ -1352,7 +1352,7 @@ back into C# everywhere.
   link, zones shown with no name), keeping `zone:` beside `has:` (two words for one check), and
   keeping a gauge's `while` with `zone:` conditions (two ways to say what a unit has, zones with
   no look); for OR, reusing `is:` for traits (what a unit is and what it has mixed).
-- **Pure.DI and ZLogger arrive with `Messy.Game`'s first own system** (decided 2026-11-03,
+- <a id="decision-177"></a>**Pure.DI and ZLogger arrive with `Messy.Game`'s first own system** (decided 2026-11-03,
   decision 177), as decision 158 left it to s4 to ask. Everything s4 adds is Loum machinery, the
   grants service and the stats system's second pass, built by `Sim` as the stats, decay and zones
   systems are (decisions 173, 175 and 176), so `Messy.Game` still has no system after s4. The
@@ -1362,7 +1362,7 @@ back into C# everywhere.
   compose (built ahead of their caller, against decision 156, as decision 157 set aside a
   composition of zero systems) and ZLogger alone to trace grants (`run --events` already shows
   every zone change, and Loum would take a logging dependency for a trace).
-- **A live unit's trait list, shown by `run --unit`** (decided 2026-11-03, decision 178).
+- <a id="decision-178"></a>**A live unit's trait list, shown by `run --unit`** (decided 2026-11-03, decision 178).
   `sim.TraitsOf(entity)` is the unit's entry tree (decision 166) and a line per zone trait it
   holds, its source the zone (`freezing (zone of needs.heat)`) and its own words below it, as the
   tree shows a named trait; `run --unit <SimId>` prints it after the last tick. Built on demand,
@@ -1370,7 +1370,7 @@ back into C# everywhere.
   real data before any engine exists. Set aside: the API alone with the command left to the
   presentation layer (seen only in tests until then) and neither in s4 (176 unchecked end to end
   until the inspector).
-- **No `Percent` type until a points-based stat arrives** (decided 2026-11-03, decision 179). A
+- <a id="decision-179"></a>**No `Percent` type until a points-based stat arrives** (decided 2026-11-03, decision 179). A
   %-stat's value stays a bare int in basis points. Every stat is a %-stat today (decision 160),
   so no code can mix two units yet and a type would guard nothing; when `destructible.health`
   (points) arrives beside the needs, a unit type is designed with both kinds in view, maybe a
@@ -1380,7 +1380,7 @@ back into C# everywhere.
   `[Percent]` field touched, against a mistake that can't happen yet, its name picked before the
   second kind shows what it should be) and everywhere, columns included (the same, plus wrappers
   through the SIMD code).
-- **A zone's trait is written inline in its zone** (decided 2026-11-03, decision 180; amends
+- <a id="decision-180"></a>**A zone's trait is written inline in its zone** (decided 2026-11-03, decision 180; amends
   decision 176). `zones: { freezing: { from: 0, look: { name: Freezing }, modifiers: [...],
   drain: [...] }, cold: { from: 20, look: { name: Cold } } }`: each zone a map, its bound `from`
   beside its trait's words and `look`, flat as a named trait is (decision 167), `include` taking
@@ -1394,7 +1394,7 @@ back into C# everywhere.
   separate entry in `traits:` (decision 176's form: a name link to check, a rule against using
   it elsewhere, a gauge's effects written far from its bounds) and a short form for zones
   without effects (a zone shown with no name).
-- **The zones pass marks a unit that changed zone; the grants service walks the marked chunks**
+- <a id="decision-181"></a>**The zones pass marks a unit that changed zone; the grants service walks the marked chunks**
   (decided 2026-11-03, decision 181). Where the zones pass writes a unit's new zone it also sets
   its `StatsDirty` byte (decision 146), in the same loop, with no lookup, and counts it. The
   grants service then passes over the units' chunks, skipping a chunk with no mark by one SIMD
@@ -1418,7 +1418,7 @@ back into C# everywhere.
   changed unit, millions in a famine's tick, the sim's worst spike against decision 49) and a
   grants mark of its own (another column on every unit, and two marks to keep in step, to skip
   a harmless recompute).
-- **Loum's per-unit passes run on worker threads by default, above a threshold** (decided
+- <a id="decision-182"></a>**Loum's per-unit passes run on worker threads by default, above a threshold** (decided
   2026-11-03, decision 182). An ECS's strength is that columns and declared reads and writes make
   work easy to spread over cores; Loum takes it by default. Its passes over every unit (the decay,
   the zones, the grants, the stats) work row by row on separate rows, so they split by chunk without
@@ -1437,7 +1437,7 @@ back into C# everywhere.
   separate from rendering, is the engine runner's default too. Set aside: designing the chunk shape
   now but one thread until a profile asks (nothing spread meanwhile) and no threads inside a tick,
   only the sim thread (every system written meanwhile reshaped later, against what an ECS is for).
-- **The worker pool is Loum's own, in C#; only the sim's thread calls Flecs** (decided 2026-11-03,
+- <a id="decision-183"></a>**The worker pool is Loum's own, in C#; only the sim's thread calls Flecs** (decided 2026-11-03,
   decision 183). A fixed pool of threads, sized by the runner and made with the sim, each started
   the first time a pass needs it. For a pass above the threshold, the sim's thread runs the query's
   loop, keeps every chunk (its pointers valid until the loop ends, structural changes waiting
@@ -1457,7 +1457,7 @@ back into C# everywhere.
   same limit (views iterate in parallel, structural changes don't) and no scheduler, and its
   compile-time typed components, sparse sets and lack of prefabs and relationships fit a C# binding
   with runtime components worse than Flecs.
-- **Loum cuts a pass's rows itself, across tables** (decided 2026-11-03, decision 185). The
+- <a id="decision-185"></a>**Loum cuts a pass's rows itself, across tables** (decided 2026-11-03, decision 185). The
   sim's thread collects the chunks with the loop it already runs, then splits their rows into N
   equal contiguous ranges: the balance is even whatever the tables' sizes, no new Flecs call is
   needed, and the workers' event buffers, merged in worker order, give exactly the sequential
@@ -1465,7 +1465,7 @@ back into C# everywhere.
   units into 8 slivers, so many small tables balance badly), needs a native function of ours
   run N times by the sim's thread, and orders results by table then worker, which complicates
   the merge.
-- **The zones pass splits one gauge at a time** (decided 2026-11-03, decision 186). Each gauge's
+- <a id="decision-186"></a>**The zones pass splits one gauge at a time** (decided 2026-11-03, decision 186). Each gauge's
   query writes the unit's one `StatsDirty` mark, so two gauges in one dispatch could have two
   workers write the same unit's mark at once. One dispatch and one barrier per gauge keep each
   unit with one worker, and the events merged after each barrier come out in the sequential order
@@ -1477,7 +1477,7 @@ back into C# everywhere.
   stops being the same value, and the events re-sorted by gauge) and the mark deferred to the
   sim's thread after the barrier (no race and one barrier, but a buffer per worker, more code,
   and a famine's million marks written again on one thread).
-- **Half the cores, 2 to 4 threads, and a minimum of rows per worker** (decided 2026-11-03, decision
+- <a id="decision-187"></a>**Half the cores, 2 to 4 threads, and a minimum of rows per worker** (decided 2026-11-03, decision
   187). The pool's default is half the machine's cores, at least 2 and at most 4, the sim's thread
   among them, working rather than waiting: memory bandwidth caps the gain from 4 threads on
   (decision 150), and the rest is left to rendering and the system. The runner and `run --threads`
@@ -1492,7 +1492,7 @@ back into C# everywhere.
   `SimStart`, which a save keeps). Set aside: every core but one (more threads with no measured
   gain, against rendering), a fixed 2 (half the gain on a 4-core machine or more), and one threshold
   for the whole pass (just past it, every worker woken for little work).
-- **The pool counts its workers' managed allocations** (decided 2026-11-03, decision 188).
+- <a id="decision-188"></a>**The pool counts its workers' managed allocations** (decided 2026-11-03, decision 188).
   `Allocations.ManagedBytes` read the current thread's count only, so a worker's allocation would
   pass `AllocationTests` unseen; the native counts are atomic and process-wide already. Each worker
   reads its thread's count before and after its share; after the barrier the pool adds the
@@ -1502,7 +1502,7 @@ back into C# everywhere.
   `GC.GetTotalAllocatedBytes(precise: true)` (it counts xUnit, the JIT and other tests running
   meanwhile, so a test fails now and then, unless the allocation tests run alone) and allocation
   tests at 1 thread only (the workers' own code, their buffers, waits and handover, left unchecked).
-- **One dispatch per query or several queries per dispatch: chosen by benchmark** (decided
+- <a id="decision-189"></a>**One dispatch per query or several queries per dispatch: chosen by benchmark** (decided
   2026-11-03, decision 189). A chunk's pointers hold only while its loop is open, and a world has
   a fixed number of loop slots (16 by default, 256 at most, set before the data says how many
   stats there are). One dispatch per query keeps one loop open at a time, with no limit on
@@ -1528,7 +1528,7 @@ back into C# everywhere.
   stats: 249 to 82 µs at 10k units, 37.8 to 11.1 ms at 1M. Open after p1: a stat's per-unit
   columns narrowed (a profile shared by the units of a prefab in the same zones, in place of
   Q, R, every, min and max; 16-bit columns where a stat's range allows), against decision 151.
-- **A stat's per-unit columns are its state and a profile number; 16-bit where the stat fits**
+- <a id="decision-190"></a>**A stat's per-unit columns are its state and a profile number; 16-bit where the stat fits**
   (decided 2026-11-03, decision 190; changes decision 151). Per stat, a unit keeps `value`,
   `acc` and `profile`, a row of a small table per stat holding the stat's effective rules in one
   situation: Q, R and every (the decay), min and max (the limits), flat and percent (applied when
@@ -1552,7 +1552,7 @@ back into C# everywhere.
   famine's million row moves in one tick, against decision 49). Still to decide: how and where
   profile rows are made (question 192: the bake or the sim's thread, never a worker) and the
   bake's 16-bit proof (question 193).
-- **Three concepts: stat, trait, condition; a trait comes from a template, a condition or an
+- <a id="decision-194"></a>**Three concepts: stat, trait, condition; a trait comes from a template, a condition or an
   effect** (decided 2026-11-03, decision 194; the target of decision 154, said in its terms). A stat
   is a number an entity holds; a trait is what it has, changing its stats or behaviour; a condition
   is a test over stats and traits (decision 176's language). An entity has a trait for one of three
@@ -1571,7 +1571,7 @@ back into C# everywhere.
   slices, each with its questions (conditional traits, effects adding traits, rows in play). Set
   aside: traits only through gauges (every set known at the bake, but no decree, doctrine or
   condition beyond a stat's range) and conditional traits without effects.
-- **The three concepts are built before the profiles, through one change point** (decided
+- <a id="decision-195"></a>**The three concepts are built before the profiles, through one change point** (decided
   2026-11-03, decision 195). A profile row's key is a trait set, and two of the three sources of
   traits (conditions beyond zones, effects) don't exist yet: profiles built now would be keyed
   on zones and reworked when they come, for a gain that shows from about 100k units, while
@@ -1584,7 +1584,7 @@ back into C# everywhere.
   zones pass, `BoundedSpan` and `World.GetStat` alone; profiles then become one more consequence
   of that mark. Set aside: profiles now (keyed on zones, reworked twice) and profiles never (72
   MB a tick at 1M units, against decision 49's budget at scale).
-- **c1, the first conditional-traits slice: `while` at any level** (decided 2026-11-03, decision
+- <a id="decision-196"></a>**c1, the first conditional-traits slice: `while` at any level** (decided 2026-11-03, decision
   196; the receiver moved onto each grants block: decision 212). `while: [{ when: Condition, scope,
   grants }]` as `GD.yaml` writes it: a condition read on a subject and grants held by a receiver
   while it's true, either of them at any level of the template chain (the unit itself, its unit
@@ -1598,7 +1598,7 @@ back into C# everywhere.
   on a unit about itself only (the goblin market, the example the data already has, waiting for a
   second slice) and every condition polled each tick (a cost per unit and condition every tick,
   against decision 195).
-- **Gauges are lowered by the bake into thresholds and generic `while`s: one mechanism in the
+- <a id="decision-198"></a>**Gauges are lowered by the bake into thresholds and generic `while`s: one mechanism in the
   engine** (decided 2026-11-03, decision 198; built in c1). Designers keep gauges and zones;
   under the hood a gauge is its ordered thresholds, each with the gauge's margin and one bit of
   memory (on at its bound, off below the bound minus the margin), and one conditional trait per
@@ -1617,7 +1617,7 @@ back into C# everywhere.
   tests. Set aside: `while` built beside today's zones and unified later (two mechanisms
   meanwhile, then a migration) and zones kept as their own mechanism with `while` reading
   traits only (no threshold in a condition, against the three concepts).
-- **A template's stat is watched every tick in the threshold pass, only where something reads
+- <a id="decision-197"></a>**A template's stat is watched every tick in the threshold pass, only where something reads
   it** (decided 2026-11-03, decision 197). A condition on a template's average (the goblin
   market's `{ has: happy, scope: faction }`) must switch the moment the average crosses its
   threshold, and the average moves every tick with no event saying so: it can only be watched,
@@ -1635,7 +1635,7 @@ back into C# everywhere.
   (decision 330), and a read with no average there is left out with a warning (decision 329). The
   sums and the pass are this decision's; `ThresholdsSystem.Settle` then averages level by level
   (decision 313).
-- **An entity holds its `while`s as bits, the data's in a fixed array and generated ones in an
+- <a id="decision-199"></a>**An entity holds its `while`s as bits, the data's in a fixed array and generated ones in an
   overflow list** (decided 2026-11-03, decision 199; widens decision 194 to traits and
   conditions generated in play, and replaces decision 154's child entity per source for
   conditional traits). Every `while` is numbered in one registry: the bake numbers the data's,
@@ -1657,7 +1657,7 @@ back into C# everywhere.
   procedural game reaches), a list per entity for every `while` (the common case slowed: a
   famine searching each unit's list), and a child entity per grant held (a structural change a
   flip: two million in a famine's tick, against decision 49).
-- **A flip reaches the `while`s reading it through a dependency index, one step a tick**
+- <a id="decision-200"></a>**A flip reaches the `while`s reading it through a dependency index, one step a tick**
   (decided 2026-11-03, decision 200). For each input of a condition (a threshold, a trait, a
   template's average), the index lists the `while`s reading it and their scope (the same
   entity, or every entity below a template). After the threshold pass, the inputs that flipped
@@ -1673,7 +1673,7 @@ back into C# everywhere.
   Set aside: resolving chains to a fixed point within the tick (a tick's cost set by the longest
   chain, against decision 173) and re-evaluating every `while` of an entity with any flip (a
   faction's flip re-reading every `while` of every unit in it).
-- **c1's steps and first users** (decided 2026-11-03, decision 201). No unit, faction or family used
+- <a id="decision-201"></a>**c1's steps and first users** (decided 2026-11-03, decision 201). No unit, faction or family used
   `while` (only buildings and resources, sections not built yet), so `GD.yaml` gains two, with named
   traits for their grants: `families.brute` holds `berserk` (attack +20 %) while furious, its own
   zone; `factions.skeleton` holds `fear` (joy decaying 50 % faster) while the skeleton faction is
@@ -1688,14 +1688,14 @@ back into C# everywhere.
   `scope: camp` (no camp entity yet). The old checker accepts `include` in `grants`, checking its
   shape only. Set aside: the goblin market first (the buildings section, a larger slice) and test
   data only (against decision 147, nothing to see in `run`).
-- **A threshold's margin is optional and 0 without one, as a gauge's** (decided 2026-11-03,
+- <a id="decision-202"></a>**A threshold's margin is optional and 0 without one, as a gauge's** (decided 2026-11-03,
   decision 202). `when: { stat: needs.hunger, below: 20, margin: 2 }`; without `margin`, the
   threshold flips exactly at its bound, as a gauge without one does (`GaugeEntry.Margin`). One
   rule for both, nothing implicit; a threshold that flickers shows in `run --events` and the
   trait list. Set aside: a margin required on every threshold (two rules, and a margin for
   nothing on a value that only moves one way) and a default derived from the stat (a hidden
   number the data doesn't show).
-- **An entity's `while` bits are one component sized by the bake** (decided 2026-11-03, decision
+- <a id="decision-203"></a>**An entity's `while` bits are one component sized by the bake** (decided 2026-11-03, decision
   203). A gauge's zones need no bits (its zone index says which of its `while`s holds, decision
   198); every other `while` of the data has a `present` and a `holds` bit in one component per
   world whose size the bake computes, a whole number of 64-bit words (two words for 64
@@ -1707,7 +1707,7 @@ back into C# everywhere.
   Set aside: 64-`while` blocks as pairs `(WhileBits, block k)` (the stats' pattern and no binding
   work, but a rounding to 64 and one more term per block) and a fixed C# type with a cap (a
   limit in the code, and its full size on every entity).
-- **A condition is evaluated as a postfix list of operations** (decided 2026-11-03, decision
+- <a id="decision-204"></a>**A condition is evaluated as a postfix list of operations** (decided 2026-11-03, decision
   204). The bake, or a generator in play (decision 199), turns each condition into an array of
   small structs (a code and an operand) in postfix order: `[{ is: brute }, { any: [{ has:
   furious }, { stat: needs.hunger, below: 20 }] }]` is `IS brute · HAS furious · THRESHOLD
@@ -1724,7 +1724,7 @@ back into C# everywhere.
   of C# objects (pointers chased and virtual calls over a million units), C# generated per
   condition as the only form (no path for conditions made at load or in play), and both paths
   from the start (a generator written before a measurement says it's needed).
-- **A scope is a relative level or a qualified id** (decided 2026-11-03, decision 205). A
+- <a id="decision-205"></a>**A scope is a relative level or a qualified id** (decided 2026-11-03, decision 205). A
   condition reads its subject and a `while`'s grants go to its receiver, both named by the same
   words: `self` (the entity), `type` (its unit type, `units.grunt`), `faction` and `family`,
   always the levels of the entity's own chain, so one `while` serves every faction; or a named
@@ -1734,7 +1734,7 @@ back into C# everywhere.
   becomes `factions.goblin`. Set aside: bare ids (ambiguous once two sections share an id, so
   adding an id elsewhere could break a scope) and qualified ids only (no way to say "this
   unit's faction" once for every faction).
-- **`is` names an entry with its section** (decided 2026-11-03, decision 206). `{ is:
+- <a id="decision-206"></a>**`is` names an entry with its section** (decided 2026-11-03, decision 206). `{ is:
   factions.goblin }`, `{ is: [units.troll, factions.orc] }`: one rule with the scopes (decision
   205), never ambiguous (`goblin`, `skeleton` and `troll` are each both a faction and a unit),
   checked at load. `GD.yaml`'s bare `is` (in buildings, resources and requests, sections not read
@@ -1742,7 +1742,7 @@ back into C# everywhere.
   faction id: it only ever names a faction. Set aside: bare ids with the ambiguous ones refused
   (two rules, and an id added in another section breaking an existing `is`) and bare ids with
   the nearest level winning (an implicit rule: `is: skeleton` silently the unit).
-- **A threshold is written `at_least` or `below`** (decided 2026-11-03, decision 207). `when: {
+- <a id="decision-207"></a>**A threshold is written `at_least` or `below`** (decided 2026-11-03, decision 207). `when: {
   stat: needs.hunger, below: 20, margin: 2 }` is on under 20 % and off again from 22 %; `{ stat:
   needs.joy, at_least: 80 }` is on from 80 % included. Each word says whether its bound is in:
   the two sides of a gauge's bound (`from: 20` is on at 20), so a threshold and a zone's boundary
@@ -1751,7 +1751,7 @@ back into C# everywhere.
   is a list of two (`[{ ..., at_least: 20 }, { ..., below: 50 }]`). Set aside: `above` and
   `below` (`above: 20` read as > 20 by some and >= 20 by others) and operators as keys (`"<":
   20`, quoted symbols a designer reads less easily).
-- **A game names its relative scopes on its sections** (decided 2026-11-03, decision 208).
+- <a id="decision-208"></a>**A game names its relative scopes on its sections** (decided 2026-11-03, decision 208).
   Loum knows `self` (the entity) and `type` (its own entry); every other level of a chain is the
   game's: `[Section("factions", Scope = "faction")]` makes `faction` mean the entry of that
   section in the subject's chain. The generator checks the word as the rest of the declaration
@@ -1761,7 +1761,7 @@ back into C# everywhere.
   section's key (`families` → `familie`: plurals aren't a rule) and a list in `GameDefinition`
   (away from the section it describes, checked at run time).
 
-- **An entity's traits are a bitmap: `has` is one bit test** (decided 2026-11-03, decision 209;
+- <a id="decision-209"></a>**An entity's traits are a bitmap: `has` is one bit test** (decided 2026-11-03, decision 209;
   built in c1c). One bit per named trait of the data, zones' included, in a component the bake
   sizes as decision 203's; a template (a faction) has its own, read by a condition scoped to it.
   The bits are set where traits change and nowhere else: from the template at spawn, by the
@@ -1774,7 +1774,7 @@ back into C# everywhere.
   sources at every evaluation (no memory, but a cost per source and no change point to listen
   to, against decision 195) and a bitmap for traits changing in play only, the template's read
   from its sources (a few bits saved for two paths to test).
-- **A unit has the traits its templates hold** (decided 2026-11-03, decision 210; built in
+- <a id="decision-210"></a>**A unit has the traits its templates hold** (decided 2026-11-03, decision 210; built in
   c1c). `has: rage` on a unit tests its own bit, then its unit type's, its faction's and its
   family's: four tests at most, a chain being short and fixed. As decision 154 says, a trait on
   a template is one instance there, whatever the units below: a template gaining or losing one
@@ -1785,7 +1785,7 @@ back into C# everywhere.
   test, but a million writes when a family flips, and two places to keep in step) and `has`
   reading its scope's own bits only (a unit with the modifiers of a trait it doesn't have,
   against decision 154 and the inspector).
-- **A grants block counts its holders, and stacks only when the data says so** (decided
+- <a id="decision-211"></a>**A grants block counts its holders, and stacks only when the data says so** (decided
   2026-11-03, decision 211; built with templates in c1d). Several holders can feed one receiver
   only through a template (two markets granting to their faction, every unit to its faction) or,
   later, effects. The receiver keeps a count per (`while`, block): +1 when a holder's `while`
@@ -1798,7 +1798,7 @@ back into C# everywhere.
   on the count too, fine for templates, a few dozen. Set aside: once only (a design wanting
   "the more markets, the more bonus" with no way to say it) and stacked always (unbounded by
   default, dangerous with many holders).
-- **A `while`'s receivers are on its grants: one condition, several receivers** (decided
+- <a id="decision-212"></a>**A `while`'s receivers are on its grants: one condition, several receivers** (decided
   2026-11-03, decision 212; changes decisions 196 and 205's item-level `scope`). `grants` is a
   block or a list of blocks, each with an optional `scope`, `self` by default: `grants: [ {
   scope: faction, modifiers: [...] }, { include: [busy_market] } ]`. A single map stays one
@@ -1808,7 +1808,7 @@ back into C# everywhere.
   keyed by receiver (`grants: { faction: {...} }`, scope words beside a block's words at one
   level, ambiguous) and the item-level `scope` kept (the condition repeated, and evaluated
   again, for each receiver).
-- **Thresholds are evaluated in c1c, with a test user in the data** (decided 2026-11-03,
+- <a id="decision-213"></a>**Thresholds are evaluated in c1c, with a test user in the data** (decided 2026-11-03,
   decision 213). c1c lowers each threshold of a `while` into a hidden zone the threshold pass
   checks every tick (decision 198), with its bit of memory per entity for the margin (decision
   202), shared by every `while` testing the same one, so conditions are whole from c1c on.
@@ -1817,7 +1817,7 @@ back into C# everywhere.
   by each unit below it, its `self` the unit, as the brute's and this one say. Set aside:
   thresholds when a datum first uses one (the user's choice: conditions whole sooner, a test
   user written for it) and a step of their own between c1c and c1d.
-- **An entity shows what's active; the data's encyclopedia shows everything** (decided
+- <a id="decision-214"></a>**An entity shows what's active; the data's encyclopedia shows everything** (decided
   2026-11-03, decision 214). On a unit, a building or anything in play, the inspector lists only
   the traits it holds now: its template's, its zones', and those of the `while`s that hold, each
   with its source (`cheerful`, while joy at least 90 %, from `goblin`); a `while` that doesn't
@@ -1827,7 +1827,7 @@ back into C# everywhere.
   active lines, `GameData.TraitTree` the entry's whole tree. Set aside: a dimmed section of
   `while`s that don't hold on the entity (what could be, mixed into what is) and every `while`
   in the entity's list with its state.
-- **After c1, effects; then movement** (decided 2026-11-03, decision 215). Effects adding and
+- <a id="decision-215"></a>**After c1, effects; then movement** (decided 2026-11-03, decision 215). Effects adding and
   removing traits (a decree, a doctrine, a request's outcome, on a unit or a template) come right
   after c1: the third source of decision 194, in decision 195's order, bringing the traits generated
   in play and their overflow lists (decisions 199 and 209), so stat, trait and condition work end to
@@ -1835,7 +1835,7 @@ back into C# everywhere.
   16-bit columns first (reworked when effects arrive, decision 195) and splitting the game's own
   systems over the workers as Loum's passes split (Messy.Game's queries generated for it, useful
   once Messy has heavy systems).
-- **The `while` service finds what flipped by comparing a unit's trait bits with those it last
+- <a id="decision-216"></a>**The `while` service finds what flipped by comparing a unit's trait bits with those it last
   saw** (decided 2026-11-04, decision 216; built in c1c). Each unit keeps a `Seen` copy of its
   trait bits (decision 209) as of its last evaluation; the service XORs the two, a 64-bit word at a time, and
   re-evaluates only the `while`s the dependency index (decision 200) lists for the bits that
@@ -1857,7 +1857,7 @@ back into C# everywhere.
   must remember it, and one that forgets misses a re-evaluation silently) and re-evaluating
   every `while` of a marked unit (no memory, against decision 200's index, and chains still need
   their own signal).
-- **A threshold is a hidden trait bit, checked per stat in the threshold pass** (decided
+- <a id="decision-217"></a>**A threshold is a hidden trait bit, checked per stat in the threshold pass** (decided
   2026-11-04, decision 217; built in c1c-3, settles decision 213). Each distinct threshold of the
   data (stat, `at_least` or `below`, bound, margin), shared by every `while` testing it, gets a
   hidden trait's bit in the unit's trait bits (decision 209). After the gauges, one loop per stat
@@ -1871,7 +1871,7 @@ back into C# everywhere.
   zone events to filter) and thresholds merged into their stat's gauge as more cuts (its zones
   and events changing for reasons the designer didn't write, and nothing for a stat without a
   gauge).
-- **Every cycle through `while`s is refused, conditions included** (decided 2026-11-04, decision
+- <a id="decision-218"></a>**Every cycle through `while`s is refused, conditions included** (decided 2026-11-04, decision
   218; completes decision 199's "the loader refuses cycles"). The graph's nodes are traits; a
   `while` links each trait it reads (`has`, at any scope) and the named trait carrying it to every
   trait its grants give, their includes with them; a trait links to what it includes. A cycle with
@@ -1885,7 +1885,7 @@ back into C# everywhere.
   only cycles through a `not` (latches kept as self-sustaining states, which only end when the data
   changes) and detecting flicker in play (a runtime cost, harder to keep deterministic, and the
   bug found in play rather than at load).
-- **A trait counts once, whatever its sources** (decided 2026-11-04, decision 219; extends
+- <a id="decision-219"></a>**A trait counts once, whatever its sources** (decided 2026-11-04, decision 219; extends
   decision 211's "once by default" from several holders to every source). A unit given one trait
   by its template, a zone and two `while`s holds it once: one bit (decision 209), one bonus, one
   line in the inspector listing its sources. Its own sums are the modifiers of each trait it
@@ -1897,7 +1897,7 @@ back into C# everywhere.
   source adding its modifiers (stacking by default, against decision 211, and the bit and the
   bonus disagreeing on what's held) and once per `while` plus the template once (two `while`s
   granting one trait still doubling it).
-- **A threshold is false on a unit without its stat, and an error when no unit below the
+- <a id="decision-220"></a>**A threshold is false on a unit without its stat, and an error when no unit below the
   `while`'s template could have it** (decided 2026-11-04, decision 220; built in c1c-3). A
   `while` written on a template is held by every unit below it (decision 213), and a mixed
   template may cover unit types without the stat: on those the threshold's bit stays off, so `{
@@ -1908,7 +1908,7 @@ back into C# everywhere.
   meaning: no stat, no bit. Set aside: an error as soon as one unit below lacks the stat (a mixed
   template could never carry such a `while`, the data duplicated per type) and always silently
   false (a typo leaving a dead `while` with no message).
-- **A `while` that would flicker through its own stat is an error, computed exactly** (decided
+- <a id="decision-221"></a>**A `while` that would flicker through its own stat is an error, computed exactly** (decided
   2026-11-04, decision 221; built in c1c-3, completes decision 218's loop through values). For a
   `while` whose condition reads a stat (a threshold, or a zone of its gauge) and depends on it
   (through `all` and `not`, parity resolved over the whole condition; under an `any`, another item
@@ -1925,7 +1925,7 @@ back into C# everywhere.
   a `while`'s grants touch the stat it reads (noisy on legitimate designs, with no way to silence
   one known to be fine) and nothing at load (a flicker found in play, and every unit visited
   every tick).
-- **A stat joins the sums when a rule first changes it, generated ones included** (decided
+- <a id="decision-222"></a>**A stat joins the sums when a rule first changes it, generated ones included** (decided
   2026-11-04, decision 222; built with effects, decision 215). The `while` service sums, and the
   stats system's second pass computes, only the stats some trait held in play or some grant block
   changes (decision 173); the data's are known at the start. A trait or `while` generated in play
@@ -1936,7 +1936,7 @@ back into C# everywhere.
   aside: every stat summed from the start (one more pass per stat on every marked tick, for stats
   nothing may ever change) and generated rules limited to the stats the data's rules change (a
   hidden limit on generation).
-- **Chains settle within the tick, at most 8 steps deep** (decided 2026-11-04, decision 223;
+- <a id="decision-223"></a>**Chains settle within the tick, at most 8 steps deep** (decided 2026-11-04, decision 223;
   replaces decision 200's one step a tick). Decision 200 spread chains over ticks because a chain
   could be any length or circular; with cycles refused (decision 218), the longest chain is known
   at load: the deepest path of `while`s in the graph of traits. After the evaluation pass, the
@@ -1949,7 +1949,7 @@ back into C# everywhere.
   and its save caveat with it. Set aside: one step a tick (flat cost, but one-tick phantom states
   a designer has to know about) and settling uncapped (a generated chain of 50 steps costing 50
   passes in one tick).
-- **The `while` service compares what a unit has, its template's traits included** (decided
+- <a id="decision-224"></a>**The `while` service compares what a unit has, its template's traits included** (decided
   2026-11-04, decision 224; completes decision 216 for decision 210's templates). `Seen` holds the
   unit's own trait bits OR its template's, as last evaluated, and the comparison uses the same OR,
   so it keeps its size. A template changing in play (c1d, effects: a decree on a faction) changes
@@ -1960,7 +1960,7 @@ back into C# everywhere.
   nothing more. Set aside: a separate path evaluating the template's readers directly (a second
   way to notice a change, `Seen` no longer what the unit was evaluated against) and copying the
   template's traits into each unit (decision 210's set-aside: a million writes when a family flips).
-- **An entity's overflow list has a fixed capacity, set per game** (superseded by decision 254:
+- <a id="decision-225"></a>**An entity's overflow list has a fixed capacity, set per game** (superseded by decision 254:
   invented traits have no limit) (decided 2026-11-04, decision
   225; settles what decision 199 left to c1's implementation; built with effects). The overflow
   component holds N entries of (number, held) inline, sized like the other components of words,
@@ -1972,7 +1972,7 @@ back into C# everywhere.
   spilling into a world-wide store (no cap, but a second storage path, grants deferred to the
   sim's thread, and a part of the save only procedural play exercises; it can come later behind
   the same component) and a fixed reserve of bits on every entity (decision 199's set-aside).
-- **The trait list and the inspector show design units; the dump keeps sim units** (decided
+- <a id="decision-226"></a>**The trait list and the inspector show design units; the dump keeps sim units** (decided
   2026-11-04, decision 226; built in c1c-3; a stat has no unit since decision 284, so it prints
   as a number until its `look` says more). Each value is printed in its field's design unit,
   which its declaration already says (`[Percent]`, `[Rate]`, `[Count]`): a threshold `at_least:
@@ -1982,14 +1982,14 @@ back into C# everywhere.
   (decision 116). Set aside: sim units everywhere (`9000` read for 90 %, rates as puzzles in the
   inspector Godot will show) and both side by side (long lines, a developer's format shown to
   players).
-- **A rate reads as written, then per second** (decided 2026-11-04, decision 227; built with
+- <a id="decision-227"></a>**A rate reads as written, then per second** (decided 2026-11-04, decision 227; built with
   decision 226). The trait list prints a rate as the data writes it and its per-second figure
   beside it: `decay 1 % every 2 s (0.5 %/s)`, the ticks turned back into seconds with the sim's
   tick rate, at most two decimals. The designer finds the line they wrote, and two rates compare
   at a glance. Set aside: as written alone (`1 % every 2 s` against `3 % every 5 s` not
   comparable at a glance) and per second alone (not what was written, and a slow rate reading
   `0.003 %/s`).
-- **A rate's time is rebuilt from its ticks, in the largest exact unit** (decided 2026-11-04,
+- <a id="decision-235"></a>**A rate's time is rebuilt from its ticks, in the largest exact unit** (decided 2026-11-04,
   decision 235; settles how decision 227's "as written" is printed). The printer turns a rate's
   ticks back into seconds with the sim's tick rate, then into minutes when the time is a whole
   number of them: 6000 ticks at 20 per second print `5 m`, 200 print `10 s`, 90 s stays `90 s`.
@@ -1998,7 +1998,7 @@ back into C# everywhere.
   YAML's (`every: 60s` prints `1 m`), never the time. Set aside: each value's YAML text kept and
   printed verbatim (strings carried for display, and a second path anyway for values with no
   text) and seconds always (`5m` reading `300 s`, harder to find in the data).
-- **A rate's per-second figure keeps two significant digits** (decided 2026-11-04, decision 236;
+- <a id="decision-236"></a>**A rate's per-second figure keeps two significant digits** (decided 2026-11-04, decision 236;
   amends decision 227's "at most two decimals"). The figure beside a rate is rounded to two
   significant digits, with at least two decimals, trailing zeros dropped: today's rates read
   `0.05`, `0.1`, `0.2` and `0.033 %/s`, and a slow one, 1 % every 10 m, `0.0017 %/s`, never `0`.
@@ -2006,7 +2006,7 @@ back into C# everywhere.
   glance. Set aside: at most two decimals (a rate slower than 1 % every 200 s reading `0 %/s`)
   and per minute (round figures today, but large ones for fast rates later, and a unit apart from
   the data's per-second rates).
-- **Templates and their units settle in one loop, within the tick** (decided 2026-11-04,
+- <a id="decision-237"></a>**Templates and their units settle in one loop, within the tick** (decided 2026-11-04,
   decision 237; extends decision 223 across levels, built in c1d). A tick's evaluation runs: the
   threshold pass (units' zones, and the sums of the watched averages, decision 197); then the
   templates (a few dozen, on the sim's thread: their averages divided and checked, their
@@ -2021,7 +2021,7 @@ back into C# everywhere.
   look like one, the safe side. Set aside: templates first and grants up to them a tick later
   (two rules, a chain going up then down taking several ticks) and templates at the end of the
   tick (a faction and its units disagreeing for a tick at each flip).
-- **Units read their templates' live traits through a link to the companions** (decided
+- <a id="decision-238"></a>**Units read their templates' live traits through a link to the companions** (decided
   2026-11-04, decision 238; settles decisions 224 and 228 together, built in c1d; its link
   replaced by Flecs relationships in r2, decision 255). Each prefab
   holds, in a shared component set when the sim is built, the companion of each entry up its
@@ -2034,7 +2034,7 @@ back into C# everywhere.
   below it (decision 224 as first written: live state on the static prefab, rebuilt after a load,
   and per-level copies still needed for scopes) and a table on the C# side from prefab and level
   to companion (sim structure outside Flecs, against decision 72, out of the kernels' reach).
-- **A template with no living unit has no average: no zone, no threshold bit** (decided
+- <a id="decision-239"></a>**A template with no living unit has no average: no zone, no threshold bit** (decided
   2026-11-04, decision 239; completes decision 197, built in c1d). When a watched template's count
   of living units is 0 (the last one died, or none spawned yet), its gauge gives it no zone trait
   and a threshold on its average leaves its bit off, so `{ not: ... }` of it is true: decision
@@ -2044,7 +2044,7 @@ back into C# everywhere.
   unit, so it changes nothing anyone sees. Set aside: the last average kept (a wiped-out faction
   furious forever, a value from units that no longer exist, saved frozen) and the stat's start
   value (an invented figure, and which one when the unit types below start differently).
-- **Units' grants up to a template are counted per worker, summed after the barrier** (decided
+- <a id="decision-240"></a>**Units' grants up to a template are counted per worker, summed after the barrier** (decided
   2026-11-04, decision 240; settles how decision 211's counts are kept, built in c1d). During the
   `while` evaluation each worker adds its +1s (a holder's `while` starting to hold) and -1s
   (stopping) into its own small array, one slot per (template, grants block) the bake knows can
@@ -2057,7 +2057,7 @@ back into C# everywhere.
   counter when a famine flips a million units, and a worker writing another entity) and a
   recount every tick (every unit read for each block even when nothing changed, and a full scan
   again for each turn of decision 237's loop).
-- **A scope a holder's chain lacks is false there; an error when no holder can reach it**
+- <a id="decision-241"></a>**A scope a holder's chain lacks is false there; an error when no holder can reach it**
   (decided 2026-11-04, decision 241; completes decision 208 as decision 220 does for stats, built
   in c1d). A `while` written on a template is held by every unit below it (decision 213), and a
   mixed template (a family over unit types with a faction and others without) may cover holders
@@ -2069,7 +2069,7 @@ back into C# everywhere.
   as soon as one holder lacks the level (a mixed template never carrying a `while` that reads its
   factions, the data duplicated per faction) and falling back to the nearest level that exists
   (`scope: faction` silently reading a family, the line no longer saying which entity it means).
-- **c1d builds the flow down from templates; the flow up comes with buildings** (decided
+- <a id="decision-242"></a>**c1d builds the flow down from templates; the flow up comes with buildings** (decided
   2026-11-04, decision 242; splits decision 201's c1d). c1d builds what the data uses today:
   companions (decision 228), watched averages and their zones (decisions 197 and 239), templates
   evaluated before their units in the tick (decision 237), units reading their templates through
@@ -2084,7 +2084,7 @@ back into C# everywhere.
   scope, new until then, has its first user (decision 336), a unit's `{ stat: morale.value,
   below: 40, scope: faction }` reading its faction's own stat or average; grants up still wait
   for buildings.
-- **`run` shows templates as it shows units: table, events and a trait list** (decided
+- <a id="decision-243"></a>**`run` shows templates as it shows units: table, events and a trait list** (decided
   2026-11-04, decision 243; extends decisions 157, 163 and 178, built in c1d). The table every
   few ticks gains one column per watched average, named by its template and stat (`skeleton
   happiness`), with its value and zone (`8.5 % furious`, or `no units`, decision 239); only
@@ -2105,7 +2105,7 @@ back into C# everywhere.
   for one gained in play while its trait isn't held. The table gains no column: a type's own stat
   is no average (decision 335), its value counted in the level above's average and shown by
   `--template`.
-- **Every entry with a prefab gets a companion, made when the sim is built** (decided 2026-11-04,
+- <a id="decision-244"></a>**Every entry with a prefab gets a companion, made when the sim is built** (decided 2026-11-04,
   decision 244; settles which templates decision 228 means). Every unit type, faction and family
   gets its companion, read or not, so the link (decision 238) is whole: each level up a chain has
   one, and no read checks for a missing one. A decree on any faction or a `scope: type` read later
@@ -2118,7 +2118,7 @@ back into C# everywhere.
   play (holes in the link, and which entities exist, so what a save holds, changing with each
   reader added to the data) and companions made on first use (entities created mid-tick, maybe
   from a worker, their ids depending on the order of play).
-- **c1d is built in three steps** (decided 2026-11-04, decision 245; with decision 242's scope).
+- <a id="decision-245"></a>**c1d is built in three steps** (decided 2026-11-04, decision 245; with decision 242's scope).
   c1d-1, companions and the link (decisions 228, 238 and 244): a companion per entry at sim build
   and each prefab's shared link to those up its chain, no behaviour changed, tested by structure
   (every link present, the same ids on every run). c1d-2, watched averages and their zones
@@ -2131,7 +2131,7 @@ back into C# everywhere.
   Each step reviewed and committed, all tests passing. Set aside: two steps (structure and
   behaviour reviewed together in the first) and one (c1's largest diff, a mistake in the
   companions found only once everything depends on them).
-- **A scoped read notices a flip through a snapshot per prefab** (decided 2026-11-04, decision
+- <a id="decision-246"></a>**A scoped read notices a flip through a snapshot per prefab** (decided 2026-11-04, decision
   246; completes decision 224 for scopes, built in c1d-3). A condition scoped to a template
   (`has: furious, scope: faction`) tests that level's bits alone, which are in neither the unit's
   bits nor `Seen`. The `while` service keeps the view of each companion it last evaluated units
@@ -2146,7 +2146,7 @@ back into C# everywhere.
   level (four times the bits a million times over, for what a prefab's units all share) and every
   unit below a template re-evaluated on any change of its companion (decision 200's set-aside:
   `while`s that don't read the faction re-evaluated too).
-- **An average's zone is the template's own; it never flows down to its units** (decided
+- <a id="decision-247"></a>**An average's zone is the template's own; it never flows down to its units** (decided
   2026-11-04, decision 247; amends decision 238 and c1d-2). The zone of a template's watched
   average lives in its `TemplateAverage` only, not in `Loum::LiveTraits`. A unit's own `has:
   furious` stays the unit's own zone (the brute rages when it is furious, not when its faction is
@@ -2157,7 +2157,7 @@ back into C# everywhere.
   everything live flowing down (a unit's `has: furious` meaning its faction's mood too, against
   the data) and nothing live flowing down (a decree on a faction seen only through a scope in
   every unit's condition, static and live traits under two rules).
-- **e1, the first effects step: zone events running `add` effects** (decided 2026-11-04, decision
+- <a id="decision-248"></a>**e1, the first effects step: zone events running `add` effects** (decided 2026-11-04, decision
   248; starts decision 215's effects). The sim fires the hooks of the events it already raises: a
   unit entering or leaving a zone (`on_enter_<zone>`, `on_exit_<zone>`) and a template's average
   doing so (`on_faction_enter_<zone>`, `on_faction_exit_<zone>`, decisions 197 and 239). Their
@@ -2175,7 +2175,7 @@ back into C# everywhere.
   `kill`, `drop`, ...) is reported new by name, and a game's event no system declares yet (`on_die`,
   `on_shit`) is reported new, its effects not read (decision 342). `add: { traits }` and `remove`
   come with e1-1b, the permanent modifier with e1-2.
-- **An effect gives or takes named traits with `add` and `remove`, several at once** (decided
+- <a id="decision-249"></a>**An effect gives or takes named traits with `add` and `remove`, several at once** (decided
   2026-11-04, decision 249; e1's vocabulary). `add: { traits: [decree_of_iron, proud] }` gives the
   subject (or its `scope`) each named trait, until an effect takes it: `remove: { traits:
   [proud] }`. `traits` is always a list, as `include` is, so one event adds or removes several at
@@ -2192,7 +2192,7 @@ back into C# everywhere.
   can't be gained in play or tuning another's stat. Both are applied at the end of the effects pass
   (decision 347); `run --events` lists each as written, `tick 40  factions.goblin  add: { traits:
   [riot] }`.
-- **`remove` takes a level's own traits, never inherited ones and never a condition's** (decided
+- <a id="decision-250"></a>**`remove` takes a level's own traits, never inherited ones and never a condition's** (decided
   2026-11-04, decision 250; with decision 249, the user's rule). Each level of a chain (family,
   faction, unit type, unit) has its own traits, its data's plus what effects added there less what
   they removed there; what its conditions hold (zones, `while` grants); and what it inherits, the
@@ -2216,7 +2216,7 @@ back into C# everywhere.
   by name) can never apply: a warning, the effect left out when none of its traits can be taken. A
   zone's trait can't be removed (an error). The later effect wins at one level: the pass applies
   what it noted in order.
-- **e1's user in `GD.yaml`: a goblin's famine scar and the goblin faction's riot** (decided
+- <a id="decision-251"></a>**e1's user in `GD.yaml`: a goblin's famine scar and the goblin faction's riot** (decided
   2026-11-04, decision 251). `units.goblin` gets `on_enter_starving: [ add: { stat:
   needs.happiness, amount: -10 }, add: { stat: needs.happiness.max, flat: -1 } ]`, a one-shot
   change and a permanent modifier stacking at each famine; `factions.goblin` gets
@@ -2234,7 +2234,7 @@ back into C# everywhere.
   its `kill`, and removes it on `on_exit_furious`; `riot` makes joy drain faster (`joy.value.decay`
   +50 %, a placeholder, as `fear`'s). A run of goblins and orcs shows it on the tick the faction's
   average turns furious (tick 16403 with seed 1), every goblin holding it.
-- **Effects run in the tick, after the threshold pass and before the `while` service** (decided
+- <a id="decision-252"></a>**Effects run in the tick, after the threshold pass and before the `while` service** (decided
   2026-11-05, decision 252; e1). The threshold pass publishes the tick's zone events, units' and
   templates'; the effects pass then runs each event's hooks on the sim's thread, in the events'
   order (already deterministic), a few events a tick, not a pass over every unit. A trait an
@@ -2253,7 +2253,7 @@ back into C# everywhere.
   in its settle step, so every zone event of a tick is published before the effects pass. Its
   `on_exit` fires the tick after the loss either way: published after the pass, the event was read
   by the next one. What an effect changes is a stat's own column: the next threshold pass zones it.
-- **A permanent modifier is a data trait per effect line, its repeats a count on its holders**
+- <a id="decision-253"></a>**A permanent modifier is a data trait per effect line, its repeats a count on its holders**
   (decided 2026-11-05, decision 253; e1, under decision 254). The bake knows every `add: Modifier`
   line of the data, so each is a hidden data trait, numbered at load as thresholds are (decision
   217): its bit says the entity has it. Applied again, it counts: a `DontFragment` pair `(Stacks,
@@ -2275,7 +2275,7 @@ back into C# everywhere.
   the source keyed by its line (decision 340). Tested by `PermanentModifierTests`, and a tick of
   1,000 units gaining stacks of two lines allocates nothing (`AllocationTests`, 1 and 4 threads).
   Every line's bit is among what effects give, so its stat is summed in play wherever it lands.
-- **Traits have no limit: the data's in a bitmap sized by the bake, invented ones in shared sets**
+- <a id="decision-254"></a>**Traits have no limit: the data's in a bitmap sized by the bake, invented ones in shared sets**
   (decided 2026-11-05, decision 254; replaces decision 225; reviewed after the Flecs audit and
   confirmed, decision 262). Every trait the data declares (named, zones', thresholds', and each
   effect line's) keeps its bit in each entity's bitmaps, sized by the bake, so the data may
@@ -2298,7 +2298,7 @@ back into C# everywhere.
   of GB) and Flecs `DontFragment` tags (no fragmentation, but 3 to 9 times a bit per flip, and a
   storage per trait: a million unique invented traits over 6 GB). The comparison, its schemas and
   every measurement: the "Unbounded Trait Storage" page.
-- **Units read their templates through Flecs traversal, not a link of our own** (decided
+- <a id="decision-255"></a>**Units read their templates through Flecs traversal, not a link of our own** (decided
   2026-11-05, decision 255; the Flecs audit's first question; amends decision 238; built in r2).
   Each scope a
   condition reads (`type`, and each section declaring a scope word: `faction`, `family`) becomes a
@@ -2321,7 +2321,7 @@ back into C# everywhere.
   exposed, not speed. Set aside: keeping c1d-3's link (custom code doing what Flecs does) and
   traversal exposed for game code while Loum keeps its link (two ways to one thing). The audit:
   the "Flecs Feature Audit" page.
-- **Queries over one template's units group by unit type with Flecs' `group_by`** (decided
+- <a id="decision-256"></a>**Queries over one template's units group by unit type with Flecs' `group_by`** (decided
   2026-11-05, decision 256; the audit's second question). A pass that targets one template's units
   (an effect at a scope, `add: { stat, amount, scope: faction }` applying to each of its units; a
   presenter's or a command's selection) uses a query grouped by the `type` relationship of decision
@@ -2332,7 +2332,7 @@ back into C# everywhere.
   0.5 ms per level per million units on one thread, levels overlapping); decision 258 then sums
   them through that same pass grouped by type. Set aside: a separate pass per watched template (a
   cost for no gain) and `group_by` later (e1's effects at a scope scanning every unit meanwhile).
-- **Flecs change detection serves readers of rarely written data, starting with the presenter's
+- <a id="decision-257"></a>**Flecs change detection serves readers of rarely written data, starting with the presenter's
   snapshot** (decided 2026-11-05, decision 257; the audit's third question). A reader of what
   changes seldom (zones at a crossing, traits at an event, positions when units move) skips the
   tables nothing wrote since it last read: the presenter's view snapshot first, built with it in
@@ -2341,7 +2341,7 @@ back into C# everywhere.
   the marks skip by unit where change detection skips by table. Set aside: change detection in
   place of the marks (coarser, and saving the stat passes nothing since every table is written
   every tick) and exposing it now with no user (decision 147's set-aside).
-- **Averages are summed by a threshold pass grouped by unit type, rolled up on the sim's thread**
+- <a id="decision-258"></a>**Averages are summed by a threshold pass grouped by unit type, rolled up on the sim's thread**
   (decided 2026-11-05, decision 258; amends decisions 197 and 256 after measuring; built in r2).
   The zone pass
   iterates its query grouped by the `type` relationship (decisions 255 and 256): each table comes
@@ -2357,7 +2357,7 @@ back into C# everywhere.
   set, visited and cleared, against 0.38 ms for the bytes a pass stores in the row it's in; ahead
   only for a few marks, 0.09 ms against 0.19 ms at 0.1 %). Set aside: keeping c1d-2's feeds (the
   same speed, custom code doing what Flecs provides).
-- **Data few units hold at a time is a Flecs `DontFragment` component** (decided 2026-11-05,
+- <a id="decision-259"></a>**Data few units hold at a time is a Flecs `DontFragment` component** (decided 2026-11-05,
   decision 259; the audit's fifth question). A carried item, an equipped one, a relic on display,
   a current target or workplace: per-unit data most units lack at any moment is stored apart from
   the tables, in Flecs' sparse set per component, so taking or dropping it moves no row and no
@@ -2374,7 +2374,7 @@ back into C# everywhere.
   component something holds or a query uses); a pair of it is set, read and removed as any pair
   and moves no row (`SparseComponentTests`). A query refuses one (`QueryBuilder`): it's looked up
   on its entity, on the sim's thread only (decision 182).
-- **`Exclusive`, `CanToggle`, wildcards and hierarchies are Loum's tools for their gameplay,
+- <a id="decision-260"></a>**`Exclusive`, `CanToggle`, wildcards and hierarchies are Loum's tools for their gameplay,
   exposed with their first user** (decided 2026-11-05, decision 260; the audit's sixth question,
   decision 259's rule for the rest). An `Exclusive` relationship for what an entity has one of at a
   time (a unit's job, home, owner, the building it works at; a new target replaces the old);
@@ -2386,7 +2386,7 @@ back into C# everywhere.
   ad-hoc mechanism is built where Flecs has one. Set aside: exposing them all now (work and tests
   with no user, decision 147's set-aside) and deciding each when it comes (the question reopened by
   every system).
-- **Debug builds serve the Flecs Explorer, with reflection** (decided 2026-11-05, decision 261;
+- <a id="decision-261"></a>**Debug builds serve the Flecs Explorer, with reflection** (decided 2026-11-05, decision 261;
   the audit's seventh question). Debug builds enable Flecs' REST, statistics and `meta` addons:
   the Explorer, Flecs' web inspector, shows every entity, table and query with their timings, and
   each component's values field by field. The REST server answers between two ticks, on the sim's
@@ -2401,7 +2401,7 @@ back into C# everywhere.
   It is served in dev builds, where names exist (`LOUM_NAMES`: Debug, later the profiling build):
   a release build's C# has no `Sim.ServeExplorer` body, and its library no Flecs REST, HTTP or
   statistics code (decisions 363 and 365).
-- **The Flecs audit confirms decision 254's trait storage** (decided 2026-11-05, decision 262). For
+- <a id="decision-262"></a>**The Flecs audit confirms decision 254's trait storage** (decided 2026-11-05, decision 262). For
   data traits, which flip by the million in a famine, no Flecs feature beats a bit: plain tags cost
   10 to 100 times more, `DontFragment` 3 to 9 times, `CanToggle` was slow even as marks. Traits
   flowing down from templates are now reached through traversal (decision 255), which changes how
@@ -2411,7 +2411,7 @@ back into C# everywhere.
   the passes. Set aside: invented traits as `DontFragment` tags (over 6 GB for a million unique
   ones, a sparse lookup per test) and both by spread (two paths for one kind of trait, and a rule
   for moving a trait between them).
-- **Build order after the audit: its rework, then e1, then the Explorer** (decided 2026-11-05,
+- <a id="decision-263"></a>**Build order after the audit: its rework, then e1, then the Explorer** (decided 2026-11-05,
   decision 263). r1: Loum's binding gains traversal over a relationship and `group_by`
   (decisions 255 and 256). r2: c1d moves onto them: units reach their templates' views through
   traversal instead of c1d-3's link, and the averages are summed by the grouped zone pass instead
@@ -2422,7 +2422,7 @@ back into C# everywhere.
   committed on its own. Set aside: e1 first on the current code (its flow-down written against the
   link, then rewritten) and the binding first with c1d's rework after e1 (the link and traversal
   side by side meanwhile).
-- **A named trait effects add again counts a stack** (decided 2026-11-05, decision 264; amends
+- <a id="decision-264"></a>**A named trait effects add again counts a stack** (decided 2026-11-05, decision 264; amends
   decision 249's "once"). `add: { traits: [famine_scar] }` on an entity whose effects already gave
   it adds one stack: the trait's modifiers apply once per stack, and the trait list shows "Famine
   scar ×5" with its look. The count lives in decision 253's sparse pairs on the holders only, kept
@@ -2436,7 +2436,7 @@ back into C# everywhere.
   the whole (decision 351), `run --unit` showing `famine_scar ×3  on_enter_starving ×3`; an `add`
   at the entity's own cap still gives the trait (decision 348) with no stack more (decision 354); a
   `remove` takes every source's.
-- **Stacks are kept per effect line, so the trait list names every source** (decided 2026-11-05,
+- <a id="decision-265"></a>**Stacks are kept per effect line, so the trait list names every source** (decided 2026-11-05,
   decision 265; refines decisions 253 and 264). Each `add` effect line of the data is numbered at
   load (decision 253); an entity's stacks are kept as `(Stacks, line)` sparse pairs, one per line
   that gave it something, usually one. A trait's count is the sum over its lines, a `stacks: 5`
@@ -2452,7 +2452,7 @@ back into C# everywhere.
   (`WhileService.Whole`). The `(Stacks, line)` pairs come with e1-2.
   Built in e1-2a: kept per line and trait (decision 350); a save holds the pairs as any Flecs
   component.
-- **The scopes' relationships are `Exclusive`: a unit has one type, one faction, one family**
+- <a id="decision-266"></a>**The scopes' relationships are `Exclusive`: a unit has one type, one faction, one family**
   (decided 2026-11-05, decision 266; r2's first question; decision 260's `Exclusive` with its
   first user). The `type` relationship and each scope section's (decision 255) take one target an
   entity. Adding a prefab's own pair replaces the one it copied from its base (`units.grunt` gets
@@ -2461,7 +2461,7 @@ back into C# everywhere.
   target. A relationship is exclusive only when created so: r1's default stays any number of
   targets an entity. Set aside: non-exclusive relationships with the copied pair removed before
   the prefab's own is added (each base's targets kept in C#, and nothing stopping two targets).
-- **A named scope's view is read from the sim's array, relative scopes' through Flecs** (decided
+- <a id="decision-267"></a>**A named scope's view is read from the sim's array, relative scopes' through Flecs** (decided
   2026-11-05, decision 267; r2's second question; refines decision 255). A scope relative to the
   unit (`type`, `faction`, `family`) is a query term reading its companion's view up the scope's
   relationship: a different companion per chunk, which is what Flecs hands out. A named scope
@@ -2473,7 +2473,7 @@ back into C# everywhere.
   reads a scope. Set aside: a fixed-source term per named scope (one way to
   read views, but a term per template the data names, against the binding's 16, so a data edit
   could stop the sim building; and a constant handed again to every chunk).
-- **A companion's `View` holds its view, then its flipped bits** (decided 2026-11-05, decision
+- <a id="decision-268"></a>**A companion's `View` holds its view, then its flipped bits** (decided 2026-11-05, decision
   268; r2's third question; carries decision 246 onto decision 255's terms). One words component
   on each companion, twice a view's words: the composed view (decision 238), then the bits that
   differ from what its units were last evaluated against. One up term per scope hands a chunk
@@ -2482,7 +2482,7 @@ back into C# everywhere.
   reads the first half. Set aside: two components (two up terms per scope, Flecs walking the
   relationship twice for one companion) and the flipped bits kept in C# (the component carrying
   the companion's place for the array lookup r2 removes).
-- **A relationship's Flecs traits are flags given when it's made** (decided 2026-11-05, decision
+- <a id="decision-269"></a>**A relationship's Flecs traits are flags given when it's made** (decided 2026-11-05, decision
   269; r2's fourth question). `loum_ecs_relationship_new` takes a flags argument
   (`LOUM_RELATIONSHIP_EXCLUSIVE`, decision 266), refusing any flag it doesn't know, and C#'s
   `World.CreateRelationship(name, RelationshipTraits.Exclusive)` a `[Flags]` enum, `None` by
@@ -2491,7 +2491,7 @@ back into C# everywhere.
   Set aside: a `bool exclusive` argument (a new argument and signature per later trait, calls of
   bare `true` and `false`) and a function per kind (one per combination once a second trait
   comes).
-- **An event fires the hooks of every trait its subject holds** (decided 2026-11-05, decision 270;
+- <a id="decision-270"></a>**An event fires the hooks of every trait its subject holds** (decided 2026-11-05, decision 270;
   e1-1's first question). An event's hooks (`on_enter_starving: [ ... ]`) are words of a traits
   block, an entry's or a named trait's, and an event on a subject runs those of every trait it
   holds at that moment: its chain's entries, the named traits they include, and what it holds in
@@ -2510,7 +2510,7 @@ back into C# everywhere.
   and template bits hold under the mask, in bit order: named traits (zones' among them), then the
   chain's entries, then section blocks. A trait its type holds through `shared` isn't in a unit's
   bits, so its hooks fire on the type (decision 331).
-- **A type's block says what is instanced and what is shared: `traits` and `shared`** (decided
+- <a id="decision-271"></a>**A type's block says what is instanced and what is shared: `traits` and `shared`** (decided
   2026-11-05, decision 271; from e1-1's second question; amends decisions 197, 248 and 270). What
   an entry writes in `traits` is instanced: each unit of the type gets its own (its stats and
   their zones, its hooks), as Flecs' `Override` copies to each instance. A `shared` block beside
@@ -2533,7 +2533,7 @@ back into C# everywhere.
   the named traits in its `Live` (`HookTable.HookSet.ByCompanion`, then its carriers). In a unit's
   `traits` tree, a level above's `shared` hook is marked `, replaced`: it fires on that type, never
   on the entry. `GD.yaml`'s four factions write theirs as `shared: { on_enter_furious }`.
-- **A type shares its traits with its units; its stats' zones stay its own** (decided 2026-11-05,
+- <a id="decision-272"></a>**A type shares its traits with its units; its stats' zones stay its own** (decided 2026-11-05,
   decision 272; e1-0's first question; states decisions 238, 247 and 250 in decision 271's terms).
   Every instance holds its type's shared traits: those its `shared` block includes and those
   effects add there, so a riot on the faction is every goblin's, calm ones included, with its
@@ -2553,7 +2553,7 @@ back into C# everywhere.
   Built in e1-1b: what effects add at a type (decision 348) is in its companion's `Live`, so it
   passes down as its `shared` includes do, `has:` and modifiers alike: the riot drains every
   goblin's joy.
-- **A shared average is written under its stat's own path** (decided 2026-11-05, decision 273;
+- <a id="decision-273"></a>**A shared average is written under its stat's own path** (decided 2026-11-05, decision 273;
   e1-0's second question). `shared: { needs: { happiness: average } }` gives the type a
   `needs.happiness` of its own, its instances' values averaged (decisions 197 and 239's rules: the
   values as read, truncated, none with no unit), zoned by the stat's gauge with its margin. The
@@ -2563,7 +2563,7 @@ back into C# everywhere.
   `decay`) will be written the same way. Set aside: a list of averaged stats (`average:
   [needs.happiness]`, a key with its own shape, and a second form for shared stats with values)
   and a map per average (`average: { stat: ... }`, the same second form).
-- **A `shared` block holds everything `traits` does, each with its meaning for the type** (decided
+- <a id="decision-274"></a>**A `shared` block holds everything `traits` does, each with its meaning for the type** (decided
   2026-11-05, decision 274; e1-0's third question). So the two blocks stay one language: averages
   and shared stats with values of their own, hooks, `include`, `modifiers`, `while` and the other
   words, each settled now rather than with its first user (e1-0's next questions), so nothing a
@@ -2571,7 +2571,7 @@ back into C# everywhere.
   uses, the rest listed as not implemented (two blocks of one language with different
   vocabularies meanwhile) and only averages and hooks (decision 250's removal of a template's own
   data trait with nothing to remove).
-- **A block's words act on its owner; a shared block reaches only the type's shared stats**
+- <a id="decision-275"></a>**A block's words act on its owner; a shared block reaches only the type's shared stats**
   (decided 2026-11-05, decision 275; e1-0's fourth question). As decision 271 has it for hooks, a
   block's modifiers act on the stats of whoever owns the block: in `traits` each instance's, in
   `shared` the type's own (an average's value as read included: a monument lifting the faction's
@@ -2585,7 +2585,7 @@ back into C# everywhere.
   own acts on that stat and on no unit's, a chain's lines on a stat stopping at the first level
   owning it (decision 332's note); one on a stat neither the type nor a unit below holds is left
   out with decision 307's warning, not refused.
-- **A stat lives as long as what declares it, and a trait's stat is named with its trait** (decided
+- <a id="decision-276"></a>**A stat lives as long as what declares it, and a trait's stat is named with its trait** (decided
   2026-11-05, decision 276; d1's first question, Loum's data model; amends decisions 251 and 273's
   paths). A stat is Loum's, as it already is in the backend. An entry's `stats:` block declares the
   entity's own stats, named alone (`happiness`) and living as long as the entity: a need is a
@@ -2603,7 +2603,7 @@ back into C# everywhere.
   comes from), every stat in the entity's `stats:` (a combatant written in two places, and a link
   needing a word of its own) and stats in game words only (any game declaring a word before its
   first stat).
-- **A need is a named trait carrying its stat; a block writes a named trait with values, as a
+- <a id="decision-277"></a>**A need is a named trait carrying its stat; a block writes a named trait with values, as a
   word** (decided 2026-11-05, decision 277; d1's third question, from the user's proposal; amends
   decisions 167 and 276). A named trait may declare a stat of its own with `stat:` (its `start`,
   `decay` and limits), named like the trait (`hunger`: `{ stat: hunger, below: 20 }`,
@@ -2619,7 +2619,7 @@ back into C# everywhere.
   has (decision 283). Set aside: modifiers on the trait's stat (no way to set where a value starts, and the
   intent written indirectly) and a trait per variant (`orc_hunger: { is: hunger }`: `is` on
   traits, and what names `hunger` not reaching the variant).
-- **A value written lower wins field by field; what happens adds up** (decided 2026-11-05,
+- <a id="decision-278"></a>**A value written lower wins field by field; what happens adds up** (decided 2026-11-05,
   decision 278; d1's override question; reverses the whole replacement of decision 165, keeping
   its collision rule). Down the chain (a trait's definition, then the family, the faction, the
   unit type) and from an included trait to the entry including it, the nearest level's value wins
@@ -2636,7 +2636,7 @@ back into C# everywhere.
   differently; they open when a type needs them. The `traits` command and the inspector show each
   field's source. Set aside: whole replacement as decision 165 had it (a type rewriting a trait's
   start, zones and look to change one rate) and field by field for stats only (two rules to know).
-- **A linked stat starts over when its trait comes back** (decided 2026-11-05, decision 279; d1's
+- <a id="decision-279"></a>**A linked stat starts over when its trait comes back** (decided 2026-11-05, decision 279; d1's
   second question). A stat a trait declares (decision 276) is that trait's state: its value goes
   with the trait, and gaining the trait again writes its `start` (with decision 278's overrides),
   as a new unit's stats start, a new berserk a new rage. A value meant to outlast its trait is
@@ -2647,7 +2647,7 @@ back into C# everywhere.
   build. Set aside: picking up where it was (a frozen value tested per unit in the decay's loop,
   kept in saves, "gone" meaning two things) and a choice per stat (`keep: true`, a word and both
   costs).
-- **A linked stat is read where its trait is proven held; one play takes away is absent** (decided
+- <a id="decision-280"></a>**A linked stat is read where its trait is proven held; one play takes away is absent** (decided
   2026-11-05, decision 280; d1's fourth question). A condition or an effect may name a linked stat
   (decision 276) only where the loader proves its trait held: in the trait's own block (its zones,
   `while`s and hooks), under `has: <trait>` in the same condition, or in a block whose owner holds
@@ -2665,7 +2665,7 @@ back into C# everywhere.
   generated `remove` refused when a proven read relies on its trait: procedural rules losing
   freedom, and the bake listing what each level relies on) and absent only, with no check
   (nothing ever warning).
-- **What doesn't bind is removed, with a warning that fails only Release** (decided 2026-11-05,
+- <a id="decision-281"></a>**What doesn't bind is removed, with a warning that fails only Release** (decided 2026-11-05,
   decision 281; d1's fifth question, the user's proposal; amends decisions 116 and 169). A
   reference that leads nowhere or that the loader can't prove (a named trait, entry, zone or
   trait's stat the data doesn't declare, while an unknown word stays new, the developer's to-do
@@ -2689,7 +2689,7 @@ back into C# everywhere.
   `Messy.Content` lists `LOUMDATA` there in Release only, a Debug build listing the warning and
   passing (the global `TreatWarningsAsErrors` reaching the C# compiler only, as decision 124
   found); `run` prints the count of warnings after them, and goes on without what they left out.
-- **A linked stat's zone is left when its trait goes, and its exit hook fires** (decided
+- <a id="decision-282"></a>**A linked stat's zone is left when its trait goes, and its exit hook fires** (decided
   2026-11-05, decision 282; d1's sixth question). When a trait carrying a stat with zones goes, the
   unit leaves the zone it was in: the zone's trait goes with its modifiers, and `on_exit_<zone>`
   fires, published by the next tick's threshold pass, which finds the stat gone (decision 252's
@@ -2698,7 +2698,7 @@ back into C# everywhere.
   runs; a cure that should differ from drinking writes its own effects on the cure. Set aside:
   leaving silently (an `on_enter`'s riot never ending when its trait goes) and silent both ways
   (the same, and a returning trait's hooks waiting for its value to change zone).
-- **`include` brings a named trait; a key tunes one the level has** (decided 2026-11-05, decision
+- <a id="decision-283"></a>**`include` brings a named trait; a key tunes one the level has** (decided 2026-11-05, decision
   283; d1's seventh question, the user's proposal; settles what decision 277 left open). A level
   has a named trait through `include`, its own or a level above's; a key with the trait's name
   writes values over it, field by field (decision 278), whether the level includes it or holds it
@@ -2712,7 +2712,7 @@ back into C# everywhere.
   trait not held adding it silently, and every `include` rewritten), `include` and a key as two
   forms of one meaning (a rule for both at one level, a trait leaving its list once tuned) and a
   `tune` block (one more word, and a trait's values away from it).
-- **A stat is a number with two decimals; its bounds are fixed unless `fixed: false`** (decided
+- <a id="decision-284"></a>**A stat is a number with two decimals; its bounds are fixed unless `fixed: false`** (decided
   2026-11-05, decision 284; d1's eighth question, with the user's spelling; amends decision 226
   for stats). Every stat, the data's and the words' (`combatant.attack`), is a number with at
   most two decimals, stored ×100 in its 32-bit columns, the math integer as before: a word's C#
@@ -2732,7 +2732,7 @@ back into C# everywhere.
   reading to learn), fixed bounds that can't move at all (decision 251's scar needing them open)
   and every bound open as before (nothing saying a need stays within 0 to 100, every stat 32
   bits).
-- **A section's block sits beside its entries, which go under `types:`** (decided 2026-11-05,
+- <a id="decision-285"></a>**A section's block sits beside its entries, which go under `types:`** (decided 2026-11-05,
   decision 285; d1's ninth question, from the user's draft; built in d1-1, `shared:` reported as
   new until e1-0). A section may write `traits` and
   `shared` beside `types:`, which holds its entries. Every entry of the section holds that block
@@ -2758,7 +2758,7 @@ back into C# everywhere.
   writes it as `units[traits]`, a path no entry's key can take, and the bake gives it with
   `GameDataBuilder.Block<T>`. A section whose entries hold no words, and named traits (decision
   291), are refused a block at its key.
-- **Only a named trait's own stat has zones** (decided 2026-11-05, decision 286; d1's tenth
+- <a id="decision-286"></a>**Only a named trait's own stat has zones** (decided 2026-11-05, decision 286; d1's tenth
   question). A stat with states is a trait: its zones sit beside its `stat:` (decision 277), and a
   designer who wants zones on `mana` makes `mana` a named trait. An entity's own `stats:` and a
   word's stats stay plain numbers; a state on them is a `while` threshold (decision 213), `{ when:
@@ -2767,7 +2767,7 @@ back into C# everywhere.
   inside its map (decision 277's zones moving into `stat:`, a word's stat field taking two shapes,
   zones in three kinds of places) and zones on an entity's own stats too (two places, and a longer
   rule for which stats have them).
-- **A shared `while` is evaluated on the type and grants to it** (decided 2026-11-05, decision 287;
+- <a id="decision-287"></a>**A shared `while` is evaluated on the type and grants to it** (decided 2026-11-05, decision 287;
   e1-0's fifth question, under decision 274). A `while` in `shared` reads the type's shared side
   only (decision 275) and grants into the type's traits, which its units hold (decision 272):
   `goblin: { shared: { while: [ { when: { has: furious }, grants: { include: [riot] } } ] } }`
@@ -2794,7 +2794,7 @@ back into C# everywhere.
   `shared: { while: [ { when: { has: furious }, grants: { include: [fear] } } ] }`): `run` is
   identical before and after on three option sets, and on a copy where the skeletons stay furious,
   where removing `fear` changes 20 lines, so the comparison exercises it.
-- **A trait with its own stat in `shared` gives the type that stat; its units hold the trait
+- <a id="decision-288"></a>**A trait with its own stat in `shared` gives the type that stat; its units hold the trait
   without it** (decided 2026-11-05, decision 288; e1-0's sixth question). `orc: { shared: {
   include: [morale] } }` gives the orc faction one `morale` on its companion, with its decay,
   limits and zones, which stay the type's as a shared stat's do (decision 272): the faction
@@ -2820,7 +2820,7 @@ back into C# everywhere.
   rule). A unit type including the trait in its own `traits` keeps each unit's own stat beside
   the type's. `shared: { stats: ... }` with no trait stays new. The sim's side is decision 334's
   note.
-- **A word says whether it can be shared; until it does, a use in `shared` is the developer's
+- <a id="decision-289"></a>**A word says whether it can be shared; until it does, a use in `shared` is the developer's
   to-do** (decided 2026-11-05, decision 289; e1-0's seventh question, kept data-driven at the
   user's request). `[Word]` gains a sharing setting beside `On`, with three states. Not set, the
   default: a use in `shared` is new, as an unknown word is (decisions 76 and 108), read and
@@ -2842,7 +2842,7 @@ back into C# everywhere.
   offers them in `shared`. A `Bake` writing a prefab's shared component (`[SharedFixed]`,
   `[SharedState]`) would fail on a companion, which isn't a prefab; no shareable word does yet.
   The test game's `moods` is the first such word (`TypeStatsTests`); Messy's words don't say yet.
-- **The legacy checker retires with d1-1** (decided 2026-11-05, decision 290; d1-1's first
+- <a id="decision-290"></a>**The legacy checker retires with d1-1** (decided 2026-11-05, decision 290; d1-1's first
   question; done in d1-1). d1 rewrites `GD.yaml` step by step (sections under `types:`, stat paths, needs as
   traits, `gauges:` going), and the legacy checker reads the old shape: with families under
   `types:` it takes `types` for a family, and every reference to one breaks. So from d1-1 the new
@@ -2854,7 +2854,7 @@ back into C# everywhere.
   Set aside: declaring every remaining section and word first (a large step before d1, in the old
   vocabulary, declared again as d1 changes stats) and teaching the legacy checker each d1 change
   (work at every step on code being deleted).
-- **Named traits go under `types:` too, with no section block** (decided 2026-11-05, decision 291;
+- <a id="decision-291"></a>**Named traits go under `types:` too, with no section block** (decided 2026-11-05, decision 291;
   d1-1's second question; built in d1-1). Every section of entries writes them under `types:`, so a designer
   learns one rule: `traits: { look_schema: {...}, types: { berserk: {...} } }`. A named trait is a
   type of trait, each holder holding an instance of it, as the backend has it. A `traits:` block
@@ -2862,7 +2862,7 @@ back into C# everywhere.
   each, or in a common trait it includes. `gauges:` keeps its shape until d1-4 removes it. Set
   aside: named traits flat (`traits: { berserk: ... }`: two section shapes, named traits the one
   exception).
-- **d1-2 merges words field by field; tuning a named trait comes with needs as traits, d1-4**
+- <a id="decision-292"></a>**d1-2 merges words field by field; tuning a named trait comes with needs as traits, d1-4**
   (decided 2026-11-05, decision 292; d1-2's first question; orders decisions 278 and 283; built
   in d1-2). d1-2
   records which fields each word value writes and merges values field by field wherever words
@@ -2880,7 +2880,7 @@ back into C# everywhere.
   (`moods.calm.decay`); a word's required field is checked on each entry's held words, never
   where it's read, a field missing at one place said once; the dump writes only the fields written; the bake gives each value with its
   mark (`builder.Word(value, 0x1UL)`), so baked data merges as loaded data does.
-- **A value with parts is replaced whole; a map keyed by ids or names merges key by key** (decided
+- <a id="decision-293"></a>**A value with parts is replaced whole; a map keyed by ids or names merges key by key** (decided
   2026-11-05, decision 293; d1-2's second question; refines decision 278's "a map merges key by
   key"). A rate (`decay: { amount, every }`) and a range (`{ min, max }`) are one value each,
   written lower whole: `decay: { amount: 2 }` keeping an `every` from above would be a rate nobody
@@ -2894,7 +2894,7 @@ back into C# everywhere.
   (decision 278). Set aside: every map key by key, rates included (a rate nobody wrote, silently)
   and every map replaced whole (a unit repeating its section's slots to add one, the section's
   value no longer counting once a unit writes its own).
-- **The game's code reads what an entry holds, whole: its chain merged** (decided 2026-11-05,
+- <a id="decision-294"></a>**The game's code reads what an entry holds, whole: its chain merged** (decided 2026-11-05,
   decision 294; d1-2's third question; built in d1-2: `TraitsData.Held` on every entry of a
   section whose entries hold words, read by `Words`; the prefab bakes, whole, the words and keys
   its own level gives, the rest staying its base's through IsA, so a shared state set on a base
@@ -2907,7 +2907,7 @@ back into C# everywhere.
   trait tree. Set aside: the entry's own level (a field it doesn't write read as its default,
   `start: 0`, the code walking the chain itself) and both (more API, the second view with no
   reader).
-- **The trait tree shows one line per field** (decided 2026-11-05, decision 295; d1-2's fourth
+- <a id="decision-295"></a>**The trait tree shows one line per field** (decided 2026-11-05, decision 295; d1-2's fourth
   question; amends decisions 166 and 168's lines; built in d1-2). Each field a level writes is a line of its own,
   with its source and its own replaced mark: `needs.joy.decay: 0.5 % every 5 s (0.1 %/s)  own`,
   `needs.joy.start: 100 %  all units`, `needs.joy.decay: 1 % every 10 s (0.1 %/s)  all units,
@@ -2918,7 +2918,7 @@ back into C# everywhere.
   replaced fields marked inside its text (a mark no presenter can style, a line replaced only when
   all its fields are) and a line per word or key showing what the entry holds, each field's source
   beside it (the replaced values gone from view, lines no longer what each level wrote).
-- **Needs become traits first, on Loum's own stats; the rest of the stat model waits for its
+- <a id="decision-296"></a>**Needs become traits first, on Loum's own stats; the rest of the stat model waits for its
   users** (decided 2026-11-05, decision 296; d1-3's first question; reorders decision 292's plan).
   d1-3 builds what needs as traits use: a named trait declaring its own stat and its zones
   (decisions 277, 284 and 286) and a key tuning a named trait (decision 283); `gauges:` and the
@@ -2948,7 +2948,7 @@ back into C# everywhere.
   with no unit; `run`'s columns are each stat's average and each gauge's zones, `hunger zones`.
   The test game keeps `moods` as a plain keyed word; its stats in conditions and zones moved to
   named traits.
-- **A trait's own stat is written under `stat:`, in its definition and in a tune** (decided
+- <a id="decision-297"></a>**A trait's own stat is written under `stat:`, in its definition and in a tune** (decided
   2026-11-05, decision 297; d1-3's second question; amends decision 277's tune example). `hunger:
   { look: {...}, stat: { start: 100, max: 100, decay: {...} }, margin: 2, zones: {...} }`, and a
   level tunes it the same way, `hunger: { stat: { decay: { amount: 1, every: 5s } } }`, merged
@@ -2961,7 +2961,7 @@ back into C# everywhere.
   (a tune no longer the definition's shape, the merge needing a mapping). Built in d1-3: the
   reader reads a named trait's `stat:` and a tune's as the value of `stats` under the trait's
   name, so the definition and its tunes merge as any keyed word's values do (decision 292).
-- **A trait that tunes another wins over it in a level's includes** (decided 2026-11-05,
+- <a id="decision-298"></a>**A trait that tunes another wins over it in a level's includes** (decided 2026-11-05,
   decision 298; d1-3's third question, from its review; amends decision 165's collision). A level
   writing `include: [ calm, soothing ]`, `soothing` including `calm` and tuning its `start`, gets
   `soothing`'s value: of two values for one field, the one from a trait reaching the other's
@@ -2979,7 +2979,7 @@ back into C# everywhere.
   from the first, and the trait tree lists them in that order. Set
   aside: keeping the error (the designer dropping `calm` from the list, or writing the field in the
   level: an error for what reads as one intent).
-- **Berserk's own stat is linked stats' first user** (decided 2026-11-06, decision 299; d1-4's
+- <a id="decision-299"></a>**Berserk's own stat is linked stats' first user** (decided 2026-11-06, decision 299; d1-4's
   first question, the user asking for first users before the hardest part left). `berserk`, granted
   to brutes while furious, declares its own stat, its rage (`stat: { start: 100, max: 100, decay:
   ... }`), with two zones: `spent` and `raging`, the attack bonus moving from the trait to
@@ -2992,7 +2992,7 @@ back into C# everywhere.
   and both at once (the fever as a second user, its design not settled). Built in d1-4: `berserk:
   { stats: { rage: { start: 100, max: 100, decay: { amount: 5, every: 1s }, zones: { spent,
   raging } } } }`, `raging` carrying the +20 % attack.
-- **`combatant.attack` is the first stat that isn't a trait's own** (decided 2026-11-06, decision
+- <a id="decision-300"></a>**`combatant.attack` is the first stat that isn't a trait's own** (decided 2026-11-06, decision
   300; d1-4's second question; how it's declared is decision 301). `attack` becomes a stat each
   unit holds, `combatant.attack` its path, moved by the brutes' +10 % and by berserk's `raging`
   zone (decision 299), so one flow runs both: a brute turning furious gains berserk, its rage
@@ -3002,7 +3002,7 @@ back into C# everywhere.
   no code) and both (two stats ported in one step). Built in d1-4: `combatant: { stats: { attack:
   { start: 10 } } }`, included by every unit (`units.traits`), orcs and trolls tuning it to 15;
   `run` shows its average, the brutes' +10 % in it.
-- **The data declares every stat; the code reads one by a baked handle** (decided 2026-11-06,
+- <a id="decision-301"></a>**The data declares every stat; the code reads one by a baked handle** (decided 2026-11-06,
   decision 301; d1-4's third question, the user's: "attack is just another stat on a trait";
   amends decisions 276, 296 and 297's word stats). `combatant` is a named trait whose stats,
   beside its own (decision 297), go under `stats:`, each named with the trait,
@@ -3014,14 +3014,14 @@ back into C# everywhere.
   the stat from the data fails the build where the code names it. Set aside: a word declaring a
   stat in C# (`[Stat] public long Attack`, the data staying `combatant: { attack: 10 }`: a
   second place stats are declared, and none a designer can add to a word).
-- **d1-4 builds a trait's other stats and linked stats in play together** (decided 2026-11-06,
+- <a id="decision-302"></a>**d1-4 builds a trait's other stats and linked stats in play together** (decided 2026-11-06,
   decision 302; d1-4's fourth question). One step, one review, for the whole chain its first
   users make (decisions 299 to 301): `combatant.attack` declared in the data with its handle, and
   berserk's stat coming and going with its grant, its `raging` zone moving that attack. What
   doesn't bind (decision 281) follows as d1-5, closing d1. Set aside: the trait's other stats
   first (d1-4) and linked stats after (d1-5) (two smaller reviews, the chain whole only at the
   second) and linked stats first (on the test game's stats, `GD.yaml`'s chain a step later).
-- **A linked stat's columns stay on every unit that can gain it, toggled by Flecs** (decided
+- <a id="decision-303"></a>**A linked stat's columns stay on every unit that can gain it, toggled by Flecs** (decided
   2026-11-06, decision 303; d1-4's fifth question; settles what decision 279 left to the build).
   A stat a trait declares, when the trait can be gained in play (a `while`'s grant), has its
   columns on every prefab whose units can gain it, known at bake, each column toggleable (Flecs'
@@ -3035,7 +3035,7 @@ back into C# everywhere.
   benchmark; if either fails, it comes back with our own bit instead. Set aside: table moves
   (columns added and removed: rows copied in mass events, tables split by which linked stats a
   unit holds) and our own bit (a test per unit in every stat pass, the SIMD decay's among them).
-- **A linked stat is held when its trait's bit is: the passes mask its loops** (decided
+- <a id="decision-305"></a>**A linked stat is held when its trait's bit is: the passes mask its loops** (decided
   2026-11-06, decision 305; d1-4's fifth question again, after decision 303's measure failed;
   replaces decision 303's storage). Flecs' toggles were measured as decision 303 required, its
   numbers kept on the Linked Stat Storage page: making `StatValue` toggleable costs nothing for
@@ -3072,7 +3072,7 @@ back into C# everywhere.
   the trait's bit. A `while` grants a trait declaring stats to its subject only, a granted trait
   tuning another's stat is an error, and a threshold on a linked stat outside decision 280's
   proofs leaves its `while` out with a warning (decision 281).
-- **Every stat is named, under `stats:`; a stat's zones are its own; handles nest by trait**
+- <a id="decision-304"></a>**Every stat is named, under `stats:`; a stat's zones are its own; handles nest by trait**
   (decided 2026-11-06, decision 304; d1-4's sixth question, the user's: "what if every stat has
   to be named?", after choosing handles nested by trait; amends decisions 276, 286 and 297). A
   named trait declares its stats under `stats:`, each with a name: `hunger: { stats: { value: {
@@ -3099,7 +3099,7 @@ back into C# everywhere.
   `StatKey`, read with `data.Stat(...)`; a stat named like its trait or a member every class has
   is an error at load, and a section keyed `stats` is refused (LOUM1217). `run`'s columns are
   named by the stat, `hunger.value zones`; `GD.yaml`'s needs write `stats: { value: {...} }`.
-- **A name that leads nowhere is dropped where it can be; `is` and required fields stay errors**
+- <a id="decision-306"></a>**A name that leads nowhere is dropped where it can be; `is` and required fields stay errors**
   (decided 2026-11-06, decision 306; d1-5's first question; settles decision 281's reach over an
   entry's own fields). Of the references naming nothing, what can be dropped without changing what
   an entry is doesn't bind: removed, with a warning at its line (decision 281). Inside a block of
@@ -3123,7 +3123,7 @@ back into C# everywhere.
   naming something with no code yet is one too, saying so. A field left unset isn't
   written (a word's bit cleared), so its chain's value applies (decision 292), and a grant
   modifier whose path is new leaves its `while` out too, never a partial grant.
-- **What no unit a block reaches can ever hold doesn't bind, said at load** (decided 2026-11-06,
+- <a id="decision-307"></a>**What no unit a block reaches can ever hold doesn't bind, said at load** (decided 2026-11-06,
   decision 307; d1-5's second question; moves decisions 220's and 241's checks from the sim's
   start to the load, and builds decision 281's "a modifier on a stat its owner can never hold"). A
   threshold on a stat, a scope's level and a modifier's stat are judged over every unit the block
@@ -3147,7 +3147,7 @@ back into C# everywhere.
   throws on the same items. The sim's checks at its start (`CheckThresholdStats`, `CheckScopes`)
   went. A Debug bake that printed a warning isn't stamped, so the next build bakes and lists it
   again until it's fixed.
-- **A stat path whose first part names nothing yet stays new** (decided 2026-11-06, decision 308;
+- <a id="decision-308"></a>**A stat path whose first part names nothing yet stays new** (decided 2026-11-06, decision 308;
   d1-5's third question; amends decision 306, which had it unbound). `builder.rate`,
   `explorer.reveal_radius` and a typo `hungr.value` are new, the closest name as a hint: a first
   part the data doesn't have yet is something planned, the developer's or the designer's to-do,
@@ -3158,7 +3158,7 @@ back into C# everywhere.
   Release. Set aside: new only when the first part is written somewhere as a key (a path's
   verdict hanging on a key elsewhere in the data) and unbound as decided first (Release failing
   on `GD.yaml` until those paths go).
-- **e1 builds `shared` first, then hooks and effects, then stacks** (decided 2026-11-06, decision
+- <a id="decision-309"></a>**e1 builds `shared` first, then hooks and effects, then stacks** (decided 2026-11-06, decision
   309; e1's first question after d1; carries decision 263's "e1 in its own steps"). e1-0: the
   `shared` block (decisions 271 to 275 and 287 to 289), its averages declared instead of inferred
   from the `while`s reading them (decision 197), its traits passing down, its `while`s granting
@@ -3167,7 +3167,7 @@ back into C# everywhere.
   riot (decision 251). e1-2: stacks per effect line (decisions 253, 264 and 265). Each step
   reviewed and committed on its own. Set aside: unit hooks first (the famine scar sooner, but
   hooks built for units and reopened for types) and one step (the largest review yet).
-- **A shared average names its stat by path: `shared: { average: [happiness.value] }`** (decided
+- <a id="decision-310"></a>**A shared average names its stat by path: `shared: { average: [happiness.value] }`** (decided
   2026-11-06, decision 310; e1-0's question after d1, the user's point that a trait may declare
   several stats; amends decisions 273 and 276's form). `average` is a reserved key of a `shared`
   block, a list of stat paths, each as modifiers, conditions and effects name it: one line,
@@ -3187,7 +3187,7 @@ back into C# everywhere.
   warning (`` `average: fury.value`: `fury.value` is on no unit below `all factions`: there's
   nothing to average (decision 310). ``, `GameData.CheckAverageStats`), judged again with the
   `while`s until nothing more goes.
-- **e1-0 builds the whole `shared` block** (decided 2026-11-06, decision 311; e1-0's scope). Every
+- <a id="decision-311"></a>**e1-0 builds the whole `shared` block** (decided 2026-11-06, decision 311; e1-0's scope). Every
   form decisions 272 to 275 and 287 to 289 settled, with decision 310's `average`: averages
   declared, a `shared` `while` evaluated on the type and granting to it, what `shared` includes or
   grants passing down to the units, a type's own stat (`include: [morale]`), `shared` modifiers
@@ -3196,7 +3196,7 @@ back into C# everywhere.
   nothing a designer writes in `shared` waits on code, as decision 274 meant. Set aside: only
   what `GD.yaml` uses (each other form built with its first user, as decision 296 did) and
   averages only (passing down pushed into e1-1 with the hooks).
-- **An average is read, never written** (decided 2026-11-06, decision 312; e1-0's question on
+- <a id="decision-312"></a>**An average is read, never written** (decided 2026-11-06, decision 312; e1-0's question on
   modifiers and averages, the user's: "average should not be targetable"; amends decision 275).
   Conditions and hooks read an average and its zones (`has: furious, scope: faction`, a `shared`
   `on_enter_furious`); no modifier acts on it. A trait passed down from `shared` (decision 272)
@@ -3212,7 +3212,7 @@ back into C# everywhere.
   in e1-0b: an average is read through its zones only, a `has:` or a zone range at a template's
   scope; `modifiers` in `shared` are new (`ModifierData` says `Sharing.NotYet`), so this decision's
   warning on one naming an averaged stat comes with e1-0d's `shared` modifiers.
-- **A template's average is the average of the averages just below it; weighting by units is
+- <a id="decision-313"></a>**A template's average is the average of the averages just below it; weighting by units is
   asked for by name** (decided 2026-11-06, decision 313; e1-0's question on how averages combine,
   the user's: every level's average readable, "a family's is the average of its factions'
   averages, a faction's of its units'"; amends decision 258's sums). By default each template
@@ -3232,7 +3232,7 @@ back into C# everywhere.
   every template below adds its units' sum and count, one division. A template's count is every
   living unit below it either way, so `no units` (decision 239) means none below. `AveragesTests`
   checks both on one family.
-- **An average written on a level gives every template below it theirs** (decided 2026-11-06,
+- <a id="decision-314"></a>**An average written on a level gives every template below it theirs** (decided 2026-11-06,
   decision 314; e1-0's question on declaring averages). `families: { shared: { average:
   [happiness.value] } }` gives every family, faction and unit type its average and zones, each
   family's made of its factions', each faction's of its unit types' (decision 313): one line
@@ -3246,7 +3246,7 @@ back into C# everywhere.
   then each level's up its chain; each template with one gets a `TemplateAverage` slot on its
   companion, unit types included. `GD.yaml` writes `families: { shared: { average: [ happiness.value
   ] } }`, and the averages inferred from the `while`s reading them (decision 197's watched ones) go.
-- **An average line is a stat path, or a map with its stat and its mode: `{ stat: hunger.value,
+- <a id="decision-315"></a>**An average line is a stat path, or a map with its stat and its mode: `{ stat: hunger.value,
   by: units }`** (decided 2026-11-06, decision 315; e1-0's question on decision 313's keyword, the
   user's idea of a keyword taking the stat and its mode). `average: [ happiness.value, { stat:
   hunger.value, by: units } ]`: the path is the short form of `{ stat: happiness.value, by:
@@ -3261,7 +3261,7 @@ back into C# everywhere.
   generator maps it, LOUM1206 listing it and LOUM1227 refusing an enum with no member; the builder
   refuses a value outside its members); `by` counts on the line's own level only, the levels it
   reaches below taking `templates`.
-- **A word's sharing is an enum on `[Word]`: `Sharing = Sharing.Never`** (decided 2026-11-06,
+- <a id="decision-316"></a>**A word's sharing is an enum on `[Word]`: `Sharing = Sharing.Never`** (decided 2026-11-06,
   decision 316; e1-0's question on decision 289's form). `enum Sharing { NotYet, Yes, Never }`
   beside `On` and `KeyedBy`, `NotYet` its zero and the default: a use in `shared` is new (the
   developer's to-do); `Yes`, the word's component sits on the type's companion and its system runs
@@ -3274,7 +3274,7 @@ back into C# everywhere.
   e1-0d, a `NotYet` one new, a `Never` one a warning, left out; `include` and `while` there are new
   until e1-0c, an `on_` key until e1-1, an unknown key new with the closest trait as a hint
   (`DataReader.ReadShared`). The test game's `needs` is `Never` and its `moods` `Yes`.
-- **A list key is sugar for one anonymous trait per line; `average` is a trait kind any block may
+- <a id="decision-317"></a>**A list key is sugar for one anonymous trait per line; `average` is a trait kind any block may
   carry** (decided 2026-11-06, decision 317; e1-0's ninth question, the user's model: "a modifier
   is just a trait, with its own system to apply it"; amends decision 310's "a reserved key of a
   `shared` block"). A trait kind is a trait with parameters and its own system: a modifier (`stat`,
@@ -3304,7 +3304,7 @@ back into C# everywhere.
   the `while` holding there), placed from no zone and back to none (`AverageZoneChanged`, renamed `TemplateZoneChanged` in e1-0d), the level
   above skipping it meanwhile; its `by` follows its own level's line held (`AverageInfo.Dynamic`,
   decision 315). `on_enter` and `on_exit` come with e1-1's hooks.
-- **Line words: `modifiers` and `average` are declared words whose lines add up** (decided
+- <a id="decision-318"></a>**Line words: `modifiers` and `average` are declared words whose lines add up** (decided
   2026-11-06, decision 318; e1-0's tenth question; carries decision 317 into the code). `[Word]`
   gains a line kind (`Lines = true`): the word is a list, each item the word's struct, a scalar
   item the short form of its first field (`happiness.value` for `{ stat: happiness.value }`), and
@@ -3332,7 +3332,7 @@ back into C# everywhere.
   naming itself so refused (LOUM1219) and `DataShapes.Combine` refusing a second declaration. Lines
   dump one entry per line, a line per field; the bake writes `builder.Lines<T>([...])`. One change
   a designer sees: a key a modifier doesn't have is new, as in any trait, where it was an error.
-- **e1-0 is built in four steps** (decided 2026-11-06, decision 319; e1-0's eleventh question).
+- <a id="decision-319"></a>**e1-0 is built in four steps** (decided 2026-11-06, decision 319; e1-0's eleventh question).
   e1-0a: line words (decision 318), `modifiers` moved onto them, `GD.yaml` unchanged and every
   existing modifier test guarding the refactor. e1-0b: the `shared` block read (a section's and
   an entry's), `Sharing` on `[Word]` (decision 316), `average` as a line word, declared averages
@@ -3344,7 +3344,7 @@ back into C# everywhere.
   modifiers (decision 275), and `Sharing.Yes` words on the companion; the test game only. Each
   reviewed, checked and committed on its own. Set aside: two steps (line words, then the rest:
   one review mixing averages, passing down and companion stats) and one step.
-- **The `modifiers` word's struct is the modifier; the `Modifier` record goes** (decided
+- <a id="decision-320"></a>**The `modifiers` word's struct is the modifier; the `Modifier` record goes** (decided
   2026-11-06, decision 320; e1-0a's first question). `[Word("modifiers", Lines = true)] public
   partial struct ModifierData { StatPath Stat; long? Flat; long? Percent; }` with its own check
   (`flat` or `percent`, one of them): every reader reads a block's modifiers as it reads any word's
@@ -3355,7 +3355,7 @@ back into C# everywhere.
   `Flat`, `Percent` and `Part` read from its fields, `ModifierData.Trait` its shape for Loum's own
   code; the sim's sums read it (`StatMods.With(in ModifierData)`); `builder.Modifier` goes, the
   builder giving any line trait's lines with `Lines<T>`, refusing a line missing a required field.
-- **A word is a trait declared in C#: `[Word]` becomes `[TraitData]`** (decided 2026-11-06,
+- <a id="decision-321"></a>**A word is a trait declared in C#: `[Word]` becomes `[TraitData]`** (decided 2026-11-06,
   decision 321; the user's question on the term, after decision 317; the attributes' spelling and
   `TraitBlock` from the rename's review). Everything a `traits:` block holds is a trait: one
   declared in C# with its parameters and its system (`[TraitData("destructible")]`, `modifiers`,
@@ -3377,7 +3377,7 @@ back into C# everywhere.
   (an alias in every xUnit project declaring traits), the block named `Traits` with an alias where
   both are imported, and the handles renamed instead (`NamedTraits.Berserk`, an exception to the
   handles' rule for one section).
-- **A field naming a stat's part is a `StatPath`; one naming its value stays a `Stat`** (decided
+- <a id="decision-322"></a>**A field naming a stat's part is a `StatPath`; one naming its value stays a `Stat`** (decided
   2026-11-06, decision 322; e1-0a's question on `ModifierData`'s stat). `StatPath` holds a resolved
   `Stat` and its `StatPart` (`hunger.value.decay`: the decay), a field kind of its own read by the
   reader's one rule for stat paths (decisions 304, 306 and 308), so `ModifierData` writes `public
@@ -3391,7 +3391,7 @@ back into C# everywhere.
   type. Built in e1-0a: `StatPathField`, required or not (a `Stat` field stays optional only), its
   completion offering the parts; the builder makes one with `StatPath(stat, part)` and refuses a
   stat of another builder's in a `Stat` or a `StatPath` field.
-- **A field written as one key among several is a choice: a modifier's `flat` or `percent` is one
+- <a id="decision-323"></a>**A field written as one key among several is a choice: a modifier's `flat` or `percent` is one
   field** (decided 2026-11-06, decision 323; e1-0a's question on where a modifier's "one of them"
   lives, the user's choice). `ModifierData` holds `Choice<AmountKind, long> Amount`, its kind and
   its value, read from whichever of `flat:` and `percent:` is written: a modifier can't hold both
@@ -3403,7 +3403,7 @@ back into C# everywhere.
   its first user. Set aside: two nullable fields with a trait `Check` (an invalid state held and
   then refused), a `[OneOf]` attribute (one attribute per shape of rule) and a special case in
   Loum's reader (the one backbone broken for Loum's own trait).
-- **A choice's keys are its enum's members, each with its unit attribute** (decided 2026-11-06,
+- <a id="decision-324"></a>**A choice's keys are its enum's members, each with its unit attribute** (decided 2026-11-06,
   decision 324; e1-0a's question on declaring a choice). `enum AmountKind { [Decimal(...)] Flat,
   [Count(...)] Percent }` and a field `Choice<AmountKind, long> Amount`: each member is a key in
   snake_case as a field's name is (`Flat` → `flat`), its unit and bounds the attribute fields
@@ -3419,7 +3419,7 @@ back into C# everywhere.
   member without a number's unit attribute (LOUM1224) and a key another field takes (LOUM1213).
   The builder refuses a choice's value past its bounds converted to sim units (decision 151, as
   `builder.Modifier` did for modifiers).
-- **A line trait shows one line per line, written as in the data** (decided 2026-11-06, decision
+- <a id="decision-325"></a>**A line trait shows one line per line, written as in the data** (decided 2026-11-06, decision
   325; e1-0a's question on the trait tree). `traits`, `run --unit` and the inspector show each line
   as an inline map in design units, `modifiers: { stat: happiness.value, flat: 5 }`, the short form
   when only its first field is written (`average: happiness.value`), with its source; lines add up,
@@ -3429,7 +3429,7 @@ back into C# everywhere.
   happiness.value flat 5`, today's look, code per trait). Built in e1-0a: `TraitShape.LineTexts`,
   used by the trait tree, `run --unit`'s holding grants and decision 307's warnings (`` `modifiers:
   { stat: hunger.value, flat: 1 }`: `hunger.value` is on no unit... ``).
-- **A game's line trait reaches the sim through trait bits, as modifiers do; never by a `Bake`**
+- <a id="decision-326"></a>**A game's line trait reaches the sim through trait bits, as modifiers do; never by a `Bake`**
   (decided 2026-11-06, decision 326; e1-0a's review, the user's choice, built with `drain`'s port).
   A `Bake` runs once when the sim is built, onto each entry's prefab, so a line trait baked would
   break decision 318 three ways: a level's lines overwrite each other in one component, a lower
@@ -3447,7 +3447,7 @@ back into C# everywhere.
   checked and listed as not in the sim. Set aside: a `Bake` per line (the three silent failures),
   a list baked per level with the chain folded in (zones and grants lost, two kinds of line
   trait) and building the mechanism now (its read API guessed before a combining rule is known).
-- **An entry's `shared` is a field its section declares, `public TraitBlock Shared;`** (decided
+- <a id="decision-327"></a>**An entry's `shared` is a field its section declares, `public TraitBlock Shared;`** (decided
   2026-11-06, decision 327; e1-0b's first question). Beside `Traits`, as an entry's two blocks are
   written and read the same way: `faction.Shared.Lines<AverageData>()`. The game says which
   sections give their types a shared side (Messy: families and factions); a section's own
@@ -3465,7 +3465,7 @@ back into C# everywhere.
   `while`, a trait other than an average, `GameDataBuilder.HoldsShareable`); the dump marks the
   section's `factions[shared]`; completion offers `shared` and, inside it, what a `shared` block
   reads. The generator accepts an optional `TraitBlock? Traits` beside `Shared`.
-- **e1-0b's averages are fixed at load; those gained in play come with e1-0c** (decided 2026-11-06,
+- <a id="decision-328"></a>**e1-0b's averages are fixed at load; those gained in play come with e1-0c** (decided 2026-11-06,
   decision 328; e1-0b's second question; amends decision 319's e1-0b). In e1-0b an average comes
   from a `shared` block, an entry's or its section's, known at load: declared, averaged level by
   level (decisions 313 to 315), readable at every level below. What a type gains in play (a
@@ -3483,7 +3483,7 @@ back into C# everywhere.
   through `shared`, from load or in play (`GameData.TypeHeld`), isn't held by units only: its
   `average` lines act for that type, with no warning, and decisions 310 and 330 check them as a
   `shared` block's.
-- **A read of a template's zone no level averages doesn't bind** (decided 2026-11-06, decision 329;
+- <a id="decision-329"></a>**A read of a template's zone no level averages doesn't bind** (decided 2026-11-06, decision 329;
   e1-0b's third question; extends decision 307 to averages, now declared, decision 310). `has:
   furious, scope: faction` where no level gives the holders' faction an average of `furious`'s
   stat (`happiness.value`) can never be true: its `while` is left out with a warning saying no
@@ -3497,7 +3497,7 @@ back into C# everywhere.
   `calm.value`, which no level averages for the `faction` of any unit below `brute (families)`
   (decision 329) ``). `TestSims.Load` refuses any warning, so a test can't pass on a `while`
   silently left out.
-- **An average of a stat with no zones waits for its reader** (decided 2026-11-06, decision 330;
+- <a id="decision-330"></a>**An average of a stat with no zones waits for its reader** (decided 2026-11-06, decision 330;
   e1-0b's fifth question). What reads an average is its zones (`has: furious, scope: faction`, a
   `shared` `on_enter_furious`); a stat with none (`combatant.attack`) would be read only by a
   threshold at a template's scope, still new (decision 242), and the threshold pass takes
@@ -3509,7 +3509,7 @@ back into C# everywhere.
   330)`) and leaves it out, and `SimContent.DeclareAverages` takes the zoned stats only. Kept in
   e1-0d: template thresholds came (decision 336) reading an average with zones; one with none
   stays new.
-- **A trait held through `shared` is one instance, the type's: its words run once on the type, its
+- <a id="decision-331"></a>**A trait held through `shared` is one instance, the type's: its words run once on the type, its
   units pointing to it** (decided 2026-11-06, decision 331; e1-0c's first question, the user's
   principle: what `shared` holds, effects, traits and conditions, applies on the type, so it
   resolves fast, every unit pointing to one shared instance; carries decision 271's instanced and
@@ -3545,7 +3545,7 @@ back into C# everywhere.
   command shows each level's `shared` blocks (`shared`, `orc (factions) shared`, `all factions
   shared`); `run --unit` and `--template` show what a type's holding `while`s grant, `held by orc
   (factions)`.
-- **A modifier in `shared` acts where its stat lives** (decided 2026-11-06, decision 332; e1-0c's
+- <a id="decision-332"></a>**A modifier in `shared` acts where its stat lives** (decided 2026-11-06, decision 332; e1-0c's
   second question, after decision 331's example; amends decision 275's "in `shared` the type's
   own" and drops decision 312's warning on a `shared` modifier naming an averaged stat). A
   `modifiers` line in a `shared` block, or in a `shared` `while`'s grant, is an anonymous trait
@@ -3584,7 +3584,7 @@ back into C# everywhere.
   this tick, no longer `Passed`'s: the flag sits with the sums the stats pass reads, which reads no
   `Passed` (its query holds at most 16 terms). Tested by `TypeStatsTests` (a trait held both ways
   as the type's owning changes in play, two levels owning a stat).
-- **Everything a type holds through `shared` lives on its companion, written or gained** (decided
+- <a id="decision-333"></a>**Everything a type holds through `shared` lives on its companion, written or gained** (decided
   2026-11-06, decision 333; e1-0c's third question). A static `shared: { include: [riot] }` is
   held by the type's companion as a `shared` `while`'s grant is, never built into the prefabs below
   as a `traits` include is. Units read what their types hold through `shared` once per chunk, up
@@ -3623,7 +3623,7 @@ back into C# everywhere.
   stats below are computed again, nothing else, as rarely as a type's state changes. Profiled
   first (perf, 22.5 and 10.4 ms): a third of it visited every unit for no `while`, a fifth
   computed again own sums nothing had changed.
-- **A type's own stat lives on its companion, computed by a pass of its own with the units' math**
+- <a id="decision-334"></a>**A type's own stat lives on its companion, computed by a pass of its own with the units' math**
   (decided 2026-11-06, decision 334; e1-0d's first question). A type's own stat (decision 288: a
   trait declaring stats held through `shared`, or `shared: { stats: ... }`) is the same columns a
   unit's stat is (its value, its decay's remainder, its effective rate, limits and value
@@ -3668,7 +3668,7 @@ back into C# everywhere.
   the lines, zones and their traits, a `shared` `while` on its zone, gained and lost in play, a
   game word's stat, 1 and 4 threads); a type's own stat changing zone, its `while`'s grant leaving
   1,000 units, allocates nothing (`AllocationTests`, 1 and 4 threads).
-- **A type's own stat replaces its average of that stat** (decided 2026-11-06, decision 335; e1-0d's
+- <a id="decision-335"></a>**A type's own stat replaces its average of that stat** (decided 2026-11-06, decision 335; e1-0d's
   second question). A type holding a stat as its own (decision 288) has no average of it: an
   `average` line reaching it is taken at no level where the type holds the stat itself, its own
   value being what the type is. `has: furious, scope: faction` reads its own stat's zone, and the
@@ -3691,7 +3691,7 @@ back into C# everywhere.
   a `shared` modifier on a stat a level between owns, and a level above's `shared` fields (its own
   stats' tunes and words, what it includes declaring among them), which are that type's
   (`GameData.TraitTree`, its `Unused`).
-- **A threshold at a template's scope reads the template's value, its own or its average** (decided
+- <a id="decision-336"></a>**A threshold at a template's scope reads the template's value, its own or its average** (decided
   2026-11-06, decision 336; e1-0d's third question; gives decision 242's template thresholds their
   first user). `{ stat: morale.value, below: 20, scope: faction }` from a unit, or unscoped in a
   `shared` `while`, reads the one value the template has of the stat (decision 335): its own stat's
@@ -3712,7 +3712,7 @@ back into C# everywhere.
   holder's template has a value of the stat (`GameData.CanRead`, `ValueOf`: "no level gives the
   `factions.orc` of any unit below `brute (families)` a value of `grit.value`, its own or an
   average of a stat with zones (decisions 330 and 336)").
-- **e1-1 is built in two steps, the permanent modifier with e1-2's stacks** (decided 2026-11-07,
+- <a id="decision-337"></a>**e1-1 is built in two steps, the permanent modifier with e1-2's stacks** (decided 2026-11-07,
   decision 337; e1-1's third question; amends decision 309's split). e1-1a: the hooks read in
   `traits` and `shared` (decisions 270 and 271), the effects pass between the thresholds and the
   `while`s (decision 252), on units' and types' zone events at once, and the one-shot `add: {
@@ -3739,7 +3739,7 @@ back into C# everywhere.
   event buffers have grown (`AllocationTests`, 1 and 4 threads).
   Built in e1-1b: the named traits' `add` and `remove` on units and types, the riot (decisions 346
   to 348).
-- **A one-shot `add` aimed at a type changes its stat where it lives** (decided 2026-11-07, decision
+- <a id="decision-338"></a>**A one-shot `add` aimed at a type changes its stat where it lives** (decided 2026-11-07, decision
   338; e1-1a's first question; settles decision 271's "an effect writes it" against `GD.yaml`'s
   header, keeping decision 312). `add: { stat, amount }` in a `shared` hook (its subject the type),
   or with a type's `scope` (`scope: faction`), follows decision 332's rule for modifiers: the
@@ -3772,7 +3772,7 @@ back into C# everywhere.
   trait, the types holding it through `shared`). A block nothing holds yet isn't judged: a trait
   nothing includes is unused, not wrong; a form not run yet is left out of every block, held or
   not. A stat that doesn't resolve leaves its effect out (decision 306's rule, `Effect.Unbind`).
-- **Every zone event fires its hooks, placements and losses included** (decided 2026-11-07, decision
+- <a id="decision-339"></a>**Every zone event fires its hooks, placements and losses included** (decided 2026-11-07, decision
   339; e1-1a's second question). `on_enter_<zone>` fires whenever a subject is now in the zone and
   wasn't: a change between zones, and a placement from no zone (a unit's first tick, decision 161;
   a stat gained in play, decision 305; a type's average getting its first part, decision 239; a
@@ -3802,7 +3802,7 @@ back into C# everywhere.
   step, so all of a tick's zone events come before the effects pass; its `on_exit` fires on the
   same tick as before, the tick after the loss. The famine scar shows it in
   `run --events`: a goblin spawned starving is scarred on its first tick.
-- **An effect's random draws are computed from the seed, its line, its subject and the tick**
+- <a id="decision-340"></a>**An effect's random draws are computed from the seed, its line, its subject and the tick**
   (decided 2026-11-07, decision 340; e1-1a's third question; carries decision 62 to effects). An
   effect's `chance` and a ranged `amount` (`{ min: 3, max: 6 }`) take no stream: each firing reads
   one ChaCha8 block, the generator `SimRandom` already uses (decision 63), keyed from the sim's
@@ -3825,7 +3825,7 @@ back into C# everywhere.
   1 or 2 the purpose for a unit's firing or a type's, each in a ChaCha8 lane of its own, the counter `tick << 24 |
   block`, as many blocks as its draws need, each draw unbiased (Lemire's method with its rejection,
   `SimRandom.Scaled`: `chance` from [0, 100), a range inclusive).
-- **An effect is declared as a word is, one struct per form** (decided 2026-11-07, decision 341;
+- <a id="decision-341"></a>**An effect is declared as a word is, one struct per form** (decided 2026-11-07, decision 341;
   e1-1a's fourth question; carries decision 320 to effects). `[EffectData("add")] public partial
   struct AddAmount { StatPath Stat; Amount Amount; }` is `add: { stat, amount }`; e1-1b's
   `add: { traits }` and e1-2's `add: { stat, flat }` are structs of their own under the same verb,
@@ -3854,7 +3854,7 @@ back into C# everywhere.
   (`units.grunt.traits.on_enter_raging[0].add.stat`), baked as `builder.Effect(...)`, and the
   `traits` tree shows it under its hook as written (`add: { stat: grit.value, amount: 10, chance:
   50 }`). No game form runs yet: its static method comes with its first one.
-- **An event is a struct the sim publishes, declared with its name** (decided 2026-11-07, decision
+- <a id="decision-342"></a>**An event is a struct the sim publishes, declared with its name** (decided 2026-11-07, decision
   342; e1-1a's fifth question). `[HookEvent("die")] public readonly record struct UnitDied(Entity
   Unit) : IHookEvent { public Entity Subject => Unit; }` declares `on_die`; its system raises it as
   any event is (`events.Publish(new UnitDied(unit))`, decision 149's events), and the effects pass
@@ -3884,7 +3884,7 @@ back into C# everywhere.
   completes `on_enter_<zone>`, `on_exit_<zone>` and the declared events in a block and in `shared`,
   a hook's verbs, and a verb's fields with `scope` and `chance`. A hook in a `while`'s grant is
   refused by the grant's own rule (decision 154). The test game declares `on_poke`.
-- **A zone's own hooks fire on the units entering it, never on a type** (decided 2026-11-07,
+- <a id="decision-343"></a>**A zone's own hooks fire on the units entering it, never on a type** (decided 2026-11-07,
   decision 343; e1-1a's sixth question; narrows decision 339 for types, keeping decisions 271 and
   338). The hooks written in a zone's own definition (`zones: { furious: { from: 0,
   on_enter_furious: [...] } }`), and those of the traits it includes, fire on each unit whose stat
@@ -3898,7 +3898,7 @@ back into C# everywhere.
   of every stat it averages, a unit hit twice by one line).
   Built in e1-1a: `EffectsSystem.FireType` holds no zone; the loader judged a zone's own block over
   the units already (`GameData.HooksHolders`).
-- **A zone's own hook that can never fire is a warning; one that fires says whom, where it's written**
+- <a id="decision-344"></a>**A zone's own hook that can never fire is a warning; one that fires says whom, where it's written**
   (decided 2026-11-07, decision 344; e1-1a's seventh question; with decision 343). A zone's own
   hook on a stat no unit holds, the stat owned by types only (decision 334), can never fire: it's a
   warning at the hook, left out (decision 281), naming the types whose `shared` block it belongs
@@ -3917,7 +3917,7 @@ back into C# everywhere.
   and left out. A stat nothing holds isn't judged: unused, not wrong (decision 292's rule).
   `DataCompletion.ZoneHooks` is the zone's hook keys' text. Tested by `HooksTests` and
   `LanguageServerTests`.
-- **A `while`'s grant reacts after the event; a hook that can never fire because of it is a
+- <a id="decision-345"></a>**A `while`'s grant reacts after the event; a hook that can never fire because of it is a
   warning** (decided 2026-11-07, decision 345; e1-1a's eighth question; keeps decision 252's
   order). The effects pass runs before the `while`s, so a trait a `while` gains with the event
   doesn't hear it, and one it loses with the event still does: with `while: [ { when: { has:
@@ -3937,7 +3937,7 @@ back into C# everywhere.
   not needing the zone, any other source, or a type holding the trait through `shared` leaves the
   hook alone; a hook's `add: { traits }` in another block is such a source (decision 348,
   `AddedElsewhere`). Tested by `HooksTests`.
-- **At a type, `remove` takes its `shared` level, never its units' data** (decided 2026-11-07,
+- <a id="decision-346"></a>**At a type, `remove` takes its `shared` level, never its units' data** (decided 2026-11-07,
   decision 346; e1-1b's first question; states decision 250 in decisions 271 and 272's terms). A
   type's own traits are those its `shared` block includes and those effects add there: `remove: {
   traits: [proud], scope: faction }` takes `proud` from the faction's own, data included, so every
@@ -3954,7 +3954,7 @@ back into C# everywhere.
   includes (`SimContent.NamedReach`), what effects gave it, and its `while`s' grants. So removing
   `loud` takes `bold`, which only `loud` includes; a `remove` of `bold` at a type holding it only
   through `loud` can never apply, said at load. Tested by `TraitEffectsTests`.
-- **What effects add or remove counts at the end of the effects pass** (decided 2026-11-07,
+- <a id="decision-347"></a>**What effects add or remove counts at the end of the effects pass** (decided 2026-11-07,
   decision 347; e1-1b's second question; decision 345's rule, for effects). Within a tick every
   hook sees the traits as the tick began: each `add: { traits }` and `remove` is noted in the
   pass's order and applied once its last hook has run, the later one winning at one level
@@ -3975,7 +3975,7 @@ back into C# everywhere.
   effect and removed bits, its `Live` rebuilt by the types' side that tick. Each applied effect is published
   (`EffectApplied`, with no amount: `SystemSetup.EffectHasAmount`). The buffer is grown once: a tick
   where 1,000 units add and remove traits allocates nothing (`AllocationTests`, 1 and 4 threads).
-- **An effect's `add` is a source of its own, whatever else holds the trait** (decided
+- <a id="decision-348"></a>**An effect's `add` is a source of its own, whatever else holds the trait** (decided
   2026-11-07, decision 348; e1-1b's third question; decision 175's rule with decision 194's third
   source). `add: { traits: [famished] }` records that an effect gave the trait, even while its data,
   a zone or a `while` already gives it: when that other source ends, the trait stays until a
@@ -3999,7 +3999,7 @@ back into C# everywhere.
   (`GameData.TypesGain`). `run --unit`
   and `--template` list a trait effects gave with `effect` as its source (`effect, held by orc
   (factions)` when it's a type's above).
-- **e1-2 is built in two steps, the binding's sparse pairs with their first user** (decided
+- <a id="decision-349"></a>**e1-2 is built in two steps, the binding's sparse pairs with their first user** (decided
   2026-11-07, decision 349; e1-2's first question; decision 337's rule for e1-2). e1-2a: Loum's
   binding exposes Flecs' `DontFragment` pairs (decisions 253 and 259), with stacks of named traits
   as their first user: what effects add again counts per source line (decisions 264 and 265), the
@@ -4013,7 +4013,7 @@ back into C# everywhere.
   352); e1-2b follows.
   Built in e1-2b: the permanent modifier (decisions 253, 355 and 356). Its two lines in `GD.yaml`
   (orc's `on_die`, the troll's `on_used`) wait for their events, so its tests use a test event.
-- **A stack count belongs to a line and a trait** (decided 2026-11-07, decision 350; e1-2a's second
+- <a id="decision-350"></a>**A stack count belongs to a line and a trait** (decided 2026-11-07, decision 350; e1-2a's second
   question; amends decision 265's key). An entity's stacks are `(Stacks, source)` pairs, a source
   being one effect line and one trait it gives: made at load for each `add: { traits }` line and
   each trait it names, so a line naming one trait (the usual case) has one, as decision 265 planned.
@@ -4027,7 +4027,7 @@ back into C# everywhere.
   effects pass sets `(Stacks, source)` one higher at the end of the pass (decision 347), `remove`
   takes each source's pair (`EffectsSystem.Stack`, `Unstack`). A type's own list shows what
   effects gave it with its sources, beside what its `shared` holds. Tested by `StacksTests`.
-- **A trait's modifiers count once for every source but effects, plus once per stack** (decided
+- <a id="decision-351"></a>**A trait's modifiers count once for every source but effects, plus once per stack** (decided
   2026-11-07, decision 351; e1-2a's third question; settles what decision 348 left to e1-2, amends
   decision 264's "doesn't start counting"). While anything but an effect gives the trait (its
   data, a zone, a `while`, its type's `shared`), those count once together (decision 331's rule);
@@ -4054,7 +4054,7 @@ back into C# everywhere.
   only (now each slice of stats counts the levels reaching it); and a type's own stat didn't count
   its own zone (decision 288) as holding a trait otherwise, so the zone's once was lost to its
   stacks (now `TypeStats` counts it).
-- **The famine scar is a named trait that stacks** (decided 2026-11-07, decision 352; e1-2a's fourth
+- <a id="decision-352"></a>**The famine scar is a named trait that stacks** (decided 2026-11-07, decision 352; e1-2a's fourth
   question; amends decision 251's form, follows decision 264's example). `units.goblin`'s
   `on_enter_starving` gives `add: { traits: [famine_scar] }` beside its one-shot, and `famine_scar:
   { look: { name: Famine scar }, stacks: 5, modifiers: [ { stat: happiness.value.max, flat: -1 } ]
@@ -4066,7 +4066,7 @@ back into C# everywhere.
   Built in e1-2a: `GD.yaml`'s `famine_scar` and `units.goblin`'s `on_enter_starving` adding it;
   the header's `add: { traits }` line says each add is a stack. `run --unit` shows it (tested by
   `RunCommandTests`).
-- **A trait's cap bounds a unit's whole count, its type's stacks included** (decided 2026-11-07,
+- <a id="decision-353"></a>**A trait's cap bounds a unit's whole count, its type's stacks included** (decided 2026-11-07,
   decision 353; e1-2a's fifth question; settles what decision 351's "bounds the whole" left open).
   `stacks: N` is the most times a trait's modifiers count on an entity, whatever holds its stacks
   and in whichever order its sources came: a goblin's own stacks, its faction's and its family's
@@ -4088,7 +4088,7 @@ back into C# everywhere.
   they reach past the cap. A change of what a type counts flips the trait for its units, whose
   sums are computed again. A type's own stats count its chain's stacks at most its cap
   (`TypeStats`). Tested by `StacksTests`.
-- **An `add` keeps its stack up to the entity's own cap, whatever else holds the trait** (decided
+- <a id="decision-354"></a>**An `add` keeps its stack up to the entity's own cap, whatever else holds the trait** (decided
   2026-11-07, decision 354; e1-2a's sixth question; follows decision 353). Each entity keeps its own
   stacks, at most `stacks: N` of them; the sums bound the whole (decision 353). So a stack is never
   lost when another source goes: `stacks: 5`, a goblin's faction holding three, the goblin living
@@ -4100,7 +4100,7 @@ back into C# everywhere.
   what else holds it; the trait lists note a trait whose stacks counting there reach its cap
   (`SimContent.Capped`), a type's own list counting its chain's above it unlisted: its whole passes
   the cap only then. Tested by `StacksTests`.
-- **A permanent modifier's line has no cap** (decided 2026-11-07, decision 355; e1-2b's first
+- <a id="decision-355"></a>**A permanent modifier's line has no cap** (decided 2026-11-07, decision 355; e1-2b's first
   question; follows decision 264's "without it, stacks are unbounded"). `add: { stat, flat |
   percent }` is the short form for an uncapped effect: each application counts once more, forever.
   A capped effect is a named trait with `stacks: N`, as the famine scar is (decision 352), which
@@ -4109,7 +4109,7 @@ back into C# everywhere.
   Set aside: an optional `stacks: N` on the line (the word in a second place) and one required on
   every line, as decision 211 requires of a grants block (the safest, the wordiest).
   Built in e1-2b: a line's cap is 0, none (`HookTable.Caps`, by trait bit).
-- **A permanent modifier is listed as a held modifier** (decided 2026-11-07, decision 356; e1-2b's
+- <a id="decision-356"></a>**A permanent modifier is listed as a held modifier** (decided 2026-11-07, decision 356; e1-2b's
   second question). `run --unit` and `--template` show it in the form the trait tree gives a
   `modifiers` line, with its count and its sources: `modifiers: { stat: combatant.attack, flat: 1 }
   ×3  on_die ×3, held by orc (factions)`. What the unit holds is a modifier, written as the list
@@ -4117,7 +4117,7 @@ back into C# everywhere.
   (`add: ...`, an action shown as held) and its sum (`combatant.attack +3`, hiding each death's +1).
   Built in e1-2b: `GameData.ModifierLine`, from `SimContent`'s effect lines. Tested by
   `PermanentModifierTests`.
-- **The Explorer is opened per sim, by `run --explorer`** (decided 2026-11-07, decision 357; the
+- <a id="decision-357"></a>**The Explorer is opened per sim, by `run --explorer`** (decided 2026-11-07, decision 357; the
   Explorer's first question; refines decision 261). A Debug sim serves only when asked: one method
   on the sim, called by `run Messy/Data --explorer [port]` (27750 by default) and later by Godot's
   Debug build. With it, `run` ticks at the data's speed, so the world can be watched changing, and
@@ -4131,7 +4131,7 @@ back into C# everywhere.
   until Ctrl+C (a first Ctrl+C stops any `run` after its tick, a second at once). A port taken is
   refused at once by Loum's front (decision 362). Tested by `ExplorerTests`, `ExplorerFrontTests`,
   `SimExplorerTests` and `RunCommandTests`.
-- **The Explorer comes with Flecs' statistics around the tick, and Tracy, in three steps** (decided
+- <a id="decision-358"></a>**The Explorer comes with Flecs' statistics around the tick, and Tracy, in three steps** (decided
   2026-11-07, decision 358; the Explorer's second question; amends decision 261's "with their
   timings" and brings decision 49's frame profiler forward). x1, the Explorer: the REST server
   answering between ticks, reflection written by the component generator, `run --explorer`;
@@ -4151,7 +4151,7 @@ back into C# everywhere.
   to 368): native `loum_ecs_explorer_frame_begin` and `_frame_end` (ABI 20), `Sim.Step` opening the
   frame before Loum's passes and closing it after them while serving, `stats/` answered. Built in
   x3: Tracy (decisions 369 to 371 and 373), Tracy v0.14.1 pinned as `Loum/Native/extern/tracy`.
-- **The Explorer is read-only** (decided 2026-11-07, decision 359; x1's first question). Loum
+- <a id="decision-359"></a>**The Explorer is read-only** (decided 2026-11-07, decision 359; x1's first question). Loum
   listens with its own HTTP server, which answers GET only, and hands each request to a Flecs REST
   server that opens no socket of its own (`ecs_rest_server_init`, `ecs_http_server_request`), on
   the sim's thread between ticks; an edit from the Explorer is refused. A run inspected behaves as
@@ -4173,7 +4173,7 @@ back into C# everywhere.
   A sim served and answering ticks exactly as one that isn't, queries made and freed by the
   Explorer included (`SimExplorerTests`, 1 and 4 threads): a Flecs id made afterwards may be a
   recycled one, which nothing of the sim keys on (decision 139's `SimId`).
-- **The Explorer shows a bitset's bits by name** (decided 2026-11-07, decision 360; x1's second
+- <a id="decision-360"></a>**The Explorer shows a bitset's bits by name** (decided 2026-11-07, decision 360; x1's second
   question). Each component of words (a unit's traits, what it last evaluated against, its
   `while`s, its effects, its template's bits, a type's live, passed and view bits) is described to
   Flecs, while serving, as 32-bit flag fields, two per word, each flag named after its bit: a named
@@ -4198,7 +4198,7 @@ back into C# everywhere.
   one without a name is `bit_40` (`SimContent.FlagNames`). A type's
   passed block by slice and its sums by stat; all once, when the sim first serves. Flecs writes a
   64-bit integer as a JSON string.
-- **In the Explorer, units are anonymous and companions named** (decided 2026-11-07, decision
+- <a id="decision-361"></a>**In the Explorer, units are anonymous and companions named** (decided 2026-11-07, decision
   361; x1's third question). A unit shows by its Flecs id, with its `SimId`, its prefab (`IsA
   units::goblin`) and its components. The few dozen companions are named once, as the sim is built
   (`factions::orc::companion`), so a type's state in play is found by name. A run inspected keeps
@@ -4213,7 +4213,7 @@ back into C# everywhere.
   so a name never fails a dev build where a release build runs. Flecs' query language reads `::`
   as nothing it knows: in the Explorer's query box a name's colons are escaped,
   `Loum\:\:Core\:\:SimId`.
-- **Loum's own front listens for the Explorer, Flecs' REST server behind it** (decided 2026-11-07,
+- <a id="decision-362"></a>**Loum's own front listens for the Explorer, Flecs' REST server behind it** (decided 2026-11-07,
   decision 362; x1's fourth question, after the C++ review; amends how decision 359 listened: Flecs'
   HTTP server with Loum's reply). Flecs' HTTP parser writes each query parameter into an array of 32
   unchecked, on its receive thread, before any code of Loum's sees the request: a GET with more
@@ -4234,7 +4234,7 @@ back into C# everywhere.
   `loum_ecs_explorer_open`, `_request`, `_reply` and `_close` (ABI 19), a process-wide lock around
   each REST call (Flecs' `/query` swaps the process' log function). Tested by `ExplorerFrontTests`
   and `ExplorerTests`.
-- **A release build's library has no Flecs REST or HTTP code** (decided 2026-11-07, decision 363;
+- <a id="decision-363"></a>**A release build's library has no Flecs REST or HTTP code** (decided 2026-11-07, decision 363;
   x1's seventh question; amends decision 261's "Release builds compile it out" from C# alone). A
   Release build runs CMake's `clang-release` preset (`LOUM_EXPLORER` off: `FLECS_NO_REST`,
   `FLECS_NO_HTTP`), so the shipped library carries no HTTP code at all; every
@@ -4243,7 +4243,7 @@ back into C# everywhere.
   its REST code dormant in the shipped game).
   Built in x1: `Loum/Native/Native.props` picks the preset by configuration; the Release tests run
   against it.
-- **Flecs' statistics run on the wall clock** (decided 2026-11-07, decision 364; x2's first
+- <a id="decision-364"></a>**Flecs' statistics run on the wall clock** (decided 2026-11-07, decision 364; x2's first
   question; its facts corrected the same day, building x2). While a sim serves the Explorer, each
   tick opens Flecs' frame with no length of its own (`ecs_frame_begin(world, 0)`): Flecs measures
   the time since the last one, so its 1 s to 1 week windows and its timers are real time. Its
@@ -4258,7 +4258,7 @@ back into C# everywhere.
   second "always the data's speed": wrong, they're measured either way. Built in x2: the
   statistics test counts a 1 s window's filled slots, which only the clock decides. The wall
   clock is the default; sim time is a choice since decision 372.
-- **Flecs' statistics' clock is chosen when serving starts** (decided 2026-11-07, decision 372;
+- <a id="decision-372"></a>**Flecs' statistics' clock is chosen when serving starts** (decided 2026-11-07, decision 372;
   after decision 364's correction). `Sim.ServeExplorer(port, ExplorerClock.Sim)`, or `run
   --explorer --stats-clock sim`, makes every frame a tick of the data's (1/20 s at 20 a second),
   so Flecs' windows and timers turn by game time: a "1 min" window is 1200 ticks, its samples the
@@ -4272,7 +4272,7 @@ back into C# everywhere.
   Explorer's UI (a value edited in its inspector is a write, which decision 359 refuses and keeps
   open: the first path writing into the world from outside, opened for a statistics setting);
   switching mid-run (each window mixing the two clocks until it turns over).
-- **A release library keeps Flecs' core, its OS layer and reflection only** (decided 2026-11-07,
+- <a id="decision-365"></a>**A release library keeps Flecs' core, its OS layer and reflection only** (decided 2026-11-07,
   decision 365; x2's second question; amends decision 363's "no REST or HTTP code"). The
   `clang-release` preset builds Flecs as a custom build, `FLECS_CUSTOM_BUILD` with
   `FLECS_OS_API_IMPL` and `FLECS_META`, the same for Flecs and every source including its header;
@@ -4289,7 +4289,7 @@ back into C# everywhere.
   Set aside: core and the OS layer alone (1.6 MB, 65 entities, 0.12 ms, but the reflection code
   split out behind a release stub, as the Explorer's is) and the library as decision 363 left it
   (statistics, script, JSON and units shipped, never run).
-- **A release library is stripped, its paths mapped** (decided 2026-11-07, decision 366; x2's
+- <a id="decision-366"></a>**A release library is stripped, its paths mapped** (decided 2026-11-07, decision 366; x2's
   third question). The `clang-release` preset links with every symbol but the exports stripped
   (Linux `--strip-all`, macOS the linker's local strip; a Windows DLL keeps only its exports, its
   `.pdb` not shipped) and maps the sources' paths away (`-ffile-prefix-map`), so the shipped
@@ -4304,7 +4304,7 @@ back into C# everywhere.
   written, is crash reporting's, designed with shipping. Set aside: a symbols file per build
   (`llvm-objcopy` added to the pinned toolchain and a file stored per build, for addresses only)
   and the library unstripped (every internal name and signature shipped).
-- **Flecs' stats module is in every dev world from its creation** (decided 2026-11-07, decision
+- <a id="decision-367"></a>**Flecs' stats module is in every dev world from its creation** (decided 2026-11-07, decision
   367; x2's fourth question; amends decision 358's "its stats module, only while serving", which
   now means its statistics run only while serving). Flecs keeps a module's ids in process-wide
   variables and defines a later world's with the same ones (`ECS_COMPONENT_DEFINE` passes
@@ -4318,7 +4318,7 @@ back into C# everywhere.
   `Explorer::prepare`, called by the world registry right after `ecs_init`. Set aside: importing it
   only in a world created to serve (a flag on the world and on `new Sim`, any other sim refusing
   to serve) and importing it when serving starts (unsafe, as above).
-- **Flecs' pipeline monitor is off: a served tick allocates nothing** (decided 2026-11-07,
+- <a id="decision-368"></a>**Flecs' pipeline monitor is off: a served tick allocates nothing** (decided 2026-11-07,
   decision 368; x2's fifth question; keeps decision 49 whole while serving). Measured over 64 s,
   a frame every 4 ms: with all of Flecs' statistics, about 3 frames in 4 allocate, a 4.8 KB
   scratch copy of the pipeline's statistics (`ecs_pipeline_stats_copy_last`) freed in the same
@@ -4333,7 +4333,7 @@ back into C# everywhere.
   Set aside: keeping it, as an exception to decision 49 while serving (no served case, the rule
   written with "except"), and a patch to Flecs keeping the scratch between frames (carried
   through every upgrade).
-- **Tracy is the profiling build's: `-c Profile`** (decided 2026-11-07, decision 369; x3's first
+- <a id="decision-369"></a>**Tracy is the profiling build's: `-c Profile`** (decided 2026-11-07, decision 369; x3's first
   question; the profiling build `LOUM_NAMES` foresaw). A third C# configuration, optimised like
   Release with names kept (`LOUM_NAMES`), on a native preset of its own, `clang-profile`:
   RelWithDebInfo (`-O2 -g`, so Tracy resolves sampled call stacks and shows source lines), all of
@@ -4373,7 +4373,7 @@ back into C# everywhere.
   memory pools, and with the stop the world's teardown whole, as on Linux: 48 of 48 `flecs.delete`,
   12 without it. It connects late there, so a run's first ticks go uncaptured (about 1,100 and
   5,100 ticks of 20,000 in two runs), which Linux's doesn't: cause not looked into.
-- **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
+- <a id="decision-370"></a>**Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
   second question). Tracy's viewer and the client in our library must be the same version: a tool,
   like Format and Sanitize, builds the viewer from the very submodule the client comes from, with
   the pinned toolchain, and opens it. The two match by construction, a Tracy upgrade is the
@@ -4401,7 +4401,7 @@ back into C# everywhere.
   `embed` helper, which no CMake option reaches. Built on the Windows runner, whose fresh runs keep
   building it (too long for every push). It starts there but shows GLFW's error box in place of its
   window, most likely for want of OpenGL 3.2 in a VM: seeing it work takes a machine with a GPU.
-- **Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
+- <a id="decision-371"></a>**Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
   x3's third question). Loum zones each tick, each of its passes, each worker's share and each
   game system, named by its type, on its own. Inside a system, `using (Profile.Zone()) { ... }`
   adds one, named by its method and line from the call site (`Run:42`): no string written by
@@ -4413,7 +4413,7 @@ back into C# everywhere.
   zone by the system it runs in, its method and line, and makes every Loum system's and job's
   location as it's first used, a game system's as it's added, each type's name read once (.NET
   rebuilds a type's name after a collection): a tick makes none. CSharpRules X7.
-- **Tracy tracks native allocations, and plots the managed heap** (decided 2026-11-07, decision
+- <a id="decision-373"></a>**Tracy tracks native allocations, and plots the managed heap** (decided 2026-11-07, decision
   373; x3's fourth question). In the `Profile` build, the hooks `AllocationTests` already counts
   through (Flecs' OS layer and our C++'s `operator new`) tell Tracy each allocation and free, its
   size, call stack and zone, as two pools, Flecs' and ours; Tracy's memory view then shows where
@@ -4428,7 +4428,7 @@ back into C# everywhere.
   runs, with 16 frames of call stack. The plots: the managed heap, the bytes allocated in the tick,
   and each generation's collections; a plot of the units alive was left out, having no count
   without a query each tick.
-- **A unit is sent somewhere by a command, from Godot** (decided 2026-11-08, decision 374; before
+- <a id="decision-374"></a>**A unit is sent somewhere by a command, from Godot** (decided 2026-11-08, decision 374; before
   the movement slice's questions). The player selects a unit and clicks a point: the presenter
   sends `MoveUnit { unit, to }`, the unit by its `SimId` and the point in milli-tiles, converted
   once on the clicking machine ("Space and the map"), in the command envelope (tick, player,
@@ -4455,7 +4455,7 @@ back into C# everywhere.
   a kind of movement crosses any tile of the map is known once, when the map is made (`MessyMap.Crossable`), so an
   order of a kind that crosses none is refused without a search of the whole map (m3b knew it for all kinds together);
   `map.size`'s maximum of 2,048 (`MessyMap.MaxDataSize`) and `PathGrid.Reaches` were m3a's and m3b's.
-- **Work runs on Forgejo, and a decision reaches master before the work on it** (decided 2026-11-08,
+- <a id="decision-375"></a>**Work runs on Forgejo, and a decision reaches master before the work on it** (decided 2026-11-08,
   decision 375). A milestone per slice, an issue per step with its plan in the body, `decision`
   issues for design questions in the same format as in a session, and the `status/*` labels saying
   where each stands. A worker agent takes one `status/ready` issue, in its own worktree and branch,
@@ -4467,7 +4467,7 @@ back into C# everywhere.
   move of about 280 entries, the 51 unnumbered needing numbers, and the document no longer read top
   to bottom); resolving conflicts at each merge (one per overlapping PR, each rewriting a PR before
   it's reviewed).
-- **A save survives a code change by its fields' names, with versions and a snapshot for what names
+- <a id="decision-376"></a>**A save survives a code change by its fields' names, with versions and a snapshot for what names
   can't see** (decided 2026-11-08, decision 376; s Q1). A save holds each saved component's name,
   version and field list (name and kind, which the generator already emits, decision 360), then
   its values. When nothing changed a load copies each column straight; otherwise it matches fields
@@ -4504,7 +4504,7 @@ back into C# everywhere.
   lines and keys, each once: `LoadNote(Change, Item, Key, Of)`, `Change` `Dropped`, `Remapped` or `New`, `Item` what
   `Key` names (`Build`, `System`, `Reader`, `Component`, `Field`, `Bit`, `Name`, `Zone`, `Effect`, `Key`, `EventKind`,
   `Event`), `Of` what it belongs to.
-- **A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
+- <a id="decision-377"></a>**A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
   377; s Q2). Fixed-width and little-endian, one column per component, so a load whose layouts match
   is a straight copy of each column (decision 376). `save dump <file>` prints a save as text, on a
   save from any version, since the file names its own fields; golden saves are compared by their
@@ -4514,7 +4514,7 @@ back into C# everywhere.
   values are mostly zeros, and it wraps the columns either way. Harder for players to edit, not
   prevented. Set aside: text (no straight copy, a parser of our own) and both as save formats (two
   writers and two readers, tested to agree).
-- **A unit's bits survive a data edit by their names in the save's header** (decided 2026-11-08,
+- <a id="decision-378"></a>**A unit's bits survive a data edit by their names in the save's header** (decided 2026-11-08,
   decision 378; s Q3). A component of words numbers its bits from `GD.yaml` (named traits, then
   thresholds and modifier lines), so an edit moves every later bit: a designer adding `brave` before
   `calm` would load a raging goblin as calm, with no error. The header lists each component's bits
@@ -4537,7 +4537,7 @@ back into C# everywhere.
   1000000 false a.sav`, then `load-peak a.sav edited` and `load-peak a.sav plain`, Release, one thread, each in its own
   process under a 5 GB cap, three runs each): 1,075 to 1,103 ms against 1,005 to 1,030 ms for the same file loaded
   strictly, which also checks its checksum (9 ms): the move costs about 0.05 to 0.1 s, as estimated.
-- **A key renamed in the data is a line in a log by data version** (decided 2026-11-08, decision
+- <a id="decision-379"></a>**A key renamed in the data is a line in a log by data version** (decided 2026-11-08, decision
   379; s Q3b, with the 376 and 378 notes on mods). A key means one thing at a given version:
   `grunt` renamed `brute` in version 3 and a new, different `grunt` in version 5 make a saved
   `grunt` the `brute` from a version 2 save and the new unit from a version 6 one. `renames.yaml`,
@@ -4559,7 +4559,7 @@ back into C# everywhere.
   meant, so it maps a reused key wrongly or forbids reusing it) and with a version (a map on each
   renamed entry, the history scattered over them); and no word until the first release (mod
   authors rename on their own schedule).
-- **A save needs its mods: with one off or missing, it doesn't load** (decided 2026-11-08, decision
+- <a id="decision-380"></a>**A save needs its mods: with one off or missing, it doesn't load** (decided 2026-11-08, decision
   380; s Q3c). A player who turned off `shaman_mod` is asked to enable it again, and without it the
   save doesn't load: what a mod added is never taken out of a running colony, by a fallback or
   otherwise. The refusal names each mod by its id and data version, for the presenter to offer
@@ -4570,7 +4570,7 @@ back into C# everywhere.
   and stats start new. Set aside: the closest ancestor still there, else dropped (30 `goblin_shaman`
   becoming `goblin`, each saved template's `is` chain in the header), and dropped (the colony simply
   loses them).
-- **A template gone from content still on follows the log, and no line refuses the save** (decided
+- <a id="decision-381"></a>**A template gone from content still on follows the log, and no line refuses the save** (decided
   2026-11-08, decision 381; s Q3d). Our version 7 deletes `units.peon`, or an update of `shaman_mod`
   deletes `units.seer`. `units.peon: units.grunt` in the log (decision 379) makes its units grunts;
   `units.peon: ~` removes them, and the report says so. With no line the save is refused, naming the
@@ -4590,7 +4590,7 @@ back into C# everywhere.
   every column the build gave it. A list a forged header names twice (a gauge's stat, a zone, an effect, a key, a
   bit), a bit list longer than its words, and a reader a system has once more than the build's, are `HeaderCorrupt`.
   Built in s5a2 (#96): a `Dev` load drops the template's units instead, with a warning (decision 396's note).
-- **A save holds only what can't be recomputed, and every load rebuilds the rest** (decided
+- <a id="decision-382"></a>**A save holds only what can't be recomputed, and every load rebuilds the rest** (decided
   2026-11-08, decision 382; s Q4). `Effective` isn't saved (decision 145), but it has since
   been split into columns all marked `[State]`, and `[State]` means saved. A new mark, `[Derived]`,
   is for a value a system computes from the rest: written by systems as `[State]` is, not saved,
@@ -4655,7 +4655,7 @@ back into C# everywhere.
   | `TypeEffectTraits`, `RemovedTraits` | `[State]` | what effects gave and took: no other source |
   | `TemplateView`, `PassedTraits`, `PassedMods` | `[State]`, unsure | composed from the rest each tick, so derived in truth, but a few dozen entities' words save nothing, and a new sim's first composition marks every bit flipped: left for s3's round trip to look at |
   | `Limits`, `OwnPrefab`, `TypeOwnStats` | `[SharedFixed]`, `[SharedFixed]`, `[Tag]` | from the data, unchanged |
-- **A save is captured on the sim's thread and written off it, and a load makes a new sim** (decided
+- <a id="decision-383"></a>**A save is captured on the sim's thread and written off it, and a load makes a new sim** (decided
   2026-11-08, decision 383; s Q5). The runner calls it between two `Step()`s; it isn't a command,
   changing nothing in the sim. `SaveData capture = sim.Capture();` copies the columns, refused during
   a `Step`, then `await capture.WriteAsync(path);` writes them from any thread; a later capture waits
@@ -4700,7 +4700,7 @@ back into C# everywhere.
   streams and readers, `UnmatchedSystem`)
   or the units themselves (rows, columns and sparse values, `HeaderCorrupt` and `BlockCorrupt`, and the checksum,
   `ValuesMismatch`), so only a load says it.
-- **Builds are compared twice: against checked-in values on test data, and against each other on
+- <a id="decision-384"></a>**Builds are compared twice: against checked-in values on test data, and against each other on
   the real data** (decided 2026-11-08, decision 384; s Q6). The checksum is a hash of the bytes a save
   writes, its values only, from the same writer pointed at a hash instead of a buffer, so there is no
   second list to keep up to date; derived columns are decision 382's test's. A `.verified` file lists
@@ -4732,7 +4732,7 @@ back into C# everywhere.
   against Windows'. Messy/Data's start is 6 units, under one worker's 2,048 rows, so its 4-thread runs add
   `--rows-per-worker 2` (`Sim`'s constructor and `Sim.Load` taking it), and split: a run at several threads given rows a
   worker fails when no pass split (`Sim.SplitPasses`).
-- **A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
+- <a id="decision-385"></a>**A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
   s Q7 and s Q7b). Measured on the real save bytes at 1M units (goblins and orcs, 8 stats each, every
   value and remainder uniformly random in its column's range, 108 MB raw, before `StatEvery` was kept,
   which adds 30 MB raw and mostly repeats): Blosc2 with zstd level 1,
@@ -4816,7 +4816,7 @@ back into C# everywhere.
   from 23.75 to 24.90 ms, +4.8 %. `NativeSignatureTests` looks up every import, so a link dropping an
   export fails there. Shipped third-party licences aren't listed anywhere yet; when they are, these
   three's BSD notices go with them.
-- **A loaded sim is the sim it continues: a save holds what its services remember** (decided
+- <a id="decision-386"></a>**A loaded sim is the sim it continues: a save holds what its services remember** (decided
   2026-11-08, decision 386; s3 Q1). The while service keeps in memory what it has evaluated (`_seen`,
   `_visitAll`) and `TypeWhiles` whether it has composed (`_first`), so a new sim's first tick would
   treat everyone as just spawned and visit every unit: nothing in the game changes, but `SeenTraits`
@@ -4898,7 +4898,7 @@ back into C# everywhere.
   unit whose template holds none moves it to a table of its own, which the checksum's groups see: that load is refused,
   `ValuesMismatch`, and the reversed one with it. No event reader is behind its stream's end at a save on any of the
   three: a pass boundary not saved (s4b's `Events.Restore`) would show here.
-- **A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
+- <a id="decision-387"></a>**A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
   decision 387; s3 Q2; corrects decision 376's "which the generator already emits for the Explorer").
   The generator writes a second list for every saved component, independent of what Flecs' reflection
   takes, so a field named in the game's language, `int Santé`, is saved by name like any other even
@@ -4921,7 +4921,7 @@ back into C# everywhere.
   whose layout the compiler doesn't show (`DateTime`, `decimal`, a tuple, a `Nullable`), and structs nested
   past 8 levels; LOUM1008 a version below 1. The Explorer's list is unchanged: a position or a `Ref<T>`
   shows as the int it holds, its place from 1, 0 for none.
-- **A loaded sim's systems are handed to its load, so a sim is never half-loaded** (decided 2026-11-08,
+- <a id="decision-388"></a>**A loaded sim's systems are handed to its load, so a sim is never half-loaded** (decided 2026-11-08,
   decision 388; s4 Q1). `Sim.Load(path, data, mods, check, AddSystems)`, `AddSystems` being the method
   a new game calls too. The systems are added first, each taking its saved stream and reader's place
   by its type, and the saved values applied after, so they win over anything a constructor writes.
@@ -4947,7 +4947,7 @@ back into C# everywhere.
   kind than the build makes (the effects pass reads each declared hook's events, so a build declaring one fewer has one
   fewer), is dropped and noted too; a strict load still refuses it, `UnmatchedSystem`. A save's readers have no slot
   but their order, so one listed twice reads as one more, and goes the same way.
-- **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
+- <a id="decision-389"></a>**A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
   decision 389; s5 Q1). `[SavedAs(1)] struct StatValueV1 { public int Value; }` and `static StatValue
   To2(in StatValueV1 old) => new() { Value = old.Value * 1000 };`: the generator writes the loop, and
   checks fields, types and the version chain at compile time. A bump with no migration is a compile
@@ -4957,7 +4957,7 @@ back into C# everywhere.
   left until a change needs it. Set aside: per column, with spans and your own loop (faster, for what
   runs once per old save) and by name with no old struct (a string per old field, so a typo fails at a
   player's load).
-- **A rename and a default are migrations, and none of it applies until a first release** (decided
+- <a id="decision-390"></a>**A rename and a default are migrations, and none of it applies until a first release** (decided
   2026-11-08, decision 390; s5 Q2; corrects decision 376's alias and declared default, and decision
   384's golden saves). `GaugeZone.Index` renamed `Zone` is a bump, `GaugeZoneV1` kept, and `To2(old) =>
   new(old.Index)`; a new `Peak` starting at the value is the same, so there's one mechanism, no strings,
@@ -4969,7 +4969,7 @@ back into C# everywhere.
   there and never regenerated after, as with `released_keys`. Set aside: attributes on the field,
   `[WasNamed("Index")]` and `[LoadDefault(100)]` (two more concepts, a string, and a typo silently
   losing the field).
-- **A bit is matched by what it is, and only history has to survive an edit** (decided 2026-11-08,
+- <a id="decision-391"></a>**A bit is matched by what it is, and only history has to survive an edit** (decided 2026-11-08,
   decision 391; s3 Q3; replaces decision 378's names for hidden bits). Names stay inside the save, and
   nobody writes or sees them. A same-data load copies every bit; otherwise each goes by its kind. A
   named bit by its key. What can be worked out again by its whole definition: a threshold by stat,
@@ -4994,7 +4994,7 @@ back into C# everywhere.
   draws too (decision 340). `SaveKit.Duplicates` asks of any game's data that no two of a list read alike,
   and that twins are of one block: `SaveDescription.Written` keeps each name with its block, so a `#1` from
   another block is found, not hidden by its number. Each reads through decision 399's table.
-- **A save's values are grouped by table, and what points elsewhere is saved by name** (decided
+- <a id="decision-392"></a>**A save's values are grouped by table, and what points elsewhere is saved by name** (decided
   2026-11-08, decision 392; s3 Q4 to Q6). The header lists one group per Flecs table, by what it is:
   kind (unit, companion, prefab, or `plain` for an entity from no template), template key, tags,
   relationships, row count and columns, never a Flecs id. A column's chunk holds its holders group by
@@ -5013,7 +5013,7 @@ back into C# everywhere.
   effect is, a traits' add's by its owner, hook and the one trait, `source beasts.cub.on_enter_traits.uneasy add
   traits.scarred`, so a line naming one more trait keeps the stacks of the others. Together they're
   `SaveDescription`, which `Sim.DescribeSave` builds; the groups and the file are s3c's.
-- **A save carries what play invented, written out in full** (decided 2026-11-08, decision 393; on
+- <a id="decision-393"></a>**A save carries what play invented, written out in full** (decided 2026-11-08, decision 393; on
   decisions 199 and 254). The data doesn't know a trait or a rule made in play, so the save lists each,
   with keys rather than numbers, under a `play:` prefix no data key can take; a load rebuilds them before
   reading any unit, and numbers and set numbers are given afresh. A condition prints back as the YAML it
@@ -5024,7 +5024,7 @@ back into C# everywhere.
   lock a save with no author to fix it. A template gone stays refused. Nothing invents yet, so s3 writes
   this list empty, and the code filling it comes with the first generator, with its save and load test
   (decision 222). Set aside: refusing the save. Built in s3b: `SaveDescription.Invented`, empty.
-- **The save is Loum's, for any game** (decided 2026-11-08, decision 394). Each game defines its data as it
+- <a id="decision-394"></a>**The save is Loum's, for any game** (decided 2026-11-08, decision 394). Each game defines its data as it
   wants, so nothing is designed around Messy. A value pointing into a game's data is a `Ref<T>`, which
   the generator sees and saves by key; a plain `int` is always a number, a rule reviews check since nothing
   can detect it. An analyzer makes a mutable field on an `ISystem` a compile error, Loum's own included,
@@ -5042,7 +5042,7 @@ back into C# everywhere.
   edit of the data fails it only when it brings the first of a kind (a hook, a linked stat, a stat a type
   owns); `Layouts`, every field list against the running struct; and `Duplicates`. Messy calls all three, on
   its real data. `Names`, every name whole with the table of keys (decision 399), is for a test's own data. The round trip and the continuation come with s4.
-- **Saving and loading come first, then matching for hot reload, the rest once players hold saves**
+- <a id="decision-395"></a>**Saving and loading come first, then matching for hot reload, the rest once players hold saves**
   (decided 2026-11-08, decision 395). A same-data load, a straight copy, is what replays, bug reports and
   lockstep need: s3 and s4, now. A data reload is save, rebuild from the new data, load ("Corner
   cases"), so hot reload needs a load that matches fields and bits after a data edit:
@@ -5052,7 +5052,7 @@ back into C# everywhere.
   hold saves, so they're built when a release is in sight; their design is settled here, and the file
   carries the names they need from the first save. s7's checks follow s4. Set aside: all of it now (code
   nothing would use for a long time), and all of s5 waiting for a release (no hot reload until then).
-- **A dev load drops what's gone, with a warning; a player's load still refuses** (decided 2026-11-08,
+- <a id="decision-396"></a>**A dev load drops what's gone, with a warning; a player's load still refuses** (decided 2026-11-08,
   decision 396; s5a Q1; settles decision 395's open point). A third check beside `Strict` and `Tolerant`,
   `SaveCheck.Dev`, in dev builds only, so a release can't reach it. With it a unit whose template is gone
   is removed, the warning naming the template and how many, and the sim carries on: delete `units.peon`
@@ -5069,7 +5069,7 @@ back into C# everywhere.
   on or held by one are dropped with it; the `SimId` counter stays past their ids. `run --load a.sav --dev` loads with
   it, and without `--dev` a load is `Tolerant`, the report printed a line a note under the `Loaded` line, a template gone
   as `warning: units.peon is gone from the data: its 30 unit(s) removed`; a release build takes neither flag.
-- **What a save doesn't hold stays as spawning gave it** (decided 2026-11-08, decision 397; s5a Q2;
+- <a id="decision-397"></a>**What a save doesn't hold stays as spawning gave it** (decided 2026-11-08, decision 397; s5a Q2;
   corrects decision 376's "loads as 0"). One rule for stats and fields: a load recreates units from their
   template, then writes what it has. A `morale` added to goblins with `start: 50` starts at 50, its zone
   placed as for a unit just spawned, hearing that zone's hooks once (decision 339), since that unit just
@@ -5107,7 +5107,7 @@ back into C# everywhere.
   group, are fitted before any unit spawns, those naming a unit once the units are made and before the groups spawned
   then moved, so a unit's pair on one is checked against the chain play left it, on the shaped spawn and the old path
   alike.
-- **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
+- <a id="decision-398"></a>**Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
   2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
   `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
   unit just spawned, hearing the hooks of the zone it lands in once. A rename is a deletion before a
@@ -5139,7 +5139,7 @@ back into C# everywhere.
   build gone read as is decision 424's.
   So a zone always names its gauge, `Capture` refuses a component holding a `ZoneRef` and no `GaugeRef` held anywhere
   but as a pair on a gauge (`SaveCapture.ZoneGauge`, at runtime: its generator can't know how a component is held).
-- **A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
+- <a id="decision-399"></a>**A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
   decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
   of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
   `when { has: #7 }`. A rename changes one line of the table, however many names use it, and a load parses
@@ -5165,7 +5165,7 @@ back into C# everywhere.
   edit would fail it, against decision 394. A test renames the data for real and finds the same names through
   the table.
   Applying the log is s6's.
-- **A reference to something dead stays dead across a load** (decided 2026-11-09, decision 400; s3c Q2;
+- <a id="decision-400"></a>**A reference to something dead stays dead across a load** (decided 2026-11-09, decision 400; s3c Q2;
   extends decision 392's cells). A wolf's `Mate` dies at tick 500 and the game saves at 600: `Mate.IsNone` is
   false, and it must still be false after a load, since `IsNone` and `==` are what a game can ask
   (`World.IsAlive` is internal) and a loaded sim is the sim it continues (decision 386). Each distinct dead
@@ -5195,7 +5195,7 @@ back into C# everywhere.
   mate, one naming a live one, and a sparse `Grudge` naming a dead unit, and keeps up across both loads; loaded as none,
   the dead ones part at once (the checksum tells dead from none, refused `ValuesMismatch`), and
   `A_dead_mate_keeps_its_nest_cold_across_a_load_and_a_live_one_warm` reads both nests after 40 ticks.
-- **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
+- <a id="decision-401"></a>**A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
   s3c Q1 and Q3 to Q6; on decisions 377, 385 and 392).
   ```
   "LOUMSAVE" | u32 format = 1 | u32 0 | u64 header length
@@ -5322,7 +5322,7 @@ back into C# everywhere.
   `BlockCorrupt`. Events are put back as saved, each pass sorted already, so no pass is noted; a reader past its
   stream's last event is `HeaderCorrupt`. The save benchmark's remainders are drawn within their period now: a whole
   rate's past it was a state no play reaches, which the load's rebuild gave its phase again and so refused.
-- **A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
+- <a id="decision-402"></a>**A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
   review; on decisions 62, 162 and 392, whose rows a load puts back in `SimId` order). Rows drift from that order: units 1
   to 5, delete 2, and Flecs moves the last row into the hole, `[1, 5, 3, 4]`; a load gives `[1, 3, 4, 5]`. A later hook
   wins at one level (decision 347), so if 3 and 5 enter `starving` on one tick, 5's hook adding `riot` and 3's removing it,
@@ -5358,7 +5358,7 @@ back into C# everywhere.
   1]`, every row elsewhere than in the load as saved but the middle one. The load's own spawn path is unchanged (#94's).
   A group's rows stay in `SimId` order, as a load asks; the checksum is the file's. A system laying eggs by its row's
   place, and one laying in each table's first nest, part with the reversed load.
-- **A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
+- <a id="decision-403"></a>**A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
   decision 401's column per target, on decision 394). Each target had a column of its own: 77 bytes in the header and at
   least 64 in blocks. With a header's limit of 16 MiB, a game pairing on more than about 216,000 targets played on, then
   couldn't save.
@@ -5389,7 +5389,7 @@ back into C# everywhere.
   is 12,252 bytes, what it is with 10; the file 0.1 MB, rows this regular compressing well; the capture adds 26 MB and the
   write's peak 28 MB. A set of a new target there takes about 1.6 µs, 111 before, and of a known one 0.37 µs, 0.56 before.
   2M spawn, pair and delete cycles keep nothing of ours; 1M kept about 8 MiB before.
-- **A first stack may allocate in Flecs, once per page of its pair** (decided 2026-11-09, decision 404; #76's review; an
+- <a id="decision-404"></a>**A first stack may allocate in Flecs, once per page of its pair** (decided 2026-11-09, decision 404; #76's review; an
   exception to decision 49). Flecs keeps each sparse pair in its own pages of 64 ids, and makes a page the first time a
   unit in its range gets that pair, which a hook does within a tick. A page is kept once made.
   ```
@@ -5412,7 +5412,7 @@ back into C# everywhere.
   doubles as it fills (`ecs_vec_append`), so a first stack in a page already made allocates when the holders cross a power of
   two, about 20 times over 1M holders, and no more past a remove, which keeps the room. The tests give it room first, so
   each says one thing, and `First_stacks_in_a_page_made_allocate_only_as_flecs_list_of_holders_doubles` pins the rest.
-- **Events are sorted only when something can depend on their order** (decided 2026-11-09, decision 405; #79's review;
+- <a id="decision-405"></a>**Events are sorted only when something can depend on their order** (decided 2026-11-09, decision 405; #79's review;
   narrows decision 402, whose guarantee stands: two states alike have one future). What's needed is the same result
   whatever order units are visited in, and sorting is only one way there.
   ```
@@ -5472,7 +5472,7 @@ back into C# everywhere.
   a reader made otherwise, so a reader of passes can't miss the check.
   `A_stream_nobody_reads_sorts_nothing_with_rows_out_of_order` now counts the zone events published after the rows went
   out of order, through a watcher, which sorts nothing, so a run publishing none fails it.
-- **A reporter watches, and is no part of a save** (decided 2026-11-09, decision 406; s4 Q2; on decision 388). `run`
+- <a id="decision-406"></a>**A reporter watches, and is no part of a save** (decided 2026-11-09, decision 406; s4 Q2; on decision 388). `run`
   added its `Census` as a system, so a real save held `Messy.Cli.RunCommand+Census of Loum::Core::ZoneChanged: seen 42`:
   a test or a Godot build without it couldn't load that file, and the checksum differed with and without a reporter.
   `sim.Watch(setup => new Census(...))` runs after the tick's systems, read-only, with no random stream and no
@@ -5492,7 +5492,7 @@ back into C# everywhere.
   written, the one Loum analyzer on there (decision 417's note).
   Built in m1: `run --move`'s `Walkers` watcher prints each walker's position after each of the census's rows, each
   arrival and each rejected order; a run without `--move` prints what it did.
-- **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
+- <a id="decision-407"></a>**A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
   recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
   sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
   this catches it. After a data edit (s5a) values differ on purpose, so it's skipped. Set aside: tests only (what the
@@ -5502,7 +5502,7 @@ back into C# everywhere.
   first measure of a load at 1M units, which held remainders no play reaches (decision 401's s4b note).
   Built in s5a1: a tolerant load skips it when the build or the data differs, and compares it when both are the same.
   Built in s5a2 (#96): a `Dev` load the same, a reload on the same data being a strict load (decision 422's note).
-- **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
+- <a id="decision-408"></a>**A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
   settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
   compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
   machine's memory, and refuses with `TooLarge` at once; `save dump` gets the same check. A real save too big for the
@@ -5521,7 +5521,7 @@ back into C# everywhere.
   out of memory on the way is `TooLarge` too. It compares the rows' own bytes, as `save dump` does: the loaded sim
   takes about 5 times that (+690 to +774 MB for 136 MB of rows at 1M units), which it doesn't count. Decision 419
   makes a load count it, from each template.
-- **A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
+- <a id="decision-409"></a>**A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
   Q5; on decisions 62 and 402). `foreach (ref var nest in chunk.Nest) if (_random.Chance(10)) nest.Eggs++;` depends on
   row order: with rows `[1, 5, 3, 4]`, then `[1, 3, 4, 5]` after a load, nest 3 gets the roll nest 5 had. `if
   (_random.For(unit, tick).Chance(10)) nest.Eggs++;` needs no sort, and works in any row order and on any worker, as
@@ -5537,7 +5537,7 @@ back into C# everywhere.
   row's up by binary search. It now draws `_random.For(ids[row], tick, Lay).Chance(10)` in its row, with no buffer: its
   stream moves only for hatches, so its saved position and its nests' eggs changed in the dump snapshots.
   `EventOrderTests` still holds one future for every row order at 1 and 4 threads.
-- **A game asks whether a reference is alive** (decided 2026-11-09, decision 410; s4 Q6; settles decision 400's open
+- <a id="decision-410"></a>**A game asks whether a reference is alive** (decided 2026-11-09, decision 410; s4 Q6; settles decision 400's open
   point). Flecs removes a pair when its target dies, so `(Grudge, wolf 7)` goes by itself, but it can't clear a plain
   `Entity` field in a struct: wolf 7 dies, and wolf 3's `Mate` still holds its handle, `Mate.IsNone` false on purpose. So
   `world.IsAlive(beast.Mate)` is public, one native call, `Entity.None` reading as not alive. A handle reads as dead until
@@ -5548,7 +5548,7 @@ back into C# everywhere.
   Built in s4a: `World.IsAlive` is public. `loum_ecs_is_gone` refuses an id with any bit past its index and generation,
   not only a flag, so a capture refuses such a `Mate` instead of saving it as dead; Flecs keeps an index's current
   generation only, so a generation it never reached reads as gone, which no handle Loum gives out can hold.
-- **The movement slice builds the whole chain first, from the request to the display** (decided 2026-11-09, decision 411; m
+- <a id="decision-411"></a>**The movement slice builds the whole chain first, from the request to the display** (decided 2026-11-09, decision 411; m
   Q1; on decision 374). m1: the map, positions, `mobile`, the command queue, `MoveUnit`, a straight walk, and `run` printing
   positions. m2: the snapshot and the Godot presenter, click to move, units walking straight through walls for now. m3: JPS as
   a C++ kernel and string pulling to the exact point, replacing the route inside the same step, so nothing is rewritten. m4:
@@ -5610,7 +5610,7 @@ back into C# everywhere.
   pulling, item 4, is built too (decision 420's note), the user having chosen how a straight segment across several
   tiles is walked and priced: a unit's pace is the tile under it, changing at the tile's edge (decision 425's note),
   so `Walk` is at version 5, its step a stretch within one tile.
-- **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
+- <a id="decision-412"></a>**m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
   `rock`), `map: { size: 64 }` saying how big, and the kernel replaces it. A random map can't be named in a test, so a test
@@ -5642,12 +5642,12 @@ back into C# everywhere.
   it stays nowhere, its orders refused, and a load's repair leaves it to the pass. Nothing spawned in play then:
   `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) were the tests' doors to a spawn and a death in play;
   decision 507 gives the sim its own, the Spawning system, built in #307, which those doors now go through.
-- **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
+- <a id="decision-413"></a>**How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
   until it arrives. Nothing records who asked: a field added then loads like any other (decision 376).
   Built in m1: nothing weighs an order; a unit sent walks until it stands on its goal, or another order replaces it.
-- **A save holds the whole command log since tick 0** (decided 2026-11-09, decision 414; m Q4; on decisions 374 and 386). A
+- <a id="decision-414"></a>**A save holds the whole command log since tick 0** (decided 2026-11-09, decision 414; m Q4; on decisions 374 and 386). A
   click at tick 600 is stamped for tick 601, and a save between them holds that pending command, as it holds events.
   Commands run first in the tick, in (tick, player, sequence) order, then the systems. Each one run joins the log, so one
   file reproduces the whole game: the seed, the start and the log replay on the same build and data, and the end must
@@ -5664,7 +5664,7 @@ back into C# everywhere.
   so a `CommandRejected` after a load names the sequence the run that never saved would, and a presenter pairing by
   (player, sequence) pairs it with the right order. A save taken between a `Send` and its tick still loses the
   command, its sequence number taken all the same. The log and its replay are still to come.
-- **A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
+- <a id="decision-415"></a>**A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
   decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
   whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes
   that tick wait, so a result never depends on thread timing. Workers search a copy of the grid, one per map change, never
@@ -5730,7 +5730,7 @@ back into C# everywhere.
   allocation tests assert 0 (`SimColumns.UnaskedAnswers`), its save tests exactly the units due on a load's first tick
   and none after; and a save taken at 3 path workers loads at 0 and at 5, each ticking the checksum of the sim played
   on, the setting being no part of a save.
-- **A walking unit holds its goal and next waypoint, and searches again at each one** (decided 2026-11-09, decision 416; m
+- <a id="decision-416"></a>**A walking unit holds its goal and next waypoint, and searches again at each one** (decided 2026-11-09, decision 416; m
   Q7; on decision 415). One plain component, 16 bytes a walker, with no route to go stale, so a tree cut changes the route at
   the next waypoint; the unit also checks its next tile. With decision 415, a unit asks k ticks before it reaches a
   waypoint, from that waypoint, so it doesn't pause at each corner, and waits there if the answer is late. The search is one
@@ -5875,7 +5875,7 @@ back into C# everywhere.
   taken, which a unit waiting on the point no longer holds, so it stays. The mid-step take (an answer due before the
   step ends, taken then, the unit going straight on from the stretch's end) has its own test, as does a route of more
   turns than an answer carries walked to its end.
-- **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
+- <a id="decision-417"></a>**A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
   nothing in a save or a replay to say why. A watcher gets a read-only view instead: a query with no write term builds from
@@ -5898,7 +5898,7 @@ back into C# everywhere.
   while the tick's watchers watch, the world refuses `QueryRegistration.Start(World)`, and a loop over or a `Dispose` of
   a query not built from a view, one flag read a loop, so such a watcher throws, at once or on its tick, the tick left whole. No query of
   the whole world runs then otherwise: a system's runs inside the tick, Loum's own behind the sim's claim.
-- **A keyed draw names its purpose, and a pair is keyed by both** (decided 2026-11-09, decision 418; s4a's review; on
+- <a id="decision-418"></a>**A keyed draw names its purpose, and a pair is keyed by both** (decided 2026-11-09, decision 418; s4a's review; on
   decision 409). A system has one random stream, and s4a's `For(unit, tick)` took nothing more. A system laying eggs with
   `For(u, t).Chance(10)` and hatching them with `For(u, t).Chance(10)` read the same word twice, so a unit laid and hatched
   together or not at all. In an attacker × target loop, `For(target, t)` gave every attacker the same roll. A draw now
@@ -5931,7 +5931,7 @@ back into C# everywhere.
   compilation for each file it's seen from, never a getter only assigned or a member named in `nameof`, and refuses a
   stream's draw in any lambda,
   or as a delegate, a same-file method drawing one among it. What it can't see is listed in CSharpRules D3.
-- **A load counts what the units it builds will take, from each template** (decided 2026-11-10, decision 419; s4b's
+- <a id="decision-419"></a>**A load counts what the units it builds will take, from each template** (decided 2026-11-10, decision 419; s4b's
   question; on decision 408). s4b's load compared the file's rows with the machine's memory, but a loaded sim takes about
   5 times its rows: 136 MB of rows at 1M Messy units is a sim of +690 to +774 MB. So a forged file claiming between about
   a fifth of the machine and all of it passed the check, then ran Flecs out of memory, which crashes the game. A load now
@@ -5981,7 +5981,7 @@ back into C# everywhere.
   event kind it converts is counted at this build's row when that's wider than the file's. A [State] the template gives
   that a unit group doesn't list is counted out of its rows only when the template gave it at the save and the file can
   say it (decision 423): what it gives anew, or a column the file can't say, is kept, so it's counted.
-- **Terrains have a movement cost, and m3's search is JPSW** (decided 2026-11-10, decision 420; m3's benchmark; on
+- <a id="decision-420"></a>**Terrains have a movement cost, and m3's search is JPSW** (decided 2026-11-10, decision 420; m3's benchmark; on
   decisions 411, 412 and 416). Each terrain's cost is the data's, beside `grass`, `dirt`, `water` and `rock` (decision
   412), and the search finds the cheapest route over them with JPSW (Carlson et al., AAAI 2023), jump point search for
   weighted grids. A step costs the average of the tiles it crosses: a straight one the two tiles', a diagonal √2 times
@@ -6077,7 +6077,7 @@ back into C# everywhere.
   and taking no line through dirt that costs more than the turns; every walk arriving on the tick its lines' effort
   says, there and back; the same route pulled on the sim's thread alone, on three path workers, on seven and with
   them held late; and the smoke run, which still clicks the unit across the water.
-- **Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
+- <a id="decision-421"></a>**Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
   Q1; on decisions 376 and 390). A component's version goes up only when what a value means changes, and its
   migration comes with it (decision 376); migrations come with s5b. Until then, a save that holds `Hunger` at version
   1, loaded by a build where it's at version 2, or holds a field `rate` as a whole number that the build now holds as
@@ -6087,7 +6087,7 @@ back into C# everywhere.
   `Dev` (dev saves stay usable, but units silently take template values).
   Built in s5a1: `SaveRefusal.ComponentChanged`, for an event kind too, with `SimLoad.Subject` the component,
   `SimLoad.Field` the field (null for a version or a mark), and `Saved` and `Built` both versions, kinds or marks.
-- **A hot reload is a save in memory, a build from the new data and a `Dev` load** (decided 2026-11-10, decision 422;
+- <a id="decision-422"></a>**A hot reload is a save in memory, a build from the new data and a `Dev` load** (decided 2026-11-10, decision 422;
   s5a Q2; on decisions 395 and 396). `Sim.Reload(newData)` saves the running sim to memory, builds a sim from the
   edited data with the same systems, and loads the save into it with `SaveCheck.Dev`. It hands back the new sim and the
   load's report, or the refusal with the old sim untouched; the caller disposes the sim it no longer runs. In dev
@@ -6112,7 +6112,7 @@ back into C# everywhere.
   flight, which arrives on the tick the sim never reloaded does, and through the command: a burst of five writes
   reloading once with every one of them, a data error keeping the old sim, `--dev` dropping the skeletons of a save
   whose template was renamed where a plain `--load` refuses it, and neither flag in a release build.
-- **A save records what each template gave, so a load tells what play took from what the data changed** (decided
+- <a id="decision-423"></a>**A save records what each template gave, so a load tells what play took from what the data changed** (decided
   2026-11-10, decision 423; s5a1's review; on decisions 376 and 397). A load across a data edit compares a saved unit
   with what its template gives now. Without more, the two cases look alike. Say `pride` is given to `pup` as well,
   `pride` existing elsewhere: a saved pup lacks it, as it would if it had lost it in play, so it was taken off every
@@ -6138,7 +6138,7 @@ back into C# everywhere.
   traits.pride.value` of `beasts.cub`, its units counted; what it no longer gives isn't added, noted `Dropped`, and that
   column's rows are left unwritten. A unit holding a column its group doesn't list, because its template gives it anew,
   keeps the spawn's value. A strict load doesn't read it.
-- **What a tolerant load does with what's new or gone** (decided 2026-11-10, decision 424; s5a1's questions; on
+- <a id="decision-424"></a>**What a tolerant load does with what's new or gone** (decided 2026-11-10, decision 424; s5a1's questions; on
   decisions 388, 396 to 398 and 400). Five rules for what decisions 396 to 398 left open:
   - **A reader new to the build** starts at its stream's end, a new system's or one an existing system gains, as a
     system new to the build gets a fresh stream (decision 388): it sees what happens after the load, and old events
@@ -6170,7 +6170,7 @@ back into C# everywhere.
   gauge, effect or key gone, each unit or event holding it; a field dropped, each row read through it, an event dropped
   for a position gone counted for none of its fields; a template's units, for what it gives anew or no longer gives.
   Anything that holds no row (a system, a reader, a build, what's new or moved) is 0.
-- **A terrain's cost is per kind of movement, and it sets the pace as well as the route** (decided 2026-11-10,
+- <a id="decision-425"></a>**A terrain's cost is per kind of movement, and it sets the pace as well as the route** (decided 2026-11-10,
   decision 425; m3a's questions; on decisions 412, 416 and 420). Terrains are entries of a `terrains:` section in
   `GD.yaml`, by key (`grass`, `dirt`, `water`, `rock`), replacing m1's C# `enum Terrain`. Each gives a cost for each
   kind of movement that can cross it, and a kind it doesn't list can't:
@@ -6237,7 +6237,7 @@ back into C# everywhere.
   between two dear side tiles, 4,242 for the search, takes 12 ticks where #112's pricing took 17), and exactly the
   fastest along rows and columns and on one terrain. The `exactly` claims of the data's comment and the designer's
   guide say so now.
-- **Movement m5 is a region hierarchy over a mixed-resolution leaf graph** (decided 2026-11-11, decision 426; #127,
+- <a id="decision-426"></a>**Movement m5 is a region hierarchy over a mixed-resolution leaf graph** (decided 2026-11-11, decision 426; #127,
   the prototype's numbers in its comment; the team doc "Hierarchical grid and cost regions"). Above the tile grid, a
   binary partition hierarchy (the quasi-flat zones on the cost difference of neighbouring leaves) over a graph whose
   leaves are the plain tiles and the 4×4 sub-tiles of the tiles a footprint touches (a trunk one sub-tile, a boulder
@@ -6274,7 +6274,7 @@ back into C# everywhere.
   Built in #230 (decision 478): the Mosaic library answers it, the kernel above ported to it bit for bit;
   `Loum/Native/src/mosaic/` is removed, and the native tests of its leaves and bounds are the library's own
   (`leaves_tests.cpp`, `routes_tests.cpp`), run by its gate.
-- **The m5 kernel realises a route piece by piece as the unit walks** (decided 2026-11-11, decision 427; #128's
+- <a id="decision-427"></a>**The m5 kernel realises a route piece by piece as the unit walks** (decided 2026-11-11, decision 427; #128's
   round 2, #129). Decision 415's contract stands: a walker asks the way on from where it is to its goal and takes
   the next turns, a pure function of the map and two positions, so `Walk` and what a save holds of it (goal, next,
   due) don't change. The kernel answers it from the piece the position lies in: a search over that piece's tiles and
@@ -6340,7 +6340,7 @@ back into C# everywhere.
   and walks stopping at a random turn of each answer, arriving for no more than the first answer promised.
   Built in #230 (decision 478): the walk piece by piece is the library's `way_on` and `route`, behind `loum_mosaic.h`;
   the bounds and walks tested above are tested in its repository, no longer in `loum_native_tests`.
-- **A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
+- <a id="decision-428"></a>**A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
   The hierarchy is derived from the map the save holds, so a load rebuilds it, per kind of movement, parallel per
   storage tile on the path workers (the hierarchy is local per tile by design), and writes beside the map a 64-bit
   hash of the tables a route depends on: the leaf costs, the pieces, the portals and the reduced intra-piece costs.
@@ -6373,7 +6373,7 @@ back into C# everywhere.
   under each to the same `save info` `map tables`.
   Built in #230 (decision 478): the hash saved is the library's, every route kind's what the old kernel gave, so a
   save made before the switch loads after it; CI no longer compares two searches' saves.
-- **The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
+- <a id="decision-429"></a>**The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
   #129). `loum_map`, made from the map's width and height, its kinds, a cost a tile per kind, the footprints, and
   how many searches run at once, which reserves every search's state and per-piece grid state so a search allocates
   nothing (decision 415); the footprints are kept once, the tables per kind. Positions cross as milli-tiles, two
@@ -6429,7 +6429,7 @@ back into C# everywhere.
   `loum_mosaic_edit` a kind of movement's rectangle after another's, `loum_mosaic_costs` by kind of movement, up to
   `LOUM_MOSAIC_MAX_MOVEMENTS`. `Mosaic` (C#) also takes each route kind's costs, each its own kind of movement, and an
   edit given each route kind's rectangle hands each kind of movement's on once.
-- **The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
+- <a id="decision-430"></a>**The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
   play** (decided 2026-11-12, decision 430; #129). Decision 428's hash demands it: the same tables on every
   platform, with any thread count and after any sequence of edits. The rules: integer only, Messy's pricing (1000
   straight, 707 diagonal) and an integer octile bound, no float in a table or a search; fixed tie orders, Kruskal
@@ -6514,7 +6514,7 @@ back into C# everywhere.
   comparing its builds with the frozen reference, and the native edit sequences moved with the kernel into its tests.
   Messy's CI compares its checksum runs across builds and threads as before, now on the library, and the Dev check
   makes its fresh build with `Mosaic.Fresh`.
-- **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
+- <a id="decision-431"></a>**A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
   search chose, to the next side's leaf, where the next leg starts, so the way-on answer runs leg into leg and
@@ -6535,7 +6535,7 @@ back into C# everywhere.
   blends in the two leaves beside the corner it crosses as a whole tile's diagonal does, so between two leaves of
   one size it is m5a's price exactly. A leaf's centre is found only for a step the A\* keeps.
   Built in #230 (decision 478): the leg's A\* is the library's, unchanged.
-- **An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
+- <a id="decision-432"></a>**An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
   decision 432; #129; it amends decision 426's border trees and outside summaries, which go). A storage tile holds
   its pieces, its portals and its intra-piece tables and nothing of the outside; the levels above α = 0 are one
   α-tree over the piece graph, the same tree since the regions are its leaves (~2 650 pieces, ~28 000 portal
@@ -6636,7 +6636,7 @@ back into C# everywhere.
   edit's turn (`src/kernels/mosaic.cpp`). One whose memory can't be had spoils the map: every call that reads its
   tables is then `LOUM_OUT_OF_MEMORY`, its costs, masks and objects still read back (mosaic#3's Q-B), where the old
   kernel answered no route.
-- **JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
+- <a id="decision-433"></a>**JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
   2026-11-12, decision 433; it amends decision 429, whose `loum_path` and `PathGrid` stay). Both answer the same
   `Loum.Core.Map` calls, so no game code knows which did; `--search jpsw` on the CLI and in the presenter's dev
   builds picks JPSW, the kernel being the default, so the two are watched side by side on the same map, the same
@@ -6666,7 +6666,7 @@ back into C# everywhere.
   runs every Mosaic checksum run again under it and compares the two in the same folder, not apart.
   Built in #230 (decision 478): `--search mosaic2` is gone, `mosaic` being the library; CI's checksum runs are as
   before #228, the Mosaic's compared together and one under JPSW compared apart.
-- **The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
+- <a id="decision-434"></a>**The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
   as pieces of one colour each, a region's cost its colour: the native handle is `loum_mosaic` (decision 429's
   `loum_map` renamed, its calls `loum_mosaic_*`), the C# implementation behind `Loum.Core.Map` is `Mosaic`, the
   switch of decision 433 is `--search mosaic`, the default, against `--search jpsw`; "region" stays the word for a
@@ -6692,7 +6692,7 @@ back into C# everywhere.
   else under `-- --smoke --search jpsw`. F4, the fields, is m5d's.
   Built in #230 (decision 478): `loum_mosaic` and `Mosaic` are the library's, the views (`Pieces`, `LeafPieces`,
   `Portals`, `Box`) read from it; #228's `MosaicMap` and `Mosaic2` are folded back into `Mosaic`.
-- **The movement steps after m3: m4 the footprints, m5 the Mosaic, m6 the avoidance, flow fields set aside**
+- <a id="decision-435"></a>**The movement steps after m3: m4 the footprints, m5 the Mosaic, m6 the avoidance, flow fields set aside**
   (decided 2026-11-12, decision 435; it amends decisions 411 and 426, which both named an m4). m4: trunks and
   boulders as 4×4 masks in the data, the map, the save and the presenter, JPSW blocking a masked tile whole
   (decision 433). m5, the Mosaic, in steps: m5a the build, the way-on, the tables hash, the `--search` switch,
@@ -6719,7 +6719,7 @@ back into C# everywhere.
   placeholder of flat diamonds on its blocked sub-tiles through the projection, a child of the units' node and
   Y-sorted with them by the front corner of what it blocks; F2 darkens and strokes each blocked sub-tile over its
   hatched tile. The smoke run counts both, under either search.
-- **A short route is searched tile by tile in a box round its two ends, beside the Mosaic's portals** (decided
+- <a id="decision-436"></a>**A short route is searched tile by tile in a box round its two ends, beside the Mosaic's portals** (decided
   2026-11-12, decision 436; hierarchy-lab's round 3, #140, and the m5a review, #136). The Mosaic's routes are the
   cheapest through its portals, one a border stretch of 8 leaves: over 512 tiles that costs 1.5 to 3.1 % more than
   the cheapest there is, under 64 tiles 3.1 to 5.0 % on the public weighted maps and 25 % on a map whose pieces
@@ -6740,7 +6740,7 @@ back into C# everywhere.
   (decision 433), blind to m5b's sub-tile leaves, its jumps leaving any box and its state 15 MB a search. A and B
   stay open for the long routes, judged on m5e's profile.
   Built in #141, as decision 447 refines it: the box is the square round the goal, its note below.
-- **A footprint is drawn by the artist as a collision shape and reaches the sim as a mask in the data, made by
+- <a id="decision-437"></a>**A footprint is drawn by the artist as a collision shape and reaches the sim as a mask in the data, made by
   one engine-agnostic function** (decided 2026-11-12, decision 437; it settles the data of decision 435's m4). The
   artist draws what a trunk or a boulder blocks once, as a collision shape on the element's art; a tool in the
   engine's editor (Godot's today, in the kit, `addons/loum_godot/`) reads the shape, turns it into polygons in the
@@ -6788,7 +6788,7 @@ back into C# everywhere.
   of it is under `#if TOOLS`. The tree's and the boulder's masks are the tool's output from `Tree.tscn` (a circle) and
   `Boulder.tscn` (a capsule turned a quarter), the same as m4's placeholders; the smoke run, in an editor's build,
   compares each scene's shapes through the same path with its data's mask and fails naming the element.
-- **A save holds the map's grid** (decided 2026-11-12, decision 438; it answers question 5 of #85, met in m5c,
+- <a id="decision-438"></a>**A save holds the map's grid** (decided 2026-11-12, decision 438; it answers question 5 of #85, met in m5c,
   #133, and it makes true what decision 428 presumed). Every tile's terrain is written in the save, and with m4
   what footprints sit where, so a load builds the map the save was taken on, never the generator's again: an
   edit in play (m5c's `SetTerrain`) survives a save, a hot reload and a change of generator, and the Mosaic's
@@ -6799,7 +6799,7 @@ back into C# everywhere.
   step after m5c, where the terrain lives as sim state being its plan's first question; m5c ships before it with
   that gap said in its PR: until this step lands, a save taken after an edit doesn't load right.
   Built in #142, as decisions 449 and 450 say (their notes).
-- **A footprint's shapes are joined: a sub-tile is blocked when any one of them covers its centre** (decided
+- <a id="decision-439"></a>**A footprint's shapes are joined: a sub-tile is blocked when any one of them covers its centre** (decided
   2026-11-12, decision 439; it makes decision 437's rule exact, after the review of m4, #144). The function takes a
   list of shapes, each a list of rings: inside one shape the even-odd rule holds over its rings, so a ring inside
   another is a hole; between shapes the masks are joined, so a trunk's circle and a root's box that overlap block
@@ -6808,7 +6808,7 @@ back into C# everywhere.
   shapes before the call.
   Built in m4 (#131, #144): `Footprints.Of(shapes)`, each shape's rings by the even-odd rule, the shapes' masks joined,
   the 16-tile and 64-tile limits on all of them together.
-- **An order onto a tile a footprint stands on is moved to the nearest place the unit can reach, never refused**
+- <a id="decision-440"></a>**An order onto a tile a footprint stands on is moved to the nearest place the unit can reach, never refused**
   (decided 2026-11-12, decision 440; decision 425's rule kept, after the review of m4, #144). Whether the click
   lands on the trunk's own sub-tile or beside it on the same tile, the order goes where an order onto rock goes
   (decision 425): the nearest crossable place, the tile whole being uncrossable until m5b, the free sub-tiles
@@ -6827,7 +6827,7 @@ back into C# everywhere.
   is read before the unit is moved off a tile the same edit closed (decision 442), which would let it go. Tested
   under both searches: the goal's tile turned to rock while the unit walks, and it arrives at the next tile's
   edge; and a player's order of that tick followed instead.
-- **What a tool generates lives in a file of its own, which the tool rewrites whole; footprints are a section,
+- <a id="decision-441"></a>**What a tool generates lives in a file of its own, which the tool rewrites whole; footprints are a section,
   `footprints:`, keyed by map object** (decided 2026-11-12, decision 441; it amends decision 437's `footprint`
   trait, after the review of the Godot tool, #147). The masks leave the hand-written entries: the Godot tool, or
   the `footprints` verb of Messy's program, writes `Generated/footprints.yaml` in the data folder it is given, one
@@ -6852,7 +6852,7 @@ back into C# everywhere.
   when its text changes, beside its target (a symbolic link's) with its mode and then moved over it, a read-only file
   refused. The in-place trait writer of #147's first form is gone. A save from before loads by name, the new section's
   bits noted as new, as m4's did.
-- **A unit standing on a tile an edit closes is moved to the nearest place it can cross** (decided 2026-11-12,
+- <a id="decision-442"></a>**A unit standing on a tile an edit closes is moved to the nearest place it can cross** (decided 2026-11-12,
   decision 442; the review of m5c, #146). When a terrain edit makes a unit's tile uncrossable for its kind of
   movement, the unit steps, on the tick the edit applies, to the nearest crossable place, by the rule a load's
   repair already uses (`Walking.Repair`, `MessyMap.Reachable`) and an order's goal on an uncrossable tile follows
@@ -6877,7 +6877,7 @@ back into C# everywhere.
   rule, wherever it stands, inside the rectangle or not. Tested under both searches: the whole map rock, then a
   patch of grass, each unit moved to the patch's nearest point and taking orders again; a second patch moves
   nobody.
-- **An object scene's footprint follows its colliders by itself, on save, when its box is ticked** (decided
+- <a id="decision-443"></a>**An object scene's footprint follows its colliders by itself, on save, when its box is ticked** (decided
   2026-11-12, decision 443; it carries decisions 437 and 441 into the editor). The root of each map object's
   scene (`MapObjectMarker`) has a box, "Footprint from colliders", ticked by default on a new scene. While it is
   ticked, the editor reads the collision shapes on that node and its children, draws the sub-tiles they block over
@@ -6912,7 +6912,7 @@ back into C# everywhere.
   of the data: moved a tile, out of date then written; unticked, the file unchanged; its collider disabled, warned
   (the build failing) and removed; two saves in turn through `DataWrites`, neither written when they return,
   the second's shape kept; and tells the Unknown scene's root from the main scene's.
-- **A map object stands anywhere, to the milli-tile; its mask is made from its shape where it stands** (decided
+- <a id="decision-444"></a>**A map object stands anywhere, to the milli-tile; its mask is made from its shape where it stands** (decided
   2026-11-12, decision 444; it amends decisions 437 and 441, after m4, #144). The map generator draws each placed
   object's position in milli-tiles from the seed, and the presenter draws its art there. What it blocks is its
   shape's vertices moved to that position, through the one engine-agnostic function (decision 437), so the
@@ -6948,7 +6948,7 @@ back into C# everywhere.
   through `Isometric.MilliTilesToScreen`, Y-sorted by it, its placeholder on the sub-tiles it blocks there. No save
   holds the positions yet: they come back from the seed until decision 438's step (#142, which built it: decision
   449's note).
-- **A tile's sub-tiles a side are the game's to set in its data; Messy's are five** (decided 2026-11-12, decision
+- <a id="decision-445"></a>**A tile's sub-tiles a side are the game's to set in its data; Messy's are five** (decided 2026-11-12, decision
   445; it amends decisions 426, 429 and 437, which fixed four). `map: { sub_tiles: 5 }`: where a footprint stands,
   a tile is cut into that many sub-tiles a side, the mask a tile holding as many bits squared, a sub-tile blocked
   when a shape covers its centre. The value is one of 2, 4, 5 and 8: a sub-tile a whole number of milli-tiles, a
@@ -6983,7 +6983,7 @@ back into C# everywhere.
   against an independent leaf graph built from a fine grid (`leaves_tests.cpp`); in C#, a cut tile's leaves and
   portals read back (`MapGroundTests`), and a map, its orders and its walkers at each size under both searches
   (`FootprintTests`).
-- **A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
+- <a id="decision-446"></a>**A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
   (decided 2026-11-12, decision 446; it replaces decision 437's limits). Decision 437 refused shapes covering more
   than 16 tiles standing at a tile's centre, or whose box spans more than 64; once decision 444 placed objects
   anywhere to the milli-tile, a shape that passed at the centre could reach a 17th tile standing elsewhere and fail
@@ -6992,7 +6992,7 @@ back into C# everywhere.
   tool refuse wider shapes, naming the span. Shapes 15 to 16 tiles wide that the old rule took are refused; none of
   Messy's are near it. Chosen over checking every position a shape may stand at (the same bound, reached at a cost
   per placement) and over a larger bound (the mask table's 16 tiles a side stays).
-- **A short route's box is a square round its goal, searched when the start is inside it** (decided 2026-11-14,
+- <a id="decision-447"></a>**A short route's box is a square round its goal, searched when the start is inside it** (decided 2026-11-14,
   decision 447; it refines decision 436, from #141's worker). Decision 436 searched the box round both ends grown
   by a margin; measured on 20,000 short trips over two maps, that breaks decision 415's contract: a box route can
   turn outside the reach, and asking again from that turn draws another box that may not hold the rest of the
@@ -7040,7 +7040,7 @@ back into C# everywhere.
   (`BoxPlaces`), so a search numbers only the cut tiles it reaches and a box of whole tiles reads no mask. The state
   holds the most cut tiles any square of the box's side holds anywhere on the map (`Layout::most_split`), counted
   from a sum of cut tiles above and left of each tile corner whenever the masks change, never while a search runs.
-- **A footprint written on save goes in the background, and the build waits for it by a lock** (decided
+- <a id="decision-448"></a>**A footprint written on save goes in the background, and the build waits for it by a lock** (decided
   2026-11-14, decision 448; it carries out decision 443's write on save, from #149's worker, PR #158). Saving a
   scene queues its footprint's write and returns. Writes run one at a time and the latest save wins. If one takes
   more than 0.3 s, a "Writing footprints…" window with a moving bar blocks the editor until the queue is empty, and
@@ -7087,7 +7087,7 @@ back into C# everywhere.
   ends run under the lock again, a write that throws said and the rest run); the smoke run's saves in turn (neither written when the saves return, the lock held from the first
   until the last write and its file gone then, the second's shape kept), a program that hangs stopped at its limit
   leaving no file beside the generated one, and the menu tool's minute and a save's 5 s.
-- **The map's grid is a table Loum saves, read before the systems are set up** (decided 2026-11-14, decision 449;
+- <a id="decision-449"></a>**The map's grid is a table Loum saves, read before the systems are set up** (decided 2026-11-14, decision 449;
   it carries out decision 438, from #142's worker). A game system declares a typed saved table: one terrain key per
   tile, and one `{position in milli-tiles, map object key}` per placed object (decision 444). Loum writes it in the
   save and reads it before the game's systems are set up, so the Mosaic is built once, from the saved grid, never
@@ -7137,7 +7137,7 @@ back into C# everywhere.
   neither allocates them anew. A banded edit (`PathSearches.Editing`) holds every search from before its first
   band to after its last, and asks each request again once. A table's rows are checked against their hash at
   load, and a `Ref` of none in one refuses a load of the same build and data.
-- **An edit of the map drops every route asked before it and asks it again on the edited map** (decided
+- <a id="decision-450"></a>**An edit of the map drops every route asked before it and asks it again on the edited map** (decided
   2026-11-14, decision 450; it amends decision 432's in-flight rule, from #142's worker). Decision 432 let a search
   asked before an edit finish on the old map. A save taken in the 2 ticks before its answer was due then loaded to a
   different run, since the loaded run asks on the edited map. Now an edit drops every route asked before it and
@@ -7151,7 +7151,7 @@ back into C# everywhere.
   counts them); the other maps' are let go as they were. A walker whose way on was asked before an edit that walls
   its first leg now goes round on the tick its answer was due, where it stood and asked again before. Tested: a save
   taken on the tick after an edit with ways on in flight continues as the run never saved, at 1 and 4 threads.
-- **A load leaves a unit not yet ticked for its first tick to compute** (decided 2026-11-14, decision 451; #122 Q1;
+- <a id="decision-451"></a>**A load leaves a unit not yet ticked for its first tick to compute** (decided 2026-11-14, decision 451; #122 Q1;
   it amends decision 382's rebuild and keeps decision 407's check whole). A unit spawned between two ticks has
   computed nothing when a save is taken, and the saving sim's checksum is of it so. A load's rebuild computed it,
   then compared the checksum, and refused the save `ValuesMismatch`. Now the rebuild leaves every unit not yet
@@ -7178,7 +7178,7 @@ back into C# everywhere.
   on the first tick (`SaveFileTests`); by
   the test game's continuation with a pup so spawned (`SaveFileTests`); by `RebuildTests`; and by `SimStateTests`,
   `StatsSeen` left at the last tick's until the next.
-- **The path-finding kernel grows inside `loum_native`, kept ready to extract as its own library** (decided
+- <a id="decision-452"></a>**The path-finding kernel grows inside `loum_native`, kept ready to extract as its own library** (decided
   2026-11-18, decision 452; from the hierarchy lab, rounds 4 and 5, #164). The Mosaic and what the lab adds to it
   (the integer clearance, the portal rule, steps tested against the grown shapes, the clearance tree for several
   unit sizes) are built in `Loum/Native`, in a folder and namespace of their own, with no dependence on Loum's other
@@ -7198,7 +7198,7 @@ back into C# everywhere.
   `mosaic.hpp`, the C ABI `mosaics.cpp`. The routes benchmark runs on a map of its own with Messy's shapes copied in
   (`RouteMap.Wooded`), no data read.
   Amended by decision 478 (2026-11-22): the kernel moves into its own library, Mosaic, under mosaic #3's plan.
-- **Portals along sub-tiled borders are spaced by length, one a bucket of 8 tiles** (decided 2026-11-18, decision
+- <a id="decision-453"></a>**Portals along sub-tiled borders are spaced by length, one a bucket of 8 tiles** (decided 2026-11-18, decision
   453; hierarchy lab R5.2 and R5.3, #164). A piece border's steps are bucketed by their midpoint on a fixed grid of
   8,000 milli-tiles whatever the leaves' size, one portal a bucket, placed as today. On plain tiles that is today's
   rule (8 tiles) exactly, so today's maps, tables and saves' table hashes (decision 428) don't change; along the
@@ -7212,7 +7212,7 @@ back into C# everywhere.
   milli-tiles inside, one portal a bucket placed as before; on a map no footprint touches the tables and their hash
   are m5a's, checked against step 0's kernel. A portal's two leaves are named as decision 429's note says, and the
   view draws its bar between their centres.
-- **A step whose segment cuts a grown shape is not a step, and the walker's lines are tested against the grown
+- <a id="decision-454"></a>**A step whose segment cuts a grown shape is not a step, and the walker's lines are tested against the grown
   shapes** (decided 2026-11-18, decision 454; R5.3, #164). A coarse cell is free when its centre is, so a route
   through free cells clipped a trunk grown by the unit's radius in 18 to 71 % of the lab's routes. Now, when the
   tables are built, a step between two leaves whose centre-to-centre segment comes within the radius of a map
@@ -7265,13 +7265,13 @@ back into C# everywhere.
   memory the tables don't hold (decisions 429 and 456), so it waits for #135 m5e's measures on Messy's own maps.
   Amended by decision 478 (2026-11-22): #135 is done on the port, so the reach check runs in the library, on Messy's
   exported maps (seeds 1 to 6 and the wooded 512²), reach with and without the cut steps, at port step 3.
-- **A walker's turns stay where the pull leaves them** (decided 2026-11-18, decision 455; R5.3, #164). A turn round
+- <a id="decision-455"></a>**A walker's turns stay where the pull leaves them** (decided 2026-11-18, decision 455; R5.3, #164). A turn round
   a trunk stands at a coarse cell's centre, a median of about 165 to 193 milli-tiles beyond the radius from the
   shape, and is not slid toward it. The lab's slide (W2) brings that to 0.78 to 0.87× for 1.15 to 1.59× the walker's
   time (whole route +0.1 to +1.8 %, routes inside woods about 1 % cheaper); hugging at 0.5× would need turns split
   round the shape or a taut string, neither measured. It is to be revisited by eye once m5b runs in the Godot view,
   the slide being the first thing to switch on if units pass trees too wide.
-- **A search's places are 32 bits, the box stays 64 tiles, and the states are sized to the map's leaves** (decided
+- <a id="decision-456"></a>**A search's places are 32 bits, the box stays 64 tiles, and the states are sized to the map's leaves** (decided
   2026-11-18, decision 456; #132's Q1, it settles decision 447's note). At `sub_tiles` 5 a storage tile full of trees
   holds 102,400 leaves and a box about 416,000, over the 16 bits a place had. A place in a storage tile or a box is now
   32 bits; the box stays 64 tiles each way, as decision 447 measured it. A search state's leaf arrays are sized at
@@ -7281,14 +7281,14 @@ back into C# everywhere.
   pays what it needs, up to about 17 MB a state. Chosen over a box counted in leaves (no longer a square in tiles,
   which decision 447's contract relies on) and over a smaller box (short routes 2 to 14 % over the cheapest at 16
   tiles, #141).
-- **The kernel takes the map objects' shapes by kind and builds its own lists** (decided 2026-11-18, decision 457;
+- <a id="decision-457"></a>**The kernel takes the map objects' shapes by kind and builds its own lists** (decided 2026-11-18, decision 457;
   #132's Q2, it carries out decision 454). `loum_mosaic_new` takes the map-object kinds, each kind's rings as vertex
   counts then vertices in half milli-tiles (as `Shapes.Covering` holds them), the placed objects (x and y in
   milli-tiles and a kind's index), and a radius per kind of movement, 0 until units have one (decision 429's hook).
   It builds the per-tile lists and the leaves' marks itself. `loum_mosaic_edit` takes its rectangle's masks and the
   objects whose position lies in it, which replace those there; the caller's rectangle covers every tile whose mask
   changes. Chosen over lists built in C# (two places to keep right through an edit).
-- **A step between leaves of two sizes is priced by octile length, each leaf's share at its cost** (decided
+- <a id="decision-458"></a>**A step between leaves of two sizes is priced by octile length, each leaf's share at its cost** (decided
   2026-11-18, decision 458; #132's Q3, it settles decision 431's note in integers). The centre-to-centre segment is
   split by the leaves' shared edge, each part priced at its leaf's cost, the length octile (1,000 a tile straight,
   707 × 2 a tile's diagonal), a sub-tile's price rounded up and the heuristic rounded down, so it stays consistent.
@@ -7296,13 +7296,13 @@ back into C# everywhere.
   straight line. Chosen over the Euclidean length the lab priced with (cheaper oblique steps make the octile heuristic
   and the box's proof no longer lower bounds, so every map's heuristic and its routes at ties would change). The lab's
   numbers for decisions 453 and 454 were measured under Euclidean prices; #135 m5e measures them under these.
-- **The walker asks the kernel whether a line is clear** (decided 2026-11-18, decision 459; #132's Q4, it carries
+- <a id="decision-459"></a>**The walker asks the kernel whether a line is clear** (decided 2026-11-18, decision 459; #132's Q4, it carries
   out decision 454's walker test). A new call, `loum_mosaic_clear(mosaic, kind, from, to, &clear)`, walks the leaves
   between two milli-tile points and runs the exact shape test on the kernel's own lists; `Movement.Straight` asks it
   under the Mosaic, and C# keeps summing the effort from the terrain's costs (an open sub-tile costs its tile's
   terrain). Under `--search jpsw` `Straight` is unchanged. Chosen over a C# copy of the leaf walk and the 64-bit test
   (a second exact test to keep equal).
-- **Under the Mosaic a point is closed only where its sub-tile is blocked** (decided 2026-11-18, decision 460;
+- <a id="decision-460"></a>**Under the Mosaic a point is closed only where its sub-tile is blocked** (decided 2026-11-18, decision 460;
   #132's Q5, it amends decisions 440 and 442 for the Mosaic). Walking, stopping, orders (decision 440's move off a
   closed point), an edit's and a load's repair (decision 442) all judge a point by its sub-tile under the Mosaic: a
   unit may stand on a masked tile's open sub-tile. Under `--search jpsw` a masked tile stays closed whole, as
@@ -7314,7 +7314,7 @@ back into C# everywhere.
   point a shape covers, its sub-tile open, goes to that sub-tile's centre, as to any point no straight line comes to
   from its cell's centre: decision 440's nearest place the unit can reach, since no line touches a shape (decision
   454), confirmed by the user, 2026-11-18. Under `--search jpsw`, and on a map no object stands on, as before.
-- **Steps and turns are tested at the points the walker stands on** (decided 2026-11-18, decision 461; PR #169's
+- <a id="decision-461"></a>**Steps and turns are tested at the points the walker stands on** (decided 2026-11-18, decision 461; PR #169's
   review, it amends decision 454's step test). A leaf's centre is not always a whole milli-tile (62.5 into a sub-tile
   at `sub_tiles` 8), and the walker stands on turns floored to milli-tiles, so a step tested between exact centres
   could be refused by `loum_mosaic_clear` on its floored ends, and a unit re-asked the same leg forever. A step's
@@ -7329,7 +7329,7 @@ back into C# everywhere.
   exact segments were tested before); a slab whose edge runs along the row of floored centres between two, which the
   step between them now goes round; and the turn written at that bend. The review's walk driver: 12 legs of 19,041
   refused at 8 before, 0 since, at every size.
-- **A tile is masked whole when a shape covers its centre, and masks are grown by each kind's radius** (decided
+- <a id="decision-462"></a>**A tile is masked whole when a shape covers its centre, and masks are grown by each kind's radius** (decided
   2026-11-18, decision 462; PR #169's review, it amends decisions 437 and 445 and carries out decision 429's radius).
   At an even `sub_tiles` no sub-tile's centre is the tile's centre, so a small shape could cover the tile's centre,
   leave the tile unmasked, and make its whole leaf an island (every step from it starting inside the shape): units
@@ -7349,7 +7349,7 @@ back into C# everywhere.
   0, a whole tile closed alike at 900; and edits of costs, objects or masks alone or all three, at 2, 4, 5 and 8 a
   side and radii 0, 150 and 400, each leaving a fresh build's tables and answering its routes and ways on (the review's
   edit driver, made small).
-- **A walker cut off from its next turn and its cell's centre steps to the nearest neighbouring centre it sees**
+- <a id="decision-463"></a>**A walker cut off from its next turn and its cell's centre steps to the nearest neighbouring centre it sees**
   (decided 2026-11-18, decision 463; PR #169's review, finding 3). Under the Mosaic a cell can hold part of a shape,
   so a unit standing off-centre (stopped mid-step beside a shape by an edit) may see neither its route's first turn
   nor its own cell's centre. It then walks to the nearest crossable neighbouring cell's centre whose line is clear,
@@ -7365,7 +7365,7 @@ back into C# everywhere.
   it. Both walked it through before. And through the ticks (`MovementSaveTests`, dev builds): a unit waiting for its
   way on, loaded by a dev load, which repairs nothing, onto a map with a pen round it, stands for good on taking it,
   asking nothing more.
-- **A load moves a unit standing inside a shape, or cut off from its cell's centre, to the nearest reachable place**
+- <a id="decision-464"></a>**A load moves a unit standing inside a shape, or cut off from its cell's centre, to the nearest reachable place**
   (decided 2026-11-18, decision 464; PR #169's review, finding 4). After a tolerant or `--dev` load whose shapes
   changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
   note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
@@ -7379,7 +7379,7 @@ back into C# everywhere.
   walker's goal there, the trunks placed by the load's map, each moved to its sub-tile's centre, the walker arriving
   there; a walker mid-step west of a slab that hides its tile's centre, left on its step and arriving; and a walker
   mid-step a pen shuts in, moved to its tile's centre.
-- **A tile is cut where its mask has a bit or a shape covers its centre, each side working it out from the shapes**
+- <a id="decision-465"></a>**A tile is cut where its mask has a bit or a shape covers its centre, each side working it out from the shapes**
   (decided 2026-11-18, decision 465; PR #169's review, it carries out decision 462). At `sub_tiles` 2, 4 and 8 a
   shape can cover a tile's centre, a corner of four sub-tiles, and no sub-tile's centre: decision 462 cuts that tile
   with every sub-tile open, so its mask is 0, which otherwise means a whole tile, and at 8 no spare bit is left to say
@@ -7403,7 +7403,7 @@ back into C# everywhere.
   a square round the middle tile's centre of a three by three map, cut and left at 2, 4 and 8, through the ABI; `Cuts`
   at each size; on a map, the tile cut with mask 0, no unit starting on it, reached under the Mosaic, whole under JPSW;
   and the tool saying such a footprint unchanged, given again or kept.
-- **A sub-tile is blocked when a shape covers its floored centre, in C# as in the kernel** (decided 2026-11-18,
+- <a id="decision-466"></a>**A sub-tile is blocked when a shape covers its floored centre, in C# as in the kernel** (decided 2026-11-18,
   decision 466; PR #169's re-review, it amends decision 445's mask rule after decision 461). The kernel closes a leaf
   by its centre floored to the milli-tile (461), and the masks blocked a sub-tile by its exact centre; at `sub_tiles`
   8 (a centre 62.5 milli-tiles into a sub-tile) a shape's edge can pass between the two, so C# took a sub-tile as open
@@ -7424,7 +7424,7 @@ back into C# everywhere.
   headless Write footprints leaving `Generated/footprints.yaml` as it was, and the CLI's `--checksums`, at 1 and 4
   threads and with 3 path workers, each a `--move` and an `--edit`, under the Mosaic and under JPSW, alike to the
   commit before's.
-- **A tolerant load moves a walk's goal as an order onto it would be moved, whatever closed it** (decided
+- <a id="decision-467"></a>**A tolerant load moves a walk's goal as an order onto it would be moved, whatever closed it** (decided
   2026-11-18, decision 467; PR #169's re-review, it widens decision 464). Decision 464 moved goals and units when the
   shapes changed; as built, a tolerant or `--dev` load moves a walk's goal by decision 440's rule (`Reachable`), under
   the Mosaic and under JPSW alike, whether a shape or a terrain edit closed it: a goal on a point its kind no longer
@@ -7442,7 +7442,7 @@ back into C# everywhere.
   on the dirt, under the Mosaic and under JPSW, the goal moved to the east tile's west edge, as an order onto it goes,
   and the walker arriving round the dirt; and a strict load onto a map with rock on a walker's goal tile leaving every
   unit and walk as the save holds them. Both fail with the goal's move or with a repair on a strict load taken out.
-- **Loum's walk turns smoothly by chamfering each turn into short straight cuts** (decided 2026-11-18, decision 468;
+- <a id="decision-468"></a>**Loum's walk turns smoothly by chamfering each turn into short straight cuts** (decided 2026-11-18, decision 468;
   #173). Each sharp turn of the pulled route is replaced by points pulled back along its two segments, and for
   sharper turns more points between them on the arc they approximate: one cut up to about 45°, at most 3 for the
   sharpest, each piece about one or two ticks of walking at the unit's speed, the cut-back a quarter of the shorter
@@ -7496,7 +7496,7 @@ back into C# everywhere.
   cut, a route's median: bare, the Mosaic 807 µs and 819 (1.01×), JPSW 1,271 and 1,348 (1.06×), 3 and 8 turns a route,
   96 % and 62 % of them cut; wooded, the Mosaic 44.3 ms and 42.3 (0.96×), JPSW 18.5 and 17.2 (0.93×), 17 and 24 turns,
   97 % and 93 % cut, each asked on from a cut's last point reaching further; the effort a few hundredths to 0.4 % less.
-- **A walk holds the rest of its cut, and the cut's settings are the map's** (decided 2026-11-18, decision 469; #173's
+- <a id="decision-469"></a>**A walk holds the rest of its cut, and the cut's settings are the map's** (decided 2026-11-18, decision 469; #173's
   questions, it amends decision 468's "`Walk` gaining no field"). A cut has 2 to 4 points and `Walk` held one
   waypoint: reached at the first, nothing told the unit the next, and asking the way on from each would make it wait
   2 ticks a point and cut again toward the corner. So `Walk` gains the points after `Next`, at most 3, as positions,
@@ -7509,7 +7509,7 @@ back into C# everywhere.
   16-bit offsets from `Next` (64 bytes, fiddlier) and over each cut point asked of the routes as a waypoint (units
   pausing at every point, extra searches, the cut not the one planned); and the settings over a section of their own
   or a unit type's `mobile:`.
-- **A walk wraps each turn round the obstacle corner it bends at, on an arc of the kind's radius** (decided
+- <a id="decision-470"></a>**A walk wraps each turn round the obstacle corner it bends at, on an arc of the kind's radius** (decided
   2026-11-18, decision 470; #186, it revisits decision 455). On plain ground a turn is a leaf's centre and the pull only
   drops turns, so round a blocked or dearer tile a route bent at the centres of the tiles beside it, half a tile off,
   and round a block it went out to the corner tiles and back. Now, for the next turn between the walker and the turn
@@ -7568,7 +7568,7 @@ back into C# everywhere.
   a right angle round a wall, bent a milli-tile off its corner, and the second case on the map's grass, hugging the
   water's side a milli-tile off it, under each search. `TurnWraps` keeps an arc's lines r off the chain's own corners
   alone, another corner beside a line in or out unlooked at: moot at radius 0, a TODO for #172.
-- **A wrap's chain is held in the walk, its obstacles judged against the dearest ground it stands on** (decided
+- <a id="decision-471"></a>**A wrap's chain is held in the walk, its obstacles judged against the dearest ground it stands on** (decided
   2026-11-18, decision 471; #186's questions and its benchmark gate, it amends decision 470). A cell is an obstacle for
   a wrap when its kind can't cross it or it costs more than the dearest of the cells under the walker, the turn and the
   turn after, so a walker never bends round its own cell and a patch the route walks onto bounds nothing. At a radius
@@ -7621,7 +7621,7 @@ back into C# everywhere.
   searches; CI's checksums are unchanged. The routes benchmark's walk keeps a wrap by the same rule. Tested on the
   smallest map that showed it, 80 tiles a side, a road costing 1 down the diagonal through ground costing 6, shifted a
   column at the storage tiles' edge (`MovementWrapTests`).
-- **The repo's .NET is .NET 11** (decided 2026-11-18, decision 472; #189). Moved from .NET 10 before the code grows
+- <a id="decision-472"></a>**The repo's .NET is .NET 11** (decided 2026-11-18, decision 472; #189). Moved from .NET 10 before the code grows
   further: every project in `Messy.slnx`, the Godot project, `Samples/` and `Legacy/` (a Legacy project that needs more
   than its target framework changed stays on .NET 10, Legacy retiring), the SDK pinned in `global.json` to the current
   .NET 11 SDK from Microsoft's release metadata, the packages at their 11 versions where they have them, the Roslyn
@@ -7661,7 +7661,7 @@ back into C# everywhere.
   its first `WaitOne(0)`, `Sleep(0)` or blocking wait, none on .NET 10. Benchmarks against .NET 10, out of process on
   a busy machine: level but for `Tick.Needs` at 1,000,000 units, ×1.30 in both rounds (1.10 ms against 1.44 and
   1.47), to measure on a quiet machine (#203).
-- **CI skips documentation-only pushes and runs as parallel jobs, a fast gate first** (decided 2026-11-19, decision 473;
+- <a id="decision-473"></a>**CI skips documentation-only pushes and runs as parallel jobs, a fast gate first** (decided 2026-11-19, decision 473;
   #179 and #180). A push or PR that changes only `Docs/**` or Markdown runs no build, except where a build reads the
   file (`THIRD_PARTY_NOTICES.md`, the data, any Markdown the bake, a generator or a test reads), with a small job reporting
   success under the gate's name if master requires it; the weekly fresh run and a run by hand still run everything. The
@@ -7702,7 +7702,7 @@ back into C# everywhere.
   left). Otherwise it's merged on its local checks and its review, and master's run, Windows included, checks it
   after, a break being a follow-up PR. Its run may then be cancelled to free the runners. Found with the presenter
   docs' PRs (#336): five PRs and a run by hand queued on two runners for checks their workers had run.
-- **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
+- <a id="decision-474"></a>**A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
   2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
   (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point
   of radius 0, as before. Messy derives the kernel's kinds (decision 457's radius a kind): each (`moves`, body) pair the
@@ -7847,7 +7847,7 @@ back into C# everywhere.
   wooded, one point kind built in 1.6 s and 15.8 MB, the two bodies' kinds 3.3 s and 25.6 MB, a whole route's median
   6.5 ms for the point and 9.3 and 8.5 ms for the bodies; bare, 0.29 s and 3.9 MB against 0.59 s and 7.7 MB, 0.41 ms
   against 0.44.
-- **A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
+- <a id="decision-475"></a>**A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
   decision 469's "a tolerant load's `Reroute` drops a cut"). Dropping it, with the way on it had asked, made a walker wait
   at its next waypoint after most hot reloads (`--watch`): with cuts, 11 to 24 of 48 arrivals came later than the run
   that never reloaded, sharp turns 2 to 9. Now a tolerant load keeps a walker's whole held way, the point it walks to
@@ -7870,7 +7870,7 @@ back into C# everywhere.
   kept at delays 2 and 4; a cost edit under the Mosaic, any edit under JPSW, and a tile closed on the cut each letting
   it go; a changed `turn_cut` keeping a cut that holds; a shape grown across a held line, and a goal cut off its cell's
   centre, with the masks and tables unchanged, each pulled afresh; `RoutesKept` itself; one checksum at 1 and 4 threads.
-- **Loum's threads wait on a spin, then an OS semaphore, never on a `Monitor`** (decided 2026-11-19, decision 476;
+- <a id="decision-476"></a>**Loum's threads wait on a spin, then an OS semaphore, never on a `Monitor`** (decided 2026-11-19, decision 476;
   #191, for decision 472's .NET 11 and decision 49's allocation-free tick). .NET 11 moved CoreCLR's `Monitor` into
   managed code: an object's `Lock` (40 bytes) and the lock's wait event (an `AutoResetEvent`, its `WaitableObject` and
   handle, 120 bytes) are made the first time a thread must sleep to enter it, a moment no warm-up bounds (seen up to
@@ -7904,7 +7904,7 @@ back into C# everywhere.
   own, each run on a thread of its own so that a hang fails it; a lost or doubled wake fails at least one of them
   (checked by breaking the count each way). `RoutesOnWorkersBenchmarks` times a tick's asks and answers on 0 or 3 path
   workers.
-- **The path-finding kernel moves into its own library, Mosaic** (decided 2026-11-22, decision 478; mosaic #3's
+- <a id="decision-478"></a>**The path-finding kernel moves into its own library, Mosaic** (decided 2026-11-22, decision 478; mosaic #3's
   questions, it amends decision 452). Mosaic is its own MIT repository, `ncadmin/mosaic` on the homelab's Forgejo,
   which Messy consumes: C++23 inside, public headers C++20 reads, integers only, deterministic; Loum adds its C ABI.
   Its version 1 is the clearance layer (mosaic #1). Version 2 moves today's kernel there (mosaic #3, Q1 to Q9): moved
@@ -7953,7 +7953,7 @@ back into C# everywhere.
   into the Mosaic's, `Mosaic2Tests` became `MosaicMovementsTests` and its ABI tests `MosaicRawTests`; CI's doubled
   runs and its `map tables` diff go. Every checksum file of CI's runs is the one #229's merge wrote, tick for tick,
   and a save's `map tables` the same.
-- **The Mosaic library's zones keep Loum's profiling rule** (decided 2026-11-24, decision 481; #233). In the Profile
+- <a id="decision-481"></a>**The Mosaic library's zones keep Loum's profiling rule** (decided 2026-11-24, decision 481; #233). In the Profile
   build `MOSAIC_ZONE(name)` (`src/kernels/mosaic_zone.hpp`) declares Loum's own zone, a small RAII type of
   `profile.hpp`, not a bare `ZoneScopedN`: it opens a Tracy zone only while Loum's profiler runs, through the same guard
   as Loum's own zones (`profile.cpp`'s `Inside`), and `loum_profile_stop` waits for it as for them (a second at most,
@@ -7972,7 +7972,7 @@ back into C# everywhere.
   starts, while it runs and after it stops (`profile_tests.cpp`), the first a crash with the bare zone. A zone open at
   the stop has no test: with no viewer connected Tracy's zone comes back inactive and its end never reads the profiler,
   so only a viewer shows that case.
-- **A thread that ticks is prepared before its first tick, a moved sim's too** (decided 2026-11-24, decision 482; #235's
+- <a id="decision-482"></a>**A thread that ticks is prepared before its first tick, a moved sim's too** (decided 2026-11-24, decision 482; #235's
   follow-up). A thread's first access to `Allocations`' per-thread count of its workers' bytes (decision 188) can make
   that count's storage, a 32-byte array on .NET 11 when its thread statics aren't inlined, as its first wait makes its
   wait state (#191): `Wakes.Prepare` now touches the count too, and `Sim.MoveToCurrentThread` calls it, so a sim handed
@@ -7986,7 +7986,7 @@ back into C# everywhere.
   run counted is the first tick there, each tick splitting its passes and waiting in its delivery for a held path
   worker long enough to sleep: without the call it fails every run on the wait state's 192 bytes. The count's storage
   it can't show, the guard's own first reading making it out of the count (#235).
-- **The Profile build prepares a ticking thread's Tracy state too** (decided 2026-11-25, decision 484; #243). Decision
+- <a id="decision-484"></a>**The Profile build prepares a ticking thread's Tracy state too** (decided 2026-11-25, decision 484; #243). Decision
   482 holds in every build: in the Profile build a thread's first tick also makes Tracy's per-thread state, the thread
   named "Loum sim" (a UTF-8 name and a native call), its table of zone owners (about 1 KB) and the native side's state
   for its first zone, which a moved sim made in its first tick on its new thread (about 1,400 managed bytes and one
@@ -8003,7 +8003,7 @@ back into C# everywhere.
   `Wakes.Prepare`. Through the existing calls, no ABI change: Tracy starts at loum_native's first profile call, with no
   viewer needed, so the empty zone makes the thread's state as a tick's first zone would; once Tracy has stopped (the
   process ending) neither makes any. The test passes in the Profile build, as CI runs it, with no viewer connected.
-- **An allocation test reads its first count after a blocking collection** (decided 2026-11-25, decision 485; #202,
+- <a id="decision-485"></a>**An allocation test reads its first count after a blocking collection** (decided 2026-11-25, decision 485; #202,
   #200, #196). .NET's background GC, at the end of its mark phase, empties every thread's allocation context without
   taking its unused part off the thread's allocated bytes (`repair_allocation_contexts(FALSE)` through
   `void_allocation`, where a blocking GC's `fix_allocation_context` credits it), so a thread that took a context during
@@ -8024,7 +8024,7 @@ back into C# everywhere.
   300 asks a tick on the routes benchmark's 512 by 512 map, about 1 s). Shown by a throwaway program: a background GC
   begun during the guard's warm-up, the warm-up taking a fresh context, then 300 runs allocating nothing: 8,176 B
   counted with the old order, 4 of 4, 0 with `Allocated.By`, 4 of 4.
-- **A `--map` run's terrains come from the file's costs** (decided 2026-11-25, decision 487; #135). A dev-only `run
+- <a id="decision-487"></a>**A `--map` run's terrains come from the file's costs** (decided 2026-11-25, decision 487; #135). A dev-only `run
   --map <file>` (and Godot's `-- --map <file>`) plays a map read from a file in the Mosaic library's test format (its
   `tests/maps/SOURCE.md`, what `mosaic-maps` writes) instead of the seed's generator, so the lab's maps can be measured
   in the game (#135, m5e). The file holds costs, not terrains: each distinct set of costs in it (one per kind of
@@ -8043,7 +8043,7 @@ back into C# everywhere.
   again, is the same file but for its title. Godot's `-- --map <file>`, dev builds only, reads it through
   `MessyGame.New(data, seed, search, map, factions)`, before the sim is made; a file refused stops the game saying its
   line (`The sim couldn't start: ... line 1: ...`), as any failed start does; checked headless on the lab's s512_dense.
-- **A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
+- <a id="decision-488"></a>**A `--map` run's movements and bodies are the data's** (decided 2026-11-25, decision 488; #135). The file's movement
   m is the data's kind of movement at place m; a file with fewer movements than the data is refused at its `movements`
   line. The file's `bodies` and tables hash are read and not used: the data's units keep their own bodies, so the route
   kinds are the game's, and JPSW runs on `points`' copy as today. Set aside: route kinds from the file's bodies matched
@@ -8054,7 +8054,7 @@ back into C# everywhere.
   each set of costs among the route kinds, which are the data's kinds of movement in their order while each is some
   unit's and no two cost the same on the map: so with today's `walk` alone; data with a kind of movement no unit uses,
   or two costing alike, would need the writer to write one per kind of movement for its files to read back.
-- **A `--map` run's objects take the file's shapes, and its masks must be Messy's** (decided 2026-11-25, decision 489;
+- <a id="decision-489"></a>**A `--map` run's objects take the file's shapes, and its masks must be Messy's** (decided 2026-11-25, decision 489;
   #135). File object kind k is the data's map object at place k (`mosaic-maps`' order); the run uses the file's shapes
   for them, Messy builds the masks from those shapes by its own rule (`Footprints.Of`) and refuses the file at the first
   `masks` line that differs, so the masks, the line test and the turn wraps come from one rule (decision 461's promise).
@@ -8064,7 +8064,7 @@ back into C# everywhere.
   milli-tiles, and within a footprint's reach and span (decision 446), refused at their kind's line otherwise; a file with
   more object kinds than the data has map objects is refused at its `object_kinds` line; the masks are compared tile by
   tile, row by row, a tile the file lists none for refused at its `masks` line.
-- **A `--map` run is read-only** (decided 2026-11-25, decision 490; #135). `--map` refuses `--edit`, `--save-at`,
+- <a id="decision-490"></a>**A `--map` run is read-only** (decided 2026-11-25, decision 490; #135). `--map` refuses `--edit`, `--save-at`,
   `--load` and `--watch`, each with its reason; every `SetTerrain` is rejected in play; a map not square or past
   `MaxDataSize` (2048) is refused; `--checksums` stays. A save would name terrains and shapes a load can't find, and an
   edit would have no fresh-build reference (decision 430). Edits on the lab's maps are timed by the library's `edits`
@@ -8076,7 +8076,7 @@ back into C# everywhere.
   `Placement.Check` refuses it first, with no tile, through `IPlacementGround.IsReadOnly`, on the sim's map and on the
   client map alike (`ClientMap.ReadOnly`, sent with the whole map's state), so a presenter's ghost shows it too
   (decision 506); `RemoveBuilding` and `SetTerrain` keep their own check.
-- **Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
+- <a id="decision-491"></a>**Many orders in one run: `--orders`** (decided 2026-11-25, decision 491; #135). A dev-only `run --orders <count>`: a
   stream from the run's seed draws every pair up front, goals on unmasked tiles every kind crosses and the unit reaches,
   at least 16 tiles away (the bench's rule); the start's mobile units take them in turn, each its next on arrival, so
   both searches get the same pairs. A line an order (unit, from, goal, ticks, effort walked, `Map.Route`'s whole cost,
@@ -8095,12 +8095,12 @@ back into C# everywhere.
   first points passed within one tick the stretch goes straight past them, the effort a little short unmarked. `Map.Route`'s cost and the box (`Map.Box`, now on `Map`, null under JPSW) are asked as the order is sent, between
   two ticks. Once every order is done the run ends as if that tick were the last asked for; `--orders` refuses `--move`,
   `--watch` and `--edit`, which would change the pairs' map, and a unit off the map takes none.
-- **The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
+- <a id="decision-492"></a>**The grid's optimum comes from the library** (decided 2026-11-25, decision 492; #135). A route's cost is compared
   with the cheapest over the same leaves by a tool in the Mosaic library (a mosaic issue: `mosaic_bench cheapest <map>
   <pairs>`, its tests' Dijkstra over leaves with the kernel's one pricing rule), fed by `--orders-out`; it arrives by a
   tag and a new pin, and part A's optimum column waits for it. Set aside: a C# Dijkstra over leaves (a second copy of
   the pricing, which can drift) and JPSW as the optimum (exact only without masks).
-- **Headless Tracy capture through the Tracy tool** (decided 2026-11-25, decision 493; #135).
+- <a id="decision-493"></a>**Headless Tracy capture through the Tracy tool** (decided 2026-11-25, decision 493; #135).
   `Loum/Tools/Tracy/Tracy.cs` gains `--capture`: it builds Tracy's own `capture` and `csvexport` from the pinned
   submodule as it builds the viewer, and records a run to a file without the viewer, then exports its zones to CSV; on
   Linux and Windows. Set aside: building them by hand for one run.
@@ -8113,7 +8113,7 @@ back into C# everywhere.
   Windows flags but its GUI libraries', not yet run there. `--port 8197` listens on a port of its own, the run given
   `TRACY_PORT=8197`: a capture on Tracy's 8086 recorded a Profile test run of the machine's CI runner instead of the
   run asked for, with nothing to tell it but its zones.
-- **A turn cut is "no dearer" per cut, not per walk** (decided 2026-11-26, decision 494; #176's Q1, amends decisions 468
+- <a id="decision-494"></a>**A turn cut is "no dearer" per cut, not per walk** (decided 2026-11-26, decision 494; #176's Q1, amends decisions 468
   and 469). A cut is priced against the sharp turn of the answer it was cut from, and at its last point the walker asks
   afresh and pulls again, a pull that can take another turn than the sharp walk would: so a walk with cuts can arrive
   later than without, while no single cut costs more. Measured on #135's `--orders` (cuts on against `turn_cut: 0`, the
@@ -8122,7 +8122,7 @@ back into C# everywhere.
   Accepted, and said so where the cuts are documented. Set aside: after a cut, the old answer's next turn kept as the
   waypoint (a cut never later, but asking afresh from the cut's end is where part of its gain comes from); a cut priced
   against the sharp walk's next two turns (a second pull a cut).
-- **Each order row carries its body: `movement,radius`** (decided 2026-11-26, decision 495; #135, mosaic#10; amends
+- <a id="decision-495"></a>**Each order row carries its body: `movement,radius`** (decided 2026-11-26, decision 495; #135, mosaic#10; amends
   decision 491). `--orders-out` gains two columns, the order's kind of movement by its place in the data and the radius
   in mt the run's unit walked with, so the library's `mosaic_bench cheapest` (decision 492) builds one set of tables per
   (movement, radius) the rows name, reads its columns by the header's names and ignores the map file's own bodies, as
@@ -8136,14 +8136,14 @@ back into C# everywhere.
   `order,unit,kind,movement,radius,from_x,...`; `movement` is the route kind's place in `MessyTerrains.Moves` (the data's
   kinds of movement in order, as `--map` reads a file's), `radius` its unit's in mt, 0 for a point; a test reads a run's
   rows back and checks both against the data.
-- **A building's footprint is drawn like a map object's** (decided 2026-12-07, decision 496; #274, the Building
+- <a id="decision-496"></a>**A building's footprint is drawn like a map object's** (decided 2026-12-07, decision 496; #274, the Building
   placement milestone). A building's footprint is the collision shapes of its scene, a `FootprintNode` root as a map
   object's (decisions 437 and 443), written into the generated data by Write footprints and the on-save write, and
   masked by `Footprints.Of` at the data's sub-tiles. `check` refuses a `constructible` building with none. Set aside: a
   size in tiles written in the data (a second way to block a tile, the art and the block drifting apart), and both, a
   size to place and shapes to block (two shapes to keep in step). Amended by decision 500: a building's footprint is a
   grid of tiles in its data.
-- **Buildable terrain, and where a building may be placed** (decided 2026-12-07, decision 497; #275). A terrain says
+- <a id="decision-497"></a>**Buildable terrain, and where a building may be placed** (decided 2026-12-07, decision 497; #275). A terrain says
   `buildable: true` (grass and dirt; water and rock not). A building stands at a tile's centre, so its footprint masks
   what its baked rows say wherever it's placed (decision 444). A placement is refused `OffMap` when its footprint isn't
   whole on the map, `NotBuildable` when a tile it masks isn't buildable, and `Blocked` when a sub-tile it masks is
@@ -8151,7 +8151,7 @@ back into C# everywhere.
   (decision 442), never a refusal. Set aside for now: a per-building list of terrains (`constructible: { on: [...] }`,
   to come when a building needs other ground, a dock on water), and buildable derived from `walk`'s costs (a road is
   walked on and not built on).
-- **A building site blocks movement from its placement** (decided 2026-12-07, decision 498; #276). Its footprint is
+- <a id="decision-498"></a>**A building site blocks movement from its placement** (decided 2026-12-07, decision 498; #276). Its footprint is
   edited into the map's routes the tick `PlaceBuilding` runs (`loum_mosaic_edit` with the new object, decision 432),
   walkers rerouted or stopped as for a `SetTerrain`; builders work from a tile next to it, as a blocking map object is
   harvested from a neighbouring tile. Set aside: blocking once built (routes closing at a tick nobody chose, builders
@@ -8159,13 +8159,13 @@ back into C# everywhere.
   Built in #280: `Constructing` places the footprint as a map object of the building's kind; `run --place` says each
   placement as `--edit` says its edit, its walkers rerouted and units moved off, and CI's checksum runs place a
   warehouse across the walker's way, so the builds compare a placement too.
-- **A building's resources are taken from camp storage when building starts** (decided 2026-12-07, decision 499;
+- <a id="decision-499"></a>**A building's resources are taken from camp storage when building starts** (decided 2026-12-07, decision 499;
   #277). `constructible.requires.resources` are taken from camp storage before the site's first progress, as a
   `producer` takes its own, with no carrying; the site waits, placed, until there's enough, and they're refunded if it's
   cancelled after they were taken. The Building placement milestone builds without costs, `requires.resources` read
   but not paid; paying them is a step of the resources milestone. Set aside: paid on placement (refused without the
   stock), delivered by carriers (logistics, a design choice of its own) and paid as it's built.
-- **A building's footprint is a grid of tiles in its data** (decided 2026-12-07, decision 500; #283, amends decision
+- <a id="decision-500"></a>**A building's footprint is a grid of tiles in its data** (decided 2026-12-07, decision 500; #283, amends decision
   496 for buildings, map objects keeping their shapes). Starting #278 showed shapes and their sub-tile rows unreadable
   for a designer, and buildings snap to a tile (decision 497). A building's entry has a `footprint:` field beside its
   `look`, not inside `constructible` (a building has it built or not): rows of whole tiles, `#` the building, `.` no
@@ -8179,7 +8179,7 @@ back into C# everywhere.
   sub-tiles there) and only this one is typed. Set aside: shapes for buildings (decision 496 as first answered:
   unreadable, Godot for every change), and shapes with a generated tile grid (readable, but not writable). Amended by
   decision 503: the grid is a trait of its own, not a field of the entry.
-- **A building's footprint is a trait of its own** (decided 2026-12-07, decision 503; amends decision 500, answered
+- <a id="decision-503"></a>**A building's footprint is a trait of its own** (decided 2026-12-07, decision 503; amends decision 500, answered
   in #278). A building is defined by its traits, as every entity is: its footprint is
   `traits: { footprint: { tiles: [ "##", "#." ] } }`, a `[TraitData("footprint")]` on buildings holding decision 500's
   grid (`TileGrid` in Loum.Values), not a field of the entry beside its `look`.
@@ -8195,7 +8195,7 @@ back into C# everywhere.
     - the entry field decision 500 chose: a word of an entity outside its traits, with no merge, no include and no
       `Bake`;
     - the grid inside `constructible`: a building placed already built would cover no tile.
-- **The look resources: a `Resource` class per section and a `.tres` per entry, written by a command, given by a
+- <a id="decision-504"></a>**The look resources: a `Resource` class per section and a `.tres` per entry, written by a command, given by a
   service** (decided 2026-12-07, decision 504; #295, found starting #279). Decisions 97 and 107 promised the kit's
   side of the looks; it's built now, so a building's prefab comes from its look and units, map objects and terrains
   follow on the same resources.
@@ -8286,7 +8286,7 @@ back into C# everywhere.
     building's look and its prefab, checks the inspector's sources and the external editor's arguments, and runs the
     published program as the tool does on a copy of the looks; the editor headless, `./godot --headless -e --path .
     -- --inspect-looks`, checks the inspector shows a look's slots as the data owns them.
-- **`check` says the artist's to-do from what the game's program gives it** (decided 2026-12-08, decision 505; #299,
+- <a id="decision-505"></a>**`check` says the artist's to-do from what the game's program gives it** (decided 2026-12-08, decision 505; #299,
   found building #296). Decision 504 had the artist's to-do said by the tool and by `check`; `check` is
   Loum.Authoring's, which may not call Loum.Presentation, where Godot's `.tres` reader is (CSharpRules A1), and
   decision 97 set aside the loader reading an engine's format.
@@ -8321,7 +8321,7 @@ back into C# everywhere.
     source or a data error), `LookCommandTests` (the folder unchanged byte for byte, what Write looks says, a missing and
     an unreadable `.tres`, a refused section), `LookWriteTests` (`check` of Messy's data lists its 66 unset icons and
     passes).
-- **The presenter is a client of the sim: the sim's state reaches it as data, never as the sim's objects** (decided
+- <a id="decision-506"></a>**The presenter is a client of the sim: the sim's state reaches it as data, never as the sim's objects** (decided
   2026-12-08, decision 506; #302, found reviewing #280). The sim should be able to become a server one day, an
   authoritative one with the presenter a client over a network, without a presenter being rewritten. Decision "Goals"'
   determinism keeps lockstep open; this keeps the other model open too. It holds for everything the presenter shows,
@@ -8421,7 +8421,7 @@ back into C# everywhere.
       query against the map;
     - `PresenterBanTests` and `PresenterBansTests`: the bans refuse, and name Messy.Game's real symbols;
     - the smoke run: the copy against the sim's map, tile by tile, masks and objects.
-- **Entities spawn in play through a Spawning system, and each concern of the map has its own system: Mapping edits the
+- <a id="decision-507"></a>**Entities spawn in play through a Spawning system, and each concern of the map has its own system: Mapping edits the
   map and its routes, Constructing owns buildings, Walking moves units** (decided 2026-12-08, decision 507; #305, found
   guiding #280's building entity). Nothing spawned in play (only the tests' `SimUnits.Spawn` and `Delete`), and the
   map's edits lived in `Walking` with the routes, mixing three concerns: the routes, editing the map, and walking.
@@ -8527,7 +8527,7 @@ back into C# everywhere.
       walking, rates summed and modified, the families, built (jobs, construction, event, refusal), two built on one
       tick, a need seen to at a site not ended, a save mid-construction carried on, no allocation with builders at work.
     - **Split out:** a site's health growing with its construction, with `destructible`, #343; the Godot side, #345.
-- **One trait owns a component, and `placed` owns `Position`** (decided 2026-12-09, decision 508; asked in #280, answered
+- <a id="decision-508"></a>**One trait owns a component, and `placed` owns `Position`** (decided 2026-12-09, decision 508; asked in #280, answered
   there, no issue of its own). A building's entity needs a `Position` (decision 507). It came from `mobile`'s bake, so
   only moving units had one, and a second trait baking it would have overwritten the first in silence:
   `TraitBake.Set` is a plain set on the prefab, so the last trait baked wins. Decision 165 makes two traits writing
@@ -8553,7 +8553,7 @@ back into C# everywhere.
     - the section itself giving `Position`, a bake of its own: only traits bake, and `Position` is Messy's type,
       not Loum's;
     - the last bake winning: an order no one chose, and a clash no one sees.
-- **A load's room counts the SimId lookup** (decided 2026-12-10, decision 509; #316, found in #313's review; amends
+- <a id="decision-509"></a>**A load's room counts the SimId lookup** (decided 2026-12-10, decision 509; #316, found in #313's review; amends
   decision 419, on decision 141). #313 finds an entity by its `SimId` through decision 141's dense array, 8 bytes for
   every id up to the highest, whatever is alive: ids are never reused (decision 139). Decision 419's room counted the
   units alone, and #313's guard the lookup alone, so a file whose units and lookup each fit but together don't passed
@@ -8579,7 +8579,7 @@ back into C# everywhere.
     one the lookup can't hold as an id (decision 141's limit, `EntitiesBySimId.MostIds`); and a second `SimState`
     column, which the room would read first and the load write last, is `HeaderCorrupt`, as a second `SimId` column
     is. `save info` runs the same `Room`; `LastNeeded` is the sum.
-- **Components and named traits are one model: added in play, one storage rule, read row by row** (decided
+- <a id="decision-510"></a>**Components and named traits are one model: added in play, one storage rule, read row by row** (decided
   2026-12-10, decision 510; #319, found in #282, on decisions 140, 199 to 216, 301 and 305). #282 needs a builder's
   job on the unit, which site and which spot, and game code could neither add state to a living unit (a spawn "never
   adds one", decision 140) nor name a named trait in a query (its bit is Loum's alone). What game code writes:
@@ -8690,7 +8690,7 @@ back into C# everywhere.
       (1.48) when its own body straddles one. The JIT doesn't align a loop holding a call, and a row loop holds its
       chunk's refill, so its placement isn't padded as a chunk loop's inner loop is: a layout effect of this CPU's
       64-byte op cache windows, neither loop's work.
-- **Named traits as components: a file the bake writes into the game, a trait term one term, the bit the one truth**
+- <a id="decision-511"></a>**Named traits as components: a file the bake writes into the game, a trait term one term, the bit the one truth**
   (decided 2026-12-11, decision 511; #322, found in #320's second part; amends decision 510, on decisions 151, 279,
   301, 305 and 334). Decision 510's `Read<Builder>` names a type the bake generates, and `Messy.Content` references
   `Messy.Game`, whose `Messy/Game/Data` the bake reads the data through: `Messy.Game` can't name it.
@@ -8833,7 +8833,7 @@ back into C# everywhere.
       241.8 µs by median at 1k, 23,887 against 24,166 µs at 100k). Not the trait components: the benchmark without
       them measures the same. `Get` and `Set` are unchanged in C#, so likely the native library's new code, its
       layout or inlining; not confirmed (`perf` on both builds would). The per-tick passes are unchanged.
-- **Jobs: one per unit, a command per job kind, Loum's `Jobs` and a `jobs:` section** (decided 2026-12-11, decision 512;
+- <a id="decision-512"></a>**Jobs: one per unit, a command per job kind, Loum's `Jobs` and a `jobs:` section** (decided 2026-12-11, decision 512;
   #324, found starting #282's step 2; amends decision 510's jobs, on decisions 506, 507 and 511). Decision 510's one
   `AssignJob(Unit, To)`, the target saying which job, can't be built: Loum takes one handler per command kind
   (`setup.Handle<T>` refuses a second), so one system would route every job; a target offering two jobs needs a rule the
@@ -8995,7 +8995,7 @@ back into C# everywhere.
     - **Measured:** `JobsBenchmarks`, the tick assigning 10,000 jobs among 1M units against a tick with none; and needs,
       the stats pass, zones, the masked decay and decision 305's mass change, master against the branch back to back,
       each run with its load average: the tables in PR #328.
-- **How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
+- <a id="decision-513"></a>**How a unit chooses: a need above its task, then the player's order, then work by priority** (decided 2026-12-11,
   decision 513; #325, found after decision 512; extends decision 512). Messy is a colony sim whose vibe is "a broken-arm
   army": a unit leaves an order to see to a need, and picks its next work by itself when the player gives none.
   The page: "Jobs in Loum" (https://claude.ai/artifact/XS9hoaz1xS8sVWGAMfyWBH), its section "Who picks the next job".
@@ -9253,7 +9253,7 @@ back into C# everywhere.
     - **Tested** (`AssignBuilderTests`, `NeedLayerTests`): the job and its spot, the walk there and back after a need,
       each refusal and the rejections' order, the stop on `Unassign` and on a site removed, before the walk is given
       too, a build replacing a move and the reverse, a spot closed by an edit, the first tick, the layer check.
-- **The presenter's documentation: a Manual and an API reference built by DocFX, for the developer who integrates the
+- <a id="decision-514"></a>**The presenter's documentation: a Manual and an API reference built by DocFX, for the developer who integrates the
   sim** (decided 2026-12-13, decision 514; #336). A game developer putting the sim in an engine needs one place to
   look, as Unity's Manual and Scripting API are, and the team needs to see what a presenter has. Until now the guides
   were split between the kit's README and `CLAUDE.md`, the doc comments were written for the sim's maintainers, no
@@ -9386,7 +9386,7 @@ back into C# everywhere.
     classes, which are public, have pages. DocFX can't give one namespace of an assembly a sidebar of its own under one
     filter, so "Editor tools" is an entry of the top bar opening `Loum.GodotKit.Editor`'s page, the namespace listed in
     the reference's sidebar with the others.
-- **A presenter reads its commands' rejections in the snapshot, each frame** (decided 2026-12-13, decision 515; #349,
+- <a id="decision-515"></a>**A presenter reads its commands' rejections in the snapshot, each frame** (decided 2026-12-13, decision 515; #349,
   found writing #339's examples). `CommandRejected(Player, Sequence, Reason)` was a presentation event ("Presentation
   events") that only the console could read: `SimSession.TakeRejections` internal, one taker per session, so a game's
   UI couldn't say why an order was refused, nor undo a building's ghost whose `PlaceBuilding` was refused on its tick
@@ -9441,7 +9441,7 @@ back into C# everywhere.
     `Answer` after one step says nothing again), the reason by `CommandRefusal`'s name or, for a code its enum lacks,
     its value. Bug #351 (the console's `step` then the frame's `Step(0)`) empties `Rejections` for the views as it
     does every change list; the console, answered inside the step, is unaffected.
-- **A system is named `<Responsibility>System`** (decided 2026-12-13, decision 516; #335, found in #282; replaces
+- <a id="decision-516"></a>**A system is named `<Responsibility>System`** (decided 2026-12-13, decision 516; #335, found in #282; replaces
   CSharpRules A6's activity names of 2026-12-09). A6 named a system by its activity (`Mapping`, `Walking`,
   `Constructing`), but the `-ing` names read as confusing next to the rest, and Loum already had `DecaySystem`,
   `EffectsSystem`, `StatsSystem` and `ThresholdsSystem`. Now every system's name is its responsibility, tied to the
@@ -9459,7 +9459,7 @@ back into C# everywhere.
     purpose, in that PR alone.
   - **Set aside:** keeping A6 (two styles in one codebase, Loum's `…System` beside Messy's `-ing`), and renaming Messy's
     four alone (Loum's styles left mixed).
-- **Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
+- <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
   `[BlockData]` goes on a public partial struct at a namespace's top (decision 114), usable as a field type, nullable
@@ -9495,7 +9495,7 @@ back into C# everywhere.
   inside a block by its path (`works.needs.tier.level`), numbered after the trait's own fields. A line or an effect
   holding a block reads `requires: { families: { mage: 2 } }` (decision 325). LOUM1201, 1206 and 1232 name
   `[BlockData]` beside the other marks. Messy's first block waits for `constructible`, which #278 adds.
-- **A building site needs a crew to start and never caps its builders: `IdQuota<T>`** (decided 2026-12-07, decision
+- <a id="decision-502"></a>**A building site needs a crew to start and never caps its builders: `IdQuota<T>`** (decided 2026-12-07, decision
   502; #287, found declaring `constructible` in #278). A site takes any number of builders, before it starts and after.
   `constructible.builders`, the cap `conventions.yaml` gave, is dropped, and `kitchen`'s `builders: 1` with it. Only
   `requires.families` remains: the builders construction can't start without, going on if they leave once it has
@@ -9558,7 +9558,7 @@ back into C# everywhere.
     `Started` (a field of its `Construction`) and goes on with whoever is there, the quota never asked again. Tested on
     a hut waiting for a scout and `any: 1`: a goblin alone, or two orcs, never start it; a goblin and an orc do, and
     the orc alone goes on.
-- **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
+- <a id="decision-228"></a>**A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
   zones of its averages (decision 197), its `while`s holding, later its treasury or stance. Its
@@ -9571,7 +9571,7 @@ back into C# everywhere.
   skipped by default by queries, a component added in play copied into later spawns, a save
   having to tell the two apart) and a table on the C# side (against decision 72: all sim state in
   Flecs, saved alike, reachable by the C++ kernels).
-- **The language server speaks LSP through a small layer of our own** (decided 2026-11-04,
+- <a id="decision-229"></a>**The language server speaks LSP through a small layer of our own** (decided 2026-11-04,
   decision 229; builds decision 81). JSON-RPC framing and the few messages it uses (open,
   change, close, completion, hover, diagnostics) are about 100 lines on `System.Text.Json`
   (`LspConnection`), tested, so Loum takes no new package and the engine assembly stays free of
@@ -9580,7 +9580,7 @@ back into C# everywhere.
   Set aside: OmniSharp's LSP library (typed requests, but its own dependency injection and reactive
   stacks pulled into Loum) and `StreamJsonRpc` with our own LSP types (a dependency for the part
   that was already the smallest).
-- **The language server reloads the whole data folder, debounced** (decided 2026-11-04, decision
+- <a id="decision-230"></a>**The language server reloads the whole data folder, debounced** (decided 2026-11-04, decision
   230). On an edit it waits 150 ms without a new message, then loads the whole folder with each
   open buffer in place of its file on disk (unsaved buffers under the folder included), off the
   thread reading the editor's messages, and publishes every file's diagnostics: exactly `check`'s
@@ -9589,7 +9589,7 @@ back into C# everywhere.
   against a full one. Set aside: reloading only the edited file (cross-file checks stale until
   their file is edited, a second loading path `check` doesn't share) and reloading on every
   keystroke (loads piling up, diagnostics lagging behind the text).
-- **Completion takes the data's names from each file's last successful parse** (decided
+- <a id="decision-231"></a>**Completion takes the data's names from each file's last successful parse** (decided
   2026-11-04, decision 231). The server keeps an index of the names each file declared when it
   last parsed (`DataIndex`); a file broken mid-edit keeps offering its names from before the break,
   so completion works while the data has errors, when it's most used. The words, fields and keys
@@ -9597,7 +9597,7 @@ back into C# everywhere.
   (a duplicate id) is flagged by the same diagnostics as everything else. Set aside: the last fully
   loaded data only (any error anywhere freezing completion on stale names or none) and both,
   merged (two sources, and suggestions switching while typing).
-- **Editors start the language server as a published executable** (decided 2026-11-04, decision
+- <a id="decision-232"></a>**Editors start the language server as a published executable** (decided 2026-11-04, decision
   232). A build target publishes the game's program, `Messy/Cli`, as a self-contained executable
   in `artifacts/server/<platform>/` (`Messy.Cli`, its name kept: renaming the assembly for the
   publish would touch what references it), and the editors point to it: the VS Code extension (`Loum/Tools/Editors/vscode`) and Rider's
@@ -9608,7 +9608,7 @@ back into C# everywhere.
   --no-build` from the repo (always today's code, but a wait for a build on every start and the
   SDK needed by everyone) and a .NET global tool (packaging and versioning a tool for a team on
   one repo).
-- **Every build publishes the language server, and a stale one says so** (decided 2026-11-04,
+- <a id="decision-233"></a>**Every build publishes the language server, and a stale one says so** (decided 2026-11-04,
   decision 233). After each build of `Messy/Cli`, the program just built hashes the server's
   sources (`stamp`: Loum less its tests, tools and native code, but the generators and the native
   headers; the game's projects; the build's own files; `*.cs`, project, build and header files,
@@ -9624,7 +9624,7 @@ back into C# everywhere.
   Set aside: publishing on demand (stale silently unless someone remembers) and the extension
   republishing itself (logic in each editor's glue, none possible in Rider's, and the SDK needed
   again).
-- **The language server's small choices, as built** (decided 2026-11-04, decision 234). Four
+- <a id="decision-234"></a>**The language server's small choices, as built** (decided 2026-11-04, decision 234). Four
   choices, kept as the server was written:
   - It reads the cursor's place (`YamlCursor`) from the text as it is: by indentation for block
     maps and lists, then a scan of the cursor's line for flow maps (`{ has: fur`). A file
@@ -9642,7 +9642,7 @@ back into C# everywhere.
   Set aside: a YAML parse for the cursor (nothing to complete in a broken file), a fixed
   description table for hover (a second text to keep in step with the code) and an asynchronous
   reader (`async` through the whole server for one blocking read).
-- **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
+- <a id="decision-174"></a>**States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:
   { hunger: { margin: 2, zones: { starving: 0, hungry: 20, fed: 50 }, while: [...] } } }`: the
@@ -9739,20 +9739,20 @@ back into C# everywhere.
 - The loaded data becomes Flecs prefabs (`family_*`, `faction_*`, `unit_*`... with their `IsA`
   chain). Spawning a unit is `world.Entity().IsA(prefab)`: it gets its own copy of per-unit state
   and shares everything else.
-- **The readers read Loum's own nodes** (decided 2026-10-31, decision 85). `Loum.Authoring`
+- <a id="decision-85"></a>**The readers read Loum's own nodes** (decided 2026-10-31, decision 85). `Loum.Authoring`
   parses with YamlDotNet and turns the result into its own small node type (a map, a list or a
   value, each with its file and exact range); the generated readers use only those, so no
   YamlDotNet type reaches game code (as RandN behind `SimRandom`, decision 63), the ranges are
   what the language server marks, and mods, `check`, the bake and the server read the same
   nodes. Swapping the parser touches one file. Anchors (`&`), aliases (`*`, `<<:`) and explicit
-  tags (`!!str`) are refused with an error pointing to `is:` (decision 87): `is` is the one way
+  tags (`!!str`) are refused with an error pointing to `is:` <a id="decision-87"></a>(decided 2026-10-31, decision 87): `is` is the one way
   to share data, and a shared block would hide where a value comes from, from the designer and
   the language server. Supporting them (a second way to share, errors reported at every use)
   and allowing plain aliases without merges were set aside. Nesting is limited to 64 levels, so
   a malformed or hostile file (a mod) is an error, never a stack overflow. YamlDotNet's node types in generated code (the
   parser in every game's surface) and its object deserializer (none of our errors, one error
   at a time) were set aside.
-- **The generator writes a description of the fields; one reader in Loum reads them**
+- <a id="decision-88"></a>**The generator writes a description of the fields; one reader in Loum reads them**
   (decided 2026-10-31, decision 88). For each `[Word]` or `[Section]` struct the generator
   writes its shape: the key, how it's keyed, and per field its name, unit kind, whether it's
   required, and a static setter:
@@ -9776,7 +9776,7 @@ back into C# everywhere.
   struct (the checks copied into every file, the nodes public, a field list still needed for
   the server and the bake) and reading the structs by reflection at run time (declaration
   errors found late, broken by trimming) were set aside.
-- **The loader gets the game's declarations from a generated list** (decided 2026-10-31,
+- <a id="decision-89"></a>**The loader gets the game's declarations from a generated list** (decided 2026-10-31,
   decision 89). As with `LoumComponents.Register`, each assembly referencing the generator gets
   `<AssemblyName>.LoumData.Shapes`, every `[Section]` and `[Word]` it declares, in order of full
   name, and the caller passes it: `GameData.LoadFolder("Messy/Data", Messy.Game.LoumData.Shapes,
@@ -9785,7 +9785,7 @@ back into C# everywhere.
   error naming both types. Scanning loaded assemblies by reflection (the set depends on what
   happens to be loaded, broken by trimming, the server and the game could disagree) and a list
   written by hand (a word left out reads as new while its code exists) were set aside.
-- **A field is optional when its type is nullable** (decided 2026-11-01, decision 90). `long
+- <a id="decision-90"></a>**A field is optional when its type is nullable** (decided 2026-11-01, decision 90). `long
   Start` is required (missing: an error naming the field); `Rate? Decay` is optional (missing:
   null). What absence means is written in `Bake`, in plain C# (`d.Decay ?? Rate.Never`). The data
   structs stay structs (each entry its own copy, never null as a whole, as components are), and
@@ -9799,7 +9799,7 @@ back into C# everywhere.
   `??` and `is { }` lost, a type to learn) were set aside. A field written with nothing
   (`decay:`, `decay: ~`) is a field not written, for every kind: an optional one is absent, a
   required one an error, so `recruits: ~` never passes as an empty map.
-- **A key is written once, on its own declaration, and the type is named after it** (decided
+- <a id="decision-91"></a>**A key is written once, on its own declaration, and the type is named after it** (decided
   2026-11-01, decision 91). `[Section("units")]` and `[Word("needs")]` hold the designer's word,
   the only string; everything that points at another declaration uses its type:
   `Id<FactionEntry> Is` (decision 96), `[Keys(typeof(NeedData))]` (decision 78's example updated), so a
@@ -9816,7 +9816,7 @@ back into C# everywhere.
   rename turns the data's word, ours and the mods', into something new, and the game runs
   empty) and that derivation locked by a file of shipped keys (the string moved to a second file
   to keep in step) were set aside.
-- **A field naming another entry holds a typed id** (decided 2026-11-01, decision 92).
+- <a id="decision-92"></a>**A field naming another entry holds a typed id** (decided 2026-11-01, decision 92).
   `recruits: { goblin: 5 }` is `IdMap<UnitEntry, long> Recruits`; a single one is
   `Id<UnitEntry>` (a class, one per entry: decision 103). The reader checks each id against its section across all files, at load
   ("`gobln` isn't in `units`: did you mean `goblin`?"), and the field's type tells the language
@@ -9827,7 +9827,7 @@ back into C# everywhere.
   it. Plain strings looked up in `Bake` (a typo found only when that code runs, no hint, no
   completion) and the prefab `Entity` in the struct (the structs are read before any prefab
   exists, and an `Entity` can't be a literal) were set aside.
-- **Loum's commands are a library; each game's program passes its declarations** (decided
+- <a id="decision-93"></a>**Loum's commands are a library; each game's program passes its declarations** (decided
   2026-11-01, decision 93). `check`, `bake` and later the language server live in
   `Loum.Authoring` (`DataCommands.Run(args, shapes)`), tested there with test declarations, and
   each game has a program of one line, `Messy/Cli`:
@@ -9837,7 +9837,7 @@ back into C# everywhere.
   own line. `Loum/Tools/Loum.Cli` (an empty stub) is removed. A generic `loum` loading the game's
   assembly by path (reflection, dependencies loaded by hand, a stale DLL checked silently) and
   `Loum.Cli` referencing `Messy.Game` (`Loum.*` never references `Messy.*`) were set aside.
-- **A game's own checks are a static `Check` on the declaration** (decided 2026-11-01, decision
+- <a id="decision-94"></a>**A game's own checks are a static `Check` on the declaration** (decided 2026-11-01, decision
   94), beside `Bake`: `static void Check(in FactionEntry faction, Id<FactionEntry> self,
   DataCheck check)`, wired by the generator, run for each entry once every file is read and
   every id resolved, by `check`, the language server and the bake alike. The reader keeps where
@@ -9854,7 +9854,7 @@ back into C# everywhere.
   other error. Its fields' places aren't kept, so `check.Error` lands on the section's key, `map:`, whatever field
   it names. LOUM1211 still refuses any other signature, an entry's on a one-block section and a block's on a section
   of entries among them, and a `Check` on a trait (none is run yet).
-- **A word names the sections it may appear in** (decided 2026-11-01, decision 95):
+- <a id="decision-95"></a>**A word names the sections it may appear in** (decided 2026-11-01, decision 95):
   `[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]`. Anywhere else it's reported as
   new, as an unknown word is (decisions 76 and 79): "`needs` on `factions` isn't implemented yet
   (it's on `units`)", and the sim ignores it; the language server offers it only where it's
@@ -9864,7 +9864,7 @@ back into C# everywhere.
   allowed in every section, inherited down the `is` chain (a meaning nobody designed, given
   silently), and an error outside the named sections (the designer can't ask without breaking
   `check`) were set aside.
-- **`is` and `traits` are ordinary fields** (decided 2026-11-01, decision 96), so decision 90
+- <a id="decision-96"></a>**`is` and `traits` are ordinary fields** (decided 2026-11-01, decision 96), so decision 90
   says whether each is required: `Id<FactionEntry> Is` on units (required, and the type says
   what it chains to), `Id<TemplateEntry>? Is` on request templates (optional), `Traits Traits`
   where words go (`traits: {}` when empty, as the header asks), `Traits? Traits` on categories
@@ -9874,7 +9874,7 @@ back into C# everywhere.
   `Is = typeof(...)`. Keeping them implied with `IsOptional` and `TraitsOptional` flags (a second
   way to say optional) and implied and always optional (a unit with no faction, the header's
   "always written" dropped) were set aside.
-- **The designer declares what each section shows** (decided 2026-11-01, decision 97; its
+- <a id="decision-97"></a>**The designer declares what each section shows** (decided 2026-11-01, decision 97; its
   keys and who sets a value amended by decision 100, written here as amended). Each section
   holds a schema under the reserved key `look_schema` (never an id), and each entry its values
   under `look`, checked against it:
@@ -9913,7 +9913,7 @@ back into C# everywhere.
   visual detail through YAML and a developer), the look authored in Godot resources read back
   by the loader (Loum reading an engine's format), and the schema in a block apart from its
   section (away from the entries it describes) were set aside.
-- **A value written in the data owns its slot** (decided 2026-11-01, decision 100). One key per
+- <a id="decision-100"></a>**A value written in the data owns its slot** (decided 2026-11-01, decision 100). One key per
   concept: `look_schema` is the schema (a section's, extended per entry), `look` an entry's
   values; in a `look_schema` a value is always a type, in a `look` always a value. `text`,
   `color` and `number` are always set in the data. An asset field written in an entry's `look`
@@ -9929,13 +9929,13 @@ back into C# everywhere.
   silently dead once the artist assigns), reporting it as new (a to-do nobody can do), and
   values and additions under one `look` key told apart by `{ type: ... }` (one word for two
   concepts) were set aside.
-- **Every look field is required, for now** (decided 2026-11-01, decision 101). A `text`,
+- <a id="decision-101"></a>**Every look field is required, for now** (decided 2026-11-01, decision 101). A `text`,
   `color` or `number` field missing from an entry's `look` is an error (`description: ""` is
   written, so set); an asset field set neither in the data nor in the engine stays the artist's
   to-do (blue) until set. A field allowed to stay unset is added when a design needs one; `sound?`
   after the type, as in C# (decision 90), is the likely form. A `?` now and a map with
   `optional: true` (the extra word decision 100 turned down) were set aside for now.
-- **An asset path is relative to its content's own root** (decided 2026-11-01, decision 102).
+- <a id="decision-102"></a>**An asset path is relative to its content's own root** (decided 2026-11-01, decision 102).
   Ours is given by Messy's program beside its declarations
   (`DataCommands.Run(args, Messy.Game.LoumData.Shapes, assets: "Messy/Art")`, decision 93); a
   mod's is its own folder. An unprefixed path means the writer's root, so moving an entry between
@@ -9947,7 +9947,7 @@ back into C# everywhere.
   entry breaks them), Godot paths in the data (an engine's format, our layout known by mods) and
   a mod's folder looked up first with ours as fallback (a mod shadowing our files, silently)
   were set aside.
-- **`Id` and `IdMap` are classes, one id object per entry** (decided 2026-11-01, decision 103).
+- <a id="decision-103"></a>**`Id` and `IdMap` are classes, one id object per entry** (decided 2026-11-01, decision 103).
   The runtime can't lay out two structs that point at each other through a generic struct
   (`UnitEntry.Is: Id<FactionEntry>` and `FactionEntry.Recruits: IdMap<UnitEntry, long>` throw a
   `TypeLoadException` at start-up; explicit layout doesn't help; a reference type anywhere in the
@@ -9963,7 +9963,7 @@ back into C# everywhere.
   second name per section, a crash for whoever forgets it), untyped ids (decision 92 given up),
   and a struct `Id` with a class `IdMap`, a generator error guarding any future cycle of single
   ids (a trap whose fix is this decision anyway) were set aside.
-- **A word bakes itself through a `WordBake`** (decided 2026-11-01, decision 104). A word's data
+- <a id="decision-104"></a>**A word bakes itself through a `WordBake`** (decided 2026-11-01, decision 104). A word's data
   reaches the world through a static `Bake` on its own struct, beside its fields and its `Check`,
   wired by the generator, which checks its signature:
   ```csharp
@@ -9984,7 +9984,7 @@ back into C# everywhere.
   no defaults like `Decay ?? Rate.Never`, no value made of two fields, member names in strings)
   and a baker class per word listed in the game's setup (the rule away from its fields, a list to
   forget, as set aside for checks in decision 94) were set aside.
-- **The start names what it spawns by typed ids** (decided 2026-11-01, decision 105). Decision
+- <a id="decision-105"></a>**The start names what it spawns by typed ids** (decided 2026-11-01, decision 105). Decision
   77's strings give way to the ids of decisions 92 and 103:
   ```csharp
   public SimStart Spawn<T>(Id<T> entry, long count) where T : struct, ISectionData<T>;   // Loum: any entry is a prefab
@@ -10001,7 +10001,7 @@ back into C# everywhere.
   even a test's `Find` (as typed keys: decision 117). Decision 77's strings (a typo found only at start, strings in code) and
   a second public type for the save's text form now (`SimStartRecord`, before save and load
   exist) were set aside.
-- **`WordKey` is a class too, one per key per load** (decided 2026-11-01, decision 106). A keyed
+- <a id="decision-106"></a>**`WordKey` is a class too, one per key per load** (decided 2026-11-01, decision 106). A keyed
   word's key (`hunger` under `needs`) was a struct holding only its index, so a key from another
   load was caught only when its index fell out of range, and a load with other needs could hand
   `hunger`'s index to `thirst`. `WordKey<T>` becomes a sealed class, as `Id` did (decision 103):
@@ -10010,7 +10010,7 @@ back into C# everywhere.
   isn't its own load's, by reference. One small object per key at load, nothing per tick. A load
   number beside the index (a second safety scheme beside `Id`'s) and leaving it as is (a wrong
   need, silently) were set aside.
-- **The looks stay internal until the engine kit reads them** (decided 2026-11-01, decision
+- <a id="decision-107"></a>**The looks stay internal until the engine kit reads them** (decided 2026-11-01, decision
   107). Game code never reads the looks: the game developer works with the engine's resources
   (Godot) or ScriptableObjects (Unity). Their only outside reader is the engine kit
   (`loum_godot`): its generator writes a resource type per `look_schema` and a `.tres` per entry,
@@ -10020,7 +10020,7 @@ back into C# everywhere.
   the loader's tests do. A typed public table now (`data.Look(id)`, `data.LookSchema<T>()`: the
   kit's needs guessed before it exists) and properties generated from the data (`look.Name`: a
   rebuild after every data edit, as set aside in decision 78) were set aside.
-- **A declared word without `Bake` is reported as new** (decided 2026-11-01, decision 108). Its
+- <a id="decision-108"></a>**A declared word without `Bake` is reported as new** (decided 2026-11-01, decision 108). Its
   data is read and checked (fields, bounds, "did you mean"), and `check` lists it with the
   developer's to-do, with every place it's used: "`glows` (no Bake: read and checked, not in the
   sim)". So a declaration lands before its behaviour, and declaring a word is never mistaken for
@@ -10028,7 +10028,7 @@ back into C# everywhere.
   `Bake` (no declaration before the behaviour, an empty `Bake` to silence it passing as done) and
   the struct itself copied as the component (data structs hold `Id`s and `Rate?`, not plain
   components; whether a word runs left implicit) were set aside.
-- **A section says it spawns, and the compiler enforces it** (decided 2026-11-01, decision 109).
+- <a id="decision-109"></a>**A section says it spawns, and the compiler enforces it** (decided 2026-11-01, decision 109).
   Every entry is a prefab and `is` chains are `IsA`, so a word on a family or a faction reaches
   every unit below it; but only some sections are things in the world:
   ```csharp
@@ -10042,7 +10042,7 @@ back into C# everywhere.
   faction instance possible, silently), and a run-time check that the prefab has no children (a
   property of the data, not a rule: a unit another unit `is:` stops spawning, found at start)
   were set aside.
-- **One `Sim` constructor; tests load a tiny data set** (decided 2026-11-01, decision 110).
+- <a id="decision-110"></a>**One `Sim` constructor; tests load a tiny data set** (decided 2026-11-01, decision 110).
   `new Sim(seed, registerComponents, data, start)` (now `new Sim(seed, data, start)`: decision
   111) is the only way to make a `Sim`: the
   data-less `Sim(seed, register)` goes. Loum's tests make theirs through one helper on the real
@@ -10053,7 +10053,7 @@ back into C# everywhere.
   Keeping `Sim(seed, register)` internal for Loum's tests (two paths, the game's untested by the
   engine's tests) and keeping both public (a `Sim` whose data can be missing, against decision
   69) were set aside.
-- **One generated `LoumGame` per game assembly, carried by its data** (decided 2026-11-01,
+- <a id="decision-111"></a>**One generated `LoumGame` per game assembly, carried by its data** (decided 2026-11-01,
   decision 111). A game's data shapes (decision 89) and its components (decision 42) come from
   the same assembly but were handed over apart, so Messy data with another game's components
   compiled, failing only when a `Bake` set an unregistered component. The generator now also
@@ -10076,7 +10076,7 @@ back into C# everywhere.
   `Load` and `Spawn` calls, the order checked at run time and spawns outside a tick escaping
   saves), and kept: the start is one value that `MessyStart` already builds, and a builder would
   only spell it again.
-- **Namespaces: the sim uses the data, both use the sim's values** (decided 2026-11-01, decision
+- <a id="decision-113"></a>**Namespaces: the sim uses the data, both use the sim's values** (decided 2026-11-01, decision
   113). Decision 69 makes the `Sim` (`Loum.Core`) take `GameData` (`Loum.Authoring`), while the
   loader used `Loum.Core`'s `Rate`: the two used each other, against rule A1. The direction is now
   `Loum.Presentation` → `Loum.Core` → `Loum.Authoring` → `Loum.Values`, `Loum.Ecs`: the sim is
@@ -10087,7 +10087,7 @@ back into C# everywhere.
   `Loum.Ecs` and `Loum.Values`. `Rate` moved into `Loum.Authoring` (the loader's namespace in every
   component) and `GameData` with the ids moved down into `Loum.Core` (the whole data model and the
   generated code's namespace moved) were set aside.
-- **A bad start is an exception at the call that's wrong** (decided 2026-11-01, decision 112).
+- <a id="decision-112"></a>**A bad start is an exception at the call that's wrong** (decided 2026-11-01, decision 112).
   With typed ids (decision 105) a start can't name what the data lacks; what's left comes from
   code (the menu, a test, a save read back), never from the YAML, which `check` covers:
   `MessyStart.Of(data, picks)` with too few or too many throws "Pick 2 factions (`start.factions`): 1 is
@@ -10103,7 +10103,7 @@ back into C# everywhere.
   the caller must read (`StartResult`: every caller remembering to check, its one real source,
   an older save, settled with save and load) and a diagnostic in the data's style (no file or
   line to point at) were set aside.
-- **The Legacy checker skips what the new loader owns** (decided 2026-11-01, decision 98). d2
+- <a id="decision-98"></a>**The Legacy checker skips what the new loader owns** (decided 2026-11-01, decision 98). d2
   edits `GD.yaml` (a `look_schema` in `families`, `factions` and `units`, `name`,
   `description`, `icon` and `color` moved under each entry's `look`, `recruits` on factions) while the Legacy checker still checks the file (decision 71).
   A few lines in `Legacy/Authoring` make it skip those keys, so both checkers stay green on the
@@ -10111,7 +10111,7 @@ back into C# everywhere.
   nothing more (merging files stays set aside). A frozen copy for the Legacy checker (edits to
   the real file unchecked meanwhile) and no data edits until it retires (`check` unable to show
   d2 on real data) were set aside.
-- **A field's bounds sit on its attribute** (decided 2026-11-01, decision 99):
+- <a id="decision-99"></a>**A field's bounds sit on its attribute** (decided 2026-11-01, decision 99):
   `[Percent(Min = 0, Max = 100)] public long Start`, `[Rate(UnitKind.Percent, Min = 0,
   Exclusive = true)]`, `[Count(Min = 1)] public long TicksPerSecond`, in design units, as the
   designer reads them. They join the field list (decision 88): the reader checks them with the
@@ -10120,20 +10120,20 @@ back into C# everywhere.
   percent modifiers go below 0). A rule a single field can't say goes in `Check` (decision 94).
   Every bound in `Check` (the same lines in each word, in sim units, unseen by the server) and
   bounds implied by the kind (wrong for modifiers and counts) were set aside.
-- **The first loading slice ends in a running sim** (decided 2026-10-31, decision 68): the
+- <a id="decision-68"></a>**The first loading slice ends in a running sim** (decided 2026-10-31, decision 68): the
   `[Section]` and `[Word]` attributes and their generator, only as far as `families`,
   `factions` and `units` need; their `is` chains as prefabs, units spawned from them; one word,
   `needs`. Every other section and word is reported as planned, as `check` does. It ends with
   `GD.yaml`'s units spawned in a `Sim` with their needs, what the needs system runs on. Every
   section first (nothing runs until words come) and a hand-written loader for `units` and
   `needs` (written twice, against "one declaration per word") were set aside. It's built in
-  three steps (decision 86), each committed after review and a green CI: d1, the loader's base
+  three steps <a id="decision-86"></a>(decided 2026-10-31, decision 86), each committed after review and a green CI: d1, the loader's base
   (nodes, a folder of files, diagnostics with "new" and "did you mean"); d2, the `[Section]`
   and `[Word]` generator, `sim:`, and Messy's `families`, `factions`, `units` and `needs`, with
   `check` on the real data; d3, prefabs, need entities, `new Sim(seed, register, data, start)`,
   `MessyStart`, ending with `GD.yaml`'s units spawned (the looks' public shape moved to the
   Godot kit: decision 107).
-- **Presentation fields stay out of the world** (decided 2026-10-31, decision 72). `name`,
+- <a id="decision-72"></a>**Presentation fields stay out of the world** (decided 2026-10-31, decision 72). `name`,
   `description`, `icon` and `color` are the presenter's: the loader checks them (`name`
   required, `color` a `#RRGGBB`, the others strings) and the loaded data keeps them in a table
   per entry, for presenters and `Messy.Content`'s handles. `Text` and `AssetRef` start as
@@ -10141,7 +10141,7 @@ back into C# everywhere.
   than the Legacy checker) and interning them into components (data no tick reads) were set
   aside. Which fields an entry shows, and who fills them, is now each section's `look_schema`
   (decisions 97 and 100): no presentation field is declared in C#.
-- **The data is part of the sim's construction** (decided 2026-10-31, decision 69):
+- <a id="decision-69"></a>**The data is part of the sim's construction** (decided 2026-10-31, decision 69):
   `new Sim(seed, LoumComponents.Register, data)`, where `data` is the checked game data (all its
   files, see below). The constructor registers the components, builds the prefabs and the
   entities of keyed words (each need), then seals both, before any system is added: a system
@@ -10150,7 +10150,7 @@ back into C# everywhere.
   A separate `sim.Load(data)` (an order checked at run time, a `Sim` without data) and a loader
   writing into the world from outside (the world's write access back in any holder's hands)
   were set aside.
-- **The game data is several files, merged** (decided 2026-10-31, decision 70). `GD.yaml` will
+- <a id="decision-70"></a>**The game data is several files, merged** (decided 2026-10-31, decision 70). `GD.yaml` will
   be split by gameplay aspect to be easier to read and share. The loader reads every `*.yaml`
   under `Messy/Data/`; any file may hold any sections, and a section may spread over several
   files (`units.yaml`, a food file with resources, buildings and requests). An id is unique
@@ -10162,7 +10162,7 @@ back into C# everywhere.
   a main file listing its includes (a list to keep in sync) were set aside. The loader reads a
   folder from the start, its tests using several files, but `GD.yaml` stays one file until the
   new loader covers what `Legacy/Runner check` checks (it reads one file); then that checker is
-  retired and the file split (decision 71). Teaching the Legacy checker to merge files (work on
+  retired and the file split <a id="decision-71"></a>(decided 2026-10-31, decision 71). Teaching the Legacy checker to merge files (work on
   code that goes away) and dropping its check early (most of the data unchecked) were set aside.
   Built in #148, after decision 290 retired the legacy checker: `GD.yaml` split by aspect into
   `conventions.yaml` (the header, comments alone), `game.yaml` (`sim`, `start`), `map.yaml`
@@ -10172,7 +10172,7 @@ back into C# everywhere.
   `Generated/footprints.yaml`; each section moved whole, as written, so the data, the content hash
   and the checksums are unchanged, only the places that diagnostics and the baked handles' comments
   name. The loader needed nothing; a test that edits the data names the file it edits.
-- **The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
+- <a id="decision-73"></a>**The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
   Messy the player picks two factions (as many as `start.factions` says: decision 120), and the sim starts with N units of each, N set by each
   faction in the data. The choice is a starting condition beside the seed and the data:
   `new Sim(seed, LoumComponents.Register, data, start)` (now `new Sim(seed, data, start)`:
@@ -10182,13 +10182,13 @@ back into C# everywhere.
   `Sim`. Loum spawns what a start asks; "exactly two factions" (decision 120: as many as the data says) is Messy's rule, checked in
   `Messy.Game`. Tests and benchmarks start the same way. A start command at tick 0 (the start
   isn't mid-game intent, and commands come later) and spawning from outside after construction
-  (decision 69) were set aside. Loum's start is plain data (decision 77), a list of "this many
+  (decision 69) were set aside. Loum's start is plain data <a id="decision-77"></a>(decided 2026-10-31, decision 77), a list of "this many
   of that prefab" (`SimStart.Spawn(goblin, 5)`, typed ids: decision 105); `Messy.Game`'s
   `MessyStart.Of(data, picks)` checks the choice and turns each faction's `recruits`
   into it. A save records that list, so a replay holds even if the data's `recruits` change.
   Loum reading `recruits` itself (a Messy idea in the engine) and a hook expanding chosen
   faction ids (a callback, harder to save and test) were set aside.
-- **A faction says what recruiting it brings** (decided 2026-10-31, decisions 74 and 75):
+- <a id="decision-74"></a><a id="decision-75"></a>**A faction says what recruiting it brings** (decided 2026-10-31, decisions 74 and 75):
   `recruits: { goblin: 5 }` on the faction, an entry field like `name` and `is`, not a trait.
   The two starting factions are the first recruited, at tick 0; a faction recruited during play
   brings its `recruits` too. It names each unit, so a faction with several unit types lists them
@@ -10197,20 +10197,20 @@ back into C# everywhere.
   "unlocking a faction recruits it". A bare count (`start_units: 5`, ambiguous with two unit
   types), a count on each unit (N spread over units), and the names `start` (it's every
   recruitment, not only the start), `band` and `arrives` were set aside.
-- **A word without code is the developer's to-do** (decided 2026-10-31, decision 76). The data
+- <a id="decision-76"></a>**A word without code is the developer's to-do** (decided 2026-10-31, decision 76). The data
   is how the designer tells the developer what to build: any key with no `[Word]` or
   `[Section]` declaration is reported as new (its own severity, shown in blue by the language
   server, decision 81), "`destructible` (units.yaml:12) isn't implemented yet",
   and `check` groups them by word with every place each is used. A key close to a declared word
   adds "did you mean `needs`?", so a typo shows without a list to maintain. The sim ignores what
-  it can't run yet. The same rule holds at every level (decision 79): an unknown field inside an
+  it can't run yet. The same rule holds at every level <a id="decision-79"></a>(decided 2026-10-31, decision 79): an unknown field inside an
   implemented word (`needs.hunger.decy`, a new `max`) is reported as new the same way, with its hint. Errors
   are only what the code can't work around: a missing required field, a wrong type, a value
   that doesn't convert. An error for unknown fields (the designer can't ask for one without
   breaking `check`) and ignoring them (a typo silently means "no decay") were set aside. A plain warning without the hint (a typo reads as a feature request) and a
   list of planned words in code (every new design word needing a code edit first) were set
   aside.
-- **Code names a data key through a typed declaration** (decided 2026-10-31, decision 78). No
+- <a id="decision-78"></a>**Code names a data key through a typed declaration** (decided 2026-10-31, decision 78). No
   system holds a string for a need. A system that works on every need goes over all the data
   declares; where the choice is the designer's (`restores: { needs: { hunger: 5 } }`) the
   loader resolves the YAML name to its entity. Code that is about one need declares it once:
@@ -10233,14 +10233,14 @@ back into C# everywhere.
   run time), constants generated from the data (a rebuild after every data edit, no hot
   reload) and never naming a need in code (a data field even when one need will ever use it)
   were set aside.
-- **`sim:` is Loum's** (decided 2026-10-31, decision 80): Loum declares
+- <a id="decision-80"></a>**`sim:` is Loum's** (decided 2026-10-31, decision 80): Loum declares
   `[Section("sim", Single = true)] SimSettings { TicksPerSecond }` with the same attributes
   as a game's sections, reads it before anything else (every duration and rate converts
   through it), and checks it: once across all files, a whole number of at least 1, every
   duration a whole number of ticks. The clock and presenters read it from the loaded data. A
   constant in code (changing the rate means editing C#) and each game declaring it (the RTS
   again) were set aside.
-- **Designers get a language server** (decided 2026-10-31, decision 81), after the first
+- <a id="decision-81"></a>**Designers get a language server** (decided 2026-10-31, decision 81), after the first
   loading slice, for Rider (through the LSP4IJ plugin) and VS Code (a small extension). It runs
   the real loader as the designer types: what has no code yet shows in blue (an information
   diagnostic, the "new" of decisions 76 and 79), warnings in yellow, errors in red, the same
@@ -10250,7 +10250,7 @@ back into C# everywhere.
   its own severity from the start. A JSON Schema (no blue, no ids from the data, a second set
   of checks) and a schema now plus a server later (two completions to keep in step) were set
   aside.
-- **Our content ships baked into generated C#; mods are YAML** (decided 2026-10-31, decision
+- <a id="decision-82"></a>**Our content ships baked into generated C#; mods are YAML** (decided 2026-10-31, decision
   82). Players make mods but don't edit our content. A build step before compilation (as
   decision 60, not a Roslyn generator: a generator runs in the compiler on `netstandard2.0`,
   so it couldn't run the `net11` loader, YamlDotNet or the game's own `Bake` functions) runs the
@@ -10273,13 +10273,13 @@ back into C# everywhere.
   plugin (`addons/loum_godot/`) gets a "Bake content" action running the same step, with its
   diagnostics in Godot's output and the generated files to open, to see the bake before
   shipping. The bake is the slice right after the first loading slice, before the needs
-  system (decision 84), so the check that both paths build the same world starts with one word
+  system <a id="decision-84"></a>(decided 2026-10-31, decision 84), so the check that both paths build the same world starts with one word
   and grows a word at a time; building it in the same slice (two moving parts at once) and
   just before the first release (words tested on one path only until then) were set aside.
   A binary pack (a format to version, opaque while debugging) and YAML embedded in
   the DLL (parsed at every start, readable as text) were set aside.
   Decision 114 settles what the generated code builds: see below.
-- **The bake's generated code builds a `GameData`** (decided 2026-11-01, decision 114). Since d3
+- <a id="decision-114"></a>**The bake's generated code builds a `GameData`** (decided 2026-11-01, decision 114). Since d3
   the `Sim` runs each word's `Bake` while it builds from a `GameData`, so `Messy.Content` hands it
   one: the generated code fills the same entry structs and words with literals, through a
   `GameDataBuilder` only generated code uses (public, since `Messy.Content` is another assembly,
@@ -10303,7 +10303,7 @@ back into C# everywhere.
   The sketch above (the generated code building prefabs and calling `Bake` itself: `Bake` made
   callable from outside, prefabs built by two paths CI must keep proving identical) and the loaded
   data embedded in a binary form (the pack decision 82 set aside) were set aside.
-- **The baked files live in `obj/`, written by the build** (decided 2026-11-01, decision 115). An
+- <a id="decision-115"></a>**The baked files live in `obj/`, written by the build** (decided 2026-11-01, decision 115). An
   MSBuild target in `Messy.Content` runs `Messy/Cli bake` before compilation, as decision 60 does
   for the header constants, and writes `Content.g.cs` under its intermediate folder: it reruns only
   when a YAML file or `Messy.Game` changes, never goes stale, and runs in Rider's design-time
@@ -10313,7 +10313,7 @@ back into C# everywhere.
   Files committed under `Messy/Content/Baked/` with a CI freshness check (a forgotten bake fails
   CI, every content change twice the size) and committed files the build rewrites (builds
   dirtying the tree, two people's builds fighting over them) were set aside.
-- **The bake reports each severity as its MSBuild kind** (decided 2026-11-01, decision 116; a data
+- <a id="decision-116"></a>**The bake reports each severity as its MSBuild kind** (decided 2026-11-01, decision 116; a data
   warning fails only a Release build since decision 281). The
   bake runs the real loader in `dotnet build`, so the build hears what `check` says, each item at
   its YAML line in MSBuild's format, so Rider jumps to it: an error is a build error
@@ -10323,7 +10323,7 @@ back into C# everywhere.
   `check` and the language server keep showing the to-do in full. "New" as warnings with their
   code exempted (every build's noise hiding the real warnings, a hole in the rule) and errors only
   (a data warning shipping unnoticed while a C# one can't) were set aside.
-- **A generated handle is a typed key, resolved against the data in use** (decided 2026-11-01,
+- <a id="decision-117"></a>**A generated handle is a typed key, resolved against the data in use** (decided 2026-11-01,
   decision 117). An `Id` belongs to one load (decision 103), and in dev the game loads the YAML,
   so the bake's handles name keys, not ids:
   ```csharp
@@ -10337,7 +10337,7 @@ back into C# everywhere.
   `factions.goblin`, which the data no longer has". The baked `Id` as the handle (only the baked
   data accepts it: no hot reload for code that uses handles, the "another load" error in every dev
   session) and no handles (decision 105's promise dropped, strings back in code) were set aside.
-- **A section's handles are a static class named after its key** (decided 2026-11-02, decision
+- <a id="decision-129"></a>**A section's handles are a static class named after its key** (decided 2026-11-02, decision
   129). The bake writes, beside `BakedContent` in its namespace, one static class per keyed
   section, its name the section's key in PascalCase, each entry a property of the same form:
   ```csharp
@@ -10357,7 +10357,7 @@ back into C# everywhere.
   refuses it (LOUM1217). One `Keys` class holding them (`Keys.Factions.Goblin`: longer, for a clash the bake
   can report) and classes named after the entry type (`FactionKeys`: no longer the data's name)
   were set aside.
-- **Every entry of every keyed section gets a handle; word keys wait** (decided 2026-11-02,
+- <a id="decision-130"></a>**Every entry of every keyed section gets a handle; word keys wait** (decided 2026-11-02,
   decision 130). The bake writes a handle for each entry of each keyed section the loader reads
   (`Factions.Goblin`, `Units.Troll`), and a section ported later gets its class with no step of
   its own. A keyed word's keys (`needs: { hunger: ... }`, `WordKey<NeedData>`) get none yet:
@@ -10366,7 +10366,7 @@ back into C# everywhere.
   same name). Loum's own tests keep `Find`, on data sets of their own. Word keys now too (a second
   handle type and naming rule with no user) and handles only for sections that ask for them
   (`Handles = true`: a section left out brings strings back) were set aside.
-- **Every key is snake_case, and the loader refuses a handle that can't be named** (decided
+- <a id="decision-131"></a>**Every key is snake_case, and the loader refuses a handle that can't be named** (decided
   2026-11-02, decision 131). The loader refuses a section, entry or word key that isn't
   snake_case (lowercase letters, digits and single `_`, starting with a letter), an error at its
   line with the fix: "`Berry-Bush` isn't snake_case: write `berry_bush` ...". `check`, the build
@@ -10385,7 +10385,7 @@ back into C# everywhere.
   without the designer knowing, and by sort order, so a new entry can rename another's handle)
   and a skipped key with a warning (decision 124 fails the build on it anyway, with a vaguer
   message and no rule `check` holds) were set aside.
-- **`EntryKey<T>` is a sealed class holding the key, looked up on each `data.Id`** (decided
+- <a id="decision-132"></a>**`EntryKey<T>` is a sealed class holding the key, looked up on each `data.Id`** (decided
   2026-11-02, decision 132). In `Loum.Authoring`, with a public constructor (the handles are
   generated in another assembly) that refuses a key the loader would (decision 131):
   ```csharp
@@ -10406,7 +10406,7 @@ back into C# everywhere.
   system's setup or a test. A `readonly record struct` (the zeroed value), a cache of the last
   data's `Id` in the handle (shared mutable state, an old load kept alive, for lookups nothing
   repeats) and an enum per section (its `default` is entry 0, a real faction) were set aside.
-- **The start's picks are a set, as many as the data says** (decided 2026-11-01, decision 120).
+- <a id="decision-120"></a>**The start's picks are a set, as many as the data says** (decided 2026-11-01, decision 120).
   `MessyStart.Of(data, IReadOnlySet<Id<FactionEntry>> picks)`: a set, so no faction is picked
   twice by construction, and the count is the designer's, Messy's one-block section
   `start: { factions: 2 }` (`StartSettings`, `[Count(Min = 1)]`), which the menu reads to know how
@@ -10418,7 +10418,7 @@ back into C# everywhere.
   every run, and stay equal only to themselves. The Legacy checker skips `start.factions`, now a
   count (decision 98). Any number from 1 in code (nothing in the data says how many the game
   expects) and exactly two with the set (no more than two) were set aside.
-- **The bake goes in three reviewed steps** (decided 2026-11-01, decision 118), each committed
+- <a id="decision-118"></a>**The bake goes in three reviewed steps** (decided 2026-11-01, decision 118), each committed
   after review and a green CI, as the loading slice did (decision 86): b1, the
   `GameDataBuilder` and `Messy/Cli bake <data> <file> <namespace>`, with a test that bakes `GD.yaml`, compiles
   the output and checks it equals the YAML load entry by entry, looks included (decision 114
@@ -10427,7 +10427,7 @@ back into C# everywhere.
   equality on every build; b3, the handles (decision 117), `MessyStartTests` moved onto them. b1
   and b2 together (two kinds of failure in one review) and one step (some 1,500 lines in one
   review) were set aside.
-- **Two `GameData`s are compared through a canonical dump** (decided 2026-11-01, decision 119).
+- <a id="decision-119"></a>**Two `GameData`s are compared through a canonical dump** (decided 2026-11-01, decision 119).
   `GameData.Dump()` (public, so the game's tests compare the baked content with the YAML; also a
   plain-text view of everything loaded) walks the shapes and writes one line per value, ids as their keys,
   so any two loads of the same content give the same text:
@@ -10444,7 +10444,7 @@ back into C# everywhere.
   82) is a hash of the dump. Field-by-field equality through the shapes (a failure saying only
   where, the values still to print) and equality generated per struct (a second generated artifact
   per declaration, kept in step with the reader by hand) were set aside.
-- **The build runs the bake as the built `Messy.Cli`, in a process of its own** (decided
+- <a id="decision-123"></a>**The build runs the bake as the built `Messy.Cli`, in a process of its own** (decided
   2026-11-01, decision 123). `Messy.Content` references `Messy.Cli` to build it first
   (`ReferenceOutputAssembly="false"`), and its target `Exec`s `dotnet Messy.Cli.dll bake`: the
   code path `check` and the tests' `bake` use, a fresh process each time, so no DLL stays locked
@@ -10455,7 +10455,7 @@ back into C# everywhere.
   `Messy.Game` (no process start, but MSBuild's and Rider's reused nodes keep the DLLs loaded:
   locked files on Windows, a bake running old code after a change) and a separate bake tool
   project (a second front end over `DataCommands`, for a need there is none of) were set aside.
-- **A data warning fails the build through one MSBuild code** (decided 2026-11-01, decision
+- <a id="decision-124"></a>**A data warning fails the build through one MSBuild code** (decided 2026-11-01, decision
   124). `TreatWarningsAsErrors` covers the C# compiler only, so a warning `Exec` reads from the
   bake would show and pass. The bake prints every item with the code `LOUMDATA`
   (`/…/Messy/Data/GD.yaml(460,9,460,13): warning LOUMDATA: ...`, decision 125), and `Messy.Content` sets
@@ -10464,7 +10464,7 @@ back into C# everywhere.
   "new" stays a plain message. A code per severity (`LOUMDATA1`, `LOUMDATA2`: the word `error` or
   `warning` said twice) and the bake printing warnings as errors itself (Rider showing a warning
   as an error, the policy in a CLI flag rather than the build) were set aside.
-- **`bake` prints for MSBuild, `check` for a person** (decided 2026-11-01, decision 125). The two
+- <a id="decision-125"></a>**`bake` prints for MSBuild, `check` for a person** (decided 2026-11-01, decision 125). The two
   print the same messages; only the place and the severity are written for their reader. `bake`,
   read by the build, writes MSBuild's format with an absolute path and the range, so Rider jumps
   to it whatever folder the build runs in:
@@ -10474,7 +10474,7 @@ back into C# everywhere.
   in MSBuild's format (a code and absolute paths in the designer's command, a form terminals
   don't always link) and a `--msbuild` flag on `bake` (a flag kept working for a command people
   hardly run by hand) were set aside.
-- **A mod adds, and changes ours only through existing mechanisms** (decided 2026-10-31,
+- <a id="decision-83"></a>**A mod adds, and changes ours only through existing mechanisms** (decided 2026-10-31,
   decision 83). A mod adds units, factions, buildings, needs and requests, and its entries may
   `is:` ours (a `goblin_shaman` that `is: goblin`). It changes our behaviour only with what the
   data already has (`modifiers` on its own entries, requests, states): it can't rewrite our
@@ -10852,7 +10852,7 @@ runs. Expensive questions (a path preview across the map) go as requests answere
   slowest peer sets everyone's pace. What adapts per machine is only presentation (frame rate,
   quality), the sim thread, and how fast ticks run in real time.
 - The adapter never runs code during `Step()`: only events and the snapshot after it.
-- **One thread at a time per world, checked at `Loum.Core`'s doors** (decided 2026-10-31,
+- <a id="decision-59"></a>**One thread at a time per world, checked at `Loum.Core`'s doors** (decided 2026-10-31,
   decision 59). Flecs corrupts its memory silently if two threads use one world at once. Game
   code reaches a `World` only through `Loum.Core`: systems get it at setup to build their
   queries, but every operation on it is internal, its `Dispose` is refused once a `Sim` owns it,
@@ -10984,7 +10984,7 @@ Built in m2b (#116): the `TileMapLayer` came, its `TileSet` a resource
 (`Messy/Presenter/Art/Tiles/Terrain.tres`); `TerrainTiles` in `MapView.cs` is the one table from a
 terrain's key to its tile, each terrain named by its handle.
 
-- **A node gets the presenter's client services by `[Inject]`, through Pure.DI and a constructor Loum generates**
+- <a id="decision-477"></a>**A node gets the presenter's client services by `[Inject]`, through Pure.DI and a constructor Loum generates**
   (decided 2026-11-19, decision 477; #188). Audio, settings, resources and the like are bound in the presenter's
   Pure.DI composition (compile-time, plain `new`s, a missing binding a build error); a node marks what it receives
   `[Inject]` (`Loum.Presentation`: a property, a field, or a method's parameters, an optional tag and ordinal). Godot
@@ -11015,7 +11015,7 @@ and fills a node after Godot's constructor, so a get-only, `init` or `readonly` 
 kept private is assigned from an `[Inject] internal` method. Having the generator write that method was tried and
 set aside: Pure.DI doesn't see what another generator writes, so it never called it.
 
-- **The presenter's sounds go through `ISoundPlayer`, on FMOD, their keys generated from the banks** (decided
+- <a id="decision-479"></a>**The presenter's sounds go through `ISoundPlayer`, on FMOD, their keys generated from the banks** (decided
   2026-11-23, decision 479). `Loum.Presentation.Audio` holds the engine-agnostic contract: a `SoundKey` (a channel and
   a name, the name an event's path below `event:/`: `music/MX-main-menu`), `ISoundPlayer` (`Play`, a handle the owner
   stops or disposes; `PlayOneShot`; a channel's volume, mute and pause; `Missing`; `Preload`, the sounds ready, its
@@ -11040,7 +11040,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   file's remap as Godot reads it (`path`, or `path.<feature>` for a feature the platform has); checked on a Linux
   export. Loading the bank as a resource was tried: it loads nothing into FMOD, its `FmodBank` holds no data. The
   Linux export preset is committed, its output, `Build/`, ignored.
-- **The presenter changes and adds its scenes through `ISceneService`, and starts at a `Bootstrap`** (decided
+- <a id="decision-480"></a>**The presenter changes and adds its scenes through `ISceneService`, and starts at a `Bootstrap`** (decided
   2026-11-23, decision 480). `Loum.Presentation.Scenes` holds the engine-agnostic contract: a `SceneKey`,
   `Preload` (in the background, not shown), `Replace` (in place of the main scene, the added ones going with it; true
   when shown) and `Add` (over it, in the `World`, with its camera, or an `Overlay`, fixed on screen; a handle to dispose),
@@ -11065,7 +11065,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
   read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
   renames it fails the check, which says to look at #240 again).
-- **The scenes are a set, each loaded and unloaded by its key** (decided 2026-11-24, amended 2026-11-25, decision 483;
+- <a id="decision-483"></a>**The scenes are a set, each loaded and unloaded by its key** (decided 2026-11-24, amended 2026-11-25, decision 483;
   #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the scenes loaded: `Preload`
   (in the background, not shown; a later `Load` or `Switch` takes it over, finished or not), `Load(scene, layer,
   progress)` (`World`, with the camera, or `Overlay`, fixed on screen; false when it can't load, said, or when that key
@@ -11099,7 +11099,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   switch's unloads free the holder at a frame's start, the scene with it; one unloaded while it loads is freed when it
   arrives, and the call that loaded it says false. The scenes' smoke run (`ScenesSmoke.tscn`, local) drives the real
   Bootstrap, the menu and Play through the service.
-- **A scene's services are provided and injected through the tree** (decided 2026-11-25, decision 486; #252). A
+- <a id="decision-486"></a>**A scene's services are provided and injected through the tree** (decided 2026-11-25, decision 486; #252). A
   service some scenes have and others don't (a time manager for the game's scene, none for the menu's) isn't the
   composition's: `[Inject]` fills a node in its constructor, before it's in a tree, and a missing binding is a build
   error. A node class marked `[ProvideToScene(typeof(T))]` (`Loum.Presentation`, several allowed) implements each `T`,
@@ -11148,7 +11148,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
 
 ### C# style and lint, by tools as for C++
 
-- **An `.editorconfig`, `dotnet format` in CI and .NET's analyzers on every build** (decided
+- <a id="decision-121"></a>**An `.editorconfig`, `dotnet format` in CI and .NET's analyzers on every build** (decided
   2026-11-01, decision 121). C# gets what clang-format and clang-tidy give the native code: the
   `.editorconfig` holds the naming and code-style rules (`_camelCase` private fields, file-scoped
   namespaces, `var` only where the type shows, braces), which Rider reads too;
@@ -11160,7 +11160,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   errors. `dotnet format` and its whitespace rules only (no analyzers: culture, `IDisposable` and
   the like left to review) and the agent alone (style drifting as soon as more people write C#)
   were set aside. Layout, which `dotnet format` doesn't do, is decision 122.
-- **Layout is CSharpier's** (decided 2026-11-01, decision 122): C#'s clang-format, an opinionated
+- <a id="decision-122"></a>**Layout is CSharpier's** (decided 2026-11-01, decision 122): C#'s clang-format, an opinionated
   formatter with a column limit (120, as the native code's `.clang-format`) and wrapping, pinned as a local `dotnet tool`
   (`dotnet-tools.json`, 1.3.0), with a Rider plugin, and `dotnet csharpier check .` in CI. It lays
   out C# only (`.csharpierignore`: MSBuild and XML files keep their hand-placed comments, Verify's
@@ -11173,7 +11173,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   `.git-blame-ignore-revs` so `git blame` skips it. `dotnet format`'s whitespace rules only
   (layout left to each writer: two shapes of the same call both pass) and Rider's formatter in CI
   through `jb cleanupcode` (heavy, slow, tied to JetBrains' tools) were set aside.
-- **`latest-recommended` as errors, the few rules that help added, those our conventions contradict
+- <a id="decision-133"></a>**`latest-recommended` as errors, the few rules that help added, those our conventions contradict
   off by path** (decided 2026-11-02, decision 133). Measured on the code of b3:
   `latest-recommended` finds some 240 items, nearly all from two rules our own conventions
   contradict, and `latest-all` some 730, its extra rules design advice (override `Equals` on every
@@ -11192,7 +11192,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   `latest-all` is added one line at a time once it would catch something. `latest-all` with its
   noise turned off (a long list, and a new SDK's rules breaking the build) and warnings with errors
   from CI only (local and CI builds disagreeing, unlike every other check) were set aside.
-- **`var` everywhere, braces around a statement that spans lines** (decided 2026-11-02, decision
+- <a id="decision-134"></a>**`var` everywhere, braces around a statement that spans lines** (decided 2026-11-02, decision
   134). The `.editorconfig` enforces what the code already does (file-scoped namespaces,
   `_camelCase` instance fields, PascalCase `const` and `static readonly`, no unused `using`,
   `readonly` where a field never changes, access modifiers written, internal classes sealed,
@@ -11213,7 +11213,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   Measured on the code of b3: 89 bodies get braces, nothing else moves. Explicit types where the
   analyzer can't see the type (1,281 rewrites, generic types spelled out) and `var` with no rule on
   braces were set aside.
-- **The build checks style, CSharpier checks layout; no `dotnet format` in CI** (decided
+- <a id="decision-135"></a>**The build checks style, CSharpier checks layout; no `dotnet format` in CI** (decided
   2026-11-02, decision 135). Once the build enforces every `.editorconfig` rule and analyzer as an
   error (decisions 133 and 134), on both runners, what `dotnet format --verify-no-changes` (decision
   121) has left to check is whitespace, which is CSharpier's (decision 122) and which the two lay
@@ -11223,7 +11223,7 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   settings tuned to CSharpier's (never quite the same, and broken by CSharpier's releases) were
   set aside.
 
-- **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
+- <a id="decision-126"></a>**Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
   `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95`: coverlet's C# and the
   pinned clang's source-based native coverage, measured apart, each failing the run below 95 % of
   its lines, so good C# numbers can't hide untested C++. The HTML report is kept with master's runs
@@ -11237,14 +11237,14 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   `Messy.Game`): one coverlet fails to instrument is only a warning in its log, and a floor
   passing on what's left would measure nothing (coverlet 6 skipped `Loum` so). Native lines are
   counted once each, as the HTML report does (`llvm-cov report` counts a lambda's lines twice).
-- **The native code's first gap is closed by tests, not by the floor** (decided 2026-11-01,
+- <a id="decision-127"></a>**The native code's first gap is closed by tests, not by the floor** (decided 2026-11-01,
   decision 127). The first native measure was under 90 %, all of it in `allocations.cpp`: the
   forms of `operator new` and `delete` our code never calls (array, `nothrow`, aligned), there so
   no allocation goes uncounted (decisions 51 and 52), and out of C#'s reach. They get tests of
   their own (decision 128). Leaving the file out of the measure (a bug in a form never seen),
   counting with `llvm-cov`'s higher number (the forms still untested) and an 85 % floor were set
   aside.
-- **Native tests are a plain executable that `Loum.Tests` runs** (decided 2026-11-01, decision
+- <a id="decision-128"></a>**Native tests are a plain executable that `Loum.Tests` runs** (decided 2026-11-01, decision
   128). `loum_native_tests` (`Loum/Native/tests`) is built by every preset from our compiled
   sources and Flecs, each compiled once for both (the library keeps its `operator new` to itself,
   so a test can't reach it through it), with our sources' strictness and clang-tidy, and on every
@@ -11290,7 +11290,7 @@ Measured in `Samples/BindingTrial` (see its README):
 - **C++ kernels are for algorithms** (A*, flow fields, ORCA, spatial queries) and for portable
   SIMD, not for simple loops.
 
-**Measuring** (decided 2026-10-30, decision 49; a first stack's exception, decision 404): allocation and speed are checked from the start,
+<a id="decision-49"></a>**Measuring** (decided 2026-10-30, decision 49; a first stack's exception, decision 404): allocation and speed are checked from the start,
 while the code is small, by two tools; a frame profiler (Tracy) comes with the tick loop.
 
 - **Allocation guards in the tests.** `AllocationGuard.AssertNone` (`Loum/Tests/Support`) runs a
@@ -11329,7 +11329,7 @@ while the code is small, by two tools; a frame profiler (Tracy) comes with the t
 - **Cache misses and memory traffic** are measured outside .NET, on a benchmark run:
   `perf stat -e cache-misses,cache-references,instructions,cycles` on Linux.
 
-**Our own C++ is counted too** (decided 2026-10-30, decision 51): Flecs' count misses what
+<a id="decision-51"></a>**Our own C++ is counted too** (decided 2026-10-30, decision 51): Flecs' count misses what
 loum_native's C++ allocates (`std::vector`, `std::map`, `std::string`, `make_unique`), so
 `src/allocations.cpp` replaces every form of `operator new` and `delete` inside the library,
 counting each allocation, and `loum_native_allocations` reads the count. The guards check it
@@ -11340,14 +11340,14 @@ with the other two, and a failure says which of the three moved.
   (`src/exports.map`) exports only `loum_*` and binds every other symbol inside the library, so
   the .NET runtime and other libraries keep their own `operator new` (and the static libstdc++
   is no longer exported either); a DLL exports only `LOUM_API` by itself.
-- **Flecs allocates through our counting functions** (decided 2026-10-31, decision 52). Flecs'
+- <a id="decision-52"></a>**Flecs allocates through our counting functions** (decided 2026-10-31, decision 52). Flecs'
   own counters are plain increments, wrong as soon as two threads allocate, and its
   `FLECS_ACCURATE_COUNTERS` option is broken in the version we pin: it applies 64-bit atomic
   increments to 32-bit fields (`ecs_query_t::eval_count`, `ecs_map_t::change_count`), undefined
   behaviour that only struct padding made harmless. So `count_flecs_allocations`
   (`src/allocations.cpp`) sets Flecs' malloc, calloc, realloc and free (its OS API) once, before
   the first world, to functions that count atomically, in the same file as our own count.
-- **Sanitizers in CI** (decided 2026-10-31, decision 53). Reviews read code; some bugs only show
+- <a id="decision-53"></a>**Sanitizers in CI** (decided 2026-10-31, decision 53). Reviews read code; some bugs only show
   when it runs (decision 52's was found in a compiler warning, not by a reviewer). The
   `clang-sanitize` preset builds loum_native, Flecs included, with AddressSanitizer (out of
   bounds, use after free, double free) and UBSan (overflow, misaligned or mis-sized access, bad
@@ -11358,7 +11358,7 @@ with the other two, and a failure says which of the three moved.
   heap overflow (caught by UBSan's object-size check) and a use after free (caught by ASan).
   ThreadSanitizer can't run inside .NET, whose runtime and JIT it can't instrument: races wait
   for C++ tests of their own (with the first kernels).
-- **A chunk's spans don't outlive its iteration** (decided 2026-10-31, decisions 54 and 57).
+- <a id="decision-54"></a><a id="decision-57"></a>**A chunk's spans don't outlive its iteration** (decided 2026-10-31, decisions 54 and 57).
   They point into Flecs' memory, which the next chunk reuses. `ref struct` keeps a chunk out of
   fields and closures, but not out of a local declared before the loop:
   `Span<Hunger> saved; foreach (var chunk in needs) saved = chunk.Hunger;` compiles. So
@@ -11385,7 +11385,7 @@ with the other two, and a failure says which of the three moved.
   compiler already refuses those escapes (a test pins it). A span handed to a method that keeps
   it is left to review (CSharpRules B2). The analyzer runs on every project with a profile (sim,
   presenter); tests, tools and benchmarks have none.
-- **One file reads native memory by address** (decided 2026-10-31, decision 56). The imports
+- <a id="decision-56"></a>**One file reads native memory by address** (decided 2026-10-31, decision 56). The imports
   have no pointer: out-parameters are `out`, C buffers are spans, `[LibraryImport]` generates the
   pinning, and an import taking a buffer and its length is private behind a wrapper that passes
   the span's own length. Values cross as their bytes (`MemoryMarshal.AsBytes`), sized by their
@@ -11403,7 +11403,7 @@ with the other two, and a failure says which of the three moved.
   optional term a chunk lacks), its bound not checked there but the generated loop's count of its chunk's rows, its
   first references taken after the chunk's checks. Generated code reaches them through `Loum.Ecs.RowWalk`, a door
   LOUM2006 refuses by hand, so the reinterpreting API stays in this one file.
-- **No dispose during a loop** (decided 2026-10-31, decision 55). Freeing a query or its world
+- <a id="decision-55"></a>**No dispose during a loop** (decided 2026-10-31, decision 55). Freeing a query or its world
   ends the native loop and frees the memory the current chunk points into, so a span taken
   before the `Dispose` would be used after free. `World.Dispose` and `Query.Dispose` throw while
   a loop of theirs runs ("dispose after the loop"); `foreach` ends its loop on `break` and on
@@ -11415,7 +11415,7 @@ with the other two, and a failure says which of the three moved.
   without the analyzer, a chunk kept past its loop fails loudly instead of reading reused memory.
   A loop written by hand must call the enumerator's `Dispose` in a `finally`: until it does, its
   query and world can't be disposed.
-- **C# never types a C constant** (decided 2026-10-31, decisions 58 and 60). `LoumStatus`,
+- <a id="decision-58"></a><a id="decision-60"></a>**C# never types a C constant** (decided 2026-10-31, decisions 58 and 60). `LoumStatus`,
   `AbiVersion` and the `LOUM_*` constants (`MaxTerms`, `DefaultLoops`, `LOUM_INOUT_*`...) were
   copies that could drift: a renumbered status gives the wrong message, a changed limit lets C#
   accept what the native side refuses. A build step now writes them all from the headers,
@@ -11432,7 +11432,7 @@ with the other two, and a failure says which of the three moved.
   `Native.InoutIn` and the like. NativeSignatureTests reads the headers through clang (AST and
   preprocessor) and compares with what was written, so the step and clang must agree. Generating
   the import signatures too was set aside (decision 56: a generator writes C's pointers back).
-- **The sim's random numbers are RandN's** (decided 2026-10-31, decision 63). A first,
+- <a id="decision-63"></a>**The sim's random numbers are RandN's** (decided 2026-10-31, decision 63). A first,
   hand-written generator shipped with a biased `Next` (a `uint` negation widened to `long`), so
   the sim uses a maintained library: RandN's ChaCha8 with its uniform integer distributions,
   which RandN marks portable (the same results on every platform). It stays behind `SimRandom`

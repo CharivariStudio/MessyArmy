@@ -41,10 +41,6 @@
     <Compile Include="../Presenter/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
     <!-- A Position typed in the console (#227). -->
     <Compile Include="../Presenter/PositionParser.cs" Link="Presenter/PositionParser.cs" />
-    <!-- The session's map as a placement reads it, a building's ghost's (#280). -->
-    <Compile Include="../Presenter/ClientGround.cs" Link="Presenter/ClientGround.cs" />
-    <!-- Whether a building may stand on a tile, the ghost's and can_place's (#280). -->
-    <Compile Include="../Presenter/BuildingPlacement.cs" Link="Presenter/BuildingPlacement.cs" />
   </ItemGroup>
 
   <ItemGroup>

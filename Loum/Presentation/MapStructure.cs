@@ -82,10 +82,10 @@ public sealed class MapStructure
     /// in the frame both are ready, then keeps it: the answers last that frame only.
     /// </summary>
     /// <remarks>Decision 517: a query's answer is the session's, valid until its next step.</remarks>
-    /// <param name="width">The map's tiles along x: the session's <see cref="ClientMap.Width"/>.</param>
-    /// <param name="height">The map's tiles along y: <see cref="ClientMap.Height"/>.</param>
+    /// <param name="width">The map's tiles along x: the session's <see cref="MapFacts.Width"/>.</param>
+    /// <param name="height">The map's tiles along y: <see cref="MapFacts.Height"/>.</param>
     /// <param name="subTiles">
-    /// How many sub-tiles a side a footprint cuts a tile into: <see cref="ClientMap.SubTiles"/>.
+    /// How many sub-tiles a side a footprint cuts a tile into: <see cref="MapFacts.SubTiles"/>.
     /// </param>
     /// <param name="leaves">
     /// The answer to <see cref="PiecesOf"/>: empty under the JPSW search, which leaves it with no piece.

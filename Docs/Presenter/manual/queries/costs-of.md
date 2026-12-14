@@ -11,8 +11,8 @@ A [TileCost](xref:Loum.Presentation.TileCost) per tile, row by row; none for a r
 - **[Cost](xref:Loum.Presentation.TileCost.Cost)**, what crossing the tile costs; 0 where the kind can't cross it at
   all: a terrain it doesn't cross, a tile the objects on it or its body leave no way through, and under the JPSW
   search any tile an object's footprint cuts.
-- **[Closed](xref:Loum.Presentation.TileCost.Closed)**, the sub-tiles the kind's body is too large to reach, as
-  [ClientMap.Mask](xref:Loum.Presentation.ClientMap.Mask*) has a tile's sub-tiles.
+- **[Closed](xref:Loum.Presentation.TileCost.Closed)**, the sub-tiles the kind's body is too large to reach, as a
+  footprint's masks hold a tile's sub-tiles ([MapFacts.Footprint](xref:Loum.Presentation.MapFacts.Footprint*)).
 
 To draw it in later frames, read it into a [MapCosts](xref:Loum.Presentation.MapCosts) and keep that: it also gives
 the dearest tile, to scale a shade by.
@@ -20,8 +20,8 @@ the dearest tile, to scale a shade by.
 ## Asking it
 
 `session.CostsOf(kind)`, after `using Loum;`, the kind by its place in
-[ClientMap.RouteKinds](xref:Loum.Presentation.ClientMap.RouteKinds). Ask again when
-[ClientMap.Edits](xref:Loum.Presentation.ClientMap.Edits) changed, and draw the costs last answered while new ones wait:
+[MapFacts.RouteKinds](xref:Loum.Presentation.MapFacts.RouteKinds). Ask again when the snapshot's
+[Map.Edits](xref:Loum.Presentation.SnapshotMap.Edits) changed, and draw the costs last answered while new ones wait:
 
 [!code-csharp[](../../Snippets/Queries/CostsOf.cs#Ask)]
 

@@ -1,7 +1,7 @@
 <!-- Each type's page in the Scripting API links back to the Manual's page that explains it: "The map and the isometric view". -->
 
 ---
-uid: Loum.Presentation.ClientMap
+uid: Loum.Presentation.MapFacts
 seealso:
 - linkType: HRef
   linkId: ../manual/map-and-isometric-view.html

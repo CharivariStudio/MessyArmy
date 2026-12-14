@@ -31,7 +31,7 @@ public readonly record struct RoutePoint(int X, int Y);
 /// Dev builds only: what crossing each tile of the map costs one route kind, for a debug view that shades the tiles by
 /// their cost. Ask it with <c>session.CostsOf(kind)</c>; its answer is a <see cref="TileCost"/> per tile, row by row,
 /// none for a route kind the map hasn't. Keep it in a <see cref="MapCosts"/> to draw it in later frames, and ask again
-/// when <see cref="ClientMap.Edits"/> changed.
+/// when <see cref="SnapshotMap.Edits"/> changed.
 /// </summary>
 /// <remarks>
 /// Decision 517, #381: it was <c>SimSession.Costs</c> (#111, decision 506). A tile the kind can't cross at all costs 0:
@@ -39,7 +39,7 @@ public readonly record struct RoutePoint(int X, int Y);
 /// footprint cuts (decision 433).
 /// </remarks>
 /// <param name="Kind">
-/// The route kind, a kind of movement with a body or a point, by its place in <see cref="ClientMap.RouteKinds"/>.
+/// The route kind, a kind of movement with a body or a point, by its place in <see cref="MapFacts.RouteKinds"/>.
 /// </param>
 /// <example>
 /// The costs asked again after an edit of the map, and kept to draw:
@@ -60,9 +60,9 @@ public readonly record struct CostsOf(int Kind) : IQuery<TileCost>;
 /// cuts.
 /// </param>
 /// <param name="Closed">
-/// The sub-tiles the kind's body is too large to reach, near what it can't cross, as
-/// <see cref="ClientMap.Mask(int, int)"/> has a tile's sub-tiles: every one of a tile it can't reach at all, and none
-/// that objects' footprints block already; 0 when the body closes none of it.
+/// The sub-tiles the kind's body is too large to reach, near what it can't cross, as a footprint's masks hold a tile's
+/// sub-tiles (<see cref="MapFacts.Footprint"/>): every one of a tile it can't reach at all, and none that objects'
+/// footprints block already; 0 when the body closes none of it.
 /// </param>
 public readonly record struct TileCost(int X, int Y, int Cost, ulong Closed);
 
@@ -73,14 +73,14 @@ public readonly record struct TileCost(int X, int Y, int Cost, ulong Closed);
 /// portals (<see cref="PortalsOf"/>). Ask it with <c>session.PiecesOf(kind)</c>; its answer is a <see cref="MapLeaf"/>
 /// per leaf, the least part of the map a piece holds: a tile, or each sub-tile of a tile an object's footprint cuts.
 /// None under the JPSW search, which has the tile grid alone, and none for a route kind the map hasn't. Keep it in a
-/// <see cref="MapStructure"/> to draw it in later frames, and ask again when <see cref="ClientMap.Edits"/> changed.
+/// <see cref="MapStructure"/> to draw it in later frames, and ask again when <see cref="SnapshotMap.Edits"/> changed.
 /// </summary>
 /// <remarks>
 /// Decision 517, #381: with <see cref="PortalsOf"/>, it was <c>SimSession.Structure</c> (decision 434). JPSW, decision
 /// 433; sub-tiles, m5b and decision 445; a map edited in play, decision 432.
 /// </remarks>
 /// <param name="Kind">
-/// The route kind, a kind of movement with a body or a point, by its place in <see cref="ClientMap.RouteKinds"/>.
+/// The route kind, a kind of movement with a body or a point, by its place in <see cref="MapFacts.RouteKinds"/>.
 /// </param>
 /// <example>
 /// The structure asked again after an edit of the map, its two answers kept together to draw:
@@ -96,7 +96,7 @@ public readonly record struct PiecesOf(int Kind) : IQuery<MapLeaf>;
 /// <param name="X">Its tile's column, from 0.</param>
 /// <param name="Y">Its tile's row, from 0.</param>
 /// <param name="Sub">
-/// Its place among its tile's sub-tiles, row by row, from 0 below <see cref="ClientMap.SubTiles"/> squared; -1 for a
+/// Its place among its tile's sub-tiles, row by row, from 0 below <see cref="MapFacts.SubTiles"/> squared; -1 for a
 /// whole tile, its tile's one leaf.
 /// </param>
 /// <param name="Piece">The piece it's in, by its number, from 0; -1 where the kind doesn't cross it.</param>
@@ -111,7 +111,7 @@ public readonly record struct MapLeaf(int X, int Y, int Sub, int Piece, int Cost
 /// </summary>
 /// <remarks>Decision 517, #381: with <see cref="PiecesOf"/>, <c>SimSession.Structure</c>; decision 427.</remarks>
 /// <param name="Kind">
-/// The route kind, a kind of movement with a body or a point, by its place in <see cref="ClientMap.RouteKinds"/>.
+/// The route kind, a kind of movement with a body or a point, by its place in <see cref="MapFacts.RouteKinds"/>.
 /// </param>
 /// <example>
 /// Asked beside <see cref="PiecesOf"/>, both answers kept together:

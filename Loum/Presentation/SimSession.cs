@@ -6,10 +6,11 @@ namespace Loum.Presentation;
 /// <summary>
 /// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
 /// player's orders. Each frame, call <see cref="Step"/> once with the ticks the frame's clock gives, then read
-/// <see cref="Snapshot"/> for the units, <see cref="Map"/> for the map and <see cref="Looks"/> for what each entry of
-/// the data shows, send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
-/// <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
-/// <c>session.CrewOf(site)</c>, which <see cref="Ask{TQuery, TAnswer}"/> answers. The session owns the sim it's given:
+/// <see cref="Snapshot"/> for the units and the map's changes, <see cref="Map"/> for what can't change about the map
+/// and <see cref="Looks"/> for what each entry of the data shows, send the player's orders with <see cref="Send{T}"/>,
+/// the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know
+/// with the game's queries, <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
+/// <see cref="Ask{TQuery, TAnswer}"/> answers. The session owns the sim it's given:
 /// dispose the session, never the sim. Use it from the sim's thread, the one that made it. In Godot, the kit's
 /// <c>SimHost</c> holds the game's session and steps it every frame.
 /// </summary>
@@ -39,8 +40,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// </summary>
     /// <remarks>
     /// One session sees a sim's map at a time (decision 506): its first snapshot opens the map's door, through which
-    /// the game's map pushes its whole state. If building that snapshot fails, the sim is disposed and the exception
-    /// goes on: it's owned either way.
+    /// the game's map pushes its fixed facts (decision 517, amended), read here once. If building that snapshot fails,
+    /// the sim is disposed and the exception goes on: it's owned either way.
     /// </remarks>
     /// <param name="sim">A sim with the game's systems added, before or after its first step.</param>
     /// <param name="player">The player it sends commands as: 0 for the one player of a game on one machine.</param>
@@ -52,8 +53,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <exception cref="ArgumentNullException"><paramref name="sim"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> or <paramref name="inputDelay"/> is negative: the sim is disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Another session shows the sim's map: the sim is left to it, not disposed. Or the game's map gave no whole state
-    /// when the session first read it: the sim is disposed.
+    /// Another session shows the sim's map: the sim is left to it, not disposed. Or the game's map gave no facts when
+    /// the session first read it: the sim is disposed.
     /// </exception>
     public SimSession(Sim sim, int player = 0, int inputDelay = 0)
     {
@@ -79,11 +80,12 @@ public sealed class SimSession : IDisposable, ICommandSink
                 sim.AddAnswer(new CrewAnswers(sim.Assigning)); // decision 517: Loum's own question, of its jobs
             if (!sim.Answers<EntryOf>())
                 sim.AddAnswer(new EntryAnswers(sim.SpawnSystem, sim.World, Looks)); // and of its templates (#382)
+            MapStateAnswers.AddTo(sim); // the map's grid and objects, what changes of it (#383)
 #if LOUM_NAMES
             MapAnswers.AddTo(sim); // the debug views' questions of the map and its walkers (#381)
 #endif
             snapshot.Build();
-            Map.Apply(snapshot.Map);
+            Map = snapshot.Map.Facts; // read once: what can't change about the map (decision 517, amended)
             Snapshot = snapshot;
         }
         catch
@@ -114,17 +116,17 @@ public sealed class SimSession : IDisposable, ICommandSink
     public Snapshot Snapshot { get; }
 
     /// <summary>
-    /// The game's map as of the last snapshot: each tile's terrain, the objects placed on it and the sub-tiles they
-    /// block, and the route kinds (a kind of movement with a body or a point). Every view of the map reads it; what
-    /// changed since the snapshot before, to draw again, is the snapshot's <see cref="Snapshot.Map"/>. Empty while the
-    /// game shows no map.
+    /// What can't change about the game's map while the session runs: its size, its terrains' and kinds' names with
+    /// each kind's shapes, its route kinds, whether it takes edits. Read once as the session starts, like
+    /// <see cref="Looks"/>. What changes in play is asked: each tile's terrain with <see cref="TilesOf"/>, the objects
+    /// standing on it with <see cref="PlacedOf"/>, again when the snapshot's <see cref="Snapshot.Map"/> says the map
+    /// changed. Empty while the game shows no map.
     /// </summary>
     /// <remarks>
-    /// The presenter's own copy of the map (decision 506, "How the map gets there"): made from the first snapshot's
-    /// whole map, and updated from each later snapshot's changes right after it's built, so it's the map as
-    /// <see cref="Snapshot"/> has it.
+    /// Decision 517, amended (#383): the game's map pushes these facts when the session's first snapshot opens its
+    /// door, never its grid nor its objects. A session made on a loaded or reloaded sim reads them again.
     /// </remarks>
-    public ClientMap Map { get; } = new();
+    public MapFacts Map { get; } = MapFacts.None;
 
     /// <summary>The sim, for Loum's own code beside the session (its command envelope, its tests).</summary>
     internal Sim Sim => _sim;
@@ -138,12 +140,15 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// with its own: a view reading after the frame's last call never sees the first's. Each call also lets go of the
     /// answers to the frame's queries, and answers those still waiting (<see cref="Ask{TQuery, TAnswer}"/>).
     /// </summary>
-    /// <remarks>The map's change the copy can't follow is one its door couldn't take (decision 506).</remarks>
+    /// <remarks>
+    /// A change of the map the snapshot can't say is one its door couldn't take (decision 506): one off the map, or of
+    /// a terrain or kind its facts don't name.
+    /// </remarks>
     /// <param name="ticks">How many ticks to run: 0 on most frames, between two ticks or while paused.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The game's map changed in a way the session's copy can't follow: the copy would drift from it, so this step and
+    /// The game's map changed in a way the snapshot can't say: its changes would lie about the map, so this step and
     /// every one after throw. The ticks ran as they would with no presenter.
     /// </exception>
     public void Step(int ticks)
@@ -153,7 +158,6 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (ticks == 0)
         {
             Snapshot.ClearChanges();
-            Map.Apply(Snapshot.Map);
             AnswerWaiting();
             return;
         }
@@ -163,7 +167,6 @@ public sealed class SimSession : IDisposable, ICommandSink
             Snapshot.TakePrevious();
         StepSim();
         Snapshot.Build();
-        Map.Apply(Snapshot.Map);
         AnswerWaiting();
     }
 

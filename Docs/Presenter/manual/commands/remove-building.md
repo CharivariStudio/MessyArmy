@@ -12,8 +12,8 @@ The order runs at the start of the next tick.
 - **Its builders.** A unit building it drops its job and stops where it is.
 - **Just placed.** A building placed on that same tick isn't one yet: it stands only once the tick's commands have
   run, so a removal sent with its placement is refused.
-- **The presenter.** The snapshot built after that tick has it taken off among the map's changes, and the session's
-  [map](xref:Loum.Presentation.SimSession.Map) without it; its slot stays, holding no value any more.
+- **The presenter.** The snapshot built after that tick has it taken off among the map's changes, and
+  [PlacedOf](../queries/placed-of.md) answers the map's objects without it; its slot stays, holding no value any more.
 
 ## Making it
 

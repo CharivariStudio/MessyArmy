@@ -414,9 +414,10 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// Makes <paramref name="map"/> the map a presenter's session sees (decision 506, "How the map gets there"): when
-    /// a session's first snapshot opens its door, the sim asks the map to push its whole state into it, then the map
-    /// records each change there. One map a sim.
+    /// Makes <paramref name="map"/> the map a presenter's session sees (decision 506, "How the map gets there", amended
+    /// by decision 517): when a session's first snapshot opens its door, the sim asks the map to push its fixed facts
+    /// into it, then the map records each change there; the session's map queries read its grid and its objects. One
+    /// map a sim.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The system showed a map already, or setup has ended.</exception>

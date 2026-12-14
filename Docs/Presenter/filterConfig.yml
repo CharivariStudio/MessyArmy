@@ -43,7 +43,7 @@ apiRules:
   - include: { uidRegex: ^Loum\.GodotKit\., type: Type }
   - include: { uidRegex: ^Messy\.Content\., type: Type }
 
-  # --- Loum.Values: the types a presenter carries (the map's footprints and shapes, as ClientMap and the editor
+  # --- Loum.Values: the types a presenter carries (the map's footprints and shapes, as MapFacts and the editor
   # tools hand them out).
   - include: { uidRegex: ^Loum\.Values\.TileOffset$, type: Type }
   - include: { uidRegex: ^Loum\.Values\.TileMasks$, type: Type }
@@ -73,19 +73,16 @@ apiRules:
   # project writes (Loum.Presentation.Generators), internal to it, so the Manual's page says how to ask it.
   - include: { uidRegex: ^Messy\.Game\.Commands\.At$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.OnTile$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.CanPlace$, type: Type }
 
   # --- Messy.Game: what else decision 506 lets a presenter use. A game started (MessyGame, for New; its Map is
-  # banned, so left out above), the map's data rules an editor tool needs, a building's placement checked on the
-  # client from the session's map, the entries the commands name, and the components a channel reads: Mobile
+  # banned, so left out above), the map's data rules an editor tool needs, the tiles' statuses a CanPlace answers,
+  # the entries the commands name, and the components a channel reads: Mobile
   # (Snapshot.Component<Mobile>()), and Construction, the sites an AssignBuilder names.
   - include: { uidRegex: ^Messy\.Game\.MessyGame$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.MapRules$, type: Type }
-  - include: { uidRegex: ^Messy\.Game\.Commands\.Placement$, type: Type }
-  - include: { uidRegex: ^Messy\.Game\.PlacementRules$, type: Type }
-  - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceAnswer$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceTile$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.TileStatus$, type: Type }
-  - include: { uidRegex: ^Messy\.Game\.Commands\.IPlacementGround$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.BuildingEntry$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.TerrainEntry$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Mobile$, type: Type }

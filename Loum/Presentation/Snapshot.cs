@@ -15,8 +15,8 @@ namespace Loum.Presentation;
 /// <remarks>
 /// #104; "Output: events and the snapshot" and "Reading the snapshot" in Docs/Architecture.md. Built at most once per
 /// tick, after a frame's steps, as flat columns, one per channel, indexed by an entity's slot, each with the slots
-/// whose value changed since the snapshot before; and the game's map, whole in the first snapshot, then its changes
-/// (decision 506). Building it allocates nothing, but for its columns growing past the most entities seen so far, and
+/// whose value changed since the snapshot before; and the game's map's changes, its door opened by the first snapshot
+/// (decisions 506 and 517). Building it allocates nothing, but for its columns growing past the most entities seen so far, and
 /// the map's changes past the most a snapshot took.
 /// </remarks>
 /// <example>
@@ -215,12 +215,12 @@ public sealed class Snapshot
     internal long Frame { get; private set; }
 
     /// <summary>
-    /// What changed on the game's map: the whole map in the first snapshot, if the game shows one, then the changes
-    /// since the snapshot before (a terrain edited, an object placed or taken off). Built with the
-    /// channels, so the units and the map always come from the same tick. The map itself, as of this snapshot, is the
-    /// session's <see cref="SimSession.Map"/>.
+    /// What changed on the game's map since the snapshot before, its moments: a terrain edited, an object placed or
+    /// taken off. Built with the channels, so the units and the map's changes always come from the same tick. A view
+    /// asks the map again when they say it changed (<see cref="TilesOf"/>, <see cref="PlacedOf"/>); what can't change
+    /// about it is the session's <see cref="SimSession.Map"/>.
     /// </summary>
-    /// <remarks>Decision 506.</remarks>
+    /// <remarks>Decisions 506 and 517.</remarks>
     public SnapshotMap Map { get; } = new();
 
     /// <summary>
@@ -315,7 +315,7 @@ public sealed class Snapshot
         if (_built)
             Map.Take();
         else
-            Map.Open(_sim); // decision 506: the first snapshot holds the whole map, as it is now
+            Map.Open(_sim); // decisions 506 and 517: the door opened, the map's fixed facts read once
         _previousTaken = false;
         _built = true;
         Frame++;

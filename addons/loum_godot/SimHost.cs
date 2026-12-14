@@ -79,9 +79,10 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// The game's own console commands, worked out on its session rather than sent to the sim: one object with
-    /// <c>[ConsoleCommand]</c> methods, set in <see cref="Start"/> (Messy's <c>can_place</c>, answered from the
-    /// session's copy of the map). The host adds it after the sim's commands and removes it with them when the game
-    /// ends or the sim fails, so none outlives its session. Leave it null, the default, for none.
+    /// <c>[ConsoleCommand]</c> methods, set in <see cref="Start"/>, a game's tools that read its views, say. A question
+    /// of the sim is a query instead, which the sim's commands put in the console. The host adds it after the sim's
+    /// commands and removes it with them when the game ends or the sim fails, so none outlives its session. Leave it
+    /// null, the default, for none.
     /// </summary>
     protected IConsoleCommands? GameCommands { get; set; }
 

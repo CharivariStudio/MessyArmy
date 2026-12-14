@@ -1,23 +1,33 @@
 using Godot;
+using Loum;
+using Loum.GodotKit;
 using Loum.Presentation;
 
 namespace Messy.Presenter;
 
 /// <summary>
-/// The map objects placed on the map (#131, decisions 437 and 444), trunks and boulders: each its scene, from the one
-/// table of a map object's key to its scene (<see cref="ObjectScenes"/>), placed where it stands, to the milli-tile, and
-/// its placeholder drawn on what it blocks there. Read from the session's copy of the map (decision 506), and following
-/// its changes: an object placed in play gets its scene after the frame's steps, one taken off loses it; the map's
-/// changes the frame didn't see (two snapshots built before it) have every object placed again. A child of the units'
-/// node, Y-sorted with them, so a unit walking behind a boulder is drawn behind it. Nothing here reaches the sim.
+/// The objects standing on the map (#131, decisions 437 and 444), trunks, boulders and buildings: each its scene, from
+/// the one table of a map object's key to its scene (<see cref="ObjectScenes"/>), placed where it stands, to the
+/// milli-tile, and its placeholder drawn on what it blocks there, its footprint worked out from its kind's shapes in the
+/// map's facts. Read from the answer to <c>PlacedOf</c> (decision 517, amended), asked as it starts and again when the
+/// snapshot's map changes say an object was placed or taken off: an object new to the answer gets its scene, one gone
+/// from it loses its own, the others kept. A child of the units' node, Y-sorted with them, so a unit walking behind a
+/// boulder is drawn behind it. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class ObjectsView : Node2D
 {
     private MessySimHost? _host;
     private MapView? _view;
     private PackedScene?[] _scenes = []; // each kind's, by its place
-    private readonly List<(MapPlacement At, MapObjectMarker? Marker)> _markers = []; // the map's placed, in its order
-    private long _edits; // the map's edits when its objects were last placed
+    private readonly List<(MapPlacement At, MapObjectMarker? Marker)> _markers = []; // the map's placed, as answered
+    private long _edits = -1; // the map's changes when its objects were last asked: -1 asks at once
+    private QueryHandle<MapPlacement> _asked; // the last ask, while its answer is still to be taken: default for none
+
+    // What Follow matches an answer against, kept and reused: the markers before it, the first of each point and kind
+    // among them, and for each the next of the same point and kind, -1 for none.
+    private (MapPlacement At, MapObjectMarker? Marker)[] _before = [];
+    private int[] _next = [];
+    private readonly Dictionary<MapPlacement, int> _first = [];
 
     /// <summary>The host whose map it draws.</summary>
     [Export]
@@ -30,6 +40,9 @@ public sealed partial class ObjectsView : Node2D
     /// <summary>How many map objects it placed: what the smoke run checks against the map's.</summary>
     public int Placed { get; private set; }
 
+    /// <summary>True while it waits for the answer to its ask: what the smoke run waits on.</summary>
+    internal bool Asking => _asked != default;
+
     /// <inheritdoc/>
     public override void _Ready()
     {
@@ -40,75 +53,117 @@ public sealed partial class ObjectsView : Node2D
             return; // its sim or its tile set failed, and says so
         (_host, _view) = (host, view);
         _scenes = Scenes(host.Map);
-        PlaceAll(host.Map);
+        _Process(0); // the objects asked at once, placed now when the answer comes in the same frame
     }
 
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
-        if (_host is not { Running: true } || _host.Map.Edits == _edits)
+        if (_host is not { Running: true })
             return;
-        var map = _host.Map;
-        var changes = _host.Session.Snapshot.Map.Changes;
-        if (_edits + changes.Length != map.Edits)
-        {
-            PlaceAll(map); // changes it didn't see: the objects as the map now has them
-            return;
-        }
-        foreach (var change in changes)
-        {
-            if (change.Kind == MapChangeKind.Placed)
-                _markers.Add((change.Placement, Made(map, change.Placement)));
-            else if (change.Kind == MapChangeKind.Removed)
-                Remove(change.Placement);
-        }
-        _edits = map.Edits;
+        // Decision 517: the answer the step gave first, then asked again when the frame's ticks changed the map; then
+        // the answer given at once.
+        Take();
+        if (MapView.AskAgain(_host.Session.Snapshot.Map, ref _edits, objects: true))
+            _asked = _host.Session.PlacedOf();
+        Take();
     }
 
-    // Every object the map has placed, each its scene, those placed before freed.
-    private void PlaceAll(ClientMap map)
+    // The objects kept once their answer has come; asked again when a step outside the frame let the ask go unread.
+    private void Take()
     {
-        foreach (var (_, marker) in _markers)
-            marker?.QueueFree();
+        if (_asked == default || _asked.Waiting)
+            return;
+        if (!_asked.Ready)
+        {
+            _asked = _host!.Session.PlacedOf(); // !: asked once running
+            if (!_asked.Ready)
+                return;
+        }
+        _ = _asked.TryGet(out var placed); // ready: it has its answer
+        _asked = default;
+        Follow(placed.Items);
+    }
+
+    // The markers made to be `placed`, in its order: each one already standing kept, the first of its point and kind
+    // for each, each one new made, each one gone freed. A pass over the objects, its buffers grown once and reused.
+    private void Follow(ReadOnlySpan<MapPlacement> placed)
+    {
+        var count = _markers.Count;
+        if (_before.Length < count)
+            (_before, _next) = (new (MapPlacement, MapObjectMarker?)[count * 2], new int[count * 2]);
+        _first.Clear();
+        for (var i = count - 1; i >= 0; i--) // backwards: each point's first marker found first in its chain
+        {
+            _before[i] = _markers[i];
+            _next[i] = _first.TryGetValue(_before[i].At, out var after) ? after : -1;
+            _first[_before[i].At] = i;
+        }
         _markers.Clear();
-        Placed = 0;
-        foreach (var placed in map.Placed)
-            _markers.Add((placed, Made(map, placed)));
-        _edits = map.Edits;
+        foreach (var at in placed)
+        {
+            if (_first.TryGetValue(at, out var standing) && standing >= 0)
+            {
+                _markers.Add(_before[standing]);
+                _first[at] = _next[standing]; // the next of its point and kind, for the next one answered there
+            }
+            else
+            {
+                _markers.Add((at, Made(at)));
+            }
+        }
+        foreach (var gone in _first.Values) // what no answered object took, each chain from its first left
+        {
+            for (var i = gone; i >= 0; i = _next[i])
+            {
+                if (_before[i].Marker is not { } marker)
+                    continue;
+                marker.QueueFree();
+                Placed--;
+            }
+        }
+        Array.Clear(_before, 0, count); // no freed node kept
+    }
+
+    /// <summary>
+    /// True when it draws <paramref name="placed"/>, a <c>PlacedOf</c> answer: a scene each, in its order, each where it
+    /// stands through the map's projection. For the smoke run, which sees no screen.
+    /// </summary>
+    internal bool Shows(ReadOnlySpan<MapPlacement> placed)
+    {
+        if (_view is null || placed.Length != _markers.Count)
+            return false;
+        for (var i = 0; i < placed.Length; i++)
+        {
+            var (at, marker) = _markers[i];
+            if (
+                at != placed[i]
+                || marker is null
+                || marker.Position != _view.Projection.MilliTilesToScreen(at.X, at.Y).ToVector2()
+            )
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     // `placed`'s scene, placed where it stands with what it blocks there; none when there's nothing to draw it with.
-    private MapObjectMarker? Made(ClientMap map, MapPlacement placed)
+    private MapObjectMarker? Made(MapPlacement placed)
     {
         if ((uint)placed.Kind >= (uint)_scenes.Length || _scenes[placed.Kind] is not { } scene)
             return null;
         var marker = scene.Instantiate<MapObjectMarker>();
-        marker.Place(_view!.Projection, (placed.X, placed.Y), map.Footprint(placed)); // !: placed once ready
+        // !: placed once ready
+        marker.Place(_view!.Projection, (placed.X, placed.Y), _host!.Map.Footprint(placed));
         AddChild(marker);
         Placed++;
         return marker;
     }
 
-    // The first object standing as `removed` does, its scene freed.
-    private void Remove(MapPlacement removed)
-    {
-        for (var i = 0; i < _markers.Count; i++)
-        {
-            if (_markers[i].At != removed)
-                continue;
-            if (_markers[i].Marker is { } marker)
-            {
-                marker.QueueFree();
-                Placed--;
-            }
-            _markers.RemoveAt(i);
-            return;
-        }
-    }
-
     // Each map object's scene, by its place, from the one table of a map object's key to its scene (ObjectScenes). A
     // map object the table doesn't know is drawn magenta.
-    private static PackedScene?[] Scenes(ClientMap map)
+    private static PackedScene?[] Scenes(MapFacts map)
     {
         var scenes = new PackedScene?[map.Kinds.Count];
         Array.Fill(scenes, GD.Load<PackedScene>(ObjectScenes.Unknown));

@@ -200,3 +200,43 @@ seealso:
   linkId: ../manual/queries/box-of.html
   altText: "The Manual: BoxOf"
 ---
+
+---
+uid: Loum.Presentation.TilesOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/tiles-of.html
+  altText: "The Manual: TilesOf"
+---
+
+---
+uid: Loum.Presentation.PlacedOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/placed-of.html
+  altText: "The Manual: PlacedOf"
+---
+
+---
+uid: Messy.Game.Commands.CanPlace
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/can-place.html
+  altText: "The Manual: CanPlace"
+---
+
+---
+uid: Messy.Game.Commands.PlaceTile
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/can-place.html
+  altText: "The Manual: CanPlace"
+---
+
+---
+uid: Messy.Game.Commands.TileStatus
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/can-place.html
+  altText: "The Manual: CanPlace"
+---

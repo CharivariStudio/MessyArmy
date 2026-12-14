@@ -8,8 +8,9 @@ a site to send a builder to. It's Messy's question, of its map.
 
 One [OnTile](xref:Messy.Game.Commands.OnTile) for a tile of the map; none for a tile off it.
 
-- **[Terrain](xref:Messy.Game.Commands.OnTile.Terrain)**, the tile's terrain, by its place among the map's terrains:
-  the session's map gives a terrain's place, `session.Map.TerrainOf(Terrains.Grass)`.
+- **[Terrain](xref:Messy.Game.Commands.OnTile.Terrain)**, the tile's terrain, by its place among the map's terrains,
+  the data's order: the session's map facts give a terrain's place, `session.Map.TerrainOf(Terrains.Grass)`, the
+  number [TilesOf](tiles-of.md) answers for its tiles.
 - **[MapObject](xref:Messy.Game.Commands.OnTile.MapObject)**, the tree or boulder covering the tile, by its kind's
   place, `session.Map.KindOf(MapObjects.Tree)`, and **[MapObjectAt](xref:Messy.Game.Commands.OnTile.MapObjectAt)**,
   where it stands, in milli-tiles; [HasMapObject](xref:Messy.Game.Commands.OnTile.HasMapObject) is false when none

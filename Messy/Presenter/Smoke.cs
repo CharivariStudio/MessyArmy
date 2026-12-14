@@ -1112,7 +1112,7 @@ public sealed partial class Smoke : Node
         if (gap + 1 < map.Size)
             host.Session.Send(SetTerrain.Of(data, Terrains.Rock, wall, gap + 1, 1, map.Size - gap - 1));
         host.StepNow(1);
-        await Drawn();
+        await Settled();
         var walled = true;
         for (var y = 0; y < map.Size; y++)
             walled &= map.Cost(walk, wall, y) != 0 == (y == gap);
@@ -1131,7 +1131,7 @@ public sealed partial class Smoke : Node
             GD.PrintErr("smoke: the map view doesn't show the edited tiles' terrains");
             return false;
         }
-        if (!Mirrored(host))
+        if (!Asked(host, mapView, GetNode<ObjectsView>(Objects)))
             return false;
         GD.Print(
             $"smoke: a wall at column {wall}, its gap on row {gap}; unit 0 sent through it to tile ({beyond}, {row})"
@@ -1260,46 +1260,87 @@ public sealed partial class Smoke : Node
     }
 #endif
 
-    // The session's copy of the map, which every view reads, against the sim's own (decision 506): every tile's terrain
-    // and mask, and the objects placed.
-    private static bool Mirrored(MessySimHost host)
+    // Decision 517, amended (#383): the map's queries answer the sim's own map, and what the views drew is what they
+    // answer: every tile's terrain on the map view, every object's scene, and each tile's mask the facts' footprints of
+    // the objects give, as the sim masks its map. Asked as a view asks, answered at once or by a step of no tick.
+    private static bool Asked(MessySimHost host, MapView view, ObjectsView objects)
     {
-        var (copy, map) = (host.Map, host.SimMap);
-        if (copy.Width != map.Size || copy.Height != map.Size || copy.Placed.Length != map.Placed.Length)
+        var (tilesAsked, placedAsked) = (host.Session.TilesOf(), host.Session.PlacedOf());
+        if (!tilesAsked.Ready || !placedAsked.Ready)
+            host.StepNow(0); // `--delay-answers`: the step answers them, as the next frame's would
+        if (!tilesAsked.TryGet(out var tiles) || !placedAsked.TryGet(out var placed))
+        {
+            GD.PrintErr("smoke: TilesOf and PlacedOf weren't answered by the step after they were asked");
+            return false;
+        }
+        var (facts, map) = (host.Map, host.SimMap);
+        if (facts.Width != map.Size || facts.Height != map.Size || tiles.Length != map.Size * map.Size)
         {
             GD.PrintErr(
-                $"smoke: the session's map is {copy.Width}×{copy.Height} with {copy.Placed.Length} objects, the sim's {map.Size}×{map.Size} with {map.Placed.Length}"
+                $"smoke: the map's facts say {facts.Width}×{facts.Height} and TilesOf {tiles.Length} tiles, the sim's map is {map.Size}×{map.Size}"
             );
             return false;
+        }
+        var masks = new Dictionary<int, ulong>();
+        foreach (var each in placed)
+        {
+            if (facts.Footprint(each) is not { } footprint)
+                continue;
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = footprint.From.X + x,
+                        tileY = footprint.From.Y + y;
+                    if (
+                        footprint.Cuts(tileX, tileY)
+                        && tileX >= 0
+                        && tileY >= 0
+                        && tileX < map.Size
+                        && tileY < map.Size
+                    )
+                    {
+                        var tile = (tileY * map.Size) + tileX;
+                        masks[tile] = masks.GetValueOrDefault(tile) | footprint.Masks[x, y];
+                    }
+                }
+            }
         }
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
-                if (copy.At(x, y) != map.At(x, y) || copy.Mask(x, y) != map.Mask(x, y))
+                var at = (y * map.Size) + x;
+                if (tiles[at] != map.At(x, y) || masks.GetValueOrDefault(at) != map.Mask(x, y))
                 {
-                    GD.PrintErr($"smoke: the session's map isn't the sim's at tile ({x}, {y})");
+                    GD.PrintErr($"smoke: TilesOf or the facts' footprints aren't the sim's map at tile ({x}, {y})");
                     return false;
                 }
             }
         }
-        // The same objects, whatever order each keeps them in: the sim sorts them where they stand, the copy keeps
-        // those placed in play after the map's own.
-        var copied = copy.Placed.ToArray();
-        Array.Sort(copied, static (a, b) => (a.Y, a.X, a.Kind).CompareTo((b.Y, b.X, b.Kind)));
-        var placed = map
-            .Placed.ToArray()
-            .AsValueEnumerable()
-            .Select(static p => new MapPlacement(p.At.X, p.At.Y, p.Entry))
-            .ToArray();
-        Array.Sort(placed, static (a, b) => (a.Y, a.X, a.Kind).CompareTo((b.Y, b.X, b.Kind)));
+        if (placed.Length != map.Placed.Length)
+        {
+            GD.PrintErr($"smoke: PlacedOf answers {placed.Length} objects, the sim's map places {map.Placed.Length}");
+            return false;
+        }
         for (var i = 0; i < placed.Length; i++)
         {
-            if (copied[i] != placed[i])
+            var own = new MapPlacement(map.Placed[i].At.X, map.Placed[i].At.Y, map.Placed[i].Entry);
+            if (placed[i] != own)
             {
-                GD.PrintErr($"smoke: the session's map has {copied[i]} where the sim's has {placed[i]}");
+                GD.PrintErr($"smoke: PlacedOf answers {placed[i]} where the sim's map has {own}");
                 return false;
             }
+        }
+        if (view.Unlike(tiles.Items) is { } cell)
+        {
+            GD.PrintErr($"smoke: the map view doesn't draw TilesOf's terrain at tile {cell}");
+            return false;
+        }
+        if (!objects.Shows(placed.Items))
+        {
+            GD.PrintErr("smoke: the objects view doesn't draw PlacedOf's objects, a scene each in its order");
+            return false;
         }
         return true;
     }
@@ -1308,7 +1349,8 @@ public sealed partial class Smoke : Node
     // stands; and in a dev build, F2 hatching each sub-tile their shapes block there, N a tile, then hidden again.
     private async Task<bool> Footprinted()
     {
-        if (!Mirrored(GetNode<MessySimHost>(Host)))
+        await Settled(); // the edits of the checks before asked again
+        if (!Asked(GetNode<MessySimHost>(Host), GetNode<MapView>(Map), GetNode<ObjectsView>(Objects)))
             return false;
         var map = GetNode<MessySimHost>(Host).SimMap;
         var objects = GetNode<ObjectsView>(Objects);
@@ -1791,7 +1833,7 @@ public sealed partial class Smoke : Node
         var host = GetNode<MessySimHost>(Host);
         var grass = host.Map.TerrainOf(Terrains.Grass);
         var (key, terrain) =
-            host.Map.Tiles[0] == grass ? ("dirt", host.Map.TerrainOf(Terrains.Dirt)) : ("grass", grass);
+            host.SimMap.At(0, 0) == grass ? ("dirt", host.Map.TerrainOf(Terrains.Dirt)) : ("grass", grass);
         var edit = $"set_terrain 0 0 1 1 {key}";
         var tick = host.Session.Tick;
         view.Line.Clear();
@@ -1799,7 +1841,7 @@ public sealed partial class Smoke : Node
         view.Run(edit);
         view.Run("set_terrain -5 0 1 1 rock");
         view.Run("move_unit 999999 3,4.5");
-        view.Run("can_place warehouse -5 0"); // the client's own answer, at once (#280)
+        view.Run("can_place warehouse -5 0"); // the sim's answer, a tile a line (#383)
         view.Run("step");
         view.Run("step 1"); // two steps in one frame run in one step of the session (#351)
         await Drawn();
@@ -1811,7 +1853,7 @@ public sealed partial class Smoke : Node
             || !Answered(view, edit, "ran")
             || !Answered(view, "set_terrain -5 0 1 1 rock", "rejected: OffMap")
             || !Answered(view, "move_unit 999999 3,4.5", "rejected: NoSuchUnit")
-            || !Answered(view, "can_place warehouse -5 0", "no: OffMap")
+            || !Answered(view, "can_place warehouse -5 0", OffMapTiles, "the warehouse's tiles, each off the map")
             || !Answered(view, "step", stepped)
             || !Answered(view, "step 1", stepped)
             || !HeardStep(heard, new MapChange(MapChangeKind.Terrain, 0, 0, 1, 1, terrain))
@@ -1820,6 +1862,7 @@ public sealed partial class Smoke : Node
             return false;
         }
 
+        await Settled(); // the map view's tiles asked again after the edit
         if (!GetNode<MapView>(Map).Shows(0, 0, terrain))
         {
             GD.PrintErr($"smoke: the map view doesn't show tile (0, 0) as {key} after the console's step");
@@ -1907,7 +1950,21 @@ public sealed partial class Smoke : Node
 
     // Whether the line typed has its answer under it, the log's next line but Godot's own, mirrored there from any
     // thread, as expected; said if not.
-    private static bool Answered(ConsoleView view, string line, string expected)
+    private static bool Answered(ConsoleView view, string line, string expected) =>
+        Answered(view, line, answer => answer == expected, $"'{expected}'");
+
+    // A query's answer of tiles, `N at tick T:` then a tile a line, each off the map: CanPlace's, a building wholly off.
+    private static bool OffMapTiles(string answer)
+    {
+        var lines = answer.Split('\n');
+        return lines.Length > 1
+            && lines[0].Length > 0
+            && lines[0][^1] == ':'
+            && lines.AsValueEnumerable().Skip(1).All(static tile => tile.EndsWith(" OffMap", StringComparison.Ordinal));
+    }
+
+    // Whether the line typed has its answer under it, as `expected` says; said if not.
+    private static bool Answered(ConsoleView view, string line, Func<string, bool> expected, string what)
     {
         var entries = new List<Loum.Presentation.Console.ConsoleEntry>();
         view.Console.Log.CopyTo(entries);
@@ -1925,9 +1982,9 @@ public sealed partial class Smoke : Node
             }
 
             var answer = entries[next].Text;
-            if (answer == expected)
+            if (expected(answer))
                 return true;
-            GD.PrintErr($"smoke: the console answered '{line}' with '{answer}', not '{expected}'");
+            GD.PrintErr($"smoke: the console answered '{line}' with '{answer}', not {what}");
             return false;
         }
 
@@ -2197,6 +2254,16 @@ public sealed partial class Smoke : Node
     {
         _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    // Frames on until the map's views have their answers (decision 517, amended: they ask the map again after an
+    // edit), ten at most: a frame or two with `--delay-answers`, none without.
+    private async Task Settled()
+    {
+        var (map, objects) = (GetNode<MapView>(Map), GetNode<ObjectsView>(Objects));
+        for (var frame = 0; frame < 10 && (map.Asking || objects.Asking); frame++)
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Drawn();
     }
 
     // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it

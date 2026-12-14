@@ -59,7 +59,7 @@ public sealed partial class Sim : IDisposable
     private readonly List<SimTable> _tables = []; // decision 449: what the systems' setups declared, by row's name
     private Dictionary<string, LoadedRows>? _loadedTables; // decision 449: a load's tables while its systems are set up
     private PathSearches? _searches; // decision 415: what a system's setup made, its workers stopped with the sim
-    private IShownMap? _shown; // decision 506: the map a system showed presenters, pushed into a session's door on open
+    private IShownMap? _shown; // decision 506: the map a system showed presenters, its facts pushed into a session's door on open
     private readonly int _pathWorkers; // decision 415: how many path workers a system's searches get, a setting
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE

@@ -14,8 +14,8 @@ takes that tick's orders: where those orders lead is the edited map's.
   cut goes round, or stops when no way is left; one whose goal is on such a tile walks on to where an order onto it
   would go.
 - **The presenter.** The snapshot built after that tick holds the edit in
-  [Snapshot.Map](xref:Loum.Presentation.Snapshot.Map)'s changes, and the session's
-  [map](xref:Loum.Presentation.SimSession.Map) has it: a map view draws those tiles again
+  [Snapshot.Map](xref:Loum.Presentation.Snapshot.Map)'s changes, and [TilesOf](../queries/tiles-of.md) answers it
+  from then on: a map view asks again and draws those tiles anew
   ([The map and the isometric view](../map-and-isometric-view.md)).
 
 ## Making it
@@ -43,7 +43,7 @@ the other commands' rejections to their own readers.
 
 A brush that paints the tiles the pointer crosses while the left button is held, one edit a tile. It sends nothing
 the sim would refuse for the map's sake: no tile off the map, and nothing on a map that can't be edited
-([ClientMap.ReadOnly](xref:Loum.Presentation.ClientMap.ReadOnly)).
+(the session's map facts, [MapFacts.ReadOnly](xref:Loum.Presentation.MapFacts.ReadOnly)).
 
 [!code-csharp[](../../Snippets/Kit/Commands/SetTerrain.cs#Node)]
 

@@ -64,7 +64,7 @@ owner:
 
 [!code-csharp[](../Snippets/Kit/Injection.cs#Inject)]
 
-The same outside a node, over the session's copy of the map:
+The same outside a node, over the session's map facts:
 
 [!code-csharp[](../Snippets/ConsoleCommands.cs#Command)]
 
@@ -97,7 +97,8 @@ handlers, `Messy.Game.LoumCommands.Catalogue`: each command by its type's name i
 name its `[ConsoleName]` gives), its fields in order, its rejections' reasons by the enum its `[Refusals]` names
 (`[Refusals(typeof(MoveRefusal))]`). `[DevOnly]` on the command leaves it out of a release build, `[ConsoleHidden]`
 out of the console. Its mistakes are build errors, LOUM1601 to LOUM1612. Loum's own commands and queries are
-`Loum.LoumCommands.Catalogue` (`unassign`, `crew_of`, `entry_of`).
+`Loum.LoumCommands.Catalogue` (`unassign`, `crew_of`, `entry_of`, `tiles_of`, `placed_of`); Messy's queries are `at` and
+`can_place`.
 
 [SimCommands](xref:Loum.Presentation.Console.SimCommands) puts catalogues in the console, sent through the session as
 its player: Loum's and the game's together, `new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue],
@@ -116,10 +117,9 @@ nothing is said of it.
 
 In Godot, the game's host makes them in its [Start](xref:Loum.GodotKit.SimHost.Start*), after adding the parsers of
 its own types: `Commands = new SimCommands(LoumCommands.Catalogue, session, Console)`. The host adds them, answers
-them after every step and abandons them when the game ends. A command of the game's over the session rather than the
-sim's (Messy's `can_place`, answered `yes` or `no:` and its refusal from the session's copy of the map) goes in
-`GameCommands`, one object made in
-`Start` beside them, which the host adds after them and removes when the game ends or the sim fails, so it never
+them after every step and abandons them when the game ends. A command of the game's worked out over the session
+rather than sent to the sim, a tool reading the game's views say, goes in `GameCommands`, one object made in `Start`
+beside them, which the host adds after them and removes when the game ends or the sim fails, so it never
 outlives its session.
 
 The host's own commands are `pause [on|off]` and `step [ticks]`, which runs ticks while paused. A `step` is run by the
@@ -134,7 +134,8 @@ while it's shown.
   [#226](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/226); the console in the game:
   [#227](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/227); the epic,
   [#224](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/224).
-- `can_place`, answered on the client: [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280).
+- `can_place`, answered on the client in [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280), the sim's
+  `CanPlace` query since [#383](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/383).
 - The rejections read from the snapshot, the console one reader among others: decision 515,
   [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349).
 - `step` run by the next frame rather than as it's typed, whose changes that frame's own step emptied before the

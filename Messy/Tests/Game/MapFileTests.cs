@@ -69,16 +69,21 @@ public sealed class MapFileTests : IDisposable
     }
 
     [Fact]
-    public void Each_set_of_costs_is_a_terrain_keyed_as_the_datas_of_those_costs_else_made_up_and_walked_at_its_cost()
+    public void Each_set_of_costs_is_the_datas_terrain_of_those_costs_at_its_place_else_made_up_after_them()
     {
         // Costs 1, 2, 3 and 0 a column each, over and over: grass and dirt the data's, 3 none of its terrains'.
         var map = Of(Text(8, static (x, _) => x % 4 == 3 ? 0 : (x % 4) + 1));
 
-        // The tile no kind crosses: keyed as the first of the data's terrains no kind crosses.
+        // The data's terrains first, in its order, as a presenter numbers them (#383); the made-up one after them. The
+        // tile no kind crosses is the first of the data's terrains no kind crosses.
         var own = MessyTerrains.Of(GameDataFileTests.Points);
         var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
         var closed = ValueEnumerable.Range(0, own.Count).First(place => own.Cost(byFoot, place) == 0);
-        Assert.Equal(["grass", "dirt", "cost_3", own.Keys[closed]], map.Terrains.Keys);
+        Assert.Equal([.. own.Keys, "cost_3"], map.Terrains.Keys);
+        Assert.Equal(
+            [own.Place("grass"), own.Place("dirt"), own.Count, closed],
+            ValueEnumerable.Range(0, 4).Select(x => map.At(x, 5)).ToArray()
+        );
         Assert.Equal([1, 2, 3, 0], ValueEnumerable.Range(0, 4).Select(x => map.Cost(byFoot, x, 5)).ToArray());
         Assert.Equal(own.Kinds, map.Terrains.Kinds);
     }
@@ -151,9 +156,10 @@ public sealed class MapFileTests : IDisposable
     }
 
     [Fact]
-    public void More_sets_of_costs_than_a_map_tells_terrains_apart_make_no_terrains()
+    public void More_terrains_than_a_map_tells_apart_the_datas_and_made_up_ones_together_make_no_terrains()
     {
-        // Two kinds of movement, so a tile has up to 256 × 256 sets: one past MaxCount is refused, MaxCount kept.
+        // Two kinds of movement, so a tile has up to 256 × 256 sets. The first 255 tiles hold `b`'s costs, swim 1, and
+        // 254 made-up sets, MaxCount terrains with `a`; a 256th tile's made-up set is one past it, refused.
         var two = new MessyTerrains([("a", [("walk", 1)]), ("b", [("swim", 1)])], ["walk", "swim"]);
         static byte[] Costs(int tiles)
         {
@@ -163,9 +169,11 @@ public sealed class MapFileTests : IDisposable
             return costs;
         }
 
-        Assert.Null(two.OfCosts(Costs(MessyTerrains.MaxCount + 1), MessyTerrains.MaxCount + 1, out _));
-        var kept = two.OfCosts(Costs(MessyTerrains.MaxCount), MessyTerrains.MaxCount, out _);
+        Assert.Null(two.OfCosts(Costs(MessyTerrains.MaxCount), MessyTerrains.MaxCount, out _));
+        var kept = two.OfCosts(Costs(MessyTerrains.MaxCount - 1), MessyTerrains.MaxCount - 1, out var places);
         Assert.Equal(MessyTerrains.MaxCount, kept?.Count);
+        // The first made-up set after the data's two, `b`'s at its own place.
+        Assert.Equal((2, 1), ((int)places[0], (int)places[1]));
     }
 
     [Fact]

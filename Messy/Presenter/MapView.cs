@@ -1,4 +1,5 @@
 using Godot;
+using Loum;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Content;
@@ -7,12 +8,12 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's map (#104, #116): an isometric <c>TileMapLayer</c> whose cell <c>(x, y)</c> is the sim's tile <c>(x, y)</c>,
-/// each its terrain's tile, drawn from the session's copy of the map (decision 506), and again where an edit changed it
-/// (decision 432): each rectangle a snapshot's changes give a terrain, after the frame's steps; every cell whose terrain
-/// isn't the one drawn when the map took changes the frame didn't see (two snapshots built before it, a step run at
-/// once). Its <see cref="TileSet"/> (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the
-/// map's <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
-/// Terrain visuals belong to that resource, never to the game data (decision 425).
+/// each its terrain's tile, drawn from the answer to <c>TilesOf</c> (decision 517, amended), asked as it starts and
+/// again when the snapshot's map changes say an edit changed the map (decision 432), each cell whose terrain isn't the
+/// one drawn drawn again; until an answer comes, what was drawn stays. Its <see cref="TileSet"/>
+/// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's <see cref="Projection"/>
+/// takes it: the one conversion between the sim and the screen, which every view uses. Terrain visuals belong to that
+/// resource, never to the game data (decision 425).
 /// </summary>
 public sealed partial class MapView : TileMapLayer
 {
@@ -25,7 +26,9 @@ public sealed partial class MapView : TileMapLayer
     private Isometric? _projection;
     private (int Source, Vector2I Tile)[] _tiles = []; // each terrain's tile, by its place
     private byte[] _drawn = []; // each cell's terrain as drawn, row by row
-    private long _edits; // the map's edits when it was last drawn
+    private bool _laid; // whether every cell was drawn once
+    private long _edits = -1; // the map's changes when the tiles were last asked: -1 asks at once
+    private QueryHandle<byte> _asked; // the last ask, while its answer is still to be taken: default for none
 
     /// <summary>The host whose map it draws.</summary>
     [Export]
@@ -61,33 +64,79 @@ public sealed partial class MapView : TileMapLayer
         TextureFilter = TextureFilterEnum.LinearWithMipmaps; // the whole map in view draws its tiles a tenth of their size
         var map = _host.Map;
         _tiles = TerrainTiles(map);
-        _drawn = new byte[map.Tiles.Length];
-        Lay(map, 0, 0, map.Width, map.Height, all: true);
-        _edits = map.Edits;
+        _drawn = new byte[map.Width * map.Height];
+        _Process(0); // the tiles asked at once, drawn now when the answer comes in the same frame
     }
 
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
-        if (_projection is null || _host is not { Running: true } || _host.Map.Edits == _edits)
-            return; // a look at one number while nothing changed
-        // Decision 432: the rectangles edited in the frame's ticks, drawn again. Changes it didn't see, a snapshot's
-        // before the frame's, leave its count short of the map's: every cell is looked at.
-        var map = _host.Map;
-        var changes = _host.Session.Snapshot.Map.Changes;
-        if (_edits + changes.Length != map.Edits)
+        if (_projection is null || _host is not { Running: true })
+            return;
+        // Decisions 432 and 517: the answer the step gave first, then asked again when the frame's ticks changed the
+        // map, changes it didn't see (a step run at once) moving the count as much; then the answer given at once.
+        Take();
+        if (AskAgain(_host.Session.Snapshot.Map, ref _edits, objects: false))
+            _asked = _host.Session.TilesOf();
+        Take();
+    }
+
+    /// <summary>
+    /// Whether a view of the map that last asked when the map had taken <paramref name="asked"/> changes asks again:
+    /// when the frame's changes hold one of the kind it draws, a terrain's or an object's, or when it can't tell, at
+    /// first (-1) or after changes it never saw (a step run outside the frame). <paramref name="asked"/> becomes the
+    /// map's count. Allocates nothing: a building placed doesn't have the whole grid copied, nor a terrain painted
+    /// every object.
+    /// </summary>
+    internal static bool AskAgain(SnapshotMap map, ref long asked, bool objects)
+    {
+        if (map.Edits == asked)
+            return false;
+        var again = asked < 0 || map.Edits != asked + map.Changes.Length;
+        foreach (var change in map.Changes)
+            again |= (change.Kind != MapChangeKind.Terrain) == objects;
+        asked = map.Edits;
+        return again;
+    }
+
+    // The tiles kept once their answer has come, each cell whose terrain isn't the one drawn drawn again; asked again
+    // when a step outside the frame let the ask go unread.
+    private void Take()
+    {
+        if (_asked == default || _asked.Waiting)
+            return;
+        if (!_asked.Ready)
         {
-            Lay(map, 0, 0, map.Width, map.Height, all: false);
+            _asked = _host!.Session.TilesOf(); // !: asked once running
+            if (!_asked.Ready)
+                return;
         }
-        else
+        _ = _asked.TryGet(out var tiles); // ready: it has its answer
+        _asked = default;
+        if (tiles.Length != _drawn.Length)
+            return; // no map: nothing to draw
+        Lay(tiles.Items, all: !_laid);
+        _laid = true;
+    }
+
+    /// <summary>True while it waits for the answer to its ask: what the smoke run waits on.</summary>
+    internal bool Asking => _asked != default;
+
+    /// <summary>
+    /// The first cell whose tile isn't its terrain's in <paramref name="tiles"/>, a <c>TilesOf</c> answer; null when
+    /// every cell shows its own: for the smoke run, which sees no screen.
+    /// </summary>
+    internal (int X, int Y)? Unlike(ReadOnlySpan<byte> tiles)
+    {
+        var width = Size;
+        if (width == 0 || tiles.Length != width * width)
+            return (0, 0);
+        for (var at = 0; at < tiles.Length; at++)
         {
-            foreach (var change in changes)
-            {
-                if (change.Kind == MapChangeKind.Terrain)
-                    Lay(map, change.X, change.Y, change.Width, change.Height, all: false);
-            }
+            if (!Shows(at % width, at / width, tiles[at]))
+                return (at % width, at / width);
         }
-        _edits = map.Edits;
+        return null;
     }
 
     /// <summary>
@@ -103,22 +152,19 @@ public sealed partial class MapView : TileMapLayer
         return GetCellSourceId(cell) == source && GetCellAtlasCoords(cell) == tile;
     }
 
-    // The cells of a rectangle of the map given their terrain's tile: every one, or those whose terrain isn't the one
-    // drawn.
-    private void Lay(ClientMap map, int left, int top, int width, int height, bool all)
+    // The map's cells given their terrain's tile, `terrains` row by row: every one, or those whose terrain isn't the one
+    // drawn. A terrain the facts don't name, which no map gives, is left as drawn.
+    private void Lay(ReadOnlySpan<byte> terrains, bool all)
     {
-        var terrains = map.Tiles;
-        for (var y = top; y < top + height; y++)
+        var width = _host!.Map.Width; // !: laid once running
+        for (var at = 0; at < terrains.Length; at++)
         {
-            for (var x = left; x < left + width; x++)
-            {
-                var terrain = terrains[(y * map.Width) + x];
-                if (!all && _drawn[(y * map.Width) + x] == terrain)
-                    continue;
-                var (source, tile) = _tiles[terrain];
-                SetCell(new Vector2I(x, y), source, tile);
-                _drawn[(y * map.Width) + x] = terrain;
-            }
+            var terrain = terrains[at];
+            if ((!all && _drawn[at] == terrain) || terrain >= _tiles.Length)
+                continue;
+            var (source, tile) = _tiles[terrain];
+            SetCell(new Vector2I(at % width, at / width), source, tile);
+            _drawn[at] = terrain;
         }
     }
 
@@ -142,7 +188,7 @@ public sealed partial class MapView : TileMapLayer
     // the edges and corners around it are for autotiling, later, placed by measure (the sheets aren't an exact grid).
     // Water and rock are flat blue and grey until their art comes; a terrain the table doesn't know yet is magenta, so
     // it shows. Each terrain is named by its handle, so one renamed in the data stops this build.
-    private static (int Source, Vector2I Tile)[] TerrainTiles(ClientMap map)
+    private static (int Source, Vector2I Tile)[] TerrainTiles(MapFacts map)
     {
         var tiles = new (int Source, Vector2I Tile)[map.Terrains.Count];
         Array.Fill(tiles, (FlatTiles, new Vector2I(2, 0)));

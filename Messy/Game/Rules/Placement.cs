@@ -29,30 +29,39 @@ public enum TileStatus : byte
     Blocked = 3,
 }
 
-/// <summary>A tile a building would cover, where it is on the map, and what it says of the placement.</summary>
+/// <summary>
+/// A tile a building would cover, where it is on the map, and what it says of the placement: an item of
+/// <see cref="CanPlace"/>'s answer.
+/// </summary>
 /// <param name="X">Its column on the map.</param>
 /// <param name="Y">Its row.</param>
 /// <param name="Status">Free, or why not.</param>
-public readonly record struct PlaceTile(int X, int Y, TileStatus Status);
+public readonly record struct PlaceTile(int X, int Y, TileStatus Status)
+{
+    /// <summary>The tile and its status, <c>30,31 Blocked</c>, for a log or the console.</summary>
+    public override string ToString() =>
+        // D7: the console's line for an answer, never read by the sim, in the invariant culture.
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{X},{Y} {Status}");
+}
 
 /// <summary>
 /// The answer to whether a building may stand on a tile: its refusal, none when it may, and every tile it would cover
-/// with its own status, so a presenter's ghost shows which tile is wrong. Make one once, sized for the largest
-/// building, and have
+/// with its own status, which <see cref="CanPlace"/> gives a presenter's ghost to show which tile is wrong. Make one
+/// once, sized for the largest building, and have
 /// <see cref="Placement.Check(IPlacementGround, PlacementRules, Ref{BuildingEntry}, int, int, PlaceAnswer)"/> fill it
-/// again each frame: it allocates nothing after it's made.
+/// again each time: it allocates nothing after it's made.
 /// </summary>
 /// <remarks>Decision 497; the tiles are #281's.</remarks>
-public sealed class PlaceAnswer
+internal sealed class PlaceAnswer
 {
     private readonly PlaceTile[] _tiles;
     private int _count;
 
     /// <summary>
-    /// An answer holding as many tiles as the largest building of <paramref name="rules"/> covers: what a presenter
-    /// makes once for its ghost, and fills again each frame.
+    /// An answer holding as many tiles as the largest building of <paramref name="rules"/> covers: what a test checking
+    /// a map of its own makes once, and fills again each check.
     /// </summary>
-    /// <remarks>Decision 506, amended: the ghost is checked on the client, by the sim's own rule.</remarks>
+    /// <remarks>Decision 517, amended: a presenter's ghost asks the sim, <see cref="CanPlace"/>.</remarks>
     /// <param name="rules">The rules it's checked against, the same every frame.</param>
     /// <exception cref="ArgumentNullException"><paramref name="rules"/> is null.</exception>
     public PlaceAnswer(PlacementRules rules)
@@ -103,16 +112,15 @@ public sealed class PlaceAnswer
 }
 
 /// <summary>
-/// The map a placement is checked on, as <see cref="Placement"/> reads it: the sim's map on the command's tick, or a
-/// presenter's copy for its ghost, so both run the one rule. A presenter implements it over the session's copy of the
-/// map, its terrains turned into the rules' places by <see cref="PlacementRules.TerrainPlace"/>.
+/// The map a placement is checked on, as <see cref="Placement"/> reads it: the sim's map, on a command's tick and when
+/// it answers <see cref="CanPlace"/>, or a test's own, its terrains turned into the rules' places by
+/// <see cref="PlacementRules.TerrainPlace"/>.
 /// </summary>
 /// <remarks>
-/// #280, decision 506 amended. A tile's terrain is by its place in the <see cref="PlacementRules"/>' table: the sim's
-/// map's own; a presenter's copy matches its terrains to the data's by key, a map read from a file numbering them in
-/// its own order.
+/// #280; decision 517, amended, has the sim answer the ghost (#383). A tile's terrain is by its place in the
+/// <see cref="PlacementRules"/>' table: the sim's map's own; another map matches its terrains to the data's by key.
 /// </remarks>
-public interface IPlacementGround
+internal interface IPlacementGround
 {
     /// <summary>True when the map can't be edited (a map read from a file): every placement on it is refused.</summary>
     /// <remarks>Decision 490.</remarks>
@@ -142,15 +150,14 @@ public interface IPlacementGround
 
 /// <summary>
 /// Whether a building may stand on a tile: the one rule <see cref="PlaceBuilding"/> runs on its tick over the sim's
-/// map, and a presenter runs each frame over its own copy of the map, to show the player a ghost of the building, each
-/// tile coloured by whether it may be covered. A map that can't be edited refuses every placement first, on either
-/// side.
+/// map, and the sim runs between two ticks to answer <see cref="CanPlace"/>, which shows the player a ghost of the
+/// building, each tile coloured by whether it may be covered. A map that can't be edited refuses every placement first.
 /// </summary>
 /// <remarks>
-/// Decisions 497 and 503; the ghost on the client is decision 506's, amended: never worked out a second time. The map
-/// that can't be edited is <see cref="PlaceRefusal.ReadOnlyMap"/>.
+/// Decisions 497 and 503; the ghost is answered by the sim, decision 517 amended (#383): never worked out a second
+/// time. The map that can't be edited is <see cref="PlaceRefusal.ReadOnlyMap"/>.
 /// </remarks>
-public static class Placement
+internal static class Placement
 {
     /// <summary>
     /// Fills <paramref name="into"/> with whether <paramref name="building"/> may stand on the centre of tile
@@ -162,7 +169,7 @@ public static class Placement
     /// nothing: call it every frame.
     /// </summary>
     /// <remarks>A tile past <c>int</c>'s range is off the map.</remarks>
-    /// <param name="ground">The map: a presenter's copy, or the sim's.</param>
+    /// <param name="ground">The map: the sim's, or a test's own.</param>
     /// <param name="rules">The data's rules, <see cref="PlacementRules.Of"/>.</param>
     /// <param name="building">
     /// The building, an entry of the data's <c>buildings:</c>: <c>data.Id(Buildings.Warehouse).AsRef</c>.

@@ -2,7 +2,7 @@
 
 A [SimSession](xref:Loum.Presentation.SimSession) is a presenter's link to one running sim. Once a frame, it runs the
 ticks the frame's time holds, then builds the [Snapshot](xref:Loum.Presentation.Snapshot), what there is to draw.
-Every view reads the snapshot and the session's copy of the map; none ever touches the sim.
+Every view reads the snapshot and asks the sim what else it needs by query; none ever touches the sim.
 
 ## Start a session
 
@@ -23,8 +23,8 @@ In Godot, the kit's [SimHost](xref:Loum.GodotKit.SimHost) does all of this
 ## A frame
 
 Each frame, the clock says how many ticks are due: 0 on most frames, between two ticks or while paused, and 5 at most,
-a slower frame dropping the rest. The session runs them, builds the snapshot once, and applies the map's changes to
-its copy of the map. The views then read both. In Godot:
+a slower frame dropping the rest. The session runs them, builds the snapshot once, and answers the asks still waiting.
+The views then read the snapshot, and ask what they need. In Godot:
 
 ```mermaid
 sequenceDiagram
@@ -42,10 +42,11 @@ sequenceDiagram
         Session->>Sim: the ticks
         Session->>Session: Snapshot.Build
     end
-    Session->>Session: ClientMap updated
+    Session->>Session: the asks still waiting answered
     Host->>Host: console answered
     Note over Views: _Process, after the host
-    Views->>Session: the snapshot, the map
+    Views->>Session: the snapshot, the map's facts
+    Views->>Session: queries, the map's tiles again where it changed
     Views->>Host: Alpha
 ```
 
@@ -54,11 +55,12 @@ sequenceDiagram
 - **The session's step** runs them, the commands sent since the last tick first in the next, then builds the snapshot
   once: each channel copied with the slots that changed, the jobs started and ended, the map's changes. With no tick
   due, it only empties the change lists, the values kept.
-- **The session's copy of the map**, its [ClientMap](xref:Loum.Presentation.ClientMap), takes the snapshot's map
-  changes right after.
+- **The asks still waiting**, where answers come a frame late, are answered right after, and those of the frame
+  before let go ([Asking the sim](asking-the-sim.md)).
 - **The console's sim commands** whose tick has run are answered by the host then.
-- **The views** read the snapshot and the map in their own `_Process`, and the host's
-  [Alpha](xref:Loum.GodotKit.SimHost.Alpha), how far the frame is between the last two ticks.
+- **The views** read the snapshot in their own `_Process`, ask what else they need, the map's tiles again where the
+  snapshot says it changed, and read the host's [Alpha](xref:Loum.GodotKit.SimHost.Alpha), how far the frame is
+  between the last two ticks.
 
 Inside a step of one tick or more, each value's previous one is kept for interpolation, that of the tick before the
 last:
@@ -76,8 +78,8 @@ sequenceDiagram
         Session->>Snapshot: the values kept, as previous
     end
     Session->>Sim: the last tick
-    Session->>Snapshot: Build
-    Session->>Session: ClientMap.Apply(Snapshot.Map)
+    Session->>Snapshot: Build, the map's changes among it
+    Session->>Session: the asks still waiting answered
 ```
 
 Every frame steps, a frame with no tick included: the change lists are then emptied, so a view reading them each
@@ -119,9 +121,10 @@ value changed since the snapshot before, so a view updates only those.
   [!code-csharp[](../Snippets/SnapshotChannels.cs#Traits)]
 
 - **The game's time**: [Time](xref:Loum.Presentation.Snapshot.Time), that of the tick the snapshot was built after.
-- **The map's changes**: [Map](xref:Loum.Presentation.Snapshot.Map), the whole map in the first snapshot, then what
-  changed. The map itself is the session's [Map](xref:Loum.Presentation.SimSession.Map), its copy, which every view
-  reads ([The map and the isometric view](map-and-isometric-view.md)).
+- **The map's changes**: [Map](xref:Loum.Presentation.Snapshot.Map), the frame's moments, a terrain edited or an
+  object placed or taken off, and the count of every change, which tells a view when to ask the map again. What can't
+  change about the map is the session's [Map](xref:Loum.Presentation.SimSession.Map), read once; its tiles and objects
+  are asked ([The map and the isometric view](map-and-isometric-view.md)).
 - **The commands it refused**: [Rejections](xref:Loum.Presentation.Snapshot.Rejections), the player's commands the
   sim rejected in the frame's ticks ([Commands and rejections](commands-and-rejections.md)).
 
@@ -135,10 +138,12 @@ flowchart TD
     running -->|"Dispose()"| disposed
 ```
 
-A new session builds its first snapshot and copies the whole map. Each frame it steps once, and commands are sent
-between two steps. Disposing of it frees the snapshot, then the sim. A step throws when its sim faulted or its map
-changed in a way the copy can't follow; a session that failed refuses every step after: the kit's host then quits the game, saying why. A sim whose map
-another session already shows is refused, and left to that session: one session sees a sim's map at a time.
+A new session builds its first snapshot and reads the map's fixed facts. Each frame it steps once, and commands are
+sent between two steps. Disposing of it frees the snapshot, then the sim. A step throws when its sim faulted or its
+map changed in a way its snapshot can't say; a session that failed refuses every step after: the kit's host then quits
+the game, saying why. A sim whose map another session already shows is refused, and left to that session: one session
+sees a sim's map at a time. A loaded or reloaded game is another sim, so another session: its views read its facts and
+ask its map anew.
 
 ## Dev builds only
 
@@ -152,8 +157,9 @@ Ask them sparingly: most are a search.
 - The snapshot and the presentation events: "Output: events and the snapshot" and "Reading the snapshot" in
   [Docs/Architecture.md](https://forgejo.nchomelab.ovh/ncadmin/Messy/src/branch/master/Docs/Architecture.md);
   [#104](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/104).
-- The map reaching the presenter as data, whole then its changes: decision 506,
-  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302).
+- The map reaching the presenter as data: decision 506, [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302);
+  its fixed facts read once, its tiles and objects asked, its changes moments of the snapshot: decision 517, amended,
+  [#383](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/383).
 - The jobs in the snapshot: decisions 512 and 513; their layers, [#326](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/326).
 - The rejections in the snapshot: decision 515, [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349),
   built in [#350](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/350).

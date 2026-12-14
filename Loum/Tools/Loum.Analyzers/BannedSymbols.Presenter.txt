@@ -1,8 +1,8 @@
 N:Loum.Core;Loum.Core is the sim's: a presenter reads it through Loum.Presentation only, its snapshot, looks and commands ("Presenters" in Docs/Architecture.md)
 N:Loum.Authoring;Loum.Authoring is the data's loader: a presenter reads the data through Loum.Presentation and Messy.Content's handles ("Presenters" in Docs/Architecture.md)
 N:Loum.Ecs;Loum.Ecs is the world's: a presenter reads the snapshot of Loum.Presentation instead ("Presenters" in Docs/Architecture.md)
-T:Messy.Game.MessyMap;The sim's map is no presenter's (decision 506): read the session's copy, SimSession.Map, and the snapshot's changes, Snapshot.Map
-T:Messy.Game.MessyObjects;The sim's map objects are no presenter's (decision 506): the session's map, SimSession.Map, has their keys and shapes, and Messy.Game.MapRules the data's rules
-T:Messy.Game.MessyTerrains;The sim's terrains are no presenter's (decision 506): the session's map, SimSession.Map, has their keys and the route kinds
+T:Messy.Game.MessyMap;The sim's map is no presenter's (decision 506, amended by decision 517): read its facts, SimSession.Map, ask its tiles and objects, TilesOf and PlacedOf, and read its changes, Snapshot.Map
+T:Messy.Game.MessyObjects;The sim's map objects are no presenter's (decision 506, amended by decision 517): the map's facts, SimSession.Map, have their keys and shapes, and Messy.Game.MapRules the data's rules
+T:Messy.Game.MessyTerrains;The sim's terrains are no presenter's (decision 506, amended by decision 517): the map's facts, SimSession.Map, have their keys and the route kinds
 T:Messy.Game.MessySystems;Messy's systems are the sim's (decision 506): a presenter starts a game with MessyGame.New and sees its map through its session
-P:Messy.Game.MessyGame.Map;The sim's map is no presenter's (decision 506): pass the game's Sim to a SimSession, and read its map, SimSession.Map
+P:Messy.Game.MessyGame.Map;The sim's map is no presenter's (decision 506, amended by decision 517): pass the game's Sim to a SimSession, read the map's facts, SimSession.Map, and ask its tiles and objects

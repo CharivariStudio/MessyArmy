@@ -22,8 +22,14 @@
   href: asking-the-sim.md
   # A page per query a presenter can ask, Loum's and Messy's catalogues': QueryPagesTests fails on one left out.
   items:
+  - name: TilesOf
+    href: queries/tiles-of.md
+  - name: PlacedOf
+    href: queries/placed-of.md
   - name: At
     href: queries/at.md
+  - name: CanPlace
+    href: queries/can-place.md
   - name: CrewOf
     href: queries/crew-of.md
   - name: EntryOf

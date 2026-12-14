@@ -9,9 +9,11 @@ namespace Loum
         public static Loum.Presentation.QueryHandle<Loum.Presentation.CrewMember> CrewOf(this Loum.Presentation.SimSession session, Loum.Core.SimId target) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.MadeFrom> EntryOf(this Loum.Presentation.SimSession session, Loum.Core.SimId entity) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.MapLeaf> PiecesOf(this Loum.Presentation.SimSession session, int kind) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.MapPlacement> PlacedOf(this Loum.Presentation.SimSession session) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.MapPortal> PortalsOf(this Loum.Presentation.SimSession session, int kind) { }
         public static Loum.Presentation.QueryHandle<bool> ReachOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.RoutePoint> RouteOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
+        public static Loum.Presentation.QueryHandle<byte> TilesOf(this Loum.Presentation.SimSession session) { }
     }
 }
 namespace Loum.Presentation
@@ -55,30 +57,6 @@ namespace Loum.Presentation
         public T Current(int slot) { }
         public bool Has(int slot) { }
         public T Previous(int slot) { }
-    }
-    public sealed class ClientMap
-    {
-        public long Edits { get; }
-        public int Height { get; }
-        public System.Collections.Generic.IReadOnlyList<string> Kinds { get; }
-        public System.ReadOnlySpan<Loum.Presentation.MapPlacement> Placed { get; }
-        public bool ReadOnly { get; }
-        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapRouteKind> RouteKinds { get; }
-        public int SubTiles { get; }
-        public System.Collections.Generic.IReadOnlyList<string> Terrains { get; }
-        public System.ReadOnlySpan<byte> Tiles { get; }
-        public int Walker { get; }
-        public int Width { get; }
-        public int At(int x, int y) { }
-        public Loum.Values.Footprint? Footprint(Loum.Presentation.MapPlacement placed) { }
-        public int KindOf<T>(Loum.Authoring.EntryKey<T> kind)
-            where T :  struct, Loum.Authoring.ISectionData<T> { }
-        public ulong Mask(int x, int y) { }
-        public int Radius(int routeKind) { }
-        public string RouteName(int routeKind) { }
-        public Loum.Values.Shapes? Shapes(int kind) { }
-        public int TerrainOf<T>(Loum.Authoring.EntryKey<T> terrain)
-            where T :  struct, Loum.Authoring.ISectionData<T> { }
     }
     public readonly struct CommandRefusal : System.IEquatable<Loum.Presentation.CommandRefusal>
     {
@@ -282,6 +260,25 @@ namespace Loum.Presentation
         public int Cost(int x, int y) { }
         public void Read(int width, int height, Loum.Presentation.QueryAnswer<Loum.Presentation.TileCost> tiles) { }
     }
+    public sealed class MapFacts
+    {
+        public int Height { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Kinds { get; }
+        public bool ReadOnly { get; }
+        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapRouteKind> RouteKinds { get; }
+        public int SubTiles { get; }
+        public System.Collections.Generic.IReadOnlyList<string> Terrains { get; }
+        public int Walker { get; }
+        public int Width { get; }
+        public Loum.Values.Footprint? Footprint(Loum.Presentation.MapPlacement placed) { }
+        public int KindOf<T>(Loum.Authoring.EntryKey<T> kind)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
+        public int Radius(int routeKind) { }
+        public string RouteName(int routeKind) { }
+        public Loum.Values.Shapes? Shapes(int kind) { }
+        public int TerrainOf<T>(Loum.Authoring.EntryKey<T> terrain)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
+    }
     public readonly struct MapLeaf : System.IEquatable<Loum.Presentation.MapLeaf>
     {
         public MapLeaf(int X, int Y, int Sub, int Piece, int Cost) { }
@@ -336,6 +333,7 @@ namespace Loum.Presentation
         public PiecesOf(int Kind) { }
         public int Kind { get; init; }
     }
+    public readonly struct PlacedOf : System.IEquatable<Loum.Presentation.PlacedOf> { }
     public readonly struct PortalsOf : System.IEquatable<Loum.Presentation.PortalsOf>
     {
         public PortalsOf(int Kind) { }
@@ -439,7 +437,7 @@ namespace Loum.Presentation
         public bool DelayAnswers { get; set; }
         public int InputDelay { get; }
         public Loum.Presentation.ContentLooks Looks { get; }
-        public Loum.Presentation.ClientMap Map { get; }
+        public Loum.Presentation.MapFacts Map { get; }
         public int Player { get; }
         public Loum.Presentation.Snapshot Snapshot { get; }
         public long Tick { get; }
@@ -492,18 +490,7 @@ namespace Loum.Presentation
     public sealed class SnapshotMap
     {
         public System.ReadOnlySpan<Loum.Presentation.MapChange> Changes { get; }
-        public int Height { get; }
-        public System.Collections.Generic.IReadOnlyList<string> Kinds { get; }
-        public System.ReadOnlySpan<Loum.Presentation.MapPlacement> Placed { get; }
-        public bool ReadOnly { get; }
-        public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapRouteKind> RouteKinds { get; }
-        public int SubTiles { get; }
-        public System.Collections.Generic.IReadOnlyList<string> Terrains { get; }
-        public System.ReadOnlySpan<byte> Tiles { get; }
-        public int Walker { get; }
-        public bool Whole { get; }
-        public int Width { get; }
-        public Loum.Values.Shapes? Shapes(int kind) { }
+        public long Edits { get; }
     }
     public sealed class SnapshotTraits : Loum.Presentation.Channel
     {
@@ -532,6 +519,7 @@ namespace Loum.Presentation
         public int X { get; init; }
         public int Y { get; init; }
     }
+    public readonly struct TilesOf : System.IEquatable<Loum.Presentation.TilesOf> { }
     public readonly struct UnitJob : System.IEquatable<Loum.Presentation.UnitJob>
     {
         public UnitJob(int Kind, int Target) { }
@@ -1018,12 +1006,6 @@ namespace Messy.Game
         public Messy.Game.Position To { get; init; }
         public Loum.Core.SimId Unit { get; init; }
     }
-    public sealed class PlacementRules
-    {
-        public int MostTiles { get; }
-        public int TerrainPlace(string name) { }
-        public static Messy.Game.PlacementRules Of(Loum.Authoring.GameData data) { }
-    }
     [Loum.Ecs.State]
     public struct Position : System.IEquatable<Messy.Game.Position>
     {
@@ -1080,12 +1062,14 @@ namespace Messy.Game.Commands
         Unreachable = 4,
         AlreadyBuilt = 5,
     }
-    public interface IPlacementGround
+    public readonly struct CanPlace : Loum.Core.IQuery<Messy.Game.Commands.PlaceTile>, System.IEquatable<Messy.Game.Commands.CanPlace>
     {
-        bool IsReadOnly { get; }
-        bool Holds(int x, int y);
-        ulong Mask(int x, int y);
-        int Terrain(int x, int y);
+        public CanPlace(Loum.Authoring.Ref<Messy.Game.BuildingEntry> Building, int X, int Y) { }
+        public Loum.Authoring.Ref<Messy.Game.BuildingEntry> Building { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+        public static Messy.Game.Commands.CanPlace Of(Loum.Authoring.GameData data, Loum.Authoring.EntryKey<Messy.Game.BuildingEntry> building, int x, int y) { }
+        public static Messy.Game.Commands.PlaceRefusal? RefusalOf(System.ReadOnlySpan<Messy.Game.Commands.PlaceTile> tiles, bool readOnlyMap) { }
     }
     public readonly struct OnTile : System.IEquatable<Messy.Game.Commands.OnTile>
     {
@@ -1098,12 +1082,6 @@ namespace Messy.Game.Commands
         public bool Site { get; init; }
         public int Terrain { get; init; }
         public override string ToString() { }
-    }
-    public sealed class PlaceAnswer
-    {
-        public PlaceAnswer(Messy.Game.PlacementRules rules) { }
-        public Messy.Game.Commands.PlaceRefusal? Refusal { get; }
-        public System.ReadOnlySpan<Messy.Game.Commands.PlaceTile> Tiles { get; }
     }
     [Loum.Core.Refusals(typeof(Messy.Game.Commands.PlaceRefusal))]
     public readonly struct PlaceBuilding : System.IEquatable<Messy.Game.Commands.PlaceBuilding>
@@ -1128,10 +1106,7 @@ namespace Messy.Game.Commands
         public Messy.Game.Commands.TileStatus Status { get; init; }
         public int X { get; init; }
         public int Y { get; init; }
-    }
-    public static class Placement
-    {
-        public static void Check(Messy.Game.Commands.IPlacementGround ground, Messy.Game.PlacementRules rules, Loum.Authoring.Ref<Messy.Game.BuildingEntry> building, int x, int y, Messy.Game.Commands.PlaceAnswer into) { }
+        public override string ToString() { }
     }
     [Loum.Core.Refusals(typeof(Messy.Game.Commands.RemoveRefusal))]
     public readonly struct RemoveBuilding : System.IEquatable<Messy.Game.Commands.RemoveBuilding>

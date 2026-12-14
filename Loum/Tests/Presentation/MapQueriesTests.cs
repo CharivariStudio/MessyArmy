@@ -10,7 +10,7 @@ namespace Loum.Tests.Presentation;
 /// The debug views' queries of the map and its walkers (decision 517, #381), Loum's own and dev-only: in a dev build's
 /// catalogue and none in a release build's, and refused, saying what to implement, by a game whose systems don't walk
 /// units on a map. What they answer on a map is Messy's tests' (<c>RouteTests</c>, <c>StructureTests</c>,
-/// <c>ClientMapTests</c>).
+/// <c>MapQueryTests</c>).
 /// </summary>
 public sealed class MapQueriesTests
 {
@@ -34,7 +34,7 @@ public sealed class MapQueriesTests
             .LoumCommands.Catalogue.Queries.ToArray()
             .AsValueEnumerable()
             .Select(static query => query.Name)
-            .Where(static name => name is not ("crew_of" or "entry_of")) // Loum's in every build
+            .Where(static name => name is not ("crew_of" or "entry_of" or "placed_of" or "tiles_of")) // Loum's in every build
             .ToArray();
 
 #if LOUM_NAMES

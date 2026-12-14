@@ -63,7 +63,7 @@ public sealed partial class MosaicView : Node2D
     private float _zoom; // the map's pixels a screen pixel held when it was last drawn: the chain's width is in them
 
     /// <summary>
-    /// The name of the route kind whose structure it shows (decision 474), as <see cref="ClientMap.RouteName"/> gives
+    /// The name of the route kind whose structure it shows (decision 474), as <see cref="MapFacts.RouteName"/> gives
     /// it: written over the map's first corner, and read by the smoke run. Empty before it first reads one.
     /// </summary>
     internal string KindName { get; private set; } = "";
@@ -133,14 +133,14 @@ public sealed partial class MosaicView : Node2D
         var redraw = TakeStructure();
         redraw |= TakeChain();
         var kind = _host.KindOf(_units.Selected);
-        if (!_read || _host.Map.Edits != _edits || kind != _kind)
+        if (!_read || _host.Session.Snapshot.Map.Edits != _edits || kind != _kind)
         {
             // When first shown, after an edit of the map (decision 432), and when the selection's route kind changed
             // (decision 474): the last structure drawn until the answer comes.
             _kind = kind;
             KindName = _host.Map.RouteName(kind);
             _read = true;
-            _edits = _host.Map.Edits;
+            _edits = _host.Session.Snapshot.Map.Edits;
             AskStructure();
         }
         redraw |= TakeStructure(); // those answered at once

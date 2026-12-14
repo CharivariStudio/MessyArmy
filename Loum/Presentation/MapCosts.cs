@@ -39,8 +39,8 @@ public sealed class MapCosts
     /// lasts that frame only.
     /// </summary>
     /// <remarks>Decision 517: a query's answer is the session's, valid until its next step.</remarks>
-    /// <param name="width">The map's tiles along x: the session's <see cref="ClientMap.Width"/>.</param>
-    /// <param name="height">The map's tiles along y: <see cref="ClientMap.Height"/>.</param>
+    /// <param name="width">The map's tiles along x: the session's <see cref="MapFacts.Width"/>.</param>
+    /// <param name="height">The map's tiles along y: <see cref="MapFacts.Height"/>.</param>
     /// <param name="tiles">The answer to <see cref="CostsOf"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A size is negative, or a tile of the answer is off the map: the answer isn't of a map of that size.
@@ -81,9 +81,9 @@ public sealed class MapCosts
     public int Cost(int x, int y) => _costs[Index(x, y)];
 
     /// <summary>
-    /// The sub-tiles of a tile the kind's body is too large to reach, near what it can't cross, as
-    /// <see cref="ClientMap.Mask(int, int)"/> has a tile's sub-tiles: every one of a tile it can't reach at all, and
-    /// none that objects' footprints block already.
+    /// The sub-tiles of a tile the kind's body is too large to reach, near what it can't cross, as a footprint's masks
+    /// hold a tile's sub-tiles (<see cref="MapFacts.Footprint"/>): every one of a tile it can't reach at all, and none
+    /// that objects' footprints block already.
     /// </summary>
     /// <remarks>Decision 474: a body's radius closes the sub-tiles near what its kind can't cross.</remarks>
     /// <param name="x">The tile's column, from 0.</param>

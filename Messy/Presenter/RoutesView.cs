@@ -65,9 +65,14 @@ public sealed partial class RoutesView : Node2D
         Take(snapshot);
         // Every route again when what's shown changed, or the map did (decision 432): a unit waiting keeps no route
         // of the map as it was.
-        if (selected != _askedFor || All != _askedAll || _routes.Length < snapshot.Count || _host.Map.Edits != _edits)
+        if (
+            selected != _askedFor
+            || All != _askedAll
+            || _routes.Length < snapshot.Count
+            || snapshot.Map.Edits != _edits
+        )
         {
-            _edits = _host.Map.Edits;
+            _edits = snapshot.Map.Edits;
             Ask(snapshot, selected);
         }
         else

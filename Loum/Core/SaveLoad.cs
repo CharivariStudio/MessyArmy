@@ -209,8 +209,12 @@ public sealed partial class Sim
 #endif
     }
 
-    // The load of a save opened, a file's or a reload's in memory (decision 422), its arguments checked.
-    private static SimLoad Load(
+    /// <summary>
+    /// The load of a save opened, a file's or a reload's in memory (decision 422): its caller has checked the arguments
+    /// as the path's overload does, and keeps <paramref name="file"/>, disposing it. Internal for the rollback benchmark
+    /// (#405), which loads a save in memory as a reload does, in Release too.
+    /// </summary>
+    internal static SimLoad Load(
         SaveFile file,
         GameData data,
         SaveCheck check,

@@ -56,6 +56,8 @@
   <ItemGroup>
     <!-- The routes benchmark's map, drawn as the benchmark draws it, from its own file: #196's allocation test. -->
     <Compile Include="../Tools/Loum.Benchmarks/RouteDraws.cs" Link="Support/RouteDraws.cs" />
+    <!-- The rollback benchmark's capture, restore and replay, checked so it can't rot unmeasured (#405). -->
+    <Compile Include="../Tools/Loum.Benchmarks/Rollback.cs" Link="Support/Rollback.cs" />
   </ItemGroup>
 
   <!-- loum_native_tests (CppRules T3, decision 128), copied beside the tests as Loum's build

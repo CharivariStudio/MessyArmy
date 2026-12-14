@@ -95,11 +95,12 @@ public sealed partial class DocExamplesTests
     }
 
     // A type's link back to its Manual page, in Docs/Presenter/apilinks/: every link, then its shape,
-    // `../manual/looks.html`, from the API's folder to the Manual's built page.
+    // `../manual/looks.html`, from the API's folder to the Manual's built page, in a folder of it for a command's
+    // (`../manual/commands/move-unit.html`).
     [GeneratedRegex(@"linkId:\s*(?<link>\S+)")]
     private static partial Regex ApiLink();
 
-    [GeneratedRegex(@"^\.\./manual/(?<page>[\w-]+)\.html$")]
+    [GeneratedRegex(@"^\.\./manual/(?<page>[\w-]+(?:/[\w-]+)*)\.html$")]
     private static partial Regex ManualPage();
 
     [Fact]

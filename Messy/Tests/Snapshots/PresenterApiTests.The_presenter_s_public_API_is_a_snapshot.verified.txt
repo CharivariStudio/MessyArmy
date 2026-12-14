@@ -832,6 +832,15 @@ namespace Messy.Game
         public Loum.Authoring.Id<Messy.Game.FactionEntry>? Faction;
         public Loum.Authoring.TraitBlock Traits;
     }
+    [Loum.Ecs.State]
+    public struct Construction : System.IEquatable<Messy.Game.Construction>
+    {
+        public Construction(long Points, long Progress, long Part, bool Started) { }
+        public long Part { get; set; }
+        public long Points { get; set; }
+        public long Progress { get; set; }
+        public bool Started { get; set; }
+    }
     public static class MapRules
     {
         public static string Element(Loum.Authoring.EntryKey<Messy.Game.MapObjectEntry> mapObject) { }
@@ -908,6 +917,21 @@ namespace Messy.Game
 }
 namespace Messy.Game.Commands
 {
+    [Loum.Core.Refusals(typeof(Messy.Game.Commands.BuilderRefusal))]
+    public readonly struct AssignBuilder : System.IEquatable<Messy.Game.Commands.AssignBuilder>
+    {
+        public AssignBuilder(Loum.Core.SimId Unit, Loum.Core.SimId Site) { }
+        public Loum.Core.SimId Site { get; init; }
+        public Loum.Core.SimId Unit { get; init; }
+    }
+    public enum BuilderRefusal
+    {
+        NoSuchUnit = 1,
+        NotABuilder = 2,
+        NoSuchSite = 3,
+        Unreachable = 4,
+        AlreadyBuilt = 5,
+    }
     public interface IPlacementGround
     {
         bool IsReadOnly { get; }

@@ -6,6 +6,18 @@
   href: session-and-snapshot.md
 - name: Commands and rejections
   href: commands-and-rejections.md
+  # A page per command a presenter can send, Messy's catalogue's: CommandPagesTests fails on one left out.
+  items:
+  - name: MoveUnit
+    href: commands/move-unit.md
+  - name: PlaceBuilding
+    href: commands/place-building.md
+  - name: AssignBuilder
+    href: commands/assign-builder.md
+  - name: RemoveBuilding
+    href: commands/remove-building.md
+  - name: SetTerrain
+    href: commands/set-terrain.md
 - name: The map and the isometric view
   href: map-and-isometric-view.md
 - name: Looks

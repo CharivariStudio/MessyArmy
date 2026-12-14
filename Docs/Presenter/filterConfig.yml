@@ -61,12 +61,14 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.Commands\.PlaceRefusal$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveBuilding$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.RemoveRefusal$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.AssignBuilder$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.BuilderRefusal$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Position$, type: Type }
 
   # --- Messy.Game: what else decision 506 lets a presenter use. A game started (MessyGame, for New; its Map is
   # banned, so left out above), the map's data rules an editor tool needs, a building's placement checked on the
-  # client from the session's map, the entries the commands name, and the Mobile component a channel reads
-  # (Snapshot.Component<Mobile>()).
+  # client from the session's map, the entries the commands name, and the components a channel reads: Mobile
+  # (Snapshot.Component<Mobile>()), and Construction, the sites an AssignBuilder names.
   - include: { uidRegex: ^Messy\.Game\.MessyGame$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.MapRules$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Commands\.Placement$, type: Type }
@@ -78,6 +80,7 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.BuildingEntry$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.TerrainEntry$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Mobile$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Construction$, type: Type }
 
   # --- Messy's presenter services: the look of each section of the data, a resource class per section that Write
   # looks writes into this namespace (decision 504). The services behind the kit's interfaces (MessyLooks,

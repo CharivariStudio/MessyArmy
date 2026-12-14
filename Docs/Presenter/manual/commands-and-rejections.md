@@ -14,14 +14,16 @@ names.
 
 [!code-csharp[](../Snippets/Commands.cs#Send)]
 
-Messy's commands, each with the reasons it may be refused:
+Messy's commands, each with the reasons it may be refused. Each has a page of its own: what it does, how to make it,
+send it and read its answer, what to tell the player of each refusal, and how to try it in the console.
 
 | Command | What it does | Its refusals |
 |---|---|---|
-| [MoveUnit](xref:Messy.Game.MoveUnit) | sends a unit to a point, by the cheapest route there | [MoveRefusal](xref:Messy.Game.MoveRefusal) |
-| [PlaceBuilding](xref:Messy.Game.Commands.PlaceBuilding) | places a building, its footprint's centre on a tile | [PlaceRefusal](xref:Messy.Game.Commands.PlaceRefusal) |
-| [RemoveBuilding](xref:Messy.Game.Commands.RemoveBuilding) | removes a building | [RemoveRefusal](xref:Messy.Game.Commands.RemoveRefusal) |
-| [SetTerrain](xref:Messy.Game.SetTerrain) | turns a rectangle of tiles to a terrain | [TerrainRefusal](xref:Messy.Game.TerrainRefusal) |
+| [MoveUnit](commands/move-unit.md) | sends a unit to a point, by the cheapest route there | [MoveRefusal](xref:Messy.Game.MoveRefusal) |
+| [PlaceBuilding](commands/place-building.md) | places a building, its footprint's centre on a tile | [PlaceRefusal](xref:Messy.Game.Commands.PlaceRefusal) |
+| [AssignBuilder](commands/assign-builder.md) | sets a unit to build a site | [BuilderRefusal](xref:Messy.Game.Commands.BuilderRefusal) |
+| [RemoveBuilding](commands/remove-building.md) | removes a building | [RemoveRefusal](xref:Messy.Game.Commands.RemoveRefusal) |
+| [SetTerrain](commands/set-terrain.md) | turns a rectangle of tiles to a terrain | [TerrainRefusal](xref:Messy.Game.TerrainRefusal) |
 
 A command that names a data entry takes it by its handle, through its `Of`:
 `PlaceBuilding.Of(data, Buildings.Warehouse, 30, 30)`.
@@ -93,10 +95,19 @@ A command the presenter knows will be refused needn't be sent: Messy checks a bu
 from the session's map, with the same rule the sim runs on its tick
 ([Placement](xref:Messy.Game.Commands.Placement) and [PlacementRules](xref:Messy.Game.PlacementRules)). The
 console's `can_place` answers so. The sim's answer still wins: a ghost drawn as placed is taken back when its
-`PlaceBuilding` is rejected.
+`PlaceBuilding` is rejected ([PlaceBuilding](commands/place-building.md)).
 
 In the console, a sim command typed waits for its tick, then says `ran`, or `rejected:` and its reason by name
 ([The console](console.md)).
+
+## Taking a unit off its job
+
+Loum has a command of its own, `Unassign`, which ends a unit's job. A presenter can't send it: it's Loum's, in
+`Loum.Core`, which a presenter may not use. A console takes it, as `unassign`, only when its catalogue holds Loum's
+commands beside the game's; Messy's console holds Messy's alone.
+
+In Messy, the player takes a unit off its job by giving it another order: a [MoveUnit](commands/move-unit.md) or an
+[AssignBuilder](commands/assign-builder.md) replaces what the unit was doing, the job it replaces ending `Replaced`.
 
 ## Design notes
 
@@ -108,3 +119,6 @@ In the console, a sim command typed waits for its tick, then says `ran`, or `rej
   [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302); `can_place`,
   [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280).
 - A move's route searched on the path workers, its first waypoint later: decision 415; `Unreachable`, decision 425.
+- Loum's `Unassign`, its own command: decision 512. A way for a presenter to send it, for a "stop working" button, is
+  an open point of [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374), for a decision.
+- A page per command, kept complete by a test: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).

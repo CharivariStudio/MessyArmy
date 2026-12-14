@@ -267,7 +267,7 @@ public sealed partial class Sim : IDisposable
                 ), // decisions 248 and 252: the tick's hooks, before the `while`s see what they changed
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
-                .. (typeStats is null ? (ISystem[])[] : [typeStats.System(_world, averageChanges)]), // and the types' own (decision 334)
+                .. (typeStats is null ? (ISystem[])[] : [typeStats.StatsSystem(_world, averageChanges)]), // and the types' own (decision 334)
             ];
             whileService.PassFromLoad();
 #if LOUM_PROFILE

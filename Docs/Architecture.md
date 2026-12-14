@@ -9461,7 +9461,7 @@ back into C# everywhere.
     four alone (Loum's styles left mixed).
   - **Built in #354.** The eight renamed, each type with its file (`MovementSystem`'s routes in
     `MovementSystemRoutes.cs`), and the accessors with them: `setup.SpawnSystem()`, `sim.SpawnSystem`,
-    `TypeStats.System(...)`, its nested system `TypeStatsSystem`; `Assigning` and `setup.Assigning()` unchanged; the
+    `TypeStats.StatsSystem(...)`, its nested system `TypeStatsSystem`; `Assigning` and `setup.Assigning()` unchanged; the
     tests and benchmark named after Spawning are `SpawnSystemTests` and `SpawnSystemBenchmarks`, and the comments that
     called the `while`s' system a service call it a system. The test game's systems (`Loum.TestGame`'s `Digging`,
     `Hauling` and the rest) aren't among the eight and keep their names, their streams unchanged. Seed 1's map and every

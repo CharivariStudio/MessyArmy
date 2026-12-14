@@ -10,7 +10,7 @@ namespace Loum.Core;
 /// averages settle: a stat gained in play starts from its start, one lost leaves its zone; each
 /// held stat's modifiers (its chain's <c>shared</c> lines, what its chain holds, the grants of the
 /// <c>while</c>s holding there, its own zones' traits: decisions 272, 288 and 332), its limits and
-/// rate (<see cref="StatsSystem.Compute"/>), one tick of decay (<see cref="DecaySystem.Decay"/>),
+/// rate (<see cref="Core.StatsSystem.Compute"/>), one tick of decay (<see cref="DecaySystem.Decay"/>),
 /// then its zone with its margin (<see cref="ThresholdsSystem.Zone"/>), a change published. After
 /// the averages settle, the thresholds on each template's value (decision 336), its own stat's or
 /// its average's, into its <see cref="Companions.Thresholds"/>. A few dozen companions: nothing per unit.
@@ -167,8 +167,10 @@ internal sealed class TypeStats
         }
     }
 
-    /// <summary>The settling as one of the sim's systems, run after the <c>while</c>s' grants.</summary>
-    internal ISystem System(World world, Events<TemplateZoneChanged> changes) =>
+    /// <summary>
+    /// The settling as one of the sim's systems, a <see cref="TypeStatsSystem"/>, run after the <c>while</c>s' grants.
+    /// </summary>
+    internal ISystem StatsSystem(World world, Events<TemplateZoneChanged> changes) =>
         new TypeStatsSystem(this, world, changes);
 
     /// <summary>
@@ -218,7 +220,7 @@ internal sealed class TypeStats
         return true;
     }
 
-    // Its effective columns from its limits and modifiers (StatsSystem.Compute), the value kept
+    // Its effective columns from its limits and modifiers (Core.StatsSystem.Compute), the value kept
     // within them, then one tick of decay when asked (DecaySystem.Decay): the units' math.
     private (int Value, int Flat, int Percent, int Low, int High) Columns(
         World world,
@@ -227,7 +229,7 @@ internal sealed class TypeStats
         bool decay
     )
     {
-        var (rate, low, high, flat, percent) = StatsSystem.Compute(
+        var (rate, low, high, flat, percent) = Core.StatsSystem.Compute(
             own.Limits,
             own.StatIndex < 0 ? default : Mods(world, own)
         );
@@ -235,7 +237,9 @@ internal sealed class TypeStats
         Span<int> value = [(int)Bounded.Changed(world.Get<StatValue>(entity, own.Stat).Value, 0, low, high)];
         Span<int> acc =
         [
-            before == 0 ? 0 : (int)StatsSystem.Rescaled(world.Get<StatAcc>(entity, own.Stat).Value, before, rate.Every),
+            before == 0
+                ? 0
+                : (int)Core.StatsSystem.Rescaled(world.Get<StatAcc>(entity, own.Stat).Value, before, rate.Every),
         ];
         Span<int> q = [(int)rate.Q];
         Span<int> r = [(int)rate.R];

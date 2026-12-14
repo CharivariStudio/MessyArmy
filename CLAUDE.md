@@ -104,12 +104,13 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `./godot --headless -e --path . -- --inspect-looks` (exits 0, or 1 saying which slot isn't shown as it should be).
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`); a
   `[ConsoleCommand]` method's class written by Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`,
-  its snapshot tests beside the other generators', errors LOUM1501 to 1512), the sim's commands' catalogue,
-  `Messy.Game.LoumCommands.Catalogue`, by Loum.Generators (#226, errors LOUM1601 to 1609). `SimCommands` answers after
+  its snapshot tests beside the other generators', errors LOUM1501 to 1515), the sim's commands' catalogue,
+  `Messy.Game.LoumCommands.Catalogue`, by Loum.Generators (#226, errors LOUM1601 to 1612). `SimCommands` answers after
   every step, as the kit's `SimHost` has it, reading that step's `Snapshot.Rejections` (decision 515, #350); Messy
   refuses a move no route answers on its own tick. Adding a command or a parser, how the sim's commands are named, sent
   and answered (`ran`, `rejected: <reason>`), reading the rejections, the console in the game (#227), `SimHost`'s
-  `pause` and `step` and Messy's `can_place` (#280): the Manual's `console.md` and `commands-and-rejections.md`. The
+  `pause` and `step` and Messy's `can_place` (#280, the `CanPlace` query since #383): the Manual's `console.md` and
+  `commands-and-rejections.md`. The
   smoke run opens it, runs `pause`, `step`, a `set_terrain` and a `can_place`, and checks two rejections said by their
   reasons.
 - The presenter's docs (decision 514; #337): a site under `Docs/Presenter/`, built by DocFX (a pinned local tool,
@@ -391,9 +392,10 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
   `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the presenter profile's
-  `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decision 506): the sim's state reaches it as
-  data through the session (snapshot, the map's state then its changes, query answers), never as the sim's objects,
-  read-only or not (the Manual's `getting-started.md` and `session-and-snapshot.md`). The ban list refuses
+  `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decisions 506 and 517): it writes by command,
+  draws from the snapshot (its change moments among it) and asks by query (`session.TilesOf()`, the Manual's
+  `asking-the-sim.md`), the map's fixed facts read once (`session.Map`, #383), never the sim's objects, read-only or
+  not (the Manual's `getting-started.md` and `session-and-snapshot.md`). The ban list refuses
   `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in the presenter, but in the smoke
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
@@ -410,11 +412,11 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
-  the grid alone under JPSW), checks the session's copy of the map is the sim's, tile by tile, masks and objects
-  (decision 506), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, sends it along a line between
-  two trunks that cut one tile (under the Mosaic it must thread between them, its route sampled every milli-tile
+  the grid alone under JPSW), checks what's drawn is what the map's queries answer and those answers the sim's map,
+  tile by tile, masks and objects (decision 517, #383), counts the map objects drawn and the sub-tiles F2 hatches,
+  ticks until the unit stands there, sends it along a line between two trunks that cut one tile (under the Mosaic it must thread between them, its route sampled every milli-tile
   against every shape, under JPSW go round the tile), then edits the map (a wall with one
-  gap, the unit sent through it, the gap walled as it walks: the map view and the session's copy must show the
+  gap, the unit sent through it, the gap walled as it walks: the map view and the map's queries must show the
   edits, the unit stop before the wall, an order across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:
   `./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
@@ -481,8 +483,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   (Messy's `MoveUnit`), Loum's own `Unassign` command too; the job's system `Complete(unit)` (from a pass, applied at
   `SpawnSystem`'s second slot). Every ask goes through `SpawnSystem`'s slots, the index (`Of(unit)`, `On(target)`) and the events
   (`JobStarted`, `JobEnded`) following as it applies; the index is rebuilt by a load, never saved; the entry's `grants`
-  is held while the job is. Loum's console commands are `Loum.LoumCommands.Catalogue` (`unassign`), a game's console
-  taking them with `CommandCatalogue.Combine`.
+  is held while the job is. Loum's console commands and queries are `Loum.LoumCommands.Catalogue` (`unassign`,
+  `crew_of`), a game's `SimCommands` taking it beside its own (#382).
 - A generated query loops by row (decision 510, #320): `foreach (var b in query)`, `b.Position` a `ref readonly` into
   its chunk (`ref` for a `Write` term, `b.HasX` for an optional one, `b.Entity`), at a chunk loop's cost (each column's
   reference taken once a chunk and stepped a row, the step in `Loum/Interop/ChunkMemory.cs` through the hidden

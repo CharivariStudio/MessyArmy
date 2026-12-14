@@ -9436,6 +9436,16 @@ back into C# everywhere.
       cref>` that doesn't resolve fails the build before it (CS1574), and one to a type outside the filter renders
       as plain text, with no warning. `CLAUDE.md`'s worker checklist builds the docs after a change to the
       presenter's surface or `Docs/Presenter/`.
+  - **Amended (the user, 2026-12-14, #409): the docs built on their own and published on the homelab.** The site
+    leaves `native-debug` for a workflow of its own, `.forgejo/workflows/docs.yml`, run by a master push that can
+    change it (`Docs/Presenter/**` and the code DocFX reads) or by hand, never by a PR: a Debug build of its own, DocFX
+    with `--warningsAsErrors` as before, the artifact `presenter-docs` kept, then the site published to
+    `https://messy-docs.nchomelab.ovh/`, served by git-pages (Codeberg Pages' server, a TrueNAS app behind Nginx Proxy
+    Manager), the job's own token allowed by the host's `_git-pages-forge-allowlist` TXT record: no deploy secret. So a
+    Manual edit alone is published. Its cost, a build on each such push, is accepted for a site readable without a
+    clone, the work being shared. Set aside: keeping the build in `native-debug` and adding `Docs/Presenter/**` to
+    `ci.yml`'s push paths (a Manual edit would run the whole CI); rsync over SSH into a dataset nginx serves (a key
+    per repo on the NAS).
   - **Set aside**:
     - Docusaurus or MkDocs with a C#-to-Markdown generator: a second toolchain (Node or Python), and the links
       between the pages and the code unchecked;

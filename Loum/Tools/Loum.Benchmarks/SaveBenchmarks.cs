@@ -43,9 +43,16 @@ internal static class SaveWorld
         int threads,
         Func<string, string>? edit = null,
         Action<Sim>? systems = null
-    )
+    ) => New(DataOf(edit), count, outOfOrder, threads, systems);
+
+    /// <summary>As <see cref="New(int, bool, int, Func{string, string}?, Action{Sim}?)"/>, from <paramref name="data"/>, <see cref="DataOf"/>'s.</summary>
+    /// <param name="data">The data, its units' types <c>grunt</c> and <c>brute</c> with the traits a to h.</param>
+    /// <param name="count">How many units.</param>
+    /// <param name="outOfOrder">Whether 1 % of them are deleted.</param>
+    /// <param name="threads">The sim's threads.</param>
+    /// <param name="systems">A game's systems to add, before its first tick.</param>
+    public static Sim New(GameData data, int count, bool outOfOrder, int threads, Action<Sim>? systems = null)
     {
-        var data = DataOf(edit);
         var start = SimStart
             .Empty.Spawn(data.Find<UnitEntry>("grunt"), count / 2)
             .Spawn(data.Find<UnitEntry>("brute"), count - (count / 2));
@@ -61,12 +68,15 @@ internal static class SaveWorld
         return sim;
     }
 
-    /// <summary>The data <see cref="New"/> builds from, <paramref name="edit"/> changing it first.</summary>
-    public static GameData DataOf(Func<string, string>? edit = null)
+    /// <summary>
+    /// The data <see cref="New(int, bool, int, Func{string, string}?, Action{Sim}?)"/> builds from, <paramref name="edit"/>
+    /// changing it first, read with <paramref name="definition"/>, this assembly's unless said.
+    /// </summary>
+    public static GameData DataOf(Func<string, string>? edit = null, GameDefinition? definition = null)
     {
         var load = GameData.Load(
             [("data.yaml", edit is null ? Data : edit(Data))],
-            LoumGame.Definition,
+            definition ?? LoumGame.Definition,
             Path.Combine(Path.GetTempPath(), "loum-no-assets")
         );
         return load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
@@ -434,8 +444,8 @@ internal static class SavePeak
         return 0;
     }
 
-    // A line of the kernel's status of this process, in KB.
-    private static long Resident(string line)
+    /// <summary>A line of the kernel's status of this process, in KB, Linux only: <c>VmRSS</c> or <c>VmHWM</c>.</summary>
+    internal static long Resident(string line)
     {
         foreach (var text in File.ReadLines("/proc/self/status"))
         {

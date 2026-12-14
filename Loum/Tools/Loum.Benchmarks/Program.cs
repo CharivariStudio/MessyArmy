@@ -103,6 +103,17 @@ if (args is ["edits", var editsSearch, var editsSide])
         Console.Out
     );
 }
+if (args is ["rollback", var rollbackUnits, .. var rollbackThreads] && rollbackThreads.Length <= 1)
+{
+    // Decision 517 (#405): a rollback through a save in memory, the sim's default threads unless given.
+    return Loum.Benchmarks.RollbackReport.Run(
+        int.Parse(rollbackUnits, System.Globalization.CultureInfo.InvariantCulture),
+        rollbackThreads.Length == 0
+            ? 0
+            : int.Parse(rollbackThreads[0], System.Globalization.CultureInfo.InvariantCulture),
+        Console.Out
+    );
+}
 if (args is ["grid-save", var gridSide])
 {
     return Loum.Benchmarks.GridSave.Run(

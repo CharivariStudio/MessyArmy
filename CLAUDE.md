@@ -148,7 +148,12 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   runtime, put the repo's first: `export PATH="$PWD/.dotnet:$PATH"`). What an edit of the map costs (decision 432), a table's rows, each in its own process: `dotnet run -c
   Release --project Loum/Tools/Loum.Benchmarks -- edits mosaic 512` (then `2048`, the same generator's map, and
   `-- edits jpsw 512`): a wall of 20 tiles sealing a corridor and one tile shut in the middle of a piece, each and
-  its undoing, with the storage tiles rebuilt, what their tables took and what's rebuilt whole took. Cache misses, Linux:
+  its undoing, with the storage tiles rebuilt, what their tables took and what's rebuilt whole took. What a rollback
+  costs through a save in memory (decision 517, #405), a process a run, under a memory cap, Linux: `dotnet run -c
+  Release --project Loum/Tools/Loum.Benchmarks -- rollback 100000` (a thread count after it, the sim's default unless
+  said): the capture and its write, the restore and its load's parts, the replay of 1, 3 and 6 ticks, each checked
+  against the first run's checksums, a copy of the rows' raw bytes as a native restore's floor, the medians and worsts
+  of 20 runs, and the restored sim's resident memory. Cache misses, Linux:
   `perf stat -e cache-misses,cache-references,instructions,cycles` before that command. Where
   native memory goes (Flecs, our C++, the .NET runtime), Linux: `heaptrack` (a distribution
   package: `sudo pacman -S heaptrack`, `sudo apt install heaptrack heaptrack-gui`) on a benchmark

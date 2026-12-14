@@ -9614,6 +9614,20 @@ back into C# everywhere.
       needs no network to be built.
     - **If the rollback is too slow,** C isn't built and multiplayer uses B with an input delay, as before.
     - Milestone "Run modes B and C" (#386, #387).
+  - **Measured in #405** (the numbers alone, no bar set: the user judges C's viability on them). `rollback 100000`
+    (CLAUDE.md's benchmarks), Release, the dev machine, the save benchmark's sim (two unit types, 8 random stats each)
+    with the test game's `Trotting` moving every unit every tick and `Digging` taking a command each tick, 20 ticks in;
+    a rollback through a save in memory: the capture and its write, the save loaded into a new sim strict, the old sim
+    disposed, then 1, 3 or 6 ticks replayed, every restore and replayed tick checked against the first run's checksums.
+    Medians of 20 runs, the range over 3 processes; at 100k units:
+    - **R(3), capture to replay, 73 to 83 ms on 1 thread, 71 to 76 ms on 4** (worst of 60 runs, 146 and 121 ms;
+      R(6) 76 to 87 and 72 to 77 ms). Its parts on 4 threads: capture 11 ms, write 7, load 40 to 46 (rows and
+      bookkeeping about 31, the rebuild 3, the checksum 4, the empty sim 2), dispose 10, replay of 3 ticks 1.4 (of 6,
+      2.7).
+    - **A native restore's floor,** the rows' 15 MB copied raw: 0.3 ms; with the replay of 3 ticks, 1.7 to 3.3 ms.
+    - **The second sim's memory:** +65 MB resident on 1 thread, +88 MB on 4. At 1M units R(3) is 0.55 to 0.68 s,
+      the floor plus 3 ticks 27 to 39 ms; at 10k, 20 to 25 ms and 0.6 to 2.6 ms.
+    - **Not measured:** a rollback across a map edit (the Mosaic's tables rebuilt, decision 432) and Messy's own tick.
   - **Built in #380** (mode A, queries' first step):
     - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
       answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler

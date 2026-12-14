@@ -1,50 +1,74 @@
 #if LOUM_NAMES
-using Loum.Core;
-
 namespace Loum.Presentation;
 
 /// <summary>
-/// Dev builds only: what crossing each tile of the map costs one route kind, for a debug view that shades the tiles by
-/// their cost. It's absent from a release build, so a release presenter can't depend on it. Ask the session for it,
-/// <see cref="SimSession.Costs"/>, and keep it: it's the map as it was when asked, so ask again when
-/// <see cref="ClientMap.Edits"/> changed. It holds each tile's cost (<see cref="Cost"/>), the dearest any terrain
-/// costs the kind (<see cref="Dearest"/>), to scale a shade by, and the parts of tiles the kind's body is too large to
-/// reach (<see cref="Closed"/>).
+/// Dev builds only: what crossing each tile of the map costs one route kind, as a debug view keeps it to shade the
+/// tiles by their cost. Make one and keep it; fill it with <see cref="Read"/> from the answer to <see cref="CostsOf"/>,
+/// which lasts a frame, and read it in every frame after until the next answer comes. It holds each tile's cost
+/// (<see cref="Cost"/>), the dearest of them (<see cref="Dearest"/>), to scale a shade by, and the parts of tiles the
+/// kind's body is too large to reach (<see cref="Closed"/>).
 /// </summary>
 /// <remarks>
-/// #111, decision 506: a query's answer. A tile the kind can't cross at all costs 0: one a footprint or its body's
-/// radius closes every sub-tile of (decisions 460 and 474), or, under JPSW, one a footprint cuts (decision 433).
+/// #111, kept by the view since decision 517 made it a query's answer (#381). Its arrays grow to the largest map read
+/// and are kept, so reading it again allocates nothing.
 /// </remarks>
+/// <example>
+/// Filled from the answer once it's ready:
+/// <code source="Docs/Presenter/Snippets/Queries/CostsOf.cs" region="Ask" lang="csharp"/>
+/// </example>
 public sealed class MapCosts
 {
-    private readonly byte[] _costs;
-    private readonly Dictionary<int, ulong> _closed = []; // looked up only
+    private byte[] _costs = [];
+    private ulong[] _closed = [];
 
-    /// <summary>
-    /// The costs <paramref name="source"/>, the game's walk, gives the route kind at <paramref name="kind"/> on its map,
-    /// <paramref name="width"/> by <paramref name="height"/> tiles: asked once, kept.
-    /// </summary>
-    internal MapCosts(IMapSource source, int width, int height, int kind)
-    {
-        (Width, Height, Kind) = (width, height, kind);
-        _costs = new byte[width * height];
-        var closed = new List<(int Tile, ulong Closed)>();
-        Dearest = source.Costs(kind, _costs, closed);
-        foreach (var (tile, mask) in closed)
-            _closed[tile] = mask;
-    }
+    /// <summary>Dev builds only: empty costs, of no tile, for <see cref="Read"/> to fill.</summary>
+    public MapCosts() { }
 
     /// <summary>The map's tiles along x.</summary>
-    public int Width { get; }
+    public int Width { get; private set; }
 
     /// <summary>The map's tiles along y.</summary>
-    public int Height { get; }
+    public int Height { get; private set; }
 
-    /// <summary>The route kind it's of, by its place in <see cref="ClientMap.RouteKinds"/>.</summary>
-    public int Kind { get; }
+    /// <summary>The most crossing a tile of the map costs the kind; 0 when it crosses none.</summary>
+    public int Dearest { get; private set; }
 
-    /// <summary>The most crossing a tile of any terrain costs the kind; 0 when it crosses none.</summary>
-    public int Dearest { get; }
+    /// <summary>
+    /// Fills it from the answer to <see cref="CostsOf"/>, replacing what it held: every tile the answer doesn't give
+    /// costs 0, no tile the kind crosses. A view calls it in the frame the answer is ready, then keeps it: the answer
+    /// lasts that frame only.
+    /// </summary>
+    /// <remarks>Decision 517: a query's answer is the session's, valid until its next step.</remarks>
+    /// <param name="width">The map's tiles along x: the session's <see cref="ClientMap.Width"/>.</param>
+    /// <param name="height">The map's tiles along y: <see cref="ClientMap.Height"/>.</param>
+    /// <param name="tiles">The answer to <see cref="CostsOf"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A size is negative, or a tile of the answer is off the map: the answer isn't of a map of that size.
+    /// </exception>
+    public void Read(int width, int height, QueryAnswer<TileCost> tiles)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(width);
+        ArgumentOutOfRangeException.ThrowIfNegative(height);
+        foreach (var tile in tiles) // every tile checked first: a refused answer leaves what it held
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(tile.X, nameof(tiles));
+            ArgumentOutOfRangeException.ThrowIfNegative(tile.Y, nameof(tiles));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile.X, width, nameof(tiles));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile.Y, height, nameof(tiles));
+        }
+        (Width, Height, Dearest) = (width, height, 0);
+        var count = width * height;
+        if (_costs.Length < count)
+            (_costs, _closed) = (new byte[count], new ulong[count]);
+        _costs.AsSpan(0, count).Clear();
+        _closed.AsSpan(0, count).Clear();
+        foreach (var tile in tiles)
+        {
+            var at = (tile.Y * width) + tile.X;
+            (_costs[at], _closed[at]) = ((byte)tile.Cost, tile.Closed);
+            Dearest = Math.Max(Dearest, tile.Cost);
+        }
+    }
 
     /// <summary>
     /// What crossing a tile costs the kind; 0 where it can't cross the tile at all: a terrain it doesn't cross, a tile
@@ -66,7 +90,7 @@ public sealed class MapCosts
     /// <param name="y">The tile's row, from 0.</param>
     /// <returns>The mask; 0 when the body closes none of the tile.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
-    public ulong Closed(int x, int y) => _closed.TryGetValue(Index(x, y), out var closed) ? closed : 0;
+    public ulong Closed(int x, int y) => _closed[Index(x, y)];
 
     private int Index(int x, int y)
     {

@@ -1,8 +1,8 @@
 using Godot;
 #if LOUM_NAMES
+using Loum;
 using Loum.GodotKit;
 using Loum.Presentation;
-using Messy.Game;
 #endif
 
 namespace Messy.Presenter;
@@ -10,9 +10,9 @@ namespace Messy.Presenter;
 /// <summary>
 /// The routes' debug view (#111), dev builds only: the selected unit's route, a line from where it stands through
 /// its waypoints to its goal, each point projected (#116), its next waypoint ringed and its goal crossed; F1 shows
-/// every walker's too, fainter. Each route is asked of the session (<c>SimSession.Route</c>, absent from a release
-/// build, where this view draws nothing) after the frame's steps, never during one, and again only for a unit that
-/// moved in them; asking changes nothing in the sim.
+/// every walker's too, fainter. Each route is asked of the session by the <c>RouteOf</c> query (absent from a release
+/// build, where this view draws nothing) after the frame's steps, and again only for a unit that moved in them; asking
+/// changes nothing in the sim. While an answer hasn't come, the unit's route last answered is drawn (decision 517).
 /// </summary>
 public sealed partial class RoutesView : Node2D
 {
@@ -32,7 +32,8 @@ public sealed partial class RoutesView : Node2D
     private static readonly Color Other = new(1, 1, 1, 0.45f);
     private MessySimHost? _host;
     private UnitsView? _units;
-    private List<Position>[] _routes = []; // by slot: each unit's route as last asked, empty for one not shown
+    private List<RoutePoint>[] _routes = []; // by slot: each unit's route as last answered, empty for one not shown
+    private QueryHandle<RoutePoint>[] _asked = []; // by slot: the ask whose answer it waits for, default for none
     private int _askedFor = -2; // the selection they were asked for, -1 for none: -2 asks at the first frame
     private bool _askedAll; // whether every unit's was
     private long _edits; // the map's edits when they were
@@ -41,6 +42,9 @@ public sealed partial class RoutesView : Node2D
     /// The routes the last draw drew, and the waypoints they go through, for the smoke run, which sees no screen.
     /// </summary>
     internal (int Routes, int Waypoints) Drawn { get; private set; }
+
+    /// <summary>How many routes it took from answers: the smoke run checks they come with answers delayed.</summary>
+    internal int Taken { get; private set; }
 
     /// <inheritdoc/>
     public override void _Ready()
@@ -56,6 +60,9 @@ public sealed partial class RoutesView : Node2D
             return;
         var snapshot = _host.Session.Snapshot;
         var selected = _units.Selected;
+        // The answers the step gave first, before a unit that moved again is asked again: a walker asked each tick
+        // would otherwise never take one where answers come a frame late.
+        Take(snapshot);
         // Every route again when what's shown changed, or the map did (decision 432): a unit waiting keeps no route
         // of the map as it was.
         if (selected != _askedFor || All != _askedAll || _routes.Length < snapshot.Count || _host.Map.Edits != _edits)
@@ -67,6 +74,8 @@ public sealed partial class RoutesView : Node2D
         {
             AskMoved(snapshot, selected);
         }
+        Take(snapshot); // those answered at once
+
         QueueRedraw();
     }
 
@@ -91,25 +100,56 @@ public sealed partial class RoutesView : Node2D
         }
     }
 
-    // The route of the unit in `slot`, if it's shown: a unit gone or still has none, and nothing is drawn.
+    // The route of the unit in `slot` asked, if it's shown, its last one drawn until the answer comes; a unit gone or
+    // not shown has none, and nothing is drawn.
     private void AskFor(Snapshot snapshot, int slot, int selected)
     {
-        var route = _routes[slot];
-        route.Clear();
         if ((All || slot == selected) && _host!.Positions.Has(slot)) // !: called once running
-            _ = _host.Session.Route(snapshot.IdOf(slot), route);
+        {
+            _asked[slot] = _host.Session.RouteOf(snapshot.IdOf(slot));
+            return;
+        }
+        _routes[slot].Clear();
+        _asked[slot] = default;
     }
 
-    // A route list for each slot up to `count`.
+    // Each answer come since it was asked kept: at once in most frames, by the next one where answers come late. An
+    // ask let go unanswered, by a step outside the frame, is asked again.
+    private void Take(Snapshot snapshot)
+    {
+        for (var slot = 0; slot < _asked.Length; slot++)
+        {
+            var asked = _asked[slot];
+            if (asked == default || asked.Waiting)
+                continue;
+            if (!asked.Ready)
+            {
+                AskFor(snapshot, slot, _askedFor);
+                if (!_asked[slot].Ready)
+                    continue;
+                asked = _asked[slot];
+            }
+            _ = asked.TryGet(out var route); // ready: it has its answer
+            var kept = _routes[slot];
+            kept.Clear();
+            foreach (var waypoint in route)
+                kept.Add(waypoint);
+            Taken++;
+            _asked[slot] = default;
+        }
+    }
+
+    // A route list and an ask for each slot up to `count`.
     private void Grow(int count)
     {
         if (_routes.Length < count)
         {
-            var grown = new List<Position>[count];
+            var grown = new List<RoutePoint>[count];
             _routes.CopyTo(grown, 0);
             for (var slot = _routes.Length; slot < grown.Length; slot++)
                 grown[slot] = [];
             _routes = grown;
+            Array.Resize(ref _asked, count);
         }
     }
 
@@ -154,7 +194,7 @@ public sealed partial class RoutesView : Node2D
         DrawLine(goal - new Vector2(arm, -arm), goal + new Vector2(arm, -arm), color, width, smooth);
     }
 
-    private static Vector2 Pixels(Isometric projection, Position point) =>
+    private static Vector2 Pixels(Isometric projection, RoutePoint point) =>
         projection.MilliTilesToScreen(point.X, point.Y).ToVector2();
 
     /// <inheritdoc/>

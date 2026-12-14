@@ -1,6 +1,7 @@
 using Godot;
 #if LOUM_NAMES
 using System.Globalization;
+using Loum;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Loum.Values;
@@ -15,9 +16,10 @@ namespace Messy.Presenter;
 /// every tile, darker, each sub-tile a footprint blocks (decision 437): its tile crossed by nothing under JPSW (decision
 /// 433), at its open sub-tiles under the Mosaic (m5b, decision 460), its cost then written on it. For a kind with a
 /// body, the cells its radius closes are hatched too, lighter, and every map object's shape is drawn grown by the
-/// radius, the room the unit's centre keeps off; F2 again hides it. The costs are the session's answer
-/// (<c>SimSession.Costs</c>), the footprints and shapes its copy of the map's (decision 506), asked and drawn again when
-/// an edit changed the map (decision 432) or the selection its kind. Nothing here reaches the sim.
+/// radius, the room the unit's centre keeps off; F2 again hides it. The costs are the answer to the <c>CostsOf</c>
+/// query, the footprints and shapes the session's copy of the map's (decision 506), asked and drawn again when an edit
+/// changed the map (decision 432) or the selection its kind, the last costs drawn until the answer comes (decision
+/// 517). Each tile is shaded against the dearest on the map. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -43,12 +45,14 @@ public sealed partial class CostsView : Node2D
     private MessySimHost? _host;
     private UnitsView? _units;
     private Isometric? _projection; // the map view's, read once ready
-    private long _edits; // the map's edits when it was last drawn
-    private int _kind = -1; // the route kind it was last drawn for
-    private MapCosts? _costs; // what each tile costs that kind, as the session last answered (decision 506)
+    private readonly MapCosts _costs = new(); // what each tile costs `_held`'s kind, as last answered (decision 517)
+    private long _edits = -1; // the map's edits when the costs were last asked: -1 asks at the first frame shown
+    private int _asked = -1; // the route kind they were last asked for
+    private int _held = -1; // the route kind `_costs` holds, -1 for none
+    private QueryHandle<TileCost> _answer; // the last ask, while its answer waits: default for none
 
     /// <summary>The route kind it last drew, by its place: what the smoke run checks; -1 before the first draw.</summary>
-    public int Kind => _kind;
+    public int Kind { get; private set; } = -1;
 
     /// <summary>How many cells a body's radius closes it hatched when last drawn (decision 474): what the smoke run counts.</summary>
     public int Closures { get; private set; }
@@ -81,8 +85,48 @@ public sealed partial class CostsView : Node2D
     {
         if (!Visible || _host is not { Running: true })
             return;
-        if (_host.Map.Edits != _edits || _host.KindOf(_units?.Selected ?? -1) != _kind)
-            QueueRedraw(); // an edit changed what tiles cost, or another kind is selected
+        var redraw = Take(); // the answer the step gave, before an edit asks again
+        var walk = _host.KindOf(_units?.Selected ?? -1);
+        if (_host.Map.Edits != _edits || walk != _asked)
+        {
+            // An edit changed what tiles cost, or another kind is selected: the last costs drawn until the answer
+            // comes.
+            (_edits, _asked) = (_host.Map.Edits, walk);
+            Ask();
+        }
+        if (Take() || redraw) // the answer given at once
+            QueueRedraw();
+    }
+
+    // The costs of the kind last selected asked; none held for a kind the map hasn't, as when no unit walks.
+    private void Ask()
+    {
+        if ((uint)_asked < (uint)_host!.Map.RouteKinds.Count) // !: called once running
+        {
+            _answer = _host.Session.CostsOf(_asked);
+            return;
+        }
+        (_answer, _held) = (default, -1);
+        QueueRedraw(); // nothing to show
+    }
+
+    // The costs kept once their answer has come, at once in most frames, by the next one where answers come late: true
+    // when they were. Asked again when a step outside the frame let it go unanswered.
+    private bool Take()
+    {
+        if (_answer == default || _answer.Waiting)
+            return false;
+        if (!_answer.Ready)
+        {
+            Ask();
+            if (!_answer.Ready)
+                return false;
+        }
+        _ = _answer.TryGet(out var tiles); // ready: it has its answer
+        var map = _host!.Map; // !: called once running
+        _costs.Read(map.Width, map.Height, tiles);
+        (_answer, _held) = (default, _asked);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -91,14 +135,11 @@ public sealed partial class CostsView : Node2D
         if (_host is not { Running: true } || _projection is null)
             return;
         var map = _host.Map;
-        var walk = _host.KindOf(_units?.Selected ?? -1);
-        // Asked of the session (decision 506) when the map or the kind changed: a frame draws after its steps, between
-        // two of them, as a query asks.
-        if (_costs is null || map.Edits != _edits || walk != _kind)
-            _costs = _host.Session.Costs(walk);
-        (_edits, _kind) = (map.Edits, walk);
-        if (_costs is not { } costs)
+        var walk = _held;
+        Kind = walk;
+        if (walk < 0)
             return; // no unit walks: nothing to show
+        var costs = _costs;
         var dearest = Math.Max(1, costs.Dearest);
         Masks = 0;
         Closures = 0;

@@ -105,6 +105,23 @@ Each has a page of its own: what it asks, how to ask it and read its answer, and
 | [CrewOf](queries/crew-of.md) | who works on a target, a site's builders say | [CrewMember](xref:Loum.Presentation.CrewMember): a unit's job on it |
 | [EntryOf](queries/entry-of.md) | which entry of the data an entity was made from | [MadeFrom](xref:Loum.Presentation.MadeFrom): its template, once |
 
+### Dev builds only
+
+A debug view's queries, Loum's own, exist in a dev build alone, so that a release presenter can't depend on them. The
+map views keep their answers past the frame in what Loum gives for it,
+[MapStructure](xref:Loum.Presentation.MapStructure), [MapChain](xref:Loum.Presentation.MapChain) and
+[MapCosts](xref:Loum.Presentation.MapCosts), each filled by its `Read`.
+
+| Query | What it asks | Its answer, an item per |
+|---|---|---|
+| [RouteOf](queries/route-of.md) | the waypoints a unit will walk through | [RoutePoint](xref:Loum.Presentation.RoutePoint): a waypoint |
+| [CostsOf](queries/costs-of.md) | what each tile costs a route kind | [TileCost](xref:Loum.Presentation.TileCost): a tile |
+| [PiecesOf](queries/pieces-of.md) | how the map is cut into pieces for route searches | [MapLeaf](xref:Loum.Presentation.MapLeaf): a tile or sub-tile |
+| [PortalsOf](queries/portals-of.md) | the steps between the pieces | [MapPortal](xref:Loum.Presentation.MapPortal): a portal |
+| [ChainOf](queries/chain-of.md) | a unit's route over the pieces | [ChainPoint](xref:Loum.Presentation.ChainPoint): a turn |
+| [ReachOf](queries/reach-of.md) | which pieces a unit can reach | `bool`: a piece |
+| [BoxOf](queries/box-of.md) | the box a unit's short route was searched in | [MapBox](xref:Loum.Presentation.MapBox): the box, or none |
+
 ## In the console
 
 A query typed in the console says its answer, an item a line, at once or after the next step:
@@ -130,3 +147,5 @@ A console takes Loum's queries when it's given Loum's catalogue beside the game'
 - A page per query, kept complete by a test, as commands' are.
 - The first game queries, `At` and `EntryOf`, a game's query methods written in its presenter's project, and Loum's
   catalogue in Messy's console: [#382](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/382).
+- The session's special calls for the debug views, `Route`, `Structure`, `Chain` and `Costs`, become dev-only queries:
+  decision 517, built in [#381](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/381).

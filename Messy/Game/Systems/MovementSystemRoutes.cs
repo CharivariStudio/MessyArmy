@@ -11,7 +11,7 @@ namespace Messy.Game.Systems;
 /// under either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
 /// of its structure (decision 434, <see cref="IMapSource"/>). Nothing is written.
 /// </summary>
-internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSource
+internal sealed partial class MovementSystem : IRouteSource, IMapSource
 {
     /// <inheritdoc/>
     public Map? Routes => _ways;
@@ -40,7 +40,7 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
     }
 
     /// <inheritdoc/>
-    public int Costs(int kind, Span<byte> costs, List<(int Tile, ulong Closed)> closed)
+    public void Costs(int kind, Span<byte> costs, List<(int Tile, ulong Closed)> closed)
     {
         ArgumentNullException.ThrowIfNull(closed);
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, _map.Size * _map.Size, nameof(costs));
@@ -53,14 +53,10 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
                     closed.Add(((y * _map.Size) + x, mask));
             }
         }
-        var dearest = 0;
-        for (var terrain = 0; terrain < _map.Terrains.Count; terrain++)
-            dearest = Math.Max(dearest, _map.Terrains.Cost(kind, terrain));
-        return dearest;
     }
 
     /// <inheritdoc/>
-    public bool Route(SimId unit, List<Position> waypoints)
+    public bool Route(SimId unit, List<MapPoint> waypoints)
     {
         ArgumentNullException.ThrowIfNull(waypoints);
         foreach (var chunk in _walkers.Chunks)
@@ -83,13 +79,13 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
     // points held after it (#311), until its goal; until a waypoint no route leaves, where the walk
     // would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision 415), that point
     // first, then the way it will be given.
-    private void Trace(in Walk walk, in Mobile mobile, List<Position> waypoints)
+    private void Trace(in Walk walk, in Mobile mobile, List<MapPoint> waypoints)
     {
         if (walk.Left == 0 && walk.Next == walk.Goal)
             return; // standing
-        waypoints.Add(walk.Next);
+        waypoints.Add(Point(walk.Next));
         for (var place = 1; place <= Math.Min(walk.CutsLeft, 3); place++)
-            waypoints.Add(CutPoint(walk, place));
+            waypoints.Add(Point(CutPoint(walk, place)));
         var at = AskedFrom(walk);
         // A waypoint is a tile the route stops or turns at, a cut's points at most four for a turn, and a cheapest
         // route crosses a tile once: a bound, not a limit any route reaches.
@@ -102,7 +98,7 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
             if (points == 0)
                 return;
             for (var i = 0; i < points; i++)
-                waypoints.Add(given[i]);
+                waypoints.Add(Point(given[i]));
             at = given[points - 1];
         }
     }

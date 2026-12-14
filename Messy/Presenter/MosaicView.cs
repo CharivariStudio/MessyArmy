@@ -1,5 +1,6 @@
 using Godot;
 #if LOUM_NAMES
+using Loum;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Game;
@@ -15,13 +16,14 @@ namespace Messy.Presenter;
 /// between its two leaves. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, or, when
 /// it was searched in the box round its goal (decision 447), that route and the box's outline; and every piece it
 /// can't reach is hatched. Under <c>--search jpsw</c> (decision 433) there's no piece, and it shows the
-/// tile grid alone. The structure is asked of the session (<c>SimSession.Structure</c>, absent from a release
-/// build, where this view draws nothing) when it's first shown, and again when an edit changed the map (decision
-/// 432), so the view follows the pieces and portals as they are. The chain (<c>SimSession.Chain</c>) is asked after
-/// the frame's steps, never during one, and again only when the selection changed, the selected unit moved or the
-/// map was edited; asking changes nothing in the sim. The structure is the selected unit's route kind's, its kind of
-/// movement and its body (decision 474), a walker with no body's when none is selected, its name written over the map's
-/// first corner.
+/// tile grid alone. The structure is asked of the session by the <c>PiecesOf</c> and <c>PortalsOf</c> queries (absent
+/// from a release build, where this view draws nothing) when it's first shown, and again when an edit changed the map
+/// (decision 432), so the view follows the pieces and portals as they are. The chain, by <c>ChainOf</c>,
+/// <c>ReachOf</c> and <c>BoxOf</c>, is asked after the frame's steps, and again only when the selection changed, the
+/// selected unit moved or the map was edited; asking changes nothing in the sim. While an answer hasn't come, what was
+/// last answered is drawn (decision 517). The structure is the selected unit's route kind's, its kind of movement and
+/// its body (decision 474), a walker with no body's when none is selected, its name written over the map's first
+/// corner.
 /// </summary>
 public sealed partial class MosaicView : Node2D
 {
@@ -43,11 +45,17 @@ public sealed partial class MosaicView : Node2D
     private static readonly Color Boxed = new(1, 0.85f, 0.2f, 0.9f);
     private readonly Vector2[] _diamond = new Vector2[4]; // one tile's corners, filled per tile
     private readonly Vector2[] _outline = new Vector2[5]; // the box's corners and the first again, filled per draw
-    private readonly MapChain _chain = new(); // the selected unit's, as last asked: empty for none
+    private readonly MapChain _chain = new(); // the selected unit's, as last answered: empty for none
+    private readonly MapStructure _structure = new(); // the walkers', as last answered, when `_held`
     private MessySimHost? _host;
     private UnitsView? _units;
-    private MapStructure? _structure; // the walkers', as last read: none before F3 first shows it, or when there's none
+    private bool _held; // whether it holds a structure: none before the first answer, nor for a kind the map hasn't
     private bool _read; // whether the structure was asked since the map last changed
+    private QueryHandle<MapLeaf> _pieces; // the structure's asks, while their answers wait: default for none
+    private QueryHandle<MapPortal> _portals;
+    private QueryHandle<ChainPoint> _chainAsked; // the chain's asks, the same
+    private QueryHandle<bool> _reachAsked;
+    private QueryHandle<MapBox> _boxAsked;
     private int _kind = -1; // the route kind it was asked for
     private long _edits; // the map's edits when it was
     private int _askedFor = -2; // the selection the chain was asked for, -1 for none: -2 asks at the next frame
@@ -65,6 +73,9 @@ public sealed partial class MosaicView : Node2D
     /// hidden.
     /// </summary>
     internal Counts Drawn { get; private set; }
+
+    /// <summary>How many chains it took from answers: the smoke run checks they come with answers delayed.</summary>
+    internal int Taken { get; private set; }
 
     /// <summary>What one draw of the view drew.</summary>
     /// <param name="Tinted">Tiles tinted by their region's cost, a cut tile when one of its sub-tiles is.</param>
@@ -117,29 +128,69 @@ public sealed partial class MosaicView : Node2D
     {
         if (!Visible || _host is not { Running: true } || _units is not { Shown: true })
             return;
+        // The answers the step gave first, before what changed is asked again: asked each tick, a chain would otherwise
+        // never be taken where answers come a frame late.
+        var redraw = TakeStructure();
+        redraw |= TakeChain();
         var kind = _host.KindOf(_units.Selected);
         if (!_read || _host.Map.Edits != _edits || kind != _kind)
         {
             // When first shown, after an edit of the map (decision 432), and when the selection's route kind changed
-            // (decision 474): between two steps, as the session asks.
-            _structure = kind < _host.Map.RouteKinds.Count ? _host.Session.Structure(kind) : null;
+            // (decision 474): the last structure drawn until the answer comes.
             _kind = kind;
             KindName = _host.Map.RouteName(kind);
             _read = true;
             _edits = _host.Map.Edits;
-            _askedFor = -2; // the chain and what the unit reaches are of the map as it now is
+            AskStructure();
         }
+        redraw |= TakeStructure(); // those answered at once
         var zoom = GetGlobalTransformWithCanvas().X.Length();
-        var asked = Ask(_units.Selected);
-        if (asked || !Mathf.IsEqualApprox(zoom, _zoom))
+        redraw |= Ask(_units.Selected);
+        redraw |= TakeChain();
+        if (redraw || !Mathf.IsEqualApprox(zoom, _zoom))
         {
             _zoom = zoom;
             QueueRedraw(); // only when what it shows changed: a map's worth of tiles each time
         }
     }
 
+    // The structure of the route kind shown asked; none held for a kind the map hasn't.
+    private void AskStructure()
+    {
+        if ((uint)_kind < (uint)_host!.Map.RouteKinds.Count) // !: called once running
+        {
+            (_pieces, _portals) = (_host.Session.PiecesOf(_kind), _host.Session.PortalsOf(_kind));
+            return;
+        }
+        (_pieces, _portals) = (default, default);
+        _held = false;
+        _askedFor = -2; // drawn again, empty
+    }
+
+    // The structure kept once its two answers have come, at once in most frames, by the next one where answers come
+    // late: true when it was. Asked again when a step outside the frame let them go unanswered.
+    private bool TakeStructure()
+    {
+        if (_pieces == default || _pieces.Waiting || _portals.Waiting)
+            return false;
+        if (!_pieces.Ready || !_portals.Ready)
+        {
+            AskStructure();
+            if (!_pieces.Ready || !_portals.Ready)
+                return false;
+        }
+        _ = _pieces.TryGet(out var leaves); // ready: both have their answers
+        _ = _portals.TryGet(out var portals);
+        var map = _host!.Map; // !: called once running
+        _structure.Read(map.Width, map.Height, map.SubTiles, leaves, portals);
+        (_pieces, _portals, _held) = (default, default, true);
+        _askedFor = -2; // the chain and what the unit reaches asked again, of the map as it now is
+        return true;
+    }
+
     // The selected unit's chain asked again, after the frame's steps, if the selection changed or the unit moved
-    // since it was last asked: true when it was. None under JPSW, which has no piece to chain.
+    // since it was last asked: true when it was, or when there's none to ask and none is drawn. None under JPSW,
+    // which has no piece to chain.
     private bool Ask(int selected)
     {
         var positions = _host!.Positions; // !: called once running
@@ -148,9 +199,42 @@ public sealed partial class MosaicView : Node2D
         if (unit == _askedFor && at == _askedAt)
             return false;
         (_askedFor, _askedAt) = (unit, at);
+        AskChain();
+        return true;
+    }
+
+    // The chain of the unit asked for, what it reaches and its box asked, the last answered drawn until they come; none
+    // for no unit or no piece.
+    private void AskChain()
+    {
+        if (_askedFor >= 0 && _held && _structure.Pieced)
+        {
+            var session = _host!.Session; // !: called once running
+            var unit = session.Snapshot.IdOf(_askedFor);
+            (_chainAsked, _reachAsked, _boxAsked) = (session.ChainOf(unit), session.ReachOf(unit), session.BoxOf(unit));
+            return;
+        }
+        (_chainAsked, _reachAsked, _boxAsked) = (default, default, default);
         _chain.Clear();
-        if (unit >= 0 && _structure is { Pieced: true } structure)
-            _ = _host.Session.Chain(_host.Session.Snapshot.IdOf(unit), structure, _chain); // empty for one not walked
+    }
+
+    // The chain kept once its three answers have come, as the structure's: true when it was.
+    private bool TakeChain()
+    {
+        if (_chainAsked == default || _chainAsked.Waiting || _reachAsked.Waiting || _boxAsked.Waiting)
+            return false;
+        if (!_chainAsked.Ready || !_reachAsked.Ready || !_boxAsked.Ready)
+        {
+            AskChain();
+            if (!_chainAsked.Ready || !_reachAsked.Ready || !_boxAsked.Ready)
+                return false;
+        }
+        _ = _chainAsked.TryGet(out var chain); // ready: all three have their answers
+        _ = _reachAsked.TryGet(out var reached);
+        _ = _boxAsked.TryGet(out var box);
+        _chain.Read(chain, reached, box);
+        Taken++;
+        (_chainAsked, _reachAsked, _boxAsked) = (default, default, default);
         return true;
     }
 
@@ -158,8 +242,9 @@ public sealed partial class MosaicView : Node2D
     public override void _Draw()
     {
         Drawn = default;
-        if (_structure is not { } structure || _units is not { Shown: true })
+        if (!_held || _units is not { Shown: true })
             return;
+        var structure = _structure;
         if (!structure.Pieced)
         {
             Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline), SubTiles: 0);

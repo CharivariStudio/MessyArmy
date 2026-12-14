@@ -142,12 +142,10 @@ another session already shows is refused, and left to that session: one session 
 
 ## Dev builds only
 
-A dev build's session answers a debug view's questions, absent from a release build so that a release presenter
-can't depend on them: [Route](xref:Loum.Presentation.SimSession.Route*), the waypoints a unit will walk through;
-[Costs](xref:Loum.Presentation.SimSession.Costs*), what each tile costs a kind of movement;
-[Structure](xref:Loum.Presentation.SimSession.Structure*) and [Chain](xref:Loum.Presentation.SimSession.Chain*), how
-the map is cut up for route searches and a unit's route over it. Ask them between two steps, and sparingly: each is a
-search.
+A dev build's session answers a debug view's questions, queries absent from a release build so that a release
+presenter can't depend on them ([Asking the sim](asking-the-sim.md#dev-builds-only)): the waypoints a unit will walk
+through, what each tile costs a kind of movement, how the map is cut up for route searches and a unit's route over it.
+Ask them sparingly: most are a search.
 
 ## Design notes
 

@@ -3,6 +3,7 @@ using Messy.Content;
 using Messy.Game;
 using Messy.Tests.Data;
 #if LOUM_NAMES
+using Loum;
 using Loum.Core;
 using Loum.Values;
 using Messy.Tests.Game;
@@ -11,26 +12,29 @@ using Messy.Tests.Game;
 namespace Messy.Tests.Presenter;
 
 /// <summary>
-/// The map's structure for the presenter's debug view (decision 434): <see cref="SimSession"/>'s dev-only calls, the
-/// pieces and portals of the Mosaic and none of them under JPSW (decision 433), a unit's chain through them and the
-/// pieces it reaches, none of it in a release build; and the word of <c>--search</c> a presenter hands
-/// <see cref="MessyGame"/>.
+/// The map's structure for the presenter's debug view (decision 434): the dev-only queries (decision 517, #381), the
+/// pieces and portals of the Mosaic and none of them under JPSW (decision 433), a unit's chain through them, the box
+/// its route was searched in and the pieces it reaches, none of it in a release build; and the word of
+/// <c>--search</c> a presenter hands <see cref="MessyGame"/>.
 /// </summary>
 public sealed class StructureTests
 {
-    [Fact]
-    public void The_structure_calls_are_in_dev_builds_only()
+    [Theory]
+    [InlineData("PiecesOf")]
+    [InlineData("PortalsOf")]
+    [InlineData("ChainOf")]
+    [InlineData("ReachOf")]
+    [InlineData("BoxOf")]
+    [InlineData("MapStructure")]
+    [InlineData("MapChain")]
+    public void The_structure_queries_are_in_dev_builds_only(string name)
     {
-        var structure = typeof(SimSession).GetMethod("Structure");
-        var chain = typeof(SimSession).GetMethod("Chain");
-        var type = typeof(SimSession).Assembly.GetType("Loum.Presentation.MapStructure");
+        var type = typeof(SimSession).Assembly.GetType($"Loum.Presentation.{name}");
+        Assert.Null(typeof(SimSession).GetMethod("Structure")); // the session's special calls they were
+        Assert.Null(typeof(SimSession).GetMethod("Chain"));
 #if LOUM_NAMES
-        Assert.NotNull(structure);
-        Assert.NotNull(chain);
         Assert.NotNull(type);
 #else
-        Assert.Null(structure);
-        Assert.Null(chain);
         Assert.Null(type);
 #endif
     }
@@ -124,8 +128,8 @@ public sealed class StructureTests
         var jpsw = MessyGame.New(GameDataFileTests.Points, 1, "jpsw", Factions.Goblin, Factions.Orc);
         using var second = new SimSession(jpsw.Sim);
 
-        Assert.True(first.Structure(Walk)!.Pieced); // !: the game has a map and walkers
-        Assert.False(second.Structure(Walk)!.Pieced); // !: as above
+        Assert.True(Asked.Structure(first, Walk).Pieced);
+        Assert.False(Asked.Structure(second, Walk).Pieced);
     }
 
     [Fact]
@@ -134,11 +138,11 @@ public sealed class StructureTests
         var (session, _) = New(Halves(static (x, y) => (x, y) == (10, 10)));
         using var _ = session;
 
-        var structure = session.Structure(Walk);
+        var structure = Asked.Structure(session, Walk);
 
-        Assert.NotNull(structure);
         Assert.True(structure.Pieced);
-        Assert.Equal((64, 64, Walk), (structure.Width, structure.Height, structure.Kind));
+        Assert.Equal((64, 64), (structure.Width, structure.Height));
+        Assert.Equal(64 * 64, Asked.Items(session.PiecesOf(Walk)).Length); // no tile a footprint cuts: one leaf each
         Assert.True(structure.PieceCount > 1, $"{structure.PieceCount} pieces"); // one a region, at least
         Assert.NotEmpty(structure.Portals);
         Assert.InRange(structure.Piece(0, 0), 0, structure.PieceCount - 1);
@@ -156,7 +160,7 @@ public sealed class StructureTests
     {
         var (session, _) = New(Halves());
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var structure = Asked.Structure(session, Walk);
 
         Assert.NotEmpty(structure.Portals);
         Assert.All(
@@ -180,9 +184,9 @@ public sealed class StructureTests
         var (session, _) = New(MovementTests.Grid(64), Search.Jpsw);
         using var _ = session;
 
-        var structure = session.Structure(Walk);
+        var structure = Asked.Structure(session, Walk);
 
-        Assert.NotNull(structure);
+        Assert.Empty(Asked.Items(session.PiecesOf(Walk)));
         Assert.False(structure.Pieced);
         Assert.Equal((64, 64), (structure.Width, structure.Height));
         Assert.Equal(0, structure.PieceCount);
@@ -198,8 +202,11 @@ public sealed class StructureTests
         var (session, _) = New(MovementTests.Grid(64), search);
         using var _ = session;
 
-        Assert.Null(session.Structure(-1));
-        Assert.Null(session.Structure(99));
+        foreach (var kind in new[] { -1, 99 })
+        {
+            Assert.Empty(Asked.Items(session.PiecesOf(kind)));
+            Assert.Empty(Asked.Items(session.PortalsOf(kind)));
+        }
     }
 
     [Fact]
@@ -207,11 +214,9 @@ public sealed class StructureTests
     {
         var (session, look) = New(MovementTests.Grid(64));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
         var (unit, goal) = SendWest(session, look);
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         var at = look.Units()[0].At;
         Assert.True(chain.Points.Count >= 2, $"{chain.Points.Count} points");
@@ -226,11 +231,9 @@ public sealed class StructureTests
         // next waypoint is its goal, no route is drawn past it, and no box (decision 447).
         var (session, look) = New(MovementTests.Grid(64));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
         var (unit, goal) = SendWest(session, look);
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         Assert.Equal([(look.Units()[0].At.X, look.Units()[0].At.Y), (goal.X, goal.Y)], chain.Points);
         Assert.Null(chain.Box);
@@ -255,15 +258,14 @@ public sealed class StructureTests
                 )
             );
             using var _ = session;
-            var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+            var structure = Asked.Structure(session, Walk);
             var (unit, start, _) = look.Units()[0];
             Assert.Equal((126, 128), (start.X / MessyMap.TileSize, start.Y / MessyMap.TileSize)); // east of the wall
             var goal = start with { X = start.X + (along * 1_000) };
             session.Send(new MoveUnit(unit, goal));
             session.Step(1 + MovementTests.Delay);
-            var chain = new MapChain();
 
-            Assert.True(session.Chain(unit, structure, chain));
+            var chain = Asked.Chain(session, unit);
 
             Assert.Equal((goal.X, goal.Y), chain.Points[^1]);
             Assert.Equal(structure.PieceCount, chain.Reached.Count);
@@ -313,11 +315,10 @@ public sealed class StructureTests
         // A ring of rock round tiles 4 to 6, far from the units: what's inside is a piece no route leads to.
         var (session, look) = New(Halves(static (x, y) => Math.Max(Math.Abs(x - 5), Math.Abs(y - 5)) == 2));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var structure = Asked.Structure(session, Walk);
         var (unit, at, _) = look.Units()[0];
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         var (own, walled) = (PieceAt(structure, (at.X, at.Y)), structure.Piece(5, 5));
         Assert.True(own >= 0 && walled >= 0 && own != walled, $"pieces {own} and {walled}");
@@ -336,7 +337,7 @@ public sealed class StructureTests
         var (session, _) = New(Squared(250, 0));
         using var _ = session;
 
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var structure = Asked.Structure(session, Walk);
 
         var grass = structure.Piece(0, 0);
         Assert.Equal(5, structure.SubTiles);
@@ -362,11 +363,10 @@ public sealed class StructureTests
         // own, no route leading to it, no tile's first crossed leaf (the tile's is its corner's, the grass's).
         var (session, look) = New(Squared(350, 100));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var structure = Asked.Structure(session, Walk);
         var (unit, _, _) = look.Units()[0];
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         var (grass, enclosed) = (structure.Piece(0, 0), structure.LeafPiece(40, 20, 12));
         Assert.Equal(2, structure.PieceCount);
@@ -384,11 +384,9 @@ public sealed class StructureTests
     {
         var (session, look) = New(MovementTests.Grid(64));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
         var (unit, at, _) = look.Units()[0];
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         Assert.Equal([(at.X, at.Y)], chain.Points);
         Assert.Empty(chain.Crossings);
@@ -399,11 +397,9 @@ public sealed class StructureTests
     {
         var (session, look) = New(MovementTests.Grid(64), Search.Jpsw);
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
         var (unit, goal) = SendWest(session, look);
-        var chain = new MapChain();
 
-        Assert.True(session.Chain(unit, structure, chain));
+        var chain = Asked.Chain(session, unit);
 
         Assert.Equal((goal.X, goal.Y), chain.Points[^1]);
         Assert.Empty(chain.Crossings);
@@ -415,17 +411,29 @@ public sealed class StructureTests
     {
         var (session, _) = New(MovementTests.Grid(64));
         using var _ = session;
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
-        var chain = new MapChain();
-        chain.Points.Add((1, 2));
-        chain.Crossings.Add(3);
-        chain.Reached.Add(true);
 
-        Assert.False(session.Chain(default, structure, chain));
+        Assert.Empty(Asked.Items(session.ChainOf(default)));
+        Assert.Empty(Asked.Items(session.ReachOf(default)));
+        Assert.Empty(Asked.Items(session.BoxOf(default)));
+    }
 
-        Assert.Empty(chain.Points); // cleared, and nothing added
-        Assert.Empty(chain.Crossings);
-        Assert.Empty(chain.Reached);
+    [Fact]
+    public void A_chain_read_again_holds_the_new_answers_alone()
+    {
+        // A view keeps one chain and reads every answer into it: what it held before is gone.
+        var (session, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var (unit, _) = SendWest(session, look);
+        var chain = Asked.Chain(session, unit);
+        Assert.True(chain.Points.Count >= 2);
+
+        var (chained, reaching, boxed) = (session.ChainOf(default), session.ReachOf(default), session.BoxOf(default));
+        Assert.True(chained.TryGet(out var points));
+        Assert.True(reaching.TryGet(out var reached));
+        Assert.True(boxed.TryGet(out var box));
+        chain.Read(points, reached, box);
+
+        Assert.Equal((0, 0, 0, null), (chain.Points.Count, chain.Crossings.Count, chain.Reached.Count, chain.Box));
     }
 
     [Fact]
@@ -434,15 +442,95 @@ public sealed class StructureTests
         var sim = MovementTests.New(map: MovementTests.Grid(64));
         var look = MovementTests.Look.On(sim);
         using var session = new SimSession(sim);
-        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        _ = Asked.Structure(session, Walk);
         var (unit, _) = SendWest(session, look);
         var before = sim.Checksum();
-        var chain = new MapChain();
 
         for (var i = 0; i < 3; i++)
-            Assert.True(session.Chain(unit, structure, chain));
+            Assert.NotEmpty(Asked.Chain(session, unit).Points);
 
         Assert.Equal(before, sim.Checksum());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Asking_the_debug_views_queries_and_reading_them_allocates_nothing_once_grown(bool delayed)
+    {
+        // Decision 517: the handler's buffers and the views' structures grow once, then each ask reuses them. A map
+        // with a tile a footprint cuts, a unit walking past it: every query has something to answer.
+        var (session, look) = New(Squared(250, 0));
+        using var _ = session;
+        var (unit, _) = SendWest(session, look);
+        var (structure, chain, costs) = (new MapStructure(), new MapChain(), new MapCosts());
+        session.DelayAnswers = delayed;
+        AskAndRead(session, unit, structure, chain, costs); // warmed: every buffer grown
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        AskAndRead(session, unit, structure, chain, costs);
+        AskAndRead(session, unit, structure, chain, costs);
+        var after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(0, after - before);
+        Assert.True(structure.Pieced && structure.Leaves(40, 20) == 25, "the structure was read, its cut tile with it");
+        Assert.True(chain.Points.Count >= 2 && chain.Reached.Count == structure.PieceCount, "the chain was read");
+        Assert.True(costs.Dearest > 0, "the costs were read");
+    }
+
+    // A frame of a view's: every debug view's query asked once, as the views ask them, then read into what they keep,
+    // by the next step when answers are delayed.
+    private static void AskAndRead(
+        SimSession session,
+        SimId unit,
+        MapStructure structure,
+        MapChain chain,
+        MapCosts costs
+    )
+    {
+        var map = session.Map;
+        var (route, tiles) = (session.RouteOf(unit), session.CostsOf(Walk));
+        var (leaves, portals) = (session.PiecesOf(Walk), session.PortalsOf(Walk));
+        var (points, reached, box) = (session.ChainOf(unit), session.ReachOf(unit), session.BoxOf(unit));
+        if (route.Waiting)
+            session.Step(0);
+        if (!route.TryGet(out var waypoints) || waypoints.IsEmpty)
+            Assert.Fail("The unit walks, but has no route.");
+        _ = tiles.TryGet(out var tileCosts);
+        costs.Read(map.Width, map.Height, tileCosts);
+        _ = leaves.TryGet(out var pieces);
+        _ = portals.TryGet(out var steps);
+        structure.Read(map.Width, map.Height, map.SubTiles, pieces, steps);
+        _ = points.TryGet(out var chained);
+        _ = reached.TryGet(out var reaches);
+        _ = box.TryGet(out var boxed);
+        chain.Read(chained, reaches, boxed);
+        session.Step(0); // the frame's end: its answers let go, their buffers emptied for the next
+    }
+
+    [Fact]
+    public void With_answers_delayed_the_structure_and_the_chain_come_by_the_next_step_and_are_the_same()
+    {
+        // Decision 517's dev delay, as a sim on a worker thread answers: every ask waits, then answers as at once.
+        var (session, look) = New(Halves());
+        using var _ = session;
+        var (unit, _) = SendWest(session, look);
+        var leaves = Asked.Items(session.PiecesOf(Walk));
+        var portals = Asked.Items(session.PortalsOf(Walk));
+        var chain = Asked.Items(session.ChainOf(unit));
+        var reached = Asked.Items(session.ReachOf(unit));
+        session.DelayAnswers = true;
+
+        var pieces = session.PiecesOf(Walk);
+        var steps = session.PortalsOf(Walk);
+        var chained = session.ChainOf(unit);
+        var reaching = session.ReachOf(unit);
+
+        Assert.True(pieces.Waiting && steps.Waiting && chained.Waiting && reaching.Waiting);
+        session.Step(0);
+        Assert.Equal(leaves, Asked.Items(pieces));
+        Assert.Equal(portals, Asked.Items(steps));
+        Assert.Equal(chain, Asked.Items(chained));
+        Assert.Equal(reached, Asked.Items(reaching));
     }
 #endif
 }

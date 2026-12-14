@@ -9654,6 +9654,28 @@ back into C# everywhere.
     its own, `new SimSession(sim, inputDelay: 3)`, `InputDelay` read back, the console's lines waiting for the later
     tick; `run --input-delay N`. Delay 0 changes no checksum. A relay over the network, holding a step back until every
     peer's commands for it are in, comes with multiplayer.
+  - **Built in #381** (the special calls retired): `SimSession.Route`, `Costs`, `Structure` and `Chain` are gone, and
+    seven `[DevOnly]` queries of Loum's, in `Loum.Presentation` under `LOUM_NAMES`, answer the debug views, each item
+    typed by what it holds: `RouteOf(SimId)` a `RoutePoint` a waypoint; `CostsOf(int Kind)` a `TileCost` a tile, row
+    by row; `PiecesOf(int Kind)` a `MapLeaf` a tile or cut sub-tile, none under JPSW; `PortalsOf(int Kind)` a
+    `MapPortal`; `ChainOf(SimId)` a `ChainPoint` a turn, `Crosses` marking a portal crossed to it; `ReachOf(SimId)` a
+    `bool` a piece; `BoxOf(SimId)` its `MapBox`, or none. Seven, not four: an answer is one list of one unmanaged type,
+    so the structure's two lists and the chain's three parts are a query each, asked in one frame and answered together.
+    - **Answered by Loum:** `MapAnswers`, added by the session as it starts, as `CrewAnswers` is, reads the game's
+      `IRouteSource`, now giving `MapPoint`s rather than the game's point type, and `IMapSource` through
+      `Sim.RouteSource` and `Sim.MapSource`, which claim nothing, the ask being answered inside the sim's own claim.
+      `IMapSource.Costs` no longer gives the dearest terrain: the view shades against the dearest tile of the answer.
+      Its buffers, a `MapStructure` of its own, filled once a map, kind and tick (a map changes in a tick alone), the
+      Mosaic's new scratch (`Mosaic.Masks()`, `Portals(kind, list)`) and `Map.Route`'s internal overload taking the
+      search's numbers from the caller, grow once, so an ask allocates nothing, a route past 64 turns among them.
+    - **Kept by the views:** `MapStructure`, `MapChain` and `MapCosts` stay, now what a view keeps past the frame, each
+      filled by `Read` from the answers, its arrays reused. `RoutesView`, `MosaicView` and `CostsView` ask when what
+      they depend on changed (the selection, a move, `ClientMap.Edits`), draw the last answer while one waits, and ask
+      again an ask a step outside the frame let go. Each takes the answers the step gave before it asks again, then
+      those given at once: a walker asked every tick, answers a frame late, would otherwise never be taken. The smoke
+      run checks F1 and F3 with `DelayAnswers` on.
+    - **Pages:** a Manual page per query, the dev-only ones now under `QueryPagesTests` too, several asked together
+      sharing one snippet.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

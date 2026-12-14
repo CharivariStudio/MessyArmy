@@ -499,13 +499,16 @@ public sealed class QueryConsoleTests : IDisposable
     {
         var queries = Loum.LoumCommands.Catalogue.Queries;
 
+        // A dev build's has the debug views' queries of the map too (#381): MapQueriesTests.
+        var crew = queries.ToArray().AsValueEnumerable().Single(static query => query.Name == "crew_of");
+        var entry = queries.ToArray().AsValueEnumerable().Single(static query => query.Name == "entry_of"); // #382
+#if !LOUM_NAMES
         Assert.Equal(2, queries.Length);
-        Assert.Equal("crew_of", queries[0].Name);
-        Assert.Equal("target", queries[0].Fields[0].Name);
-        Assert.StartsWith("Who works on Target", queries[0].Summary, StringComparison.Ordinal);
-        Assert.Equal("entry_of", queries[1].Name); // #382
-        Assert.Equal("entity", queries[1].Fields[0].Name);
-        Assert.StartsWith("Which entry of the data Entity", queries[1].Summary, StringComparison.Ordinal);
+#endif
+        Assert.Equal("target", crew.Fields[0].Name);
+        Assert.StartsWith("Who works on Target", crew.Summary, StringComparison.Ordinal);
+        Assert.Equal("entity", entry.Fields[0].Name);
+        Assert.StartsWith("Which entry of the data Entity", entry.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -577,7 +580,13 @@ public sealed class QueryConsoleTests : IDisposable
     [Fact]
     public void Catalogues_naming_a_query_twice_are_refused()
     {
-        var queries = new CommandCatalogue([], Loum.LoumCommands.Catalogue.Queries.ToArray());
+        var queries = new CommandCatalogue(
+            [],
+            Loum.LoumCommands.Catalogue.Queries.ToArray()
+                .AsValueEnumerable()
+                .Where(static query => query.Name == "crew_of")
+                .ToArray()
+        );
 
         var twice = Assert.Throws<ArgumentException>(() => CommandCatalogue.Combine(queries, queries));
 

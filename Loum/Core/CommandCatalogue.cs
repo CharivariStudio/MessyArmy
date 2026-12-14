@@ -10,7 +10,10 @@ namespace Loum.Core;
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
 public sealed class ConsoleHiddenAttribute : Attribute;
 
-/// <summary>A command for dev builds only (#226): a cheat, left out of a release build's catalogue.</summary>
+/// <summary>
+/// A command or a query for dev builds only (#226): a cheat, or a debug view's question (#381), left out of a release
+/// build's catalogue.
+/// </summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
 public sealed class DevOnlyAttribute : Attribute;
 

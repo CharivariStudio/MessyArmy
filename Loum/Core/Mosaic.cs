@@ -31,6 +31,8 @@ internal sealed class Mosaic : Map
     private readonly int[] _firsts; // each kind of movement's first route kind, whose costs an edit hands on as its
     private readonly bool _ownMovements; // each route kind is its own kind of movement: an edit's costs go as given
     private byte[] _patch = []; // an edit's costs by kind of movement, grown once to the largest
+    private long[] _portalLeaves = []; // a debug view's portals, two leaves each, grown once to the most asked
+    private ulong[] _standingMasks = []; // a debug view's masks, one a tile, grown once
     private ulong _handle;
 
     /// <summary>
@@ -139,8 +141,23 @@ internal sealed class Mosaic : Map
     /// <inheritdoc/>
     public override int Route(int kind, MapPoint from, MapPoint goal, Span<MapPoint> points, out long cost)
     {
-        Check(kind, from, goal);
         Span<int> numbers = points.Length <= 64 ? stackalloc int[points.Length * 2] : new int[points.Length * 2];
+        return Route(kind, from, goal, points, numbers, out cost);
+    }
+
+    /// <inheritdoc/>
+    internal override int Route(
+        int kind,
+        MapPoint from,
+        MapPoint goal,
+        Span<MapPoint> points,
+        Span<int> numbers,
+        out long cost
+    )
+    {
+        Check(kind, from, goal);
+        ArgumentOutOfRangeException.ThrowIfLessThan(numbers.Length, points.Length * 2, nameof(numbers));
+        numbers = numbers[..(points.Length * 2)];
         Status.Check(
             Native.MosaicRoute(_handle, kind, from.X, from.Y, goal.X, goal.Y, numbers, out var count, out cost),
             "Searching a mosaic"
@@ -150,10 +167,11 @@ internal sealed class Mosaic : Map
     }
 
     /// <summary>
-    /// The box the route <see cref="Route"/> gives between two points was found in (decisions 436 and 447), for a
-    /// debug view: its first and last tile each way, when the route is the one found in the square of
+    /// The box the route <see cref="Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/> gives between two
+    /// points was found in (decisions 436 and 447), for a debug view: its first and last tile each way, when the route
+    /// is the one found in the square of
     /// <see cref="BoxHalf"/> tiles each way round <paramref name="goal"/>; null when it's the portals' route, or there's
-    /// none. A search, as <see cref="Route"/>'s.
+    /// none. A search, as <see cref="Route(int, MapPoint, MapPoint, Span{MapPoint}, out long)"/>'s.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
     /// <exception cref="LoumNativeException">The map is freed.</exception>
@@ -348,15 +366,43 @@ internal sealed class Mosaic : Map
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
     public (MapPoint From, MapPoint To)[] Portals(int kind)
     {
+        var portals = new List<(MapPoint From, MapPoint To)>();
+        Portals(kind, portals);
+        return [.. portals];
+    }
+
+    /// <summary>
+    /// The portals of kind <paramref name="kind"/>, as <see cref="Portals(int)"/> gives them, into
+    /// <paramref name="portals"/>, cleared first: what a debug view's query asks again and again (decision 517), so it
+    /// reads them through the mosaic's own scratch, grown once to the largest map and count asked.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
+    internal void Portals(int kind, List<(MapPoint From, MapPoint To)> portals)
+    {
         Check(kind);
+        portals.Clear();
         Status.Check(Native.MosaicPortals(_handle, kind, [], out var count), "Counting a mosaic's portals");
-        var leaves = new long[count * 2];
+        if (_portalLeaves.Length < count * 2)
+            _portalLeaves = new long[count * 2];
+        var leaves = _portalLeaves.AsSpan(0, count * 2);
         Status.Check(Native.MosaicPortals(_handle, kind, leaves, out _), "Reading a mosaic's portals");
-        var portals = new (MapPoint, MapPoint)[count];
-        var masks = Standing().Masks;
-        for (var i = 0; i < portals.Length; i++)
-            portals[i] = (Centre(leaves[2 * i], masks), Centre(leaves[(2 * i) + 1], masks));
-        return portals;
+        var masks = Masks();
+        for (var i = 0; i < count; i++)
+            portals.Add((Centre(leaves[2 * i], masks), Centre(leaves[(2 * i) + 1], masks)));
+    }
+
+    /// <summary>
+    /// Each tile's mask as the mosaic holds it, row by row, as <see cref="Standing"/> gives them: in the mosaic's own
+    /// scratch, valid until the next call, for a debug view's query (decision 517).
+    /// </summary>
+    internal ReadOnlySpan<ulong> Masks()
+    {
+        var tiles = (long)Width * Height;
+        if (_standingMasks.Length < tiles)
+            _standingMasks = new ulong[tiles];
+        var masks = _standingMasks.AsSpan(0, (int)tiles);
+        Status.Check(Native.MosaicMasks(_handle, masks), "Reading a mosaic's masks");
+        return masks;
     }
 
     /// <summary>
@@ -443,13 +489,13 @@ internal sealed class Mosaic : Map
     // The centre of leaf `leaf`, its tile's place times LeavesPerTile plus its place in the tile (loum_mosaic.h): a
     // whole tile's when its tile has no mask in `masks`, the map's, else its sub-tile's, floored to the milli-tile. A
     // whole tile and its cut form's first sub-tile have one number, so the mask tells them apart.
-    private MapPoint Centre(long leaf, ulong[] masks)
+    private MapPoint Centre(long leaf, ReadOnlySpan<ulong> masks)
     {
         var tile = leaf / LeavesPerTile;
         var sub = (int)(leaf % LeavesPerTile);
         int left = (int)(tile % Width) * PerTile,
             top = (int)(tile / Width) * PerTile;
-        if (masks[tile] == 0)
+        if (masks[(int)tile] == 0)
             return new MapPoint(left + (PerTile / 2), top + (PerTile / 2));
         var n = Ground.SubTiles;
         int across = sub % n,

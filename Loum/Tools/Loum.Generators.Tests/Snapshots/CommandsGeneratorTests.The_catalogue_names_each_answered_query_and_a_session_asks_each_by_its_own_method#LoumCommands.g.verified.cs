@@ -40,7 +40,7 @@ public static class LoumCommands
 #if LOUM_NAMES
                 new global::Loum.Core.QueryInfo(
                     "peek",
-                    "A unit's secret count, for a debug view.",
+                    "Dev builds only: a unit's secret count, for a debug view.",
                     [global::Loum.Core.CommandField.Value<global::Loum.Core.SimId>("unit", "")],
                     static (sink, values) => sink.Ask<global::Game.Rules.Peek, int>(new global::Game.Rules.Peek(values.Read<global::Loum.Core.SimId>(0)))
                 ),

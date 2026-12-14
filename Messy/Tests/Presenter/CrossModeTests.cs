@@ -176,17 +176,32 @@ public sealed class CrossModeTests : IDisposable
     }
 
     // Every query asked once a frame, as views ask them: Loum's CrewOf and EntryOf, of every entity the snapshot holds,
-    // and Messy's At, of the tile the script's building stands on (#382). A query added to Loum or Messy is asked here
-    // too.
+    // and Messy's At, of the tile the script's building stands on (#382); in a dev build, the debug views' too (#381), a
+    // unit's of every entity and the map's of every route kind. A query added to Loum or Messy is asked here too.
     private static void Ask(SimSession session, List<IAsked> asked)
     {
         var snapshot = session.Snapshot;
         for (var slot = 0; slot < snapshot.Count; slot++)
         {
-            asked.Add(new Asked<CrewMember>(session.CrewOf(snapshot.IdOf(slot))));
-            asked.Add(new Asked<MadeFrom>(session.EntryOf(snapshot.IdOf(slot))));
+            var id = snapshot.IdOf(slot);
+            asked.Add(new Asked<CrewMember>(session.CrewOf(id)));
+            asked.Add(new Asked<MadeFrom>(session.EntryOf(id)));
+#if LOUM_NAMES
+            asked.Add(new Asked<RoutePoint>(session.RouteOf(id)));
+            asked.Add(new Asked<ChainPoint>(session.ChainOf(id)));
+            asked.Add(new Asked<bool>(session.ReachOf(id)));
+            asked.Add(new Asked<MapBox>(session.BoxOf(id)));
+#endif
         }
         asked.Add(new Asked<OnTile>(session.At(45, 41)));
+#if LOUM_NAMES
+        for (var kind = 0; kind < session.Map.RouteKinds.Count; kind++)
+        {
+            asked.Add(new Asked<TileCost>(session.CostsOf(kind)));
+            asked.Add(new Asked<MapLeaf>(session.PiecesOf(kind)));
+            asked.Add(new Asked<MapPortal>(session.PortalsOf(kind)));
+        }
+#endif
     }
 
     // The entity whose id is `value`, found by its slot as a presenter finds it.

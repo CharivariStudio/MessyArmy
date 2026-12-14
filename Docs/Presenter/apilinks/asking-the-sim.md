@@ -72,3 +72,131 @@ seealso:
   linkId: ../manual/queries/entry-of.html
   altText: "The Manual: EntryOf"
 ---
+
+---
+uid: Loum.Presentation.RouteOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/route-of.html
+  altText: "The Manual: RouteOf"
+---
+
+---
+uid: Loum.Presentation.RoutePoint
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/route-of.html
+  altText: "The Manual: RouteOf"
+---
+
+---
+uid: Loum.Presentation.CostsOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/costs-of.html
+  altText: "The Manual: CostsOf"
+---
+
+---
+uid: Loum.Presentation.TileCost
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/costs-of.html
+  altText: "The Manual: CostsOf"
+---
+
+---
+uid: Loum.Presentation.MapCosts
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/costs-of.html
+  altText: "The Manual: CostsOf"
+---
+
+---
+uid: Loum.Presentation.PiecesOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/pieces-of.html
+  altText: "The Manual: PiecesOf"
+---
+
+---
+uid: Loum.Presentation.MapLeaf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/pieces-of.html
+  altText: "The Manual: PiecesOf"
+---
+
+---
+uid: Loum.Presentation.MapStructure
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/pieces-of.html
+  altText: "The Manual: PiecesOf"
+---
+
+---
+uid: Loum.Presentation.PortalsOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/portals-of.html
+  altText: "The Manual: PortalsOf"
+---
+
+---
+uid: Loum.Presentation.MapPortal
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/portals-of.html
+  altText: "The Manual: PortalsOf"
+---
+
+---
+uid: Loum.Presentation.ChainOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/chain-of.html
+  altText: "The Manual: ChainOf"
+---
+
+---
+uid: Loum.Presentation.ChainPoint
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/chain-of.html
+  altText: "The Manual: ChainOf"
+---
+
+---
+uid: Loum.Presentation.MapChain
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/chain-of.html
+  altText: "The Manual: ChainOf"
+---
+
+---
+uid: Loum.Presentation.ReachOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/reach-of.html
+  altText: "The Manual: ReachOf"
+---
+
+---
+uid: Loum.Presentation.BoxOf
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/box-of.html
+  altText: "The Manual: BoxOf"
+---
+
+---
+uid: Loum.Presentation.MapBox
+seealso:
+- linkType: HRef
+  linkId: ../manual/queries/box-of.html
+  altText: "The Manual: BoxOf"
+---

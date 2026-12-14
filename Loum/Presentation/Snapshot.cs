@@ -240,7 +240,8 @@ public sealed class Snapshot
     /// A value shared from the prefab is a <c>[SharedFixed]</c> or a <c>[SharedState]</c>. Generated channels
     /// (<c>Channels.*</c>), planned for m2b and moved to m2c, aren't written yet. Where the sim runs on a worker thread,
     /// a channel asked for once it runs comes empty, and fills from a later frame, every entity holding the component in
-    /// its first change list (decision 517, amended, #401).
+    /// its first change list (decision 517, amended, #401). There a type no query can read, which throws here on the
+    /// presenter's thread, throws at that later frame's step instead, its channel left empty for good.
     /// </remarks>
     /// <typeparam name="T">The component: Messy's <c>Position</c>, say.</typeparam>
     public Channel<T> Component<T>()

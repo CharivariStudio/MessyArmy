@@ -200,7 +200,7 @@ internal sealed class SnapshotWriter
             {
                 // The presenter asked: it hears why at its next take, and the channels after it keep their places.
                 _writers.Add(new RefusedWriter(asked));
-                Interlocked.Exchange(ref _refused, ExceptionDispatchInfo.Capture(e));
+                Interlocked.CompareExchange(ref _refused, ExceptionDispatchInfo.Capture(e), null); // the first said
             }
         }
         foreach (var writer in _writers)

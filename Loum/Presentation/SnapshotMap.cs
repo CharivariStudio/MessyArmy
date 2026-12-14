@@ -78,7 +78,8 @@ public readonly record struct MapRouteKind(string Name, int Radius);
 /// </summary>
 /// <remarks>
 /// Decisions 506 and 517: the game's map records each change into the session's door as it happens; a snapshot takes
-/// those of every tick it covers. Taking no change allocates nothing.
+/// those of every tick it covers, on the sim's thread, and this reads them as the frame's buffer holds them (decision
+/// 517, amended, #401). Taking no change allocates nothing.
 /// </remarks>
 /// <example>
 /// A view drawing the map again once the frame's ticks changed it:
@@ -86,18 +87,24 @@ public readonly record struct MapRouteKind(string Name, int Radius);
 /// </example>
 public sealed class SnapshotMap
 {
-    private readonly MapDoor _door = new();
-    private MapChange[] _changes = new MapChange[16];
-    private int _count;
+    private readonly MapChanges _changes;
+    private SnapshotBuffer _shown;
 
-    /// <summary>Only a snapshot makes one.</summary>
-    internal SnapshotMap() { }
+    /// <summary>
+    /// Only a snapshot makes one, reading <paramref name="shown"/> until it's shown another, the changes taken from
+    /// <paramref name="changes"/>, the sim's side's door.
+    /// </summary>
+    internal SnapshotMap(SnapshotBuffer shown, MapChanges changes)
+    {
+        _shown = shown;
+        _changes = changes;
+    }
 
     /// <summary>
     /// The map's changes since the snapshot before, in the order they happened, across every tick the snapshot covers;
     /// empty after a frame that ran no tick, and in the session's first snapshot.
     /// </summary>
-    public ReadOnlySpan<MapChange> Changes => _changes.AsSpan(0, _count);
+    public ReadOnlySpan<MapChange> Changes => _shown.MapChanges.Values;
 
     /// <summary>
     /// How many changes the map has taken since the session started, these included. A view keeps the count it asked
@@ -105,26 +112,50 @@ public sealed class SnapshotMap
     /// <see cref="Changes"/> holds means changes it never saw, two snapshots built before its frame (a step run at once,
     /// then the frame's), so it asks for the whole map rather than draw only these.
     /// </summary>
-    public long Edits { get; private set; }
+    public long Edits => _shown.Edits;
 
     /// <summary>The map's fixed facts the door was opened with: none while the game shows no map.</summary>
-    internal MapFacts Facts { get; private set; } = MapFacts.None;
+    internal MapFacts Facts { get; set; } = MapFacts.None;
 
-    /// <summary>Opens the door on the game's map, if it shows one, and reads its fixed facts.</summary>
-    internal void Open(Sim sim)
-    {
-        _count = 0;
-        if (!sim.OpenMap(_door))
-            return;
-        Facts = new MapFacts(_door.TakeFacts()!); // !: OpenMap checked the map pushed them
-    }
+    /// <summary>Reads <paramref name="shown"/> from now on.</summary>
+    internal void Show(SnapshotBuffer shown) => _shown = shown;
 
     /// <summary>
-    /// Takes the changes the map recorded since the snapshot before, in order. Nothing allocated, but for the list
-    /// growing past the most changes a snapshot took so far.
+    /// Mode A, on the sim's thread: the changes the map recorded since the snapshot before become the frame's, in
+    /// order, what a build does.
     /// </summary>
     /// <exception cref="InvalidOperationException">The game's map recorded a change its door couldn't take: its moments would lie.</exception>
     internal void Take()
+    {
+        _shown.MapChanges.Clear();
+        _changes.Take(_shown.MapChanges, _shown.Tick);
+        _shown.Edits = _changes.Edits;
+    }
+}
+
+/// <summary>
+/// The sim's side of <see cref="SnapshotMap"/> (decisions 506 and 517): the door the game's map records its changes
+/// into, opened by the session's first snapshot, its changes taken on the sim's thread.
+/// </summary>
+internal sealed class MapChanges
+{
+    private readonly MapDoor _door = new();
+
+    /// <summary>How many changes the map has taken since the door was opened.</summary>
+    public long Edits { get; private set; }
+
+    /// <summary>
+    /// Opens the door on the game's map, if it shows one, and reads its fixed facts; <see cref="MapFacts.None"/> when
+    /// it shows none.
+    /// </summary>
+    public MapFacts Open(Sim sim) => sim.OpenMap(_door) ? new MapFacts(_door.TakeFacts()!) : MapFacts.None; // !: OpenMap checked the map pushed them
+
+    /// <summary>
+    /// Adds the changes the map recorded since the last take to <paramref name="into"/>, in order, stamped with
+    /// <paramref name="tick"/>, the one built after. Nothing allocated, but for the list growing past the most it held.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The game's map recorded a change its door couldn't take: its moments would lie.</exception>
+    public void Take(Moments<MapChange> into, long tick)
     {
         if (_door.Broken is { } why)
         {
@@ -133,24 +164,20 @@ public sealed class SnapshotMap
             );
         }
         var edits = _door.Edits;
-        if (_changes.Length < edits.Length)
-            _changes = new MapChange[Math.Max(edits.Length, _changes.Length * 2)];
-        for (var i = 0; i < edits.Length; i++)
+        foreach (var (kind, x, y, width, height, value) in edits)
         {
-            var (kind, x, y, width, height, value) = edits[i];
             var what = kind switch
             {
                 MapEditKind.Terrain => MapChangeKind.Terrain,
                 MapEditKind.Placed => MapChangeKind.Placed,
                 _ => MapChangeKind.Removed,
             };
-            _changes[i] = new MapChange(what, x, y, width, height, value);
+            into.Add(new MapChange(what, x, y, width, height, value), tick);
         }
-        _count = edits.Length;
-        Edits += _count;
+        Edits += edits.Length;
         _door.Clear();
     }
 
     /// <summary>Closes the door: its session is gone, and the map records nothing more there.</summary>
-    internal void Close() => _door.Close();
+    public void Close() => _door.Close();
 }

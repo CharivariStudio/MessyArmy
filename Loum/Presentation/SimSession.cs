@@ -177,6 +177,18 @@ public sealed class SimSession : IDisposable, ICommandSink
         _sim.Step();
     }
 
+    /// <summary>
+    /// Mode B's tick (decision 517, amended, #401), on the sim's thread, once <see cref="Snapshot.StartBuffers"/> has
+    /// run: the relay's commands for it, the tick, then the snapshot published, stamped with <paramref name="due"/>,
+    /// when the tick was due in <see cref="System.Diagnostics.Stopwatch"/> ticks. The worker's (#402); the tests run it
+    /// by hand.
+    /// </summary>
+    internal void PublishTick(long due)
+    {
+        StepSim();
+        Snapshot.Publish(due);
+    }
+
     // Decision 517: the frame's answers let go and the asks waiting answered, every kind's, as the sim now is; a
     // handler that throws leaves every other ask answered, then its exception goes on.
     private void AnswerWaiting()

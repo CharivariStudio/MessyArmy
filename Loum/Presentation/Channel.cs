@@ -13,25 +13,20 @@ namespace Loum.Presentation;
 /// "Channels and bindings" and "Reading the snapshot" in Docs/Architecture.md. One value per entity slot, at the last
 /// snapshot and at the one before, with the slots whose value changed between the two. The snapshot copies every
 /// channel generically; a channel never knows what its value means. Its constructor is <c>private protected</c>, so
-/// only Loum's channels derive from it.
+/// only Loum's channels derive from it. A channel only reads: its writer, on the sim's thread, copies the world into
+/// columns, which a channel reads as they are when the sim runs on the presenter's thread, or through a buffer handed
+/// over between the two threads otherwise (decision 517, amended, #401).
 /// </remarks>
 public abstract class Channel
 {
     /// <summary>Only Loum's channels derive from it.</summary>
     private protected Channel() { }
 
-    /// <summary>Reads every entity's value into the column of the previous tick, the snapshot's last step to come.</summary>
-    internal abstract void TakePrevious(SnapshotSlots slots);
-
-    /// <summary>Reads every entity's value, works out what changed, and keeps the old one as the previous.</summary>
-    /// <param name="previousTaken">The previous column holds the tick before the last already (<see cref="TakePrevious"/>).</param>
-    internal abstract void Copy(SnapshotSlots slots, bool previousTaken);
-
-    /// <summary>Empties the change list: a frame that ran no tick changed nothing.</summary>
-    internal abstract void ClearChanges();
-
-    /// <summary>Frees the channel's query.</summary>
-    internal abstract void Free();
+    /// <summary>
+    /// Reads <paramref name="columns"/> from now on: its writer's own in mode A, a published buffer's in mode B
+    /// (decision 517, amended, #401).
+    /// </summary>
+    internal abstract void Show(ChannelColumns columns);
 }
 
 /// <summary>Where a channel's values come from: its terms after the <see cref="SimId"/> (term 0), and how a chunk reads them.</summary>
@@ -60,8 +55,9 @@ internal interface IChannelSource<T>
 /// replaces it.
 /// </summary>
 /// <remarks>
-/// #104. Flat columns indexed by an entity's slot, the change list worked out during the copy. Copying allocates
-/// nothing, but for its columns growing when the sim holds more entities than ever before.
+/// #104. Flat columns indexed by an entity's slot, the change list worked out during the copy, by the channel's writer
+/// on the sim's thread (decision 517, amended, #401). Copying allocates nothing, but for its columns growing when the
+/// sim holds more entities than ever before.
 /// </remarks>
 /// <typeparam name="T">
 /// The value: a component of the game (Messy's <c>Position</c>), a unit's job (<see cref="UnitJob"/>,
@@ -70,24 +66,10 @@ internal interface IChannelSource<T>
 public sealed class Channel<T> : Channel
     where T : unmanaged, IEquatable<T>
 {
-    private readonly Query _query;
-    private readonly IChannelSource<T> _source;
-    private T[] _previous = [];
-    private T[] _current = [];
-    private bool[] _has = [];
-    private int[] _seenAt = []; // the copy that last saw each slot's entity hold the value
-    private int[] _takenAt = []; // the copy whose previous value TakePrevious read for each slot
-    private int _copy;
-    private int[] _changed = [];
-    private int _changes;
-    private T[] _row = []; // one chunk's values, grown once to the widest chunk
+    private ChannelColumns<T> _columns;
 
-    /// <summary>A channel whose query is the entities with a <see cref="SimId"/>, then <paramref name="source"/>'s terms.</summary>
-    internal Channel(World world, IChannelSource<T> source)
-    {
-        _source = source;
-        _query = source.Terms(world.Query().With<SimId>(Access.Read)).Build();
-    }
+    /// <summary>A channel reading <paramref name="columns"/>, until it's shown others.</summary>
+    internal Channel(ChannelColumns<T> columns) => _columns = columns;
 
     /// <summary>
     /// The slots whose value changed since the snapshot before, each once: an entity that has a value for the first
@@ -97,7 +79,7 @@ public sealed class Channel<T> : Channel
     /// asked for, holds every entity that has a value: read it before the next frame's step (in Godot's
     /// <c>_Ready</c>, say), which empties or replaces it.
     /// </summary>
-    public ReadOnlySpan<int> Changed => _changed.AsSpan(0, _changes);
+    public ReadOnlySpan<int> Changed => _columns.ChangedSlots;
 
     /// <summary>
     /// Whether the entity in <paramref name="slot"/> has a value in this channel: false for a slot no entity has yet,
@@ -105,12 +87,16 @@ public sealed class Channel<T> : Channel
     /// <see cref="Previous"/>.
     /// </summary>
     /// <param name="slot">The entity's slot in the snapshot.</param>
-    public bool Has(int slot) => (uint)slot < (uint)_has.Length && _has[slot];
+    public bool Has(int slot)
+    {
+        var has = _columns.Has;
+        return (uint)slot < (uint)has.Length && has[slot];
+    }
 
     /// <summary>The value of the entity in <paramref name="slot"/> at the last snapshot.</summary>
     /// <param name="slot">The entity's slot in the snapshot.</param>
     /// <exception cref="ArgumentOutOfRangeException">The entity in that slot has no value here (<see cref="Has"/>).</exception>
-    public T Current(int slot) => _current[Checked(slot)];
+    public T Current(int slot) => _columns.Current[Checked(slot)];
 
     /// <summary>
     /// The value of the entity in <paramref name="slot"/> at the tick before the last snapshot's, to draw it between
@@ -120,7 +106,7 @@ public sealed class Channel<T> : Channel
     /// </summary>
     /// <param name="slot">The entity's slot in the snapshot.</param>
     /// <exception cref="ArgumentOutOfRangeException">The entity in that slot has no value here (<see cref="Has"/>).</exception>
-    public T Previous(int slot) => _previous[Checked(slot)];
+    public T Previous(int slot) => _columns.Previous[Checked(slot)];
 
     private int Checked(int slot) =>
         Has(slot)
@@ -132,100 +118,5 @@ public sealed class Channel<T> : Channel
             );
 
     /// <inheritdoc/>
-    internal override void TakePrevious(SnapshotSlots slots)
-    {
-        foreach (var chunk in _query)
-        {
-            if (!_source.Holds(chunk))
-                continue;
-            var ids = chunk.ReadField<SimId>(0);
-            var values = Row(ids.Length);
-            _source.Read(chunk, values);
-            for (var i = 0; i < ids.Length; i++)
-            {
-                // Only an entity the last snapshot had: one born in the frame gets its slot at the copy, if it's
-                // still there then, so every slot holds an entity.
-                if (slots.TryGetSlot(ids[i], out var slot) && Has(slot))
-                {
-                    _previous[slot] = values[i];
-                    _takenAt[slot] = _copy + 1; // the copy to come
-                }
-            }
-        }
-    }
-
-    /// <inheritdoc/>
-    internal override void Copy(SnapshotSlots slots, bool previousTaken)
-    {
-        _changes = 0;
-        _copy++;
-        foreach (var chunk in _query)
-        {
-            if (!_source.Holds(chunk))
-                continue; // its rows hold no value: seen by no copy, so lost if they had one
-            var ids = chunk.ReadField<SimId>(0);
-            var values = Row(ids.Length);
-            _source.Read(chunk, values);
-            for (var i = 0; i < ids.Length; i++)
-            {
-                var slot = slots.SlotOf(ids[i]);
-                Grow(slot);
-                var value = values[i];
-                _seenAt[slot] = _copy;
-                if (!_has[slot])
-                {
-                    _has[slot] = true;
-                    _previous[slot] = value;
-                    _current[slot] = value;
-                    _changed[_changes++] = slot;
-                    continue;
-                }
-
-                if (!previousTaken)
-                    _previous[slot] = _current[slot];
-                else if (_takenAt[slot] != _copy)
-                    _previous[slot] = value; // lost before the tick before the last, regained in the last: as if new
-                if (!value.Equals(_current[slot]))
-                    _changed[_changes++] = slot;
-                _current[slot] = value;
-            }
-        }
-        // What held the value at the last copy and isn't seen now has lost it: changed, and no longer had.
-        for (var slot = 0; slot < _has.Length; slot++)
-        {
-            if (_has[slot] && _seenAt[slot] != _copy)
-            {
-                _has[slot] = false;
-                _changed[_changes++] = slot;
-            }
-        }
-    }
-
-    /// <inheritdoc/>
-    internal override void ClearChanges() => _changes = 0;
-
-    /// <inheritdoc/>
-    internal override void Free() => _query.Dispose();
-
-    private Span<T> Row(int count)
-    {
-        if (_row.Length < count)
-            _row = new T[count];
-        return _row.AsSpan(0, count);
-    }
-
-    // Every column as long as the slots so far, doubled when a new one is past them: a column grows a few times in a
-    // game, never in a tick that spawns nothing.
-    private void Grow(int slot)
-    {
-        if (slot < _has.Length)
-            return;
-        var length = Math.Max(slot + 1, Math.Max(16, _has.Length * 2));
-        Array.Resize(ref _previous, length);
-        Array.Resize(ref _current, length);
-        Array.Resize(ref _has, length);
-        Array.Resize(ref _seenAt, length);
-        Array.Resize(ref _takenAt, length);
-        Array.Resize(ref _changed, length);
-    }
+    internal override void Show(ChannelColumns columns) => _columns = (ChannelColumns<T>)columns;
 }

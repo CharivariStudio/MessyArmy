@@ -130,10 +130,6 @@ internal sealed class JobMoments : IWatcher
     private readonly WatchReader<JobEnded>? _ended;
     private readonly List<JobStarted> _startedSince = [];
     private readonly List<JobEnded> _endedSince = [];
-    private JobMoment[] _starts = new JobMoment[8];
-    private JobMoment[] _ends = new JobMoment[8];
-    private int _startedCount;
-    private int _endedCount;
 
     /// <summary>The job events of the sim <paramref name="setup"/> watches, none when no system registers a job.</summary>
     public JobMoments(WatchSetup setup)
@@ -141,12 +137,6 @@ internal sealed class JobMoments : IWatcher
         _started = setup.Publishes<JobStarted>() ? setup.Events<JobStarted>() : null;
         _ended = setup.Publishes<JobEnded>() ? setup.Events<JobEnded>() : null;
     }
-
-    /// <summary>The jobs started in the ticks the last snapshot covers, in the order they started.</summary>
-    public ReadOnlySpan<JobMoment> Started => _starts.AsSpan(0, _startedCount);
-
-    /// <summary>The jobs ended in the ticks the last snapshot covers, in the order they ended.</summary>
-    public ReadOnlySpan<JobMoment> Ended => _ends.AsSpan(0, _endedCount);
 
     /// <inheritdoc/>
     public void Watch(in Tick tick)
@@ -163,44 +153,40 @@ internal sealed class JobMoments : IWatcher
         }
     }
 
-    /// <summary>The events kept since the last snapshot, as the snapshot's, their units and targets slots.</summary>
-    public void Take(SnapshotSlots slots)
+    /// <summary>
+    /// Adds the events kept since the last take to <paramref name="started"/> and <paramref name="ended"/>, as the
+    /// snapshot's, their units and targets slots, each stamped with <paramref name="tick"/>, the one built after.
+    /// </summary>
+    public void Take(SnapshotSlots slots, Moments<JobMoment> started, Moments<JobMoment> ended, long tick)
     {
-        _startedCount = _startedSince.Count;
-        _endedCount = _endedSince.Count;
-        Grow(ref _starts, _startedCount);
-        Grow(ref _ends, _endedCount);
-        for (var i = 0; i < _startedCount; i++)
+        foreach (var (unit, kind, target, layer) in _startedSince)
         {
-            var (unit, kind, target, layer) = _startedSince[i];
-            _starts[i] = new JobMoment(
-                Snapshot.SlotOrNone(slots, unit),
-                kind.Index,
-                Snapshot.SlotOrNone(slots, target),
-                JobHow.Started,
-                layer
+            started.Add(
+                new JobMoment(
+                    Snapshot.SlotOrNone(slots, unit),
+                    kind.Index,
+                    Snapshot.SlotOrNone(slots, target),
+                    JobHow.Started,
+                    layer
+                ),
+                tick
             );
         }
-        for (var i = 0; i < _endedCount; i++)
+        foreach (var (unit, kind, target, how, layer) in _endedSince)
         {
-            var (unit, kind, target, how, layer) = _endedSince[i];
-            _ends[i] = new JobMoment(
-                Snapshot.SlotOrNone(slots, unit),
-                kind.Index,
-                Snapshot.SlotOrNone(slots, target),
-                HowOf(how),
-                layer
+            ended.Add(
+                new JobMoment(
+                    Snapshot.SlotOrNone(slots, unit),
+                    kind.Index,
+                    Snapshot.SlotOrNone(slots, target),
+                    HowOf(how),
+                    layer
+                ),
+                tick
             );
         }
         _startedSince.Clear();
         _endedSince.Clear();
-    }
-
-    /// <summary>None: a frame that ran no tick.</summary>
-    public void Clear()
-    {
-        _startedCount = 0;
-        _endedCount = 0;
     }
 
     private static JobHow HowOf(JobEnd how) =>
@@ -215,10 +201,4 @@ internal sealed class JobMoments : IWatcher
                 "A job ends completed, cancelled or replaced."
             ),
         };
-
-    private static void Grow(ref JobMoment[] moments, int count)
-    {
-        if (moments.Length < count)
-            Array.Resize(ref moments, Math.Max(count, moments.Length * 2));
-    }
 }

@@ -12,43 +12,26 @@ namespace Loum.Presentation;
 /// its type passes down, and those its jobs grant.
 /// </summary>
 /// <remarks>
-/// Decision 512. Copying allocates nothing, but for its columns growing past the most units seen so far.
+/// Decision 512. Copying allocates nothing, but for its columns growing past the most units seen so far. It reads the
+/// columns its writer fills on the sim's thread, or a published buffer's copy of them (decision 517, amended, #401).
 /// </remarks>
 public sealed class SnapshotTraits : Channel
 {
-    private readonly Query _query;
-    private readonly TraitBits _bits;
-    private readonly WordsComponent _passed;
     private readonly Dictionary<string, int> _byKey; // looked up only
     private readonly int _named;
-    private readonly int _words; // a unit's named traits, its own words in _current
-    private ulong[] _current = [];
-    private bool[] _has = [];
-    private int[] _seenAt = [];
-    private int _copy;
-    private int[] _changed = [];
-    private int _changes;
-    private ulong[] _row = [];
+    private readonly int _words; // a unit's named traits, its own words in the columns' Current
+    private TraitColumns _columns;
 
-    /// <summary>The traits of <paramref name="sim"/>'s units: those holding the trait words, every unit of the data.</summary>
-    internal SnapshotTraits(Sim sim)
+    /// <summary>The traits named in <paramref name="content"/>'s data, read from <paramref name="columns"/>.</summary>
+    internal SnapshotTraits(SimContent content, TraitColumns columns)
     {
-        var content = sim.Content;
-        _bits = content.Bits;
-        _passed = content.Companions.Passed;
-        _named = _bits.NamedCount;
+        _named = content.Bits.NamedCount;
         _words = TraitBits.WordsFor(_named);
         _byKey = [];
         var traits = content.Data.Ids<TraitEntry>();
         for (var t = 0; t < traits.Length; t++)
             _byKey.Add(content.Data.Key(traits[t]), t);
-        _query = sim
-            .World.Query()
-            .With<SimId>(Access.Read)
-            .With(_bits.Own, Access.Read, Source.Self) // 1: its own
-            .Optional(_bits.Template, Access.Read) // 2: its prefab's
-            .Optional(_passed, content.Companions.Type) // 3: its type's, up its pair
-            .Build();
+        _columns = columns;
     }
 
     /// <summary>
@@ -70,36 +53,121 @@ public sealed class SnapshotTraits : Channel
     /// </summary>
     /// <param name="slot">The unit's slot in the snapshot.</param>
     /// <param name="trait">The trait's number, from <see cref="Of"/>.</param>
-    public bool Has(int slot, int trait) =>
-        (uint)slot < (uint)_has.Length
-        && _has[slot]
-        && (uint)trait < (uint)_named
-        && TraitBits.Test(_current.AsSpan(slot * _words, _words), trait);
+    public bool Has(int slot, int trait)
+    {
+        var columns = _columns;
+        return (uint)slot < (uint)columns.Has.Length
+            && columns.Has[slot]
+            && (uint)trait < (uint)_named
+            && TraitBits.Test(columns.Current.AsSpan(slot * _words, _words), trait);
+    }
 
     /// <summary>
     /// The slots of the units whose traits differ from the snapshot before, each once, a unit first seen and a unit
     /// removed among them; empty after a frame that ran no tick.
     /// </summary>
-    public ReadOnlySpan<int> Changed => _changed.AsSpan(0, _changes);
+    public ReadOnlySpan<int> Changed => _columns.ChangedSlots;
 
     /// <inheritdoc/>
-    internal override void TakePrevious(SnapshotSlots slots) { } // a unit's traits now only: no interpolation
+    internal override void Show(ChannelColumns columns) => _columns = (TraitColumns)columns;
+}
 
-    /// <inheritdoc/>
-    internal override void Copy(SnapshotSlots slots, bool previousTaken)
+/// <summary>A <see cref="SnapshotTraits"/>' columns: each slot's named traits as bits, a few words a slot, and whether it has them.</summary>
+internal sealed class TraitColumns(int words) : ChannelColumns
+{
+    /// <summary>How many words a slot's traits take in <see cref="Current"/>.</summary>
+    public int Words { get; } = words;
+
+    /// <summary>Each slot's named traits at the last tick, <see cref="Words"/> words a slot.</summary>
+    public ulong[] Current = [];
+
+    /// <summary>Whether each slot is a unit holding the trait words.</summary>
+    public bool[] Has = [];
+
+    /// <summary>
+    /// Copies the first <paramref name="count"/> slots' traits of <paramref name="from"/>, growing to hold them: a slot
+    /// past <paramref name="from"/>'s columns has none.
+    /// </summary>
+    public void CopyValues(TraitColumns from, int count)
     {
-        _changes = 0;
+        if (Has.Length < count)
+        {
+            var length = Math.Max(count, Math.Max(16, Has.Length * 2));
+            Array.Resize(ref Current, length * Words);
+            Array.Resize(ref Has, length);
+        }
+        var held = Math.Min(count, from.Has.Length);
+        Array.Copy(from.Current, Current, held * Words);
+        Array.Copy(from.Has, Has, held);
+        Array.Clear(Has, held, count - held);
+    }
+}
+
+/// <summary>
+/// The sim's side of <see cref="SnapshotTraits"/> (decision 512; decision 517, amended, #401): the units holding the
+/// trait words, every unit of the data, each one's own, its template's and its type's, read into its own columns.
+/// </summary>
+internal sealed class TraitsWriter : ChannelWriter
+{
+    private readonly SimContent _content;
+    private readonly TraitBits _bits;
+    private readonly WordsComponent _passed;
+    private readonly int _named;
+    private readonly int _words;
+    private readonly TraitColumns _own;
+    private Query? _query; // built by Open, on the sim's thread
+    private int[] _seenAt = [];
+    private int _copy;
+    private ulong[] _row = [];
+
+    /// <summary>The traits of <paramref name="content"/>'s units, its query built by <see cref="Open"/>.</summary>
+    public TraitsWriter(SimContent content)
+    {
+        _content = content;
+        _bits = content.Bits;
+        _passed = content.Companions.Passed;
+        _named = _bits.NamedCount;
+        _words = TraitBits.WordsFor(_named);
+        _own = new TraitColumns(_words);
+    }
+
+    /// <inheritdoc/>
+    public override ChannelColumns Own => _own;
+
+    /// <summary>Its own columns, typed: what mode A's channel reads.</summary>
+    public TraitColumns Columns => _own;
+
+    /// <inheritdoc/>
+    public override void Open(World world) =>
+        _query = world
+            .Query()
+            .With<SimId>(Access.Read)
+            .With(_bits.Own, Access.Read, Source.Self) // 1: its own
+            .Optional(_bits.Template, Access.Read) // 2: its prefab's
+            .Optional(_passed, _content.Companions.Type) // 3: its type's, up its pair
+            .Build();
+
+    /// <inheritdoc/>
+    public override void TakePrevious(SnapshotSlots slots) { } // a unit's traits now only: no interpolation
+
+    /// <inheritdoc/>
+    public override void Copy(SnapshotSlots slots, bool previousTaken)
+    {
+        var own = _own;
+        own.Changes = 0;
         _copy++;
-        foreach (var chunk in _query)
+        var query =
+            _query ?? throw new InvalidOperationException("A channel's writer copies once its query is built (Open).");
+        foreach (var chunk in query)
         {
             var ids = chunk.ReadField<SimId>(0);
-            var own = chunk.Words(1, _bits.Own);
+            var words = chunk.Words(1, _bits.Own);
             var template = chunk.IsSet(2) ? chunk.SharedWords(2, _bits.Template) : default;
             var passed = chunk.IsSet(3) ? chunk.SharedWords(3, _passed) : default;
             for (var i = 0; i < ids.Length; i++)
             {
                 var row = Row();
-                own.Slice(i * _bits.Own.Words, _words).CopyTo(row);
+                words.Slice(i * _bits.Own.Words, _words).CopyTo(row);
                 for (var w = 0; w < _words; w++)
                 {
                     if (!template.IsEmpty)
@@ -112,29 +180,32 @@ public sealed class SnapshotTraits : Channel
                 var slot = slots.SlotOf(ids[i]);
                 Grow(slot);
                 _seenAt[slot] = _copy;
-                var held = _current.AsSpan(slot * _words, _words);
-                if (_has[slot] && held.SequenceEqual(row))
+                var held = own.Current.AsSpan(slot * _words, _words);
+                if (own.Has[slot] && held.SequenceEqual(row))
                     continue;
-                _has[slot] = true;
+                own.Has[slot] = true;
                 row.CopyTo(held);
-                _changed[_changes++] = slot;
+                own.Changed[own.Changes++] = slot;
             }
         }
-        for (var slot = 0; slot < _has.Length; slot++)
+        for (var slot = 0; slot < own.Has.Length; slot++)
         {
-            if (_has[slot] && _seenAt[slot] != _copy)
+            if (own.Has[slot] && _seenAt[slot] != _copy)
             {
-                _has[slot] = false;
-                _changed[_changes++] = slot;
+                own.Has[slot] = false;
+                own.Changed[own.Changes++] = slot;
             }
         }
     }
 
     /// <inheritdoc/>
-    internal override void ClearChanges() => _changes = 0;
+    public override ChannelColumns NewColumns() => new TraitColumns(_words);
 
     /// <inheritdoc/>
-    internal override void Free() => _query.Dispose();
+    public override void CopyValues(ChannelColumns into, int count) => ((TraitColumns)into).CopyValues(_own, count);
+
+    /// <inheritdoc/>
+    public override void Free() => _query?.Dispose();
 
     private Span<ulong> Row()
     {
@@ -143,15 +214,15 @@ public sealed class SnapshotTraits : Channel
         return _row.AsSpan(0, _words);
     }
 
-    // As Channel<T>'s columns: doubled when a slot is past them.
+    // As a channel's writer's columns: doubled when a slot is past them.
     private void Grow(int slot)
     {
-        if (slot < _has.Length)
+        if (slot < _own.Has.Length)
             return;
-        var length = Math.Max(slot + 1, Math.Max(16, _has.Length * 2));
-        Array.Resize(ref _current, length * _words);
-        Array.Resize(ref _has, length);
+        var length = Math.Max(slot + 1, Math.Max(16, _own.Has.Length * 2));
+        Array.Resize(ref _own.Current, length * _words);
+        Array.Resize(ref _own.Has, length);
         Array.Resize(ref _seenAt, length);
-        Array.Resize(ref _changed, length);
+        Array.Resize(ref _own.Changed, length);
     }
 }

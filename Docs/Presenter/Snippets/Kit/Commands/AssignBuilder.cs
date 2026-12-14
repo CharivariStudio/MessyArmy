@@ -17,10 +17,9 @@ internal sealed partial class BuildOrders : Node2D
     private SimHost _host = null!; // !: found in _Ready
     private UnitsView _units = null!; // !: found in _Ready
 
-    // Asked on first use, the session running: the same number and channels after.
-    private int? _builder; // the trait `builder`'s number: -1 when the data has none
-    private Channel<Construction>? _sites; // the sites still to build
-    private Channel<Position>? _positions;
+    private int? _builder; // the trait `builder`'s number, asked on first use, the session running: -1 when none
+    private int _unit = -1; // the builder B was pressed for, by its slot
+    private QueryHandle<OnTile> _pointed; // what stands on the tile under the pointer, asked: kept while it waits
     private long _order; // the order sent, as Send returned it: 0 for none
     private long _runsOn; // the tick it runs on
 
@@ -54,49 +53,41 @@ internal sealed partial class BuildOrders : Node2D
         }
         var pointer = GetLocalMousePosition(); // in the map's pixels
         var (x, y) = _units.Projection.ScreenToTiles(pointer.X, pointer.Y);
-        var site = SiteAt((int)Math.Floor(x), (int)Math.Floor(y));
-        if (site < 0)
-        {
-            Say("There's no site to build there.");
-            return;
-        }
-        var session = _host.Session;
-        (_order, _runsOn) = (
-            session.Send(new AssignBuilder(snapshot.IdOf(unit), snapshot.IdOf(site))),
-            session.Tick + 1
-        );
+        (_unit, _pointed) = (unit, _host.Session.At((int)Math.Floor(x), (int)Math.Floor(y))); // what stands there
+        Build(); // at once when the answer is ready, else after the next step
         GetViewport().SetInputAsHandled();
     }
 
-    // After the host's _Process, which stepped the session: once its tick has run, refused now, or the job started.
+    // After the host's _Process, which stepped the session: a pointed tile's answer that came with the step, then the
+    // order's, once its tick has run, refused now, or the job started.
     public override void _Process(double delta)
     {
-        if (_order == 0 || !_host.Running || _host.Session.Tick < _runsOn)
+        if (!_host.Running)
+            return;
+        Build();
+        if (_order == 0 || _host.Session.Tick < _runsOn)
             return;
         if (_host.Session.Snapshot.Rejected(_order, out BuilderRefusal why))
             Say(BuilderMessages.Of(why));
         _order = 0; // answered: refused, or the unit is on its way to the site
     }
 
-    // The site whose footprint covers tile (x, y), by its slot: a building that holds a Construction; -1 for none. Two
-    // buildings share a point only when one stands on the other's free centre tile, which none of Messy's has.
-    private int SiteAt(int x, int y)
+    // The builder sent to the site under the pointer once the answer has come, the answer read once.
+    private void Build()
     {
-        var (map, snapshot) = (_host.Session.Map, _host.Session.Snapshot);
-        var sites = _sites ??= snapshot.Component<Construction>();
-        var positions = _positions ??= snapshot.Component<Position>();
-        foreach (var placed in map.Placed)
+        if (!_pointed.Ready || !_pointed.TryGet(out var answer))
+            return; // nothing asked, or not yet: the next frame has it
+        _pointed = default;
+        if (answer.IsEmpty || !answer[0].Site)
         {
-            if (map.Footprint(placed) is not { } footprint || !footprint.Cuts(x, y))
-                continue;
-            var point = new Position(placed.X, placed.Y);
-            for (var slot = 0; slot < snapshot.Count; slot++)
-            {
-                if (sites.Has(slot) && positions.Has(slot) && positions.Current(slot) == point)
-                    return slot;
-            }
+            Say("There's no site to build there."); // off the map, no building, or one built already
+            return;
         }
-        return -1;
+        var session = _host.Session;
+        (_order, _runsOn) = (
+            session.Send(new AssignBuilder(session.Snapshot.IdOf(_unit), answer[0].Building)),
+            session.Tick + 1
+        );
     }
 
     private void Say(string text)

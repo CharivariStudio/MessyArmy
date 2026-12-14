@@ -12,7 +12,7 @@ namespace Messy.Tests.Presenter;
 /// <summary>
 /// Decision 517's cross-mode test (#385): one command script, CI's checksum script (decision 384), run through a
 /// session in every way the sim runs behind one, each without queries, with queries answered at once, and with every
-/// answer a frame late (<see cref="SimSession.DelayAnswers"/>, dev builds). Queries never change the sim, and every
+/// answer a frame late (<c>SimSession.DelayAnswers</c>, dev builds). Queries never change the sim, and every
 /// mode runs the same ticks on the same commands, so each run's checksums must be the headless <c>run</c>'s, compared
 /// by <c>checksums</c> as CI compares its builds'.
 /// </summary>
@@ -83,8 +83,8 @@ public sealed class CrossModeTests : IDisposable
             foreach (var asking in askings)
             {
                 var seen = Replay(mode, asking, script, InFolder($"{mode.Name}-{asking}.txt"));
-                // The asks saw the sim as it ran: the builders on their site, once set to build it.
-                Assert.True(asking == Asking.None || seen > 0, $"mode {mode.Name}, {asking}: no crew seen");
+                // The asks saw the sim as it ran: the builders on their site, each entity's entry, the site's tile.
+                Assert.True(asking == Asking.None || seen > 0, $"mode {mode.Name}, {asking}: no answer seen");
             }
         }
 
@@ -175,13 +175,18 @@ public sealed class CrossModeTests : IDisposable
         return seen;
     }
 
-    // Every query asked once a frame, as views ask them: today Loum's CrewOf, of every entity the snapshot holds. A
-    // query added to Loum or Messy is asked here too.
+    // Every query asked once a frame, as views ask them: Loum's CrewOf and EntryOf, of every entity the snapshot holds,
+    // and Messy's At, of the tile the script's building stands on (#382). A query added to Loum or Messy is asked here
+    // too.
     private static void Ask(SimSession session, List<IAsked> asked)
     {
         var snapshot = session.Snapshot;
         for (var slot = 0; slot < snapshot.Count; slot++)
+        {
             asked.Add(new Asked<CrewMember>(session.CrewOf(snapshot.IdOf(slot))));
+            asked.Add(new Asked<MadeFrom>(session.EntryOf(snapshot.IdOf(slot))));
+        }
+        asked.Add(new Asked<OnTile>(session.At(45, 41)));
     }
 
     // The entity whose id is `value`, found by its slot as a presenter finds it.

@@ -29,8 +29,9 @@ public sealed class UnassignConsoleTests : IDisposable
         sim.Add(static setup => new Digging(setup));
         _session = new SimSession(sim);
         _console.Context.Data = data;
+        // #382: the two catalogues as a presenter gives them, which can't call CommandCatalogue.Combine.
         _commands = new SimCommands(
-            CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, Loum.TestGame.LoumCommands.Catalogue),
+            [Loum.LoumCommands.Catalogue, Loum.TestGame.LoumCommands.Catalogue],
             _session,
             _console
         );
@@ -95,6 +96,18 @@ public sealed class UnassignConsoleTests : IDisposable
             CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, Loum.LoumCommands.Catalogue)
         );
 
+        Assert.Contains("Two catalogues have a command `unassign`", refused.Message, StringComparison.Ordinal);
+    }
+
+    // #382: as a presenter gives them, refused by the argument it passed them as.
+    [Fact]
+    public void A_console_given_a_catalogue_twice_is_refused_naming_its_catalogues()
+    {
+        var refused = Assert.Throws<ArgumentException>(() =>
+            new SimCommands([Loum.LoumCommands.Catalogue, Loum.LoumCommands.Catalogue], _session, _console)
+        );
+
+        Assert.Equal("catalogues", refused.ParamName);
         Assert.Contains("Two catalogues have a command `unassign`", refused.Message, StringComparison.Ordinal);
     }
 }

@@ -7,7 +7,7 @@ namespace Loum.Presentation.Console;
 /// <summary>
 /// The game's own commands in a console, the orders a player gives (<c>move_unit</c>), each typed as its name and its
 /// fields and sent through the game's session as its player. Make it once the session has started, with the game's
-/// command list, add it to the console, call <see cref="Answer"/> after every step of the session, and
+/// command list and Loum's, add it to the console, call <see cref="Answer"/> after every step of the session, and
 /// <see cref="Abandon"/> it when the session ends. A typed command's line stays pending until the tick it runs on has
 /// ended, then says <c>ran</c>, or <c>rejected: Unreachable</c>, the reason by its name in the command's refusal enum.
 /// A rejection a game gives after the command's tick is a line of its own naming the line typed; Messy refuses its
@@ -53,6 +53,22 @@ public sealed class SimCommands : IConsoleCommands
 
     // The snapshot's frame whose rejections were read last: a second answer for one step reads none again.
     private long _answered = -1;
+
+    /// <summary>
+    /// The commands and queries of several catalogues for <paramref name="console"/>, in one list, sent and asked
+    /// through <paramref name="session"/>: Loum's own beside the game's,
+    /// <c>[Loum.LoumCommands.Catalogue, LoumCommands.Catalogue]</c>, so its console has <c>crew_of</c> and
+    /// <c>unassign</c> too. Add it to the console next. Make one per session; another on the same session answers its
+    /// own lines.
+    /// </summary>
+    /// <remarks>#382: what <c>CommandCatalogue.Combine</c> does, for a presenter, which can't call it.</remarks>
+    /// <param name="catalogues">The catalogues, Loum's and the game's: each <c>LoumCommands.Catalogue</c> of its assembly.</param>
+    /// <param name="session">The game's session, which sends the commands as its player and asks the queries.</param>
+    /// <param name="console">The console they're typed in, where a late rejection is written.</param>
+    /// <exception cref="ArgumentNullException">A catalogue, the session or the console is null.</exception>
+    /// <exception cref="ArgumentException">Two catalogues name the same command or query.</exception>
+    public SimCommands(ReadOnlySpan<CommandCatalogue> catalogues, SimSession session, IConsole console)
+        : this(CommandCatalogue.Combine(catalogues.ToArray(), nameof(catalogues)), session, console) { }
 
     /// <summary>
     /// The game's commands for <paramref name="console"/>, sent through <paramref name="session"/>: add it to the

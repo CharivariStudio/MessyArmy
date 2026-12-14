@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using Loum.Generators.Components;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -1062,7 +1061,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         if (written.Count == 0)
             return;
-        var ns = ComponentsGenerator.Namespace(target.AssemblyName);
+        var ns = AssemblyNamespace.Of(target.AssemblyName);
         output.AddSource(
             "LoumData.g.cs",
             SourceText.From(WriteList(ns, target.IsEngine ? "internal" : "public", written), Encoding.UTF8)

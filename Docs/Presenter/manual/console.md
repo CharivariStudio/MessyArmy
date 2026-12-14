@@ -96,11 +96,12 @@ The sim's commands come without code. Loum.Generators writes each assembly's com
 handlers, `Messy.Game.LoumCommands.Catalogue`: each command by its type's name in snake_case (`move_unit`, or the
 name its `[ConsoleName]` gives), its fields in order, its rejections' reasons by the enum its `[Refusals]` names
 (`[Refusals(typeof(MoveRefusal))]`). `[DevOnly]` on the command leaves it out of a release build, `[ConsoleHidden]`
-out of the console. Its mistakes are build errors, LOUM1601 to LOUM1609. Loum's own commands are
-`Loum.LoumCommands.Catalogue` (`unassign`); a game's console takes both with `CommandCatalogue.Combine`.
+out of the console. Its mistakes are build errors, LOUM1601 to LOUM1609. Loum's own commands and queries are
+`Loum.LoumCommands.Catalogue` (`unassign`, `crew_of`, `entry_of`).
 
-[SimCommands](xref:Loum.Presentation.Console.SimCommands) puts a catalogue in the console, sent through the session as
-its player. Make it once the session has started, add it to the console, call
+[SimCommands](xref:Loum.Presentation.Console.SimCommands) puts catalogues in the console, sent through the session as
+its player: Loum's and the game's together, `new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue],
+session, Console)`, as Messy's does. Make it once the session has started, add it to the console, call
 [Answer](xref:Loum.Presentation.Console.SimCommands.Answer) after every step of the session, 0 ticks included, and
 [Abandon](xref:Loum.Presentation.Console.SimCommands.Abandon*) it when the session ends. A line stays pending until its
 tick has run, then says `ran`, or `rejected:` and the reason's name in the command's refusal enum

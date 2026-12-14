@@ -74,7 +74,8 @@
     <!-- Loum.Generators: this assembly's LoumComponents.Register, from its component marks. -->
     <ProjectReference Include="../Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- Loum.Presentation.Generators: the console commands of the tests' command classes (#225). -->
+    <!-- Loum.Presentation.Generators: the console commands of the tests' command classes (#225), and a method on the
+         session for each of the tests' queries, session.Echo(...) (#382). -->
     <ProjectReference Include="../Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <!-- The trait components' tool, built before the tests, which build a project running it (#327). -->

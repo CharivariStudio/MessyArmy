@@ -22,8 +22,12 @@
   href: asking-the-sim.md
   # A page per query a presenter can ask, Loum's and Messy's catalogues': QueryPagesTests fails on one left out.
   items:
+  - name: At
+    href: queries/at.md
   - name: CrewOf
     href: queries/crew-of.md
+  - name: EntryOf
+    href: queries/entry-of.md
 - name: The map and the isometric view
   href: map-and-isometric-view.md
 - name: Looks

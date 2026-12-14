@@ -4,6 +4,7 @@ namespace Loum
     public static class LoumQueries
     {
         public static Loum.Presentation.QueryHandle<Loum.Presentation.CrewMember> CrewOf(this Loum.Presentation.SimSession session, Loum.Core.SimId target) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.MadeFrom> EntryOf(this Loum.Presentation.SimSession session, Loum.Core.SimId entity) { }
     }
 }
 namespace Loum.Presentation
@@ -72,9 +73,12 @@ namespace Loum.Presentation
     {
         public const int None = -1;
         public int Count { get; }
+        public Loum.Presentation.Looks.LookId Entry(int template) { }
         public int JobKind(Loum.Authoring.EntryKey<Loum.Authoring.JobEntry> job) { }
         public Loum.Presentation.Looks.LookId JobLook(int kind) { }
         public int ParentOf(int template) { }
+        public int TemplateOf<T>(Loum.Authoring.EntryKey<T> entry)
+            where T :  struct, Loum.Authoring.ISectionData<T> { }
         public bool TryColor(int template, string field, out Loum.Presentation.LookColor color) { }
     }
     public readonly struct CrewMember : System.IEquatable<Loum.Presentation.CrewMember>
@@ -105,6 +109,11 @@ namespace Loum.Presentation
                 "Done",
                 "Lines"})]
         public System.Collections.Generic.List<System.ValueTuple<bool, System.Collections.Generic.IReadOnlyList<string>>> Finished() { }
+    }
+    public readonly struct EntryOf : System.IEquatable<Loum.Presentation.EntryOf>
+    {
+        public EntryOf(Loum.Core.SimId Entity) { }
+        public Loum.Core.SimId Entity { get; init; }
     }
     public static class FootprintCommand
     {
@@ -181,6 +190,12 @@ namespace Loum.Presentation
     {
         public LoumCompositionAttribute(System.Type composition) { }
         public System.Type Composition { get; }
+    }
+    public readonly struct MadeFrom : System.IEquatable<Loum.Presentation.MadeFrom>
+    {
+        public MadeFrom(int Template) { }
+        public int Template { get; init; }
+        public override string ToString() { }
     }
     public readonly struct MapBox : System.IEquatable<Loum.Presentation.MapBox>
     {
@@ -677,6 +692,7 @@ namespace Loum.Presentation.Console
     {
         public const int Remembered = 64;
         public SimCommands(Loum.Core.CommandCatalogue catalogue, Loum.Presentation.SimSession session, Loum.Presentation.Console.IConsole console) { }
+        public SimCommands(System.ReadOnlySpan<Loum.Core.CommandCatalogue> catalogues, Loum.Presentation.SimSession session, Loum.Presentation.Console.IConsole console) { }
         public System.ReadOnlySpan<Loum.Presentation.Console.ConsoleCommandInfo> Commands { get; }
         public void Abandon(string why) { }
         public void Answer() { }
@@ -971,6 +987,12 @@ namespace Messy.Game.Commands
         public Loum.Core.SimId Site { get; init; }
         public Loum.Core.SimId Unit { get; init; }
     }
+    public readonly struct At : Loum.Core.IQuery<Messy.Game.Commands.OnTile>, System.IEquatable<Messy.Game.Commands.At>
+    {
+        public At(int X, int Y) { }
+        public int X { get; init; }
+        public int Y { get; init; }
+    }
     public enum BuilderRefusal
     {
         NoSuchUnit = 1,
@@ -985,6 +1007,18 @@ namespace Messy.Game.Commands
         bool Holds(int x, int y);
         ulong Mask(int x, int y);
         int Terrain(int x, int y);
+    }
+    public readonly struct OnTile : System.IEquatable<Messy.Game.Commands.OnTile>
+    {
+        public OnTile(int Terrain, int MapObject, Messy.Game.Position MapObjectAt, Loum.Core.SimId Building, bool Site) { }
+        public Loum.Core.SimId Building { get; init; }
+        public bool HasBuilding { get; }
+        public bool HasMapObject { get; }
+        public int MapObject { get; init; }
+        public Messy.Game.Position MapObjectAt { get; init; }
+        public bool Site { get; init; }
+        public int Terrain { get; init; }
+        public override string ToString() { }
     }
     public sealed class PlaceAnswer
     {

@@ -9624,6 +9624,25 @@ back into C# everywhere.
     tests, no new job. Tried with a query that writes, the analyzer suppressed: the asking runs parted at tick 100.
     `-- --delay-answers` (the kit's `SimHost`, dev builds) turns the delay on in the game, and the smoke run takes
     it, a query asked first and checked waiting until the next step.
+  - **Built in #382** (the first game queries):
+    - **`At(int X, int Y)`, Messy's,** in `Messy.Game.Commands` beside its commands, answered by `MapSystem`: one
+      `OnTile` for a tile of the map, none off it, its terrain's place, the first tree or boulder in the map's order
+      whose shapes cut the tile (a sub-tile's centre or the tile's covered, `Footprints.Of`'s rule, `MessyMap.Covering`,
+      allocating nothing), and the building whose footprint cuts it, its `SimId` found among the standing entities at
+      its point and of its key, as `RemoveBuilding` finds it, `Site` when it holds its `Construction`.
+    - **`EntryOf(SimId)`, Loum's,** in `Loum.Presentation` as `CrewOf` is, answered from the entity's `OwnPrefab` by a
+      handler the session adds: `MadeFrom(int Template)`, the number `Snapshot.Templates` holds; `ContentLooks` gains
+      `TemplateOf(EntryKey<T>)` and `Entry(template)`, a `LookId`, to tell which.
+    - **A game's query methods are its presenter's:** Loum.Generators writes `LoumQueries` only in the assembly
+      declaring `SimSession`, Loum, so a sim assembly names no presenter type (CSharpRules A1). The presentation
+      generator's `QueryMethodsGenerator` writes, in the presenter's project, an internal `LoumQueries` in each
+      assembly's namespace for every query it sees, its own and its references', Loum's left out (`session.At(x, y)`
+      after `using Messy.Game;`). A query in metadata is a struct implementing `IQuery<T>` with a `Deconstruct` and the
+      constructor of its types, or none of state.
+    - **One console for both catalogues:** `SimCommands` takes several, `[Loum.LoumCommands.Catalogue,
+      LoumCommands.Catalogue]`, for a presenter, which can't call `CommandCatalogue.Combine`: Messy's console has
+      `crew_of`, `entry_of` and `unassign`.
+    - **#374's pages** find the building or the site under a click with `At`, the footprint search and its limit gone.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

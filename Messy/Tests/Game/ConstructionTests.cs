@@ -415,7 +415,7 @@ public sealed class ConstructionTests
     }
 
     // The tile a warehouse may stand on nearest the map's centre, ring by ring: where the start's units are.
-    private static (int X, int Y) NearestFreeForWarehouse(MessyMap map)
+    internal static (int X, int Y) NearestFreeForWarehouse(MessyMap map)
     {
         var buildings = map.Objects.Buildings;
         var warehouse = buildings.Index.NumberOf(Buildings.Warehouse);

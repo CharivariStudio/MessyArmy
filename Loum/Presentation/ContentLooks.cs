@@ -9,8 +9,10 @@ namespace Loum.Presentation;
 /// What the data's entries show, read once as the session starts: each template, an entry units are spawned from or
 /// one above it in an <c>is</c> chain (a unit type, its faction, its family), with the template above it and its
 /// <c>look</c>'s colors; and the jobs, each one's kind and look. Each template is a number from 0 below
-/// <see cref="Count"/>, the number an entity holds in <see cref="Snapshot.Templates"/>. Take it from the session's
-/// <see cref="SimSession.Looks"/>, and draw from what it says, never from a test of which entry a unit is.
+/// <see cref="Count"/>, the number an entity holds in <see cref="Snapshot.Templates"/> and an <see cref="EntryOf"/>
+/// answers with: <see cref="TemplateOf{T}"/> gives an entry's number, <see cref="Entry"/> a number's entry. Take it from
+/// the session's <see cref="SimSession.Looks"/>, and draw from what it says, never from a test of which entry a unit
+/// is.
 /// </summary>
 /// <remarks>Decision 97, #104; "Presenters" in Docs/Architecture.md.</remarks>
 public sealed class ContentLooks
@@ -22,6 +24,7 @@ public sealed class ContentLooks
     public const int None = -1;
 
     private readonly int[] _parents;
+    private readonly LookId[] _entries; // each template's section and key
     private readonly Dictionary<string, LookColor>[] _colors;
     private readonly IReadOnlyList<string> _jobs; // decision 512: each job's key, by its kind
 
@@ -32,12 +35,14 @@ public sealed class ContentLooks
         for (var t = 0; t < prefabs.Count; t++)
             Templates.Add(prefabs[t].Prefab, t);
         _parents = new int[prefabs.Count];
+        _entries = new LookId[prefabs.Count];
         _colors = new Dictionary<string, LookColor>[prefabs.Count];
         _jobs = [.. data.Ids<JobEntry>().ToArray().AsValueEnumerable().Select(data.Key)];
         for (var t = 0; t < prefabs.Count; t++)
         {
             var (section, index, _, @base) = prefabs[t];
             _parents[t] = !@base.IsNone && Templates.TryGetValue(@base, out var parent) ? parent : None;
+            _entries[t] = new LookId(section, KeyOf(data, section, index));
             _colors[t] = new Dictionary<string, LookColor>(StringComparer.Ordinal);
             foreach (var look in data.Looks.Of(section, index))
             {
@@ -52,6 +57,37 @@ public sealed class ContentLooks
 
     /// <summary>How many templates the data has: each is a number from 0 below it.</summary>
     public int Count => _parents.Length;
+
+    /// <summary>
+    /// The number of the template <paramref name="entry"/> names, <c>Looks.TemplateOf(Buildings.Warehouse)</c>: what
+    /// <see cref="Snapshot.Templates"/> holds for an entity made from it, and what an <see cref="EntryOf"/> answers
+    /// with. <see cref="None"/> when the entry is no template, neither one an entity is made from nor one above it in an
+    /// <c>is</c> chain, or one this data hasn't.
+    /// </summary>
+    /// <remarks>#382.</remarks>
+    /// <typeparam name="T">The entry's section.</typeparam>
+    /// <param name="entry">The entry's handle the bake writes: <c>Buildings.Warehouse</c>, say.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
+    public int TemplateOf<T>(EntryKey<T> entry)
+        where T : struct, ISectionData<T>
+    {
+        var named = LookId.Of(entry); // throws on a null
+        for (var template = 0; template < _entries.Length; template++)
+        {
+            if (_entries[template] == named)
+                return template;
+        }
+        return None;
+    }
+
+    /// <summary>
+    /// The entry the template <paramref name="template"/> is, its section and key in the data, <c>buildings</c> and
+    /// <c>warehouse</c>: the names its look goes by too.
+    /// </summary>
+    /// <remarks>#382.</remarks>
+    /// <param name="template">The template's number, from 0 below <see cref="Count"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">No template has that number.</exception>
+    public LookId Entry(int template) => _entries[Checked(template)];
 
     /// <summary>
     /// The template above <paramref name="template"/> in its <c>is</c> chain: a unit type's faction, a faction's
@@ -104,6 +140,17 @@ public sealed class ContentLooks
         (uint)kind < (uint)_jobs.Count
             ? new LookId(JobEntry.Section.Key, _jobs[kind])
             : throw new ArgumentOutOfRangeException(nameof(kind), kind, "No job has that kind.");
+
+    // The key of entry `index` of the section keyed `section`: a prefab's, which the data made.
+    private static string KeyOf(GameData data, string section, int index)
+    {
+        foreach (var table in data.Tables)
+        {
+            if (table.Shape.Key == section)
+                return table.Keys[index];
+        }
+        throw new InvalidOperationException($"The data has no section `{section}`, which a prefab was made from.");
+    }
 
     private int Checked(int template) =>
         (uint)template < (uint)_parents.Length

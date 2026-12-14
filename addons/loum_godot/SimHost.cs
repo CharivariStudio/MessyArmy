@@ -70,9 +70,10 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// The sim's commands in the in-game console, each typed by its name and its values (<c>move_unit 1 40,30</c>). Set
-    /// it in <see cref="Start"/> from the game's catalogue, <c>new SimCommands(LoumCommands.Catalogue, session,
-    /// Console)</c>: the host adds them to the console, answers each once its tick has run, and abandons those still
-    /// waiting when the game ends. Leave it null, the default, for a game that shows them nowhere.
+    /// it in <see cref="Start"/> from Loum's catalogue and the game's,
+    /// <c>new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue], session, Console)</c>: the host adds
+    /// them to the console, answers each once its tick has run, and abandons those still waiting when the game ends.
+    /// Leave it null, the default, for a game that shows them nowhere.
     /// </summary>
     protected SimCommands? Commands { get; set; }
 

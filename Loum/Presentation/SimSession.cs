@@ -70,6 +70,8 @@ public sealed class SimSession : IDisposable, ICommandSink
             snapshot = new Snapshot(sim, Looks, player, _sent);
             if (!sim.Answers<CrewOf>())
                 sim.AddAnswer(new CrewAnswers(sim.Assigning)); // decision 517: Loum's own question, of its jobs
+            if (!sim.Answers<EntryOf>())
+                sim.AddAnswer(new EntryAnswers(sim.SpawnSystem, sim.World, Looks)); // and of its templates (#382)
             snapshot.Build();
             Map.Apply(snapshot.Map);
             Snapshot = snapshot;

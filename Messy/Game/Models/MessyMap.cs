@@ -853,6 +853,72 @@ public sealed partial class MessyMap : IPlacementGround
     }
 
     /// <summary>
+    /// The first object placed on the map, in its order, whose shapes cut tile (<paramref name="x"/>,
+    /// <paramref name="y"/>) into its sub-tiles, a building's when <paramref name="building"/> says so, a tree's or a
+    /// boulder's otherwise; null for none. A shape cuts a tile as the routes have it (decisions 462 and 465,
+    /// <see cref="Footprint.Cuts"/>): it covers the centre of one of its sub-tiles or its own. What <c>At</c> answers
+    /// (#382), read-only and allocating nothing: only the objects standing within the shapes' reach of the tile are
+    /// looked at, once a footprint is known to cut it.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
+    internal PlacedObject? Covering(int x, int y, bool building)
+    {
+        if (!Masked(Index(x, y)))
+            return null; // no footprint cuts it: a mask, even of 0, is kept for every tile one cuts
+        long left = ((long)x * TileSize) - _shapeReach,
+            top = ((long)y * TileSize) - _shapeReach,
+            right = ((long)(x + 1) * TileSize) + _shapeReach,
+            bottom = ((long)(y + 1) * TileSize) + _shapeReach;
+        // The placed objects are sorted by row of milli-tiles: the first at or past the reach's top.
+        int low = 0,
+            high = _placed.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_placed[middle].At.Y < top)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        for (var i = low; i < _placed.Length && _placed[i].At.Y <= bottom; i++)
+        {
+            var placed = _placed[i];
+            if (
+                placed.At.X >= left
+                && placed.At.X <= right
+                && Objects.IsBuilding(placed.Entry) == building
+                && Objects.Shapes(placed.Entry) is { } shapes
+                && Cuts(shapes, placed.At, x, y)
+            )
+            {
+                return placed;
+            }
+        }
+        return null;
+    }
+
+    // Whether `shapes` standing at `at` cut tile (x, y): they cover the centre of one of its sub-tiles, floored to the
+    // milli-tile, or of the tile itself, as Footprints.Of finds the tiles it cuts (decisions 444, 461 and 465).
+    private bool Cuts(Shapes shapes, Position at, int x, int y)
+    {
+        var point = (at.X, at.Y);
+        if (Footprints.Near(shapes, point, ((x * TileSize) + (TileSize / 2), (y * TileSize) + (TileSize / 2)), 0))
+            return true;
+        var n = SubTiles;
+        for (var sy = 0; sy < n; sy++)
+        {
+            var centreY = (y * TileSize) + ((2 * sy) + 1) * TileSize / (2 * n);
+            for (var sx = 0; sx < n; sx++)
+            {
+                var centreX = (x * TileSize) + ((2 * sx) + 1) * TileSize / (2 * n);
+                if (Footprints.Near(shapes, point, (centreX, centreY), 0))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
     /// What the map's objects are, for its routes (m5b, decision 457): <see cref="SubTiles"/> a side, each map
     /// object's shapes by its place among <see cref="Objects"/>, none for one without, and each route kind's radius,
     /// its body's (decision 474), what the routes grow the shapes, the tiles it can't cross and the map's edge by. The

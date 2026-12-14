@@ -60,7 +60,8 @@
     <!-- Loum.Generators: the tests' own queries, to look into a sim as a system does. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- Loum.Presentation.Generators: the console commands of the presenter's classes linked above (#280's can_place). -->
+    <!-- Loum.Presentation.Generators: the console commands of the presenter's classes linked above (#280's can_place),
+         and a method on the session for each game query (#382). -->
     <ProjectReference Include="../../Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

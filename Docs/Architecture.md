@@ -9446,6 +9446,17 @@ back into C# everywhere.
     clone, the work being shared. Set aside: keeping the build in `native-debug` and adding `Docs/Presenter/**` to
     `ci.yml`'s push paths (a Manual edit would run the whole CI); rsync over SSH into a dataset nginx serves (a key
     per repo on the NAS).
+    - **Built in #409**: `docs.yml`, one job on the Linux runner, started as `ci.yml`'s are (the cached SDK, the
+      mirrors, `./setup.sh`, whose `dotnet build Messy.slnx` builds the Debug assemblies DocFX reads, so no build of
+      its own), then `native-debug`'s two docs steps, moved as they were, and the publish; its push paths are
+      `Docs/Presenter/**`, `Loum/**`, `Messy/**`, `addons/**`, the root's `Directory.*`, `Messy.csproj`,
+      `Messy.slnx`, `Messy.globalconfig`, `global.json`, `dotnet-tools.json` (DocFX's pin) and the workflow itself.
+      The publish calls git-pages-cli 1.13.2 directly, not git-pages' action (`codeberg.org/git-pages/action`,
+      v2.2.0): that is a Docker action, which our runner, running its jobs on the host with no access to Docker,
+      can't run, and it names its image by a tag, not a digest. The CLI is pinned as the runner's own binary is, a
+      version and its SHA-256, kept in `~/.cache/loum/` and downloaded from its Codeberg release only on a miss:
+      `<site> --upload-dir artifacts/docs/ --token <the job's token> --strict`. `--strict` (the `If-Problems`
+      header) is ignored by git-pages 0.10.2, the server's version, so it takes effect once the server is upgraded.
   - **Set aside**:
     - Docusaurus or MkDocs with a C#-to-Markdown generator: a second toolchain (Node or Python), and the links
       between the pages and the code unchecked;

@@ -39,8 +39,8 @@ Docs/Presenter/docfx.json --warningsAsErrors` from the repo root, after a Debug 
 pushes its branch and opens a PR with `Closes #N`, as early as it wants CI, which runs on PRs and on
 master, never on a branch alone (a PR or push that changes only `Docs/**` or Markdown gets no run, except the
 Markdown a build reads, listed beside `paths:` in `.forgejo/workflows/ci.yml`; master requires no status, so such a
-PR is merged on its review alone, decision 473; on master pushes alone, `native-debug` builds the presenter's docs
-from its Debug build and keeps the site as the artifact `presenter-docs`, decision 514); it never merges, and
+PR is merged on its review alone, decision 473; the presenter's docs are built and published by
+`.forgejo/workflows/docs.yml` on a master push that can change them, decision 514); it never merges, and
 nothing reaches master without the user's go. A PR waits for its own CI run only when that run checks what the
 worker's local checks can't (a test or build step whose result hangs on the runner: its paths, a fresh machine, what
 another job left); otherwise it's merged on its local checks and review, master's run, Windows included, checking it
@@ -120,9 +120,11 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   the site in `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale
   page in until it's deleted). From the repo root because DocFX resolves an `<example>`'s `<code source>` against the
   working folder (`codeSourceBasePath`), not `docfx.json`'s; a missing region shows empty, with no warning
-  (`DocExamplesTests` catches it). `--warningsAsErrors` is what CI runs (#342: `native-debug`, master pushes only,
-  the site kept as the artifact `presenter-docs`). What the reference shows is
-  `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside `BannedSymbols.Presenter.txt`. The
+  (`DocExamplesTests` catches it). `--warningsAsErrors` is what CI runs (#409: `.forgejo/workflows/docs.yml`, on a
+  master push of `Docs/Presenter/**` or the code it reads, or by hand, never on a PR; the site kept as the artifact
+  `presenter-docs` and served at https://messy-docs.nchomelab.ovh/, master's docs, by git-pages on the homelab). What
+  the reference shows is `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside
+  `BannedSymbols.Presenter.txt`. The
   Manual (#340) is `Docs/Presenter/manual/`, its sidebar `manual/toc.yml`, a page per task, each with its Mermaid
   diagrams and a "Design notes" at its end, the only place for decision and issue numbers; check a diagram on Forgejo
   too (`tea api --login forgejo -X POST /markdown`, the block back as `language-mermaid`). Each type's API page links

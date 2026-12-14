@@ -9605,6 +9605,15 @@ back into C# everywhere.
     - **Set aside:** every fact by query (five to seven more queries, the sprawl #379's red team warned of, and text
       can't cross, so a dev label goes); numbers asked and the static part read from the bake by handle (one rule,
       but `--map`'s shapes and made-up terrains aren't in the bake).
+  - **Amended 2026-12-14 (the user): modes B and C are built now, not on a trigger.** Their cost grows with every
+    view, snapshot channel and console command added in mode A alone, while the cross-mode test (#385) is ready to
+    check each new mode; the benchmarks didn't call for B yet (the needs and movement passes at 1M units take 1.3 ms
+    and 0.3 to 0.5 ms a tick; a mass order's 300 routes 25 ms on 3 path workers, searched between ticks).
+    - **Order:** B first; then a rollback, a restore and a replay, measured at 100k units; then C, if those numbers
+      say it's viable, tested through the relay's input delay standing in for a network's latency (#384), so it
+      needs no network to be built.
+    - **If the rollback is too slow,** C isn't built and multiplayer uses B with an input delay, as before.
+    - Milestone "Run modes B and C" (#386, #387).
   - **Built in #380** (mode A, queries' first step):
     - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
       answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler

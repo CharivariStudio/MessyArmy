@@ -43,6 +43,17 @@ frame late, to try that path today:
 session.DelayAnswers = true; // every view's "not yet" runs
 ```
 
+### Test a view's "not yet"
+
+- **In the game:** start it with `-- --delay-answers` after Godot's own arguments, `./godot --path . --
+  --delay-answers`, and the kit's `SimHost` turns the delay on as the game starts. Each view that asks must keep what
+  it shows for a frame, then draw the answer.
+- **In the smoke run:** `./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke --delay-answers` runs
+  every check with the answers late, and must pass as the plain run does. A view that asks is checked by both runs.
+- **In a test:** set `DelayAnswers` on the test's session, and step once between the ask and the answer.
+
+A release build has no delay, and ignores `--delay-answers`.
+
 An answer **lasts until the session's next step**: the step lets it go, and its items with it. Ask again in each frame
 the answer is needed; a handle kept past the step is neither waiting nor ready, and its `TryGet` throws. Copy what a
 view keeps longer.

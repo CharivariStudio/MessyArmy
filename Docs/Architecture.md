@@ -9585,6 +9585,15 @@ back into C# everywhere.
       map door's records; Messy's `MovementSystem.Send`, `SentWalks.Add`, `MapSystem.Edited` and `MessyMap`'s edits)
       and a draw of `SimRandom` or `KeyedRandom` are refused; a method it calls is reviewed. LOUM1606 refuses
       `[Refusals]` on a query.
+  - **Built in #385** (the cross-mode test, mode A alone): `CrossModeTests` in Messy.Tests runs CI's checksum script
+    (a test checks every `run --checksums` step of `ci.yml` runs it) headless, then through a session in each mode of
+    its list, each without queries, asking every query each frame answered at once, and with `DelayAnswers` (dev
+    builds); every run's checksums go to a file as `run --checksums` writes them, and `checksums` compares them all,
+    naming the first tick two part at. A delayed answer must wait before its step and be ready after it. Modes B and C
+    join the list (#386, #387), and each new query joins its asks. It runs with the tests, so in every CI job that
+    tests, no new job. Tried with a query that writes, the analyzer suppressed: the asking runs parted at tick 100.
+    `-- --delay-answers` (the kit's `SimHost`, dev builds) turns the delay on in the game, and the smoke run takes
+    it, a query asked first and checked waiting until the next step.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

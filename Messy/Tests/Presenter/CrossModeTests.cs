@@ -1,0 +1,232 @@
+using Loum;
+using Loum.Core;
+using Loum.Presentation;
+using Messy.Cli;
+using Messy.Content;
+using Messy.Game;
+using Messy.Game.Commands;
+using Messy.Tests.Data;
+
+namespace Messy.Tests.Presenter;
+
+/// <summary>
+/// Decision 517's cross-mode test (#385): one command script, CI's checksum script (decision 384), run through a
+/// session in every way the sim runs behind one, each without queries, with queries answered at once, and with every
+/// answer a frame late (<see cref="SimSession.DelayAnswers"/>, dev builds). Queries never change the sim, and every
+/// mode runs the same ticks on the same commands, so each run's checksums must be the headless <c>run</c>'s, compared
+/// by <c>checksums</c> as CI compares its builds'.
+/// </summary>
+public sealed class CrossModeTests : IDisposable
+{
+    /// <summary>
+    /// The command script, CI's checksum steps' less the data folder, threads and file: a move, an edit across its way,
+    /// a building placed across its way on, and three builders set to build it.
+    /// </summary>
+    internal const string Script =
+        "--ticks 1200 --move 1 45,32.5 --at 2 --edit 40,0,1,44 rock --at 20 --place warehouse 45,41 --at 255"
+        + " --build 45,41 2,3,4 --at 265";
+
+    private const ulong Seed = 1; // the run's own when it's given none
+
+    private static readonly string Assets = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
+
+    // Every way the sim runs behind a session (decision 517), by name: A, the sim on the presenter's thread. Mode B and
+    // mode C join here when they're built (#386, #387), and the test runs them with no other change.
+    private static readonly Mode[] Modes = [new("a", StartA)];
+
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("messy-cross-mode-");
+
+    /// <inheritdoc/>
+    public void Dispose() => _folder.Delete(recursive: true);
+
+    // A way the sim runs: its name, in its runs' files, and how it starts a game's session from a seed.
+    private sealed record Mode(string Name, Func<ulong, Started> Start);
+
+    // A session started by a mode, and how to read its sim's checksum between two steps.
+    private sealed record Started(SimSession Session, Func<ulong> Checksum);
+
+    // How a run asks: not at all, or every query each frame, answered at once or (dev builds) a frame late.
+    private enum Asking
+    {
+        None,
+        AtOnce,
+        Delayed,
+    }
+
+    // Mode A, as the Godot presenter starts it: Messy's game on the data's first two factions, the session on this
+    // thread.
+    private static Started StartA(ulong seed)
+    {
+        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
+        return new Started(new SimSession(game.Sim), game.Sim.Checksum);
+    }
+
+    [Fact]
+    public void Every_mode_gives_the_headless_run_s_checksums_with_queries_or_without_at_once_or_late()
+    {
+        var script = RunCommand.Options.Parse([GameDataFileTests.Folder, .. Script.Split(' ')]);
+        Assert.NotNull(script);
+        var headless = InFolder("0-headless.txt"); // first by name: the one every other is compared with
+        var output = new StringWriter();
+        Assert.True(
+            RunCommand.Run([GameDataFileTests.Folder, .. Script.Split(' '), "--checksums", headless], Assets, output)
+                == 0,
+            output.ToString()
+        );
+
+        List<Asking> askings = [Asking.None, Asking.AtOnce];
+#if LOUM_NAMES
+        askings.Add(Asking.Delayed);
+#endif
+        foreach (var mode in Modes)
+        {
+            foreach (var asking in askings)
+            {
+                var seen = Replay(mode, asking, script, InFolder($"{mode.Name}-{asking}.txt"));
+                // The asks saw the sim as it ran: the builders on their site, once set to build it.
+                Assert.True(asking == Asking.None || seen > 0, $"mode {mode.Name}, {asking}: no crew seen");
+            }
+        }
+
+        var compared = new StringWriter();
+        var code = ChecksumsCommand.Run([_folder.FullName], compared);
+        Assert.True(code == 0, compared.ToString()); // each file differing, named with the first tick it parts at
+    }
+
+    [Fact]
+    public void The_script_is_the_one_every_checksum_step_of_CI_runs()
+    {
+        var ci = File.ReadAllLines(Path.Combine(GameDataFileTests.Root, ".forgejo", "workflows", "ci.yml"));
+        var steps = 0;
+        foreach (var line in ci)
+        {
+            if (
+                line.Contains(" -- run ", StringComparison.Ordinal)
+                && line.Contains("--checksums", StringComparison.Ordinal)
+            )
+            {
+                steps++;
+                Assert.Contains(Script, line, StringComparison.Ordinal);
+            }
+        }
+        Assert.True(steps > 0, "ci.yml runs no `run --checksums`");
+    }
+
+    private string InFolder(string name) => Path.Combine(_folder.FullName, name);
+
+    // The script's run in `mode`, asking as `asking` says, its checksums written every 100 ticks as `run --checksums`
+    // writes them; how many crew members its answers held, all told.
+    private static long Replay(Mode mode, Asking asking, RunCommand.Options script, string path)
+    {
+        var (session, checksum) = mode.Start(Seed);
+        using var _ = session;
+#if LOUM_NAMES
+        session.DelayAnswers = asking == Asking.Delayed;
+#endif
+        var data = BakedContent.Data;
+        var snapshot = session.Snapshot;
+        var positions = snapshot.Component<Position>();
+        var sites = snapshot.Component<Construction>();
+        using var file = new StreamWriter(path) { NewLine = "\n" };
+        var waiting = new List<IAsked>();
+        var seen = 0L;
+        var placeAt = script.Place?.At ?? 1; // `run`'s own defaults
+        var buildAt = script.Build?.At ?? (script.Place is not null ? placeAt + 1 : 1);
+        while (session.Tick < script.Ticks)
+        {
+            // Sent between two ticks for the tick `--at` names, as `run` sends them, in its order.
+            var next = session.Tick + 1;
+            if (script.Move is { } move && next == (move.At ?? 1))
+                session.Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
+            if (script.Edit is { } edit && next == (edit.At ?? 1))
+                session.Send(edit.Command(data));
+            if (script.Place is { } place && next == placeAt)
+                session.Send(place.Command(data));
+            if (script.Build is { } build && next == buildAt)
+            {
+                var site = SiteAt(snapshot, positions, sites, MessyMap.Centre(build.X, build.Y));
+                foreach (var unit in build.Units)
+                    session.Send(new AssignBuilder(IdOf(snapshot, unit), site));
+            }
+
+            if (asking != Asking.None)
+            {
+                Ask(session, waiting);
+                for (var i = waiting.Count - 1; i >= 0; i--)
+                {
+                    if (waiting[i].TryRead(ref seen))
+                        waiting.RemoveAt(i);
+                }
+                Assert.True(
+                    asking == Asking.Delayed ? waiting.Count > 0 : waiting.Count == 0,
+                    $"mode {mode.Name}, {asking}: {waiting.Count} answers waiting before tick {next}"
+                );
+            }
+
+            session.Step(1);
+
+            // Every answer by the next frame (decision 517), read in it before the next ask.
+            foreach (var asked in waiting)
+                Assert.True(asked.TryRead(ref seen), $"mode {mode.Name}: an answer not ready after tick {next}");
+            waiting.Clear();
+            if (session.Tick % RunCommand.ChecksumEvery == 0)
+                file.WriteLine($"{session.Tick} {checksum():x16}");
+        }
+        return seen;
+    }
+
+    // Every query asked once a frame, as views ask them: today Loum's CrewOf, of every entity the snapshot holds. A
+    // query added to Loum or Messy is asked here too.
+    private static void Ask(SimSession session, List<IAsked> asked)
+    {
+        var snapshot = session.Snapshot;
+        for (var slot = 0; slot < snapshot.Count; slot++)
+            asked.Add(new Asked<CrewMember>(session.CrewOf(snapshot.IdOf(slot))));
+    }
+
+    // The entity whose id is `value`, found by its slot as a presenter finds it.
+    private static SimId IdOf(Snapshot snapshot, long value)
+    {
+        for (var slot = 0; slot < snapshot.Count; slot++)
+        {
+            if (snapshot.IdOf(slot).Value == value)
+                return snapshot.IdOf(slot);
+        }
+        throw new InvalidOperationException($"No entity {value} in the snapshot.");
+    }
+
+    // The site under construction standing on `at`, as `--build` finds it.
+    private static SimId SiteAt(
+        Snapshot snapshot,
+        Channel<Position> positions,
+        Channel<Construction> sites,
+        Position at
+    )
+    {
+        for (var slot = 0; slot < snapshot.Count; slot++)
+        {
+            if (sites.Has(slot) && positions.Has(slot) && positions.Current(slot) == at)
+                return snapshot.IdOf(slot);
+        }
+        throw new InvalidOperationException($"No site under construction at {at}.");
+    }
+
+    // An ask kept until its answer is read.
+    private interface IAsked
+    {
+        // Adds its answer's items to `seen` once it's ready: false while it waits.
+        bool TryRead(ref long seen);
+    }
+
+    private sealed class Asked<T>(QueryHandle<T> handle) : IAsked
+        where T : unmanaged
+    {
+        public bool TryRead(ref long seen)
+        {
+            if (!handle.TryGet(out var answer))
+                return false;
+            seen += answer.Length;
+            return true;
+        }
+    }
+}

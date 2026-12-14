@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using Godot;
+using Loum;
 using Loum.GodotKit;
 using Loum.GodotKit.Console;
 using Loum.Presentation;
@@ -58,6 +59,8 @@ namespace Messy.Presenter;
 /// crosses tinted, as the map now is, and the pieces beyond the wall hatched, or under JPSW still the grid alone.
 /// Then the console (#227), its <c>step</c> run on the next frame before the views (#351), which must read its
 /// rejections and its edit of the map; the game ends with it, a step still waiting answered as failed.
+/// With <c>-- --smoke --delay-answers</c>, in a dev build, every answer to a query comes a step late (decision 517): a
+/// query asked as a view asks it must wait for the next step, and every check runs on with the views' answers late.
 /// Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
@@ -159,7 +162,7 @@ public sealed partial class Smoke : Node
         var positions = host.Positions;
         var map = host.SimMap;
         GD.Print($"smoke: seed {host.Seed}, a {map.Size}×{map.Size} map, {snapshot.Count} units at {snapshot.Time}");
-        if (snapshot.Count == 0 || !positions.Has(0) || !Laid(mapView))
+        if (snapshot.Count == 0 || !positions.Has(0) || !Laid(mapView) || !Answers(host))
             return false;
         var projection = mapView.Projection;
         var foot = units.At(0);
@@ -2099,6 +2102,51 @@ public sealed partial class Smoke : Node
 
         GD.Print($"smoke: the warm-up loaded all {scripts} scripts; their native bases are in GodotSharp's cache");
         return true;
+    }
+
+    // Decision 517 (#385): a query asked as a view asks it, its answer ready at once, or with `-- --delay-answers`, in
+    // a dev build, waiting until the session's next step, which answers it; said if not. Every check after it runs the
+    // same way, so a view that asks must draw with its answers late.
+    private static bool Answers(MessySimHost host)
+    {
+        var delayed = DelayedAnswers();
+#if LOUM_NAMES
+        if (host.Session.DelayAnswers != delayed)
+        {
+            GD.PrintErr(
+                $"smoke: started {(delayed ? "with" : "without")} `--delay-answers`, but the session's delay is {host.Session.DelayAnswers}"
+            );
+            return false;
+        }
+#endif
+        var tick = host.Session.Tick;
+        var crew = host.Session.CrewOf(host.Session.Snapshot.IdOf(0));
+        if (crew.Ready == delayed || crew.Waiting != delayed)
+        {
+            GD.PrintErr($"smoke: CrewOf unit 0 should be {(delayed ? "waiting" : "ready")} as it's asked");
+            return false;
+        }
+        if (delayed)
+            host.StepNow(0); // a step of no tick now, as the next frame's would be, which answers it
+        if (!crew.TryGet(out var answer) || answer.Tick != tick)
+        {
+            GD.PrintErr($"smoke: CrewOf unit 0 wasn't answered {(delayed ? "by the next step" : "at once")}");
+            return false;
+        }
+        GD.Print(
+            $"smoke: answers {(delayed ? "a step late" : "at once")}: CrewOf unit 0, {answer.Length} at tick {answer.Tick}"
+        );
+        return true;
+    }
+
+    // Whether the run was started with `-- --delay-answers`: a release build has no delay, and ignores it.
+    private static bool DelayedAnswers()
+    {
+#if LOUM_NAMES
+        return OS.GetCmdlineUserArgs().AsSpan().Contains("--delay-answers");
+#else
+        return false;
+#endif
     }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,

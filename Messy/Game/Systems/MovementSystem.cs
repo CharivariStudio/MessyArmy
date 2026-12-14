@@ -13,9 +13,11 @@ namespace Messy.Game.Systems;
 /// effort than the route's own legs (string pulling, decision 420's note). Each walker spends its tick's effort along
 /// that line, stretch by stretch from tile to tile, each at the pace of the tile it's in; what a stretch leaves of
 /// the tick goes on into the next, and at a waypoint that isn't its goal into the next leg, which it asked for that
-/// many ticks before reaching it, so the answer is there as it arrives and no turn costs it time. It stops exactly on
-/// its goal. No route is kept: a load asks again, of the same map, the save's (decision 449), and takes each answer on
-/// the tick it was due; one asked before an edit and due after it is the edited map's either way (decision 450).
+/// many ticks before reaching it, so the answer is there as it arrives and no turn costs it time; a leg shorter than
+/// that is walked on the answer that gave it, the point it pulls on to held after it (decision 416 as amended, #311).
+/// It stops exactly on its goal. No route is kept: a load asks again, of the same map, the save's (decision 449), and
+/// takes each answer on the tick it was due; one asked before an edit and due after it is the edited map's either way
+/// (decision 450).
 /// Nothing weighs an order against a unit's own goals (decision 413); a move is a job of its own, a <see cref="MoveJob"/>
 /// on the task layer through Loum's <see cref="Assigning"/> (decision 513), replacing the unit's task as the last order
 /// wins, waiting under a job above (a need seen to), sent on again once that ends, completed once its walk ends and
@@ -655,9 +657,9 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
         && _map.Holds(from)
         && ways.Reaches(kind, Point(from), Point(goal));
 
-    // The way on from where the walk asks it (`AskedFrom`: `walk.Next`, or its cut's last point) to its goal asked of
-    // the path workers, for tick `walk.Due` (decision 415): nothing when a point is off the map or its kind isn't one,
-    // where taking the answer finds no route either.
+    // The way on from where the walk asks it (`AskedFrom`: `walk.Next`, or the last point it holds after it) to its
+    // goal asked of the path workers, for tick `walk.Due` (decision 415): nothing when a point is off the map or its
+    // kind isn't one, where taking the answer finds no route either.
     private void Ask(SimId unit, in Walk walk, int kind)
     {
         if (_ways is not { } ways || (uint)kind >= (uint)ways.Kinds)
@@ -668,8 +670,9 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
         _searches.Ask(walk.Due, unit, ways, kind, Point(from), Point(walk.Goal));
     }
 
-    // Where the walk asks its way on from (decision 469): the last point of the cut it walks through, or with none
-    // left, `walk.Next`. A count no build wrote counts as none (`Step` lets it go).
+    // Where the walk asks its way on from (decision 469): the last point it holds after `walk.Next`, a cut's, a
+    // wrap's or a short leg's (#311), or with none left, `walk.Next`. A count no build wrote counts as none (`Step`
+    // lets it go).
     private static Position AskedFrom(in Walk walk) =>
         walk.CutsLeft switch
         {
@@ -707,7 +710,8 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     // The answer due this tick taken (decision 415): the route's next turns after `walk.Next`, where it stands or its
     // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`; or where that turn is
     // wrapped (decisions 470 and 471) or cut (decision 468), the wrap's or the cut's first point, the rest of it held
-    // for after (decision 469). No route from there,
+    // for after (decision 469); and where that's no more than `_delay` ticks off, the points the answer pulls on to
+    // from there held after it (`Hold`, decision 416 as amended, #311). No route from there,
     // which an edit of the map (decision 432) or a load onto another one makes, or no clear line to anywhere it could
     // go on from (decision 463), and that point is its goal: it stands there.
     private void Take(SimId unit, ref Walk walk, in Mobile mobile)
@@ -716,17 +720,121 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
         Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
         var count = Turns(unit, walk.Next, walk.Goal, mobile.Kind, turns);
-        var points = count == 0 ? 0 : Way(walk.Next, walk.Goal, mobile, turns[..count], way);
+        var reached = -1;
+        var toward = -1;
+        var points = count == 0 ? 0 : Way(walk.Next, walk.Goal, mobile, turns[..count], way, out reached, out toward);
         if (points == 0)
         {
             walk.Goal = walk.Next;
             return;
         }
+        var start = walk.Next;
+        Held(ref walk, way[..points]);
+        Hold(ref walk, mobile, turns[..count], start, reached, toward);
+    }
+
+    /// <summary>
+    /// The points a unit of <paramref name="mobile"/>'s kind and speed standing on <paramref name="from"/>, a point of
+    /// the map, walks through on the answer it takes there on its way to <paramref name="goal"/>, into
+    /// <paramref name="points"/>, room for <see cref="TurnCuts.MostPoints"/>: its next waypoint, then the points it
+    /// holds after it, a cut's, a wrap's or a short leg's (decision 416 as amended, #311), the way on asked from the
+    /// last. How many; 0 where it would stand there. Searched now, on this thread, as <see cref="NextWaypoint"/> is:
+    /// what the debug view's route traces, and what a test sees the walk was given within a tick, which no tick's end
+    /// shows.
+    /// </summary>
+    internal int Given(Position from, Position goal, in Mobile mobile, Span<Position> points)
+    {
+        Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
+        Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
+        var count = Turns(default, from, goal, mobile.Kind, turns);
+        var reached = -1;
+        var toward = -1;
+        var found = count == 0 ? 0 : Way(from, goal, mobile, turns[..count], way, out reached, out toward);
+        if (found == 0 || way[0] == from)
+            return 0;
+        var taken = Standing(from) with { Goal = goal };
+        Held(ref taken, way[..found]);
+        Hold(ref taken, mobile, turns[..count], from, reached, toward);
+        points[0] = taken.Next;
+        for (var place = 1; place <= taken.CutsLeft; place++)
+            points[place] = CutPoint(taken, place);
+        return taken.CutsLeft + 1;
+    }
+
+    // `walk` given `way`, 1 to TurnCuts.MostPoints points: the first its `Next`, the rest held after it (decision 469).
+    private static void Held(ref Walk walk, ReadOnlySpan<Position> way)
+    {
         walk.Next = way[0];
-        walk.Cut1 = points > 1 ? way[1] : default;
-        walk.Cut2 = points > 2 ? way[2] : default;
-        walk.Cut3 = points > 3 ? way[3] : default;
-        walk.CutsLeft = points - 1;
+        walk.Cut1 = way.Length > 1 ? way[1] : default;
+        walk.Cut2 = way.Length > 2 ? way[2] : default;
+        walk.Cut3 = way.Length > 3 ? way[3] : default;
+        walk.CutsLeft = way.Length - 1;
+    }
+
+    // Decision 416 as amended (#311): a walk whose leg from `start`, the waypoint the answer `turns` was asked from, to
+    // where it would ask from next (`AskedFrom`: its new waypoint, or a cut's or a wrap's last point) is no more than
+    // `_delay` ticks at its speed would reach that point before the answer asked from it came, and wait there. So it
+    // holds the point the answer pulls on to from there, as decision 469 holds a cut's points, walks there with no
+    // search, and asks from there as from any waypoint: from a turn of the answer, at `covered` among them, -1 where
+    // the waypoint is none (its cell's centre, or one aside, decision 463), `PullOn` over the turns after it; where the
+    // waypoint's turn is wrapped or cut, the turn the wrap or the cut leads on toward, at `toward`, the line from its
+    // last point open to it. Held again from that point while the leg from `start` is still that near, the goal not
+    // reached, the answer's turns not all used and a slot of the walk's left (three after `Next`): a short leg after a
+    // short leg is walked on the same answer too. Counted from `start` alone, not from where the unit is on a step it
+    // took the answer on (`Step`), so the walk holds what `Given` says, and holding more never makes a unit wait. A
+    // held point's own turn is sharp: its cut or wrap would be the next answer's, as a waypoint's is. Where no line is
+    // open on from there, nothing more is held. Same under every search.
+    private void Hold(
+        ref Walk walk,
+        in Mobile mobile,
+        ReadOnlySpan<MapPoint> turns,
+        Position start,
+        int covered,
+        int toward
+    )
+    {
+        var limit = (long)_delay * EffortPerSpeed * mobile.Speed;
+        while (walk.CutsLeft < 3)
+        {
+            var from = AskedFrom(walk);
+            if (from == walk.Goal || !Within(walk with { Left = 0, StepEnd = start }, mobile.Kind, limit))
+                return;
+            Position on;
+            if (toward >= 0)
+            {
+                on = new Position(turns[toward].X, turns[toward].Y);
+                if (!Straight(_map, mobile.Kind, from, on, out _))
+                    return;
+                (covered, toward) = (toward, -1);
+            }
+            else if (
+                covered + 1 >= turns.Length
+                || PullOn(from, mobile.Kind, turns[(covered + 1)..], out _, out var reached) is not { } pulled
+            )
+            {
+                return;
+            }
+            else
+            {
+                on = pulled;
+                covered += 1 + reached;
+            }
+            if (on == from)
+                return; // the point it asks from already: nothing to walk on to
+            walk.CutsLeft++;
+            switch (walk.CutsLeft)
+            {
+                case 1:
+                    walk.Cut1 = on;
+                    break;
+                case 2:
+                    walk.Cut2 = on;
+                    break;
+                default:
+                    walk.Cut3 = on;
+                    break;
+            }
+        }
     }
 
     // Where a unit at `from`, a point of the map, walks next on its way to `goal`, given its route's next `turns`
@@ -738,14 +846,26 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     // over the same turns, so it's tested against the walk's own next leg: not the goal, and not the answer's last turn,
     // whose leg on the answer doesn't say. How many, 0 when it stands: `Pull`'s null. A pure function of the map, the
     // two points, the turns and the unit's kind, radius and speed, so the debug view traces what the walk takes.
-    private int Way(Position from, Position goal, in Mobile mobile, ReadOnlySpan<MapPoint> turns, Span<Position> way)
+    // `reached`: the place among `turns` of the one it pulled to, which a wrap or a cut bends round; -1 when it's none
+    // of them. `toward`: where it's wrapped or cut, the place among `turns` of the one the wrap or the cut leads on
+    // toward, its last point on the way there; -1 otherwise.
+    private int Way(
+        Position from,
+        Position goal,
+        in Mobile mobile,
+        ReadOnlySpan<MapPoint> turns,
+        Span<Position> way,
+        out int reached,
+        out int toward
+    )
     {
-        if (Pull(from, goal, mobile.Kind, turns, out var reached, out var into) is not { } next)
+        toward = -1;
+        if (Pull(from, goal, mobile.Kind, turns, out reached, out var into) is not { } next)
             return 0;
         way[0] = next;
         if (reached < 0 || next == goal || reached + 1 >= turns.Length || !(_wraps || _cuts.Cuts))
             return 1;
-        if (PullOn(next, mobile.Kind, turns[(reached + 1)..], out var onto) is not { } after)
+        if (PullOn(next, mobile.Kind, turns[(reached + 1)..], out var onto, out var further) is not { } after)
             return 1;
         // The two sharp legs as the pull priced them (the same line rule), so neither the wrap nor the cut tests them
         // again.
@@ -784,6 +904,7 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
             return 1; // decision 468: a cut through what the kind can't cross, or dearer, leaves the turn sharp
         for (var i = 0; i < count; i++)
             way[i] = new Position(cut[i].X, cut[i].Y);
+        toward = reached + 1 + further;
         return count;
     }
 
@@ -937,16 +1058,19 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
 
     // Decision 468: where a walker pulls on to from `at`, a turn of its route, over `rest`, the route's turns after
     // it, as `Pull` does from a turn: the furthest the straight line reaches at no more effort than the route's legs,
-    // with what that line costs, `effort`; null when the route's own first leg from it isn't open, an answer of the map
-    // before an edit.
-    private Position? PullOn(Position at, int kind, ReadOnlySpan<MapPoint> rest, out long effort)
+    // with what that line costs, `effort`, and its place among `rest`, `reached`; null when the route's own first leg
+    // from it isn't open, an answer of the map before an edit, or a held point's off the route (`Hold`).
+    private Position? PullOn(Position at, int kind, ReadOnlySpan<MapPoint> rest, out long effort, out int reached)
     {
         var first = new Position(rest[0].X, rest[0].Y);
         effort = -1;
+        reached = 0;
         if (!Straight(_map, kind, at, first, out var legs))
             return null;
         effort = legs;
-        return Furthest(at, kind, first, first, legs, rest[1..], out _, ref effort);
+        var best = Furthest(at, kind, first, first, legs, rest[1..], out var further, ref effort);
+        reached = 1 + further; // -1 for `first`, the place 0
+        return best;
     }
 
     // The furthest of `rest`, the route's turns after `at`, that the straight line from `from` reaches at no more
@@ -1117,9 +1241,11 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     // A tick of the walk (decision 425): the unit's speed's worth of effort, spent along its route one stretch at a
     // time. A stretch it finishes puts it exactly on its end, and what's left of the tick goes on into the next; at
     // a waypoint that isn't its goal, into the next leg, with the answer it asked `_delay` ticks before (decisions 415
-    // and 416), which is due as it arrives: it waits there only when its leg was shorter than that, or an order's
-    // answer is still to come. Mid-stretch, it stands the part of the stretch its effort left is of the whole back
-    // from the stretch's end toward its start, rounded away from the end to a whole milli-tile (#112): what's left
+    // and 416), which is due as it arrives: a leg shorter than that holds the point the answer pulls on to after
+    // it (`Hold`, #311), so it waits there only when the walk's slots fill that near, the answer's turns run
+    // out, no line is open on, or an order's answer is still to come.
+    // Mid-stretch, it stands the part of the stretch its effort left is of the whole back from the stretch's end
+    // toward its start, rounded away from the end to a whole milli-tile (#112): what's left
     // counts down exactly, so nothing rounded adds up, and it's on each stretch's end at the tick the effort says,
     // never a tick early. Still walking at the tick's end, it asks the way on once its waypoint is within `_delay`
     // ticks.
@@ -1167,7 +1293,8 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
         }
         walk.Left -= (int)effort;
         // Decisions 415 and 416: the way on asked `_delay` ticks before its waypoint, so it's there as it arrives; where
-        // a turn is cut, before the cut's last point, counted along the cut (decision 469).
+        // it holds points after it, a cut's, a wrap's or a short leg's, before the last, counted along them
+        // (decision 469, #311).
         if (walk.Due == 0 && AskedFrom(walk) != walk.Goal && Within(walk, mobile.Kind, _delay * perTick))
         {
             walk.Due = now + _delay;
@@ -1189,8 +1316,8 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     // A unit standing on `position` with no step, set off on its next one: true when it has one. On a cut's point
     // with more of it left, it walks on to the next with no search (decision 469). On its waypoint, and that not its
     // goal, it takes the way on when the answer is due this tick (decision 415), and waits there otherwise, asking now
-    // when nothing is asked, which only a leg walked in under a tick, or a file no build wrote, leaves. On its goal it
-    // stands.
+    // when nothing is asked, which only a walk that reached the last point it holds in the tick it took its answer, or
+    // a file no build wrote, leaves. On its goal it stands.
     private bool SetOff(SimId unit, Position position, ref Walk walk, in Mobile mobile, long now)
     {
         var kind = mobile.Kind;
@@ -1394,7 +1521,7 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     /// crosses or one a shape cuts off from its cell's centre, a terrain's doing or a shape's, under the Mosaic and
     /// under JPSW alike (decision 467), uncounted; a goal walled off on open ground stays, and the walker stands, as an
     /// order there is refused. Where the edit left every route as the save's (<see cref="LoadRepairs.RoutesKept"/>), a
-    /// walker keeps the way it holds, its waypoint and a cut's or a wrap's points after it, while each piece still
+    /// walker keeps the way it holds, its waypoint and the points held after it, while each piece still
     /// passes the line test on the loaded map and its goal didn't move (decision 475); else it asks
     /// its way again, from the end of the step it's on when that's still open to it,
     /// else from where it stands, so no step leads it onto a tile the edit closed; it stands when no route is left. A
@@ -1456,7 +1583,7 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     // onto it goes (decisions 464 and 467: every goal is asked, one on a terrain the edit closed or under a shape, or
     // a shape now between it and its cell's centre, moved, under the Mosaic and under JPSW alike; one walled off on
     // open ground stays, and the walker stands for want of a route, as an order there is refused). Where `routesKept`
-    // says every route is the save's, the way it holds, its waypoint and the cut's or the wrap's points after it, is
+    // says every route is the save's, the way it holds, its waypoint and the points held after it, is
     // kept while each piece still passes the line test, its goal unmoved (decision 475); otherwise, a cost or a
     // footprint changed or a search that keeps no tables, its waypoint is asked again of the new map, now, as an
     // order's was before the path workers, and a cut let go. On a step onto a tile
@@ -1473,7 +1600,7 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
             walk = Standing(at);
             return;
         }
-        // Decision 475: the way it holds, its waypoint and a cut's or a wrap's points after it, kept while it still
+        // Decision 475: the way it holds, its waypoint and the points held after it, kept while it still
         // holds, the routes and the goal where they were; what it asked from the last is asked again, on the sim's
         // first tick (AskAgain).
         if (routesKept && goal == walk.Goal && HeldWayHolds(at, ref walk, kind))
@@ -1513,17 +1640,18 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     }
 
     // Decision 475: whether a load keeps the way `walk` holds, a walker on a step at `at`, a point of the map its kind
-    // crosses: its waypoint `Next`, a wrap's bend or a cut's point as often as a pulled turn, and the cut's or the
-    // wrap's points held after it. Kept when every piece it has left to walk with no search, from where it goes on
-    // (the end of the step it's on when it goes on with that step, else `at`) to `Next` and through each held point,
-    // still passes the line test (`Straight`) on the loaded map. Called only where the route tables are the save's,
-    // whose hash covers costs and the sub-tiles footprints block but not a shape itself: the line test is what finds a
-    // map object's shape moved or grown across a held piece with no sub-tile flipped, a footprint edit under `--watch`,
-    // and, once units have one (#172), a radius changed. Where the step's rest is cut but the line to `Next` holds, it
-    // sets off again from `at`, as a re-pulled walk does. The cut's settings aren't asked: a held cut walks out as it
-    // was made, the next turn cut as the loaded data says. A load across builds with the same data keeps held points
-    // too: a change of what `Walk`'s fields mean bumps its [State] version, a save format change, so the points mean
-    // the same to every build that loads them. False changes nothing, and the walk is pulled afresh.
+    // crosses: its waypoint `Next`, a wrap's bend or a cut's point as often as a pulled turn, and the points held
+    // after it, a cut's, a wrap's or a short leg's (#311). Kept when every piece it has left to walk with no search,
+    // from where it goes on (the end of the step it's on when it goes on with that step, else `at`) to `Next` and
+    // through each held point, still passes the line test (`Straight`) on the loaded map. Called only where the route
+    // tables are the save's, whose hash covers costs and the sub-tiles footprints block but not a shape itself: the
+    // line test is what finds a map object's shape moved or grown across a held piece with no sub-tile flipped, a
+    // footprint edit under `--watch`, and, once units have one (#172), a radius changed. Where the step's rest is cut
+    // but the line to `Next` holds, it sets off again from `at`, as a re-pulled walk does. The cut's settings aren't
+    // asked: a held cut walks out as it was made, the next turn cut as the loaded data says. A load across builds with
+    // the same data keeps held points too: a change of what `Walk`'s fields mean bumps its [State] version, a save
+    // format change, so the points mean the same to every build that loads them. False changes nothing, and the walk
+    // is pulled afresh.
     private bool HeldWayHolds(Position at, ref Walk walk, int kind)
     {
         if (walk.Left == 0 || (uint)walk.CutsLeft > 3)

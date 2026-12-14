@@ -1003,12 +1003,15 @@ public sealed partial class MovementTests
     // worked out apart from the walk: the lines it was told to walk, one to the next, priced stretch by stretch
     // (`Line`). Fails on any tick it moves faster than the pace of the stretch it's on lets it, or than a goblin's
     // speed on grass, 125 milli-tiles, when it ends one stretch and starts another, give or take the milli-tile each
-    // position is rounded to.
-    private static (long Ticks, long Expected) Watched(Sim sim, Look look, MessyMap map, Position goal)
+    // position is rounded to. The points it was told within a tick, which no tick's end shows, a short leg's waypoint
+    // and the point held after it (#311), are asked of `probe`, the walk on the same map (`Through`).
+    private static (long Ticks, long Expected) Watched(Sim sim, Look look, Probe probe, Position goal)
     {
+        var map = probe.Map;
         var from = look.Units()[0].At;
         sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
         var asked = from;
+        List<Position> held = [from];
         long effort = 0;
         (Position, Position)? step = null;
         var before = from;
@@ -1025,16 +1028,93 @@ public sealed partial class MovementTests
             step = walk.Left > 0 ? (walk.StepStart, walk.StepEnd) : null;
             if (walk.Next != asked)
             {
-                var line = Line(map, asked, walk.Next);
-                Assert.True(line >= 0, $"The line from {asked} to {walk.Next} isn't open.");
-                effort += line;
-                asked = walk.Next;
+                foreach (var point in Through(probe, held, walk.Next, walk.Goal))
+                {
+                    var line = Line(map, asked, point);
+                    Assert.True(line >= 0, $"The line from {asked} to {point} isn't open.");
+                    effort += line;
+                    asked = point;
+                }
             }
+            held = Holds(walk);
             before = at;
             if (at == goal && walk.Left == 0)
                 return (tick - Delay, (effort + 499) / 500);
         }
         return (-1, 0);
+    }
+
+    // The points a walker given `next` at a tick's end went through to it since the last tick's end, when it held
+    // `held`, its next then and the points after it (decision 469): those of `held` after the first, up to `next`;
+    // where it walked them all, on to the last, it took the answer there, and went on through the points that answer
+    // gives (`MovementSystem.Given`, asked of `probe`), up to `next`: a short leg walked within the tick, and the point
+    // held after it (#311). Just `next` when neither comes to it, as when an order's answer replaced the way.
+    internal static List<Position> Through(Probe probe, List<Position> held, Position next, Position goal)
+    {
+        List<Position> points = [];
+        foreach (var point in held.AsValueEnumerable().Skip(1))
+        {
+            points.Add(point);
+            if (point == next)
+                return points;
+        }
+        Span<Position> given = stackalloc Position[TurnCuts.MostPoints];
+        var count = probe.Walk.Given(held[^1], goal, Goblin(probe.Map), given);
+        foreach (var point in given[..count])
+        {
+            points.Add(point);
+            if (point == next)
+                return points;
+        }
+        return [next];
+    }
+
+    // The points `walk` holds: its next, then those after it, a cut's, a wrap's or a short leg's (decision 469, #311).
+    internal static List<Position> Holds(in Walk walk) =>
+        walk.CutsLeft switch
+        {
+            1 => [walk.Next, walk.Cut1],
+            2 => [walk.Next, walk.Cut1, walk.Cut2],
+            3 => [walk.Next, walk.Cut1, walk.Cut2, walk.Cut3],
+            _ => [walk.Next],
+        };
+
+    // A goblin of the data as the walk takes it: by foot on `map`, 125 milli-tiles a tick on terrain costing 1.
+    internal static Mobile Goblin(MessyMap map) => new() { Kind = map.Terrains.Kind(MessyTerrains.Walk), Speed = 125 };
+
+    /// <summary>
+    /// The walk on a map under a search, its waypoints coming a delay after they're asked, its turns cut and wrapped as
+    /// the game's unless said, on a sim of its own with no unit: what a test asks what the walk is given at a point
+    /// (<c>MovementSystem.Given</c>), as a sim made alike walks it. Made before that sim: the walk last set up on a map
+    /// routes its line tests (<c>MessyMap.Route</c>), which must be the sim's.
+    /// </summary>
+    internal sealed class Probe : IDisposable
+    {
+        private readonly Sim _sim;
+
+        public Probe(
+            MessyMap map,
+            Search search = Search.Mosaic,
+            int delay = Delay,
+            TurnCuts? cuts = null,
+            bool wraps = true
+        )
+        {
+            Map = map;
+            _sim = new Sim(1, Data, SimStart.Empty, 1);
+            MapSystem? mapping = null;
+            _sim.Add(setup => mapping = new MapSystem(setup, map, saved: false, search));
+            MovementSystem? walking = null;
+            // !: Add ran the factory
+            _sim.Add(setup => walking = new MovementSystem(setup, mapping!, delay, cuts, wraps));
+            Walk = walking!; // !: as above
+        }
+
+        public MessyMap Map { get; }
+
+        public MovementSystem Walk { get; }
+
+        public void Dispose() => _sim.Dispose();
     }
 
     // The effort a milli-tile of the stretch from `start` to `end` takes: four times what its tile costs a walker.
@@ -1052,15 +1132,16 @@ public sealed partial class MovementTests
         // either to the one line between the points (decision 420's note), 2,126 milli-tiles at 4, 8,504, 18 ticks,
         // and walks it back the same, give or take a tick where its stretches round otherwise from the other end.
         var map = Grid(64);
+        using var probe = new Probe(map);
         using var sim = New(map: map);
         var look = Look.On(sim);
         var origin = look.Units()[0].At;
         var near = new Position(origin.X + 400, origin.Y - 400);
         var far = new Position(origin.X + 2_000, origin.Y + 1_000);
-        Assert.Equal((5L, 5L), Watched(sim, look, map, near)); // 566 milli-tiles at 4, 2,264
+        Assert.Equal((5L, 5L), Watched(sim, look, probe, near)); // 566 milli-tiles at 4, 2,264
 
-        var there = Watched(sim, look, map, far);
-        var back = Watched(sim, look, map, near);
+        var there = Watched(sim, look, probe, far);
+        var back = Watched(sim, look, probe, near);
 
         Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
         Assert.Equal(18L, there.Ticks);
@@ -1079,12 +1160,13 @@ public sealed partial class MovementTests
     // Pairs of points drawn anywhere on their tiles, tiles a route joins on mixed terrain, with `walk` given unit 1
     // of a new sim on that map, the reference and the pair: 60 draws, those on two tiles.
     private static void Pairs(
-        Action<Sim, Look, MessyMap, PathReference, Position, Position> walk,
+        Action<Sim, Look, Probe, PathReference, Position, Position> walk,
         Search search = Search.Mosaic
     )
     {
         var map = Map(64, Mixed);
         var reference = new PathReference(64, 64, map.Costs(ByFoot));
+        using var probe = new Probe(map, search);
         using var sim = New(map: map, search: search);
         var look = Look.On(sim);
         var origin = look.Units()[0].At;
@@ -1104,7 +1186,7 @@ public sealed partial class MovementTests
             var (from, to) = (Point(), Point());
             if (TileOf(map, from) == TileOf(map, to))
                 continue;
-            walk(sim, look, map, reference, from, to);
+            walk(sim, look, probe, reference, from, to);
             pairs++;
         }
         Assert.True(pairs > 50, $"{pairs} pairs");
@@ -1116,30 +1198,30 @@ public sealed partial class MovementTests
         // Each walk, there and back, arrives on the tick the lines it walks say, each priced stretch by stretch at
         // its tile's cost (the user's B, #114), at 500 a tick, and never moves faster than its stretch's pace.
         Pairs(
-            (sim, look, map, _, from, to) =>
+            (sim, look, probe, _, from, to) =>
             {
-                Watched(sim, look, map, from);
-                var there = Watched(sim, look, map, to);
-                var back = Watched(sim, look, map, from);
-                if ((from, to) == Late311)
-                    return; // pinned below, should a later start draw it again
+                Watched(sim, look, probe, from);
+                var there = Watched(sim, look, probe, to);
+                var back = Watched(sim, look, probe, from);
                 Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
             }
         );
-        // #311, a known failure: this pair's walk back, 0.6 tiles over a tile corner, arrives 2 ticks after its lines
-        // say. Pinned as it is, so fixing #311 fails here until this case is removed. Walked on its own since the
-        // systems' rename (#354) moved the start the pairs are drawn round, which drew it no more.
+        // #311's pair, walked on its own since the systems' rename (#354) moved the start the pairs are drawn round:
+        // its walk back, 0.6 tiles round a rock tile's corner, has a first leg of 188 effort, under a tick, and once
+        // waited the delay on its waypoint. It walks on with the point its answer pulls on to held (decision 416 as
+        // amended).
         var mixed = Map(64, Mixed);
-        using var late = New(map: mixed);
-        var lateLook = Look.On(late);
-        Watched(late, lateLook, mixed, Late311.From);
-        var lateThere = Watched(late, lateLook, mixed, Late311.To);
-        var lateBack = Watched(late, lateLook, mixed, Late311.From);
-        Assert.Equal((10, 10, 10, 12), (lateThere.Expected, lateThere.Ticks, lateBack.Expected, lateBack.Ticks));
+        using var cornerProbe = new Probe(mixed);
+        using var corner = New(map: mixed);
+        var cornerLook = Look.On(corner);
+        Watched(corner, cornerLook, cornerProbe, Corner311.From);
+        var there = Watched(corner, cornerLook, cornerProbe, Corner311.To);
+        var back = Watched(corner, cornerLook, cornerProbe, Corner311.From);
+        Assert.Equal((10L, 10L, 10L, 10L), (there.Expected, there.Ticks, back.Expected, back.Ticks));
     }
 
-    // #311's pair: from one off-centre point to another across a tile corner, its walk back 2 ticks late.
-    private static readonly (Position From, Position To) Late311 = (new(35_773, 32_444), new(36_018, 33_016));
+    // #311's pair: from one off-centre point to another round a rock tile's corner, the walk back's first leg short.
+    private static readonly (Position From, Position To) Corner311 = (new(35_773, 32_444), new(36_018, 33_016));
 
     [Theory]
     [InlineData(Search.Jpsw)]
@@ -1158,8 +1240,9 @@ public sealed partial class MovementTests
         long over = 0,
             cheapest = 0;
         Pairs(
-            (sim, look, map, reference, from, to) =>
+            (sim, look, probe, reference, from, to) =>
             {
+                var map = probe.Map;
                 Position Centre(Position point) => MessyMap.Centre(point.X / 1000, point.Y / 1000);
                 var (a, b) = (Centre(from), Centre(to));
                 var grid = SimColumns.Maps(sim)[0];
@@ -1171,9 +1254,9 @@ public sealed partial class MovementTests
                 // walk pulls it straight, and arrives when its lines say (below).
                 Assert.InRange(legs, cost - give, search == Search.Jpsw ? cost + give : (4 * cost) + give);
                 (over, cheapest) = (over + Math.Max(0, legs - cost), cheapest + cost);
-                Watched(sim, look, map, a);
-                var there = Watched(sim, look, map, b);
-                var back = Watched(sim, look, map, a);
+                Watched(sim, look, probe, a);
+                var there = Watched(sim, look, probe, b);
+                var back = Watched(sim, look, probe, a);
                 Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
             },
             search

@@ -79,7 +79,8 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
 
     // The waypoints of `walk`, a unit's of `mobile`'s kind and speed: its next and the points it holds after it
     // (decision 469), then each the walk asks at the one before, pulled straight as the walk pulls it (decision 420's
-    // note), its turns wrapped and cut as the walk wraps and cuts them (decisions 468, 470 and 471), until its goal; until a waypoint no route leaves, where the walk
+    // note), its turns wrapped and cut as the walk wraps and cuts them (decisions 468, 470 and 471), a short leg's
+    // points held after it (#311), until its goal; until a waypoint no route leaves, where the walk
     // would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision 415), that point
     // first, then the way it will be given.
     private void Trace(in Walk walk, in Mobile mobile, List<Position> waypoints)
@@ -93,17 +94,16 @@ internal sealed partial class MovementSystem : IRouteSource<Position>, IMapSourc
         // A waypoint is a tile the route stops or turns at, a cut's points at most four for a turn, and a cheapest
         // route crosses a tile once: a bound, not a limit any route reaches.
         var most = (long)_map.Size * _map.Size * TurnCuts.MostPoints;
-        Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
-        Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
+        Span<Position> given = stackalloc Position[TurnCuts.MostPoints];
         while (at != walk.Goal && waypoints.Count <= most)
         {
-            var count = Turns(default, at, walk.Goal, mobile.Kind, turns);
-            var points = count == 0 ? 0 : Way(at, walk.Goal, mobile, turns[..count], way);
-            if (points == 0 || way[0] == at)
+            // Taken standing on `at`, as the walk takes it on reaching that waypoint.
+            var points = Given(at, walk.Goal, mobile, given);
+            if (points == 0)
                 return;
             for (var i = 0; i < points; i++)
-                waypoints.Add(way[i]);
-            at = way[points - 1];
+                waypoints.Add(given[i]);
+            at = given[points - 1];
         }
     }
 }

@@ -591,14 +591,14 @@ public sealed class FootprintTests
     );
 
     // The walk on `map`, with the map's system that holds its routes (decision 507), on a sim of its own with no unit:
-    // what a test asks the way of.
-    private static MovementSystem WalkOn(Sim sim, MessyMap map)
+    // what a test asks the way of; its waypoints coming `delay` ticks after they're asked.
+    private static MovementSystem WalkOn(Sim sim, MessyMap map, int delay = MovementSystem.SearchDelay)
     {
         MapSystem? mapping = null;
         sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
         var made = mapping!; // !: Add ran the factory
         MovementSystem? walking = null;
-        sim.Add(setup => walking = new MovementSystem(setup, made));
+        sim.Add(setup => walking = new MovementSystem(setup, made, delay));
         return walking!; // !: Add ran the factory
     }
 
@@ -618,6 +618,37 @@ public sealed class FootprintTests
         Assert.False(MovementSystem.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
         Assert.Equal(new Position(9_500, 5_500), next);
         Assert.True(MovementSystem.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
+    }
+
+    [Theory]
+    [InlineData(MovementSystem.SearchDelay, 1)]
+    [InlineData(20, 2)]
+    public void A_walker_pulled_to_its_cells_centre_on_a_leg_shorter_than_the_delay_holds_the_point_it_goes_on_to(
+        int delay,
+        int given
+    )
+    {
+        // A walker in the south-west of tile (10, 5), sent north-east: the straight line to its goal crosses the slab,
+        // so its waypoint is its cell's centre, the tile's, 581 milli-tiles off, 2,324 effort, none of the answer's
+        // turns. At a delay of 20 ticks that leg is shorter than the delay: the walk holds the point the answer pulls on
+        // to from the centre, the goal, and walks on to it with no wait (decision 416 as amended, #311); the way it
+        // takes, `Given`, is what `Take` holds. At the game's delay, 2 ticks, it isn't, and nothing is held: the way
+        // on is asked from the centre, in time.
+        var map = With(Walls, MovementTests.Grid(64), At(10_340, 5_500, 0));
+        using var sim = new Sim(1, GameDataFileTests.Points, SimStart.Empty, 1);
+        var walk = WalkOn(sim, map, delay);
+        var from = new Position(10_005, 5_805);
+        var goal = new Position(12_500, 3_500);
+        var centre = map.CellCentre(from);
+        Span<Position> points = stackalloc Position[TurnCuts.MostPoints];
+
+        var count = walk.Given(from, goal, MovementTests.Goblin(map), points);
+
+        Assert.False(MovementSystem.Straight(map, Walk, from, goal, out _)); // the slab between
+        Assert.Equal(new Position(10_500, 5_500), centre);
+        Assert.Equal((given, centre), (count, points[0]));
+        if (count > 1)
+            Assert.Equal(goal, points[1]);
     }
 
     [Fact]

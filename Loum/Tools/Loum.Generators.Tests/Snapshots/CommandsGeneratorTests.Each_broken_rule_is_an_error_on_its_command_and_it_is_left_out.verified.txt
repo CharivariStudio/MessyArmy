@@ -71,8 +71,8 @@
       Severity: Error,
       Descriptor: {
         Id: LOUM1601,
-        Title: A command in the catalogue is a positional record,
-        MessageFormat: {0} is a command, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden],
+        Title: A command or a query in the catalogue is a positional record,
+        MessageFormat: {0} is {1}, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden],
         Category: Loum.Commands,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

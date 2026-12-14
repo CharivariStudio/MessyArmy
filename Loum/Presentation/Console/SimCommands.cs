@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Loum.Core;
 
 namespace Loum.Presentation.Console;
@@ -9,8 +11,10 @@ namespace Loum.Presentation.Console;
 /// <see cref="Abandon"/> it when the session ends. A typed command's line stays pending until the tick it runs on has
 /// ended, then says <c>ran</c>, or <c>rejected: Unreachable</c>, the reason by its name in the command's refusal enum.
 /// A rejection a game gives after the command's tick is a line of its own naming the line typed; Messy refuses its
-/// commands on their tick. A command sent another way, by a click, is no line's: nothing is said of it. In Godot,
-/// the kit's <c>SimHost</c> does all this for the game's <c>Commands</c>.
+/// commands on their tick. A command sent another way, by a click, is no line's: nothing is said of it. The game's
+/// queries are in it too (<c>crew_of 42</c>): a typed query's line says its answer, an item a line, as soon as the
+/// session has it, at once or after the next step. In Godot, the kit's <c>SimHost</c> does all this for the game's
+/// <c>Commands</c>.
 /// </summary>
 /// <remarks>
 /// #226. It reads the rejections in the session's snapshot, <see cref="Snapshot.Rejections"/>, as any presenter does
@@ -39,6 +43,10 @@ public sealed class SimCommands : IConsoleCommands
     private readonly List<Sent> _waiting = [];
     private readonly Queue<Sent> _ran = new();
 
+    // Decision 517: the queries asked and waiting for their answer, in the order asked; what asks them.
+    private readonly List<AskedLine> _asking = [];
+    private readonly Asker _asker;
+
     // The answers due, given once the lists are settled: an answer may run a command's continuation, which may send,
     // step and answer again.
     private readonly List<(TaskCompletionSource<ConsoleResult> Answer, ConsoleResult Result)> _due = [];
@@ -63,15 +71,27 @@ public sealed class SimCommands : IConsoleCommands
         _session = session;
         _console = console;
         var commands = catalogue.Commands;
-        _infos = new ConsoleCommandInfo[commands.Length];
+        var queries = catalogue.Queries;
+        _infos = new ConsoleCommandInfo[commands.Length + queries.Length];
         var parameters = new Parameters();
         for (var i = 0; i < commands.Length; i++)
+            _infos[i] = new ConsoleCommandInfo(commands[i].Name, commands[i].Summary, Described(commands[i].Fields));
+        for (var i = 0; i < queries.Length; i++)
         {
-            var fields = commands[i].Fields;
+            _infos[commands.Length + i] = new ConsoleCommandInfo(
+                queries[i].Name,
+                queries[i].Summary,
+                Described(queries[i].Fields)
+            );
+        }
+        _asker = new Asker(this);
+
+        ConsoleParameter[] Described(ReadOnlySpan<CommandField> fields)
+        {
             var described = new ConsoleParameter[fields.Length];
             for (var f = 0; f < fields.Length; f++)
                 described[f] = fields[f].Accept(parameters);
-            _infos[i] = new ConsoleCommandInfo(commands[i].Name, commands[i].Summary, described);
+            return described;
         }
     }
 
@@ -81,6 +101,9 @@ public sealed class SimCommands : IConsoleCommands
     /// <inheritdoc/>
     public ValueTask<ConsoleResult> Run(int command, ConsoleArguments arguments)
     {
+        var commands = _catalogue.Commands.Length;
+        if (command >= commands)
+            return Ask(command - commands, arguments);
         var runsOn = _session.Tick + 1;
         long sequence;
         _values.Arguments = arguments;
@@ -134,7 +157,40 @@ public sealed class SimCommands : IConsoleCommands
         }
 
         _waiting.RemoveRange(kept, _waiting.Count - kept);
+
+        var waiting = 0;
+        for (var i = 0; i < _asking.Count; i++)
+        {
+            var asked = _asking[i];
+            if (asked.TryAnswer(out var result))
+                _due.Add((asked.Answer, result));
+            else
+                _asking[waiting++] = asked;
+        }
+
+        _asking.RemoveRange(waiting, _asking.Count - waiting);
         Give();
+    }
+
+    // A query typed: asked through the session, its line answered at once when its answer is ready, else after a step.
+    private ValueTask<ConsoleResult> Ask(int query, ConsoleArguments arguments)
+    {
+        _values.Arguments = arguments;
+        try
+        {
+            _catalogue.Queries[query].Ask(_asker, _values);
+        }
+        finally
+        {
+            _values.Arguments = default;
+        }
+
+        var asked = _asker.Taken!; // !: the catalogue's ask calls the asker once, or throws
+        _asker.Taken = null;
+        if (asked.TryAnswer(out var result))
+            return new ValueTask<ConsoleResult>(result);
+        _asking.Add(asked);
+        return new ValueTask<ConsoleResult>(asked.Answer.Task);
     }
 
     /// <summary>
@@ -149,6 +205,9 @@ public sealed class SimCommands : IConsoleCommands
         foreach (var sent in _waiting)
             _due.Add((sent.Answer, ConsoleResult.Failed(why)));
         _waiting.Clear();
+        foreach (var asked in _asking)
+            _due.Add((asked.Answer, ConsoleResult.Failed(why)));
+        _asking.Clear();
         Give();
     }
 
@@ -199,6 +258,62 @@ public sealed class SimCommands : IConsoleCommands
 
     // A command the console sent: its sequence, the tick it runs on, the line typed, and where its answer goes.
     private sealed record Sent(long Sequence, long RunsOn, string Line, TaskCompletionSource<ConsoleResult> Answer);
+
+    // A query the console asked: its handle, and where its line's answer goes.
+    private abstract class AskedLine
+    {
+        public TaskCompletionSource<ConsoleResult> Answer { get; } = new();
+
+        // Its line's answer once its handle is ready, or a failure once it can't be: false while it waits.
+        public abstract bool TryAnswer(out ConsoleResult result);
+    }
+
+    private sealed class AskedLine<T>(QueryHandle<T> handle) : AskedLine
+        where T : unmanaged
+    {
+        public override bool TryAnswer(out ConsoleResult result)
+        {
+            if (handle.Waiting)
+            {
+                result = default;
+                return false;
+            }
+            if (!handle.Ready)
+            {
+                result = ConsoleResult.Failed("its answer was let go by a step before the console read it");
+                return true;
+            }
+            _ = handle.TryGet(out var answer);
+            result = ConsoleResult.Done(Text(answer));
+            return true;
+        }
+
+        // "none, at tick 12", or the items a line each under "2 at tick 12:".
+        private static string Text(QueryAnswer<T> answer)
+        {
+            var tick = answer.Tick.ToString(CultureInfo.InvariantCulture);
+            if (answer.IsEmpty)
+                return $"none, at tick {tick}";
+            var text = new StringBuilder();
+            text.Append(answer.Length.ToString(CultureInfo.InvariantCulture))
+                .Append(" at tick ")
+                .Append(tick)
+                .Append(':');
+            foreach (var item in answer)
+                text.Append('\n').Append(item.ToString());
+            return text.ToString();
+        }
+    }
+
+    // Asks a query the catalogue made, through the session, keeping what it asked for the console's line.
+    private sealed class Asker(SimCommands commands) : IQuerySink
+    {
+        public AskedLine? Taken { get; set; }
+
+        public void Ask<TQuery, TAnswer>(in TQuery query)
+            where TQuery : unmanaged, IQuery<TAnswer>
+            where TAnswer : unmanaged => Taken = new AskedLine<TAnswer>(commands._session.Ask<TQuery, TAnswer>(query));
+    }
 
     // A command's values, read from the console's arguments while it's made.
     private sealed class Values : ICommandValues

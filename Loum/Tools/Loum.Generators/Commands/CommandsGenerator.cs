@@ -19,14 +19,18 @@ namespace Loum.Generators.Commands;
 /// assembly handles (<c>ICommandHandler&lt;T&gt;</c>), its name for a console (its type's in snake_case, or its
 /// <c>[ConsoleName]</c>), its help and its fields' from its doc comment, its fields' types, its refusals' names
 /// (<c>[Refusals]</c>), and a method that makes it from its values and sends it, so a console shows and sends the game's
-/// commands with no reflection and no knowledge of their types. A <c>[DevOnly]</c> command is written inside
-/// <c>#if LOUM_NAMES</c>, a <c>[ConsoleHidden]</c> one not at all, nor one only its own file or type can name. Nothing
-/// is written for an assembly with no command.
+/// commands with no reflection and no knowledge of their types. Each query kind the assembly answers
+/// (<c>IQueryHandler&lt;TQuery, TAnswer&gt;</c>, decision 517) is in the same catalogue, by the same rules, with a
+/// method that makes it and asks it; and, where the assembly sees <c>Loum.Presentation.SimSession</c>, a method a
+/// presenter asks it by, <c>session.CrewOf(site)</c>, in <c>LoumQueries</c>. A <c>[DevOnly]</c> command or query is
+/// written inside <c>#if LOUM_NAMES</c>, a <c>[ConsoleHidden]</c> one not at all, nor one only its own file or type can
+/// name. Nothing is written for an assembly with neither.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class CommandsGenerator : IIncrementalGenerator
 {
     private const string Handler = "Loum.Core.ICommandHandler<T>";
+    private const string QueryHandler = "Loum.Core.IQueryHandler<TQuery, TAnswer>";
     private const string Hidden = "Loum.Core.ConsoleHiddenAttribute";
     private const string DevOnly = "Loum.Core.DevOnlyAttribute";
     private const string NameMark = "Loum.Core.ConsoleNameAttribute";
@@ -34,7 +38,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
     private const string Ref = "Loum.Authoring.Ref<T>";
     private const string SectionData = "Loum.Authoring.ISectionData<T>";
     private const string SectionMark = "Loum.Authoring.SectionDataAttribute";
+    private const string Session = "Loum.Presentation.SimSession";
     private const string Core = "global::Loum.Core";
+    private const string Presentation = "global::Loum.Presentation";
 
     private static readonly Regex ConsoleName = new(
         "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
@@ -48,7 +54,7 @@ public sealed class CommandsGenerator : IIncrementalGenerator
                 | SymbolDisplayMiscellaneousOptions.UseSpecialTypes
         );
 
-    /// <summary>Sets up the pipeline: the commands the assembly's handlers take, then its catalogue.</summary>
+    /// <summary>Sets up the pipeline: the commands and queries the assembly's handlers take, then its catalogue.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var commands = context
@@ -68,7 +74,10 @@ public sealed class CommandsGenerator : IIncrementalGenerator
                             .ToImmutableArray()
                     )
             );
-        var assembly = context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName ?? "");
+        var assembly = context.CompilationProvider.Select(
+            static (compilation, _) =>
+                new Target(compilation.AssemblyName ?? "", compilation.GetTypeByMetadataName(Session) is not null)
+        );
         context.RegisterSourceOutput(commands, static (output, all) => Report(output, all));
 
         // What's written holds no place in a file: an edit that only moves a command re-reports its errors and
@@ -80,7 +89,7 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         );
     }
 
-    // The commands a type handles that the catalogue may name: each described, its errors with it.
+    // The commands and queries a type handles that the catalogue may name: each described, its errors with it.
     private static EquatableArray<Command> Handled(GeneratorSyntaxContext syntax, CancellationToken token)
     {
         if (syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, token) is not INamedTypeSymbol type)
@@ -89,8 +98,10 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         var found = ImmutableArray.CreateBuilder<Command>();
         foreach (var handled in type.AllInterfaces) // a system may inherit its handling from a generic base
         {
+            var definition = handled.OriginalDefinition.ToDisplayString();
+            var query = definition == QueryHandler;
             if (
-                handled.OriginalDefinition.ToDisplayString() == Handler
+                (definition == Handler || query)
                 && handled.TypeArguments[0] is INamedTypeSymbol command
                 && command.TypeKind == TypeKind.Struct
                 && !Has(command, Hidden)
@@ -98,7 +109,7 @@ public sealed class CommandsGenerator : IIncrementalGenerator
                 && !FileLocal(command) // accessible to the compilation, yet no other file can name it
             )
             {
-                found.Add(Describe(command, token));
+                found.Add(Describe(command, query ? handled.TypeArguments[1] : null, token));
             }
         }
 
@@ -117,7 +128,8 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static Command Describe(INamedTypeSymbol command, CancellationToken token)
+    // A command, or a query when it names its answer's type.
+    private static Command Describe(INamedTypeSymbol command, ITypeSymbol? answer, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var place = Place.Of(command);
@@ -131,7 +143,7 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             problems.Add(new Problem(Diagnostics.ConsolesOwn, place, command.Name, name));
 
         var reasons = ImmutableArray.CreateBuilder<Reason>();
-        if (Mark(command, Refusals) is { } refusals)
+        if (answer is null && Mark(command, Refusals) is { } refusals) // a query is refused nothing: it's answered
         {
             // Codes a CommandRejected.Reason, an int, holds whole.
             if (
@@ -171,7 +183,16 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         if (primary is null || !command.IsRecord)
         {
             if (!stateless)
-                problems.Add(new Problem(Diagnostics.NotPositional, place, command.Name));
+            {
+                problems.Add(
+                    new Problem(
+                        Diagnostics.NotPositional,
+                        place,
+                        command.Name,
+                        answer is null ? "a command" : "a query"
+                    )
+                );
+            }
         }
         else
         {
@@ -179,7 +200,16 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             {
                 parameters.TryGetValue(parameter.Name, out var help);
                 var (kind, type) = Kind(parameter.Type);
-                fields.Add(new Field(DataGenerator.Snake(parameter.Name), help ?? "", kind, type));
+                fields.Add(
+                    new Field(
+                        DataGenerator.Snake(parameter.Name),
+                        help ?? "",
+                        kind,
+                        type,
+                        Camel(parameter.Name),
+                        parameter.Type.ToDisplayString(Qualified)
+                    )
+                );
             }
         }
 
@@ -189,6 +219,7 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             name,
             summary,
             Has(command, DevOnly),
+            answer?.ToDisplayString(Qualified),
             new EquatableArray<Field>(fields.ToImmutable()),
             new EquatableArray<Reason>(reasons.OrderBy(reason => reason.Code).ToImmutableArray()),
             place,
@@ -218,7 +249,14 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         return (FieldKind.Value, type.ToDisplayString(Qualified));
     }
 
-    // Each command's errors, and each name a second command takes.
+    // A record's parameter as a method's: Target, target; an @ before a keyword, @event.
+    private static string Camel(string name)
+    {
+        var camel = name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name.Substring(1);
+        return SyntaxFacts.GetKeywordKind(camel) == SyntaxKind.None ? camel : "@" + camel;
+    }
+
+    // Each command's and query's errors, and each name a second one takes.
     private static void Report(SourceProductionContext output, EquatableArray<Command> commands)
     {
         var names = new Dictionary<string, Command>(StringComparer.Ordinal);
@@ -244,8 +282,8 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         }
     }
 
-    // The commands written, the first of a name and none with an error, each without its place; null when the
-    // assembly has no command, so no catalogue.
+    // The commands and queries written, the first of a name and none with an error, each without its place; null when
+    // the assembly has neither, so no catalogue.
     private static EquatableArray<Command>? Written(EquatableArray<Command> commands)
     {
         if (commands.Items.Length == 0)
@@ -261,31 +299,33 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         return new EquatableArray<Command>(written.ToImmutable());
     }
 
-    private static void Write(SourceProductionContext output, EquatableArray<Command>? written, string assembly)
+    private static void Write(SourceProductionContext output, EquatableArray<Command>? written, Target target)
     {
         if (written is { } commands)
-            output.AddSource("LoumCommands.g.cs", SourceText.From(Source(commands, assembly), Encoding.UTF8));
+            output.AddSource("LoumCommands.g.cs", SourceText.From(Source(commands, target), Encoding.UTF8));
     }
 
-    private static string Source(EquatableArray<Command> commands, string assembly)
+    private static string Source(EquatableArray<Command> all, Target target)
     {
+        var commands = all.Where(command => command.Answer is null).ToList();
+        var queries = all.Where(command => command.Answer is not null).ToList();
         var text = new StringBuilder();
-        text.AppendLine("// <auto-generated/> by Loum.Generators (#226)");
+        text.AppendLine("// <auto-generated/> by Loum.Generators (#226, decision 517)");
         text.AppendLine("#nullable disable");
-        text.AppendLine($"namespace {ComponentsGenerator.Namespace(assembly)};");
+        text.AppendLine($"namespace {ComponentsGenerator.Namespace(target.Assembly)};");
         text.AppendLine();
         text.AppendLine(
-            "/// <summary>The assembly's commands, for a console or a command line: written from its command handlers.</summary>"
+            "/// <summary>The assembly's commands and queries, for a console or a command line: written from its handlers.</summary>"
         );
         text.AppendLine("public static class LoumCommands");
         text.AppendLine("{");
         text.AppendLine(
-            "    /// <summary>Each command kind its systems handle, by name; a release build's without the dev-only ones.</summary>"
+            "    /// <summary>Each command and query kind its systems handle, by name; a release build's without the dev-only ones.</summary>"
         );
         text.AppendLine($"    public static {Core}.CommandCatalogue Catalogue {{ get; }} =");
         text.AppendLine("        new(");
         text.AppendLine("            [");
-        // The dev-only commands among the others by name: a release build leaves them out, and none is found by place.
+        // The dev-only ones among the others by name: a release build leaves them out, and none is found by place.
         foreach (var command in commands)
         {
             if (command.DevOnly)
@@ -293,30 +333,105 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             text.AppendLine($"                new {Core}.CommandInfo(");
             text.AppendLine($"                    {Literal(command.Name)},");
             text.AppendLine($"                    {Literal(command.Summary)},");
-            text.AppendLine(
-                command.Fields.Items.Length == 0
-                    ? "                    [],"
-                    : $"                    [{string.Join(", ", command.Fields.Select(FieldCode))}],"
-            );
+            text.AppendLine($"                    {Fields(command)},");
             text.AppendLine(
                 command.Reasons.Items.Length == 0
                     ? "                    [],"
                     : $"                    [{string.Join(", ", command.Reasons.Select(reason => $"({reason.Code}, {Literal(reason.Name)})"))}],"
             );
-            var values = string.Join(
-                ", ",
-                command.Fields.Select((field, at) => $"values.Read<{ValueType(field)}>({at})")
-            );
-            text.AppendLine($"                    static (sink, values) => sink.Send(new {command.Type}({values}))");
+            text.AppendLine($"                    static (sink, values) => sink.Send({Made(command)})");
             text.AppendLine("                ),");
             if (command.DevOnly)
                 text.AppendLine("#endif");
         }
 
-        text.AppendLine("            ]");
+        if (queries.Count == 0)
+        {
+            text.AppendLine("            ]");
+        }
+        else
+        {
+            text.AppendLine("            ],");
+            text.AppendLine("            [");
+            foreach (var query in queries)
+            {
+                if (query.DevOnly)
+                    text.AppendLine("#if LOUM_NAMES");
+                text.AppendLine($"                new {Core}.QueryInfo(");
+                text.AppendLine($"                    {Literal(query.Name)},");
+                text.AppendLine($"                    {Literal(query.Summary)},");
+                text.AppendLine($"                    {Fields(query)},");
+                text.AppendLine(
+                    $"                    static (sink, values) => sink.Ask<{query.Type}, {query.Answer}>({Made(query)})"
+                );
+                text.AppendLine("                ),");
+                if (query.DevOnly)
+                    text.AppendLine("#endif");
+            }
+
+            text.AppendLine("            ]");
+        }
+
         text.AppendLine("        );");
         text.AppendLine("}");
+        if (queries.Count > 0 && target.Asks)
+            AskMethods(text, queries);
         return text.ToString();
+    }
+
+    // Each query's method on a presenter's session: session.CrewOf(site).
+    private static void AskMethods(StringBuilder text, List<Command> queries)
+    {
+        text.AppendLine();
+        text.AppendLine(
+            "/// <summary>The assembly's queries, each asked of a presenter's session by a method of its own: written from its query handlers.</summary>"
+        );
+        text.AppendLine("public static class LoumQueries");
+        text.AppendLine("{");
+        var first = true;
+        foreach (var query in queries)
+        {
+            if (!first)
+                text.AppendLine();
+            first = false;
+            if (query.DevOnly)
+                text.AppendLine("#if LOUM_NAMES");
+            var summary = query.Summary.Length == 0 ? "" : $" {Escaped(query.Summary)}";
+            var dev = query.DevOnly ? "Dev builds only: asks" : "Asks";
+            text.AppendLine(
+                $"    /// <summary>{dev} <see cref=\"{query.Type}\"/> of the session's sim.{summary}</summary>"
+            );
+            text.AppendLine("    /// <param name=\"session\">The session whose sim answers.</param>");
+            foreach (var field in query.Fields)
+            {
+                var name = field.Parameter.TrimStart('@');
+                var help = field.Summary.Length == 0 ? $"The query's <c>{name}</c>." : Escaped(field.Summary);
+                text.AppendLine($"    /// <param name=\"{name}\">{help}</param>");
+            }
+            text.AppendLine(
+                "    /// <returns>The handle its answer comes by: ready at once, or by the session's next step.</returns>"
+            );
+            var parameters = string.Concat(query.Fields.Select(field => $", {field.Declared} {field.Parameter}"));
+            var arguments = string.Join(", ", query.Fields.Select(field => field.Parameter));
+            text.AppendLine(
+                $"    public static {Presentation}.QueryHandle<{query.Answer}> {query.Display}(this {Presentation}.SimSession session{parameters}) =>"
+            );
+            text.AppendLine($"        session.Ask<{query.Type}, {query.Answer}>(new {query.Type}({arguments}));");
+            if (query.DevOnly)
+                text.AppendLine("#endif");
+        }
+
+        text.AppendLine("}");
+    }
+
+    private static string Fields(Command command) =>
+        command.Fields.Items.Length == 0 ? "[]" : $"[{string.Join(", ", command.Fields.Select(FieldCode))}]";
+
+    // The command or query made from the values read, in its fields' order.
+    private static string Made(Command command)
+    {
+        var values = string.Join(", ", command.Fields.Select((field, at) => $"values.Read<{ValueType(field)}>({at})"));
+        return $"new {command.Type}({values})";
     }
 
     private static string FieldCode(Field field) =>
@@ -327,6 +442,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         field.Kind == FieldKind.Entry ? $"global::Loum.Authoring.Ref<{field.Type}>" : field.Type;
 
     private static string Literal(string text) => SymbolDisplay.FormatLiteral(text, quote: true);
+
+    // Plain text in a doc comment.
+    private static string Escaped(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private static bool Has(ISymbol symbol, string attribute) => Mark(symbol, attribute) is not null;
 
@@ -340,6 +458,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         Enum,
         Entry,
     }
+
+    // The assembly written for: its name, and whether it sees a presenter's session, which the ask methods extend.
+    private sealed record Target(string Assembly, bool Asks);
 
     // A place in a source file, by value, so the pipeline's cache compares it.
     private sealed record Place(string Path, TextSpan Span, LinePositionSpan Lines)
@@ -365,19 +486,29 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             Diagnostic.Create(Descriptor, Place.ToLocation(), Arguments.Items.Cast<object>().ToArray());
     }
 
-    // A command field: its name in snake_case, help, how it's read, and its type, an entry's its section's.
-    private sealed record Field(string Name, string Summary, FieldKind Kind, string Type);
+    // A field: its name in snake_case, help, how it's read, and its type, an entry's its section's; and as an ask
+    // method's parameter, its name and its declared type.
+    private sealed record Field(
+        string Name,
+        string Summary,
+        FieldKind Kind,
+        string Type,
+        string Parameter,
+        string Declared
+    );
 
     // A refusal's code and its enum member's name.
     private sealed record Reason(int Code, string Name);
 
-    // A command kind: its type, name, help, whether dev-only, fields, refusals, place and errors.
+    // A command or query kind: its type, name, help, whether dev-only, a query's answer type (null for a command),
+    // fields, refusals, place and errors.
     private sealed record Command(
         string Type,
         string Display,
         string Name,
         string Summary,
         bool DevOnly,
+        string? Answer,
         EquatableArray<Field> Fields,
         EquatableArray<Reason> Reasons,
         Place Place,

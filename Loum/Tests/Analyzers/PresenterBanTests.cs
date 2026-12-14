@@ -72,6 +72,14 @@ public sealed class PresenterBanTests
                 _ = rejection.ToString() + rejection.Refusal.ToString() + rejection.GetHashCode();
             }
             _ = session.Snapshot.Rejected(session.Send(0), out System.DayOfWeek _);
+            var crew = Loum.LoumQueries.CrewOf(session, session.Snapshot.IdOf(0)); // decision 517: a query asked, read
+            _ = crew.Ready || crew.Waiting;
+            if (crew.TryGet(out var answer))
+            {
+                foreach (var member in answer)
+                    _ = member.Active && member.Layer == answer.Tick && session.Snapshot.SlotOf(member.Unit) == answer.Length;
+            }
+            session.DelayAnswers = true;
             """
         );
 

@@ -12,8 +12,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor NotPositional = new(
         "LOUM1601",
-        "A command in the catalogue is a positional record",
-        "{0} is a command, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden]",
+        "A command or a query in the catalogue is a positional record",
+        "{0} is {1}, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden]",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

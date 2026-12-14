@@ -18,6 +18,18 @@ public sealed class MovementSentTests
 {
     private static GameData Data => GameDataFileTests.Points;
 
+    // Decision 517: a walk changes the sim, so the query handlers' analyzer (LOUM2008) refuses one sent from an answer.
+    [Fact]
+    public void Sending_a_walk_is_marked_as_changing_the_sim()
+    {
+        var send = typeof(MovementSystem).GetMethod(
+            nameof(MovementSystem.Send),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+        )!; // !: MovementSystem's own method, by its name
+
+        Assert.NotNull(System.Reflection.CustomAttributeExtensions.GetCustomAttribute<ChangesSimAttribute>(send));
+    }
+
     private static readonly HashSet<Id<FactionEntry>> Picks = [Data.Id(Factions.Goblin), Data.Id(Factions.Orc)];
 
     // Sends, in its pass, what a test set for its next pass, keeping each refusal; with the tick of its last pass in

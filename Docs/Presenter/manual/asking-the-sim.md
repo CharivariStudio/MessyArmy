@@ -1,0 +1,112 @@
+# Asking the sim
+
+A view sometimes needs to know what the snapshot doesn't carry: who works on a site, say. It asks the sim a
+question, a **query**, and reads the answer when it comes. Asking changes nothing in the sim, and the question never
+leaves the machine: it isn't sent to the other players, nor kept in a save or a replay.
+
+The presenter has three ways to the sim, and no other:
+
+- **Commands** change it, at a coming tick ([Commands and rejections](commands-and-rejections.md)).
+- **The snapshot** says what to draw, every frame ([The session and the snapshot](session-and-snapshot.md)).
+- **Queries** answer a question, when a view asks one.
+
+## Ask a query
+
+Each query has a method of its own on the session: `session.CrewOf(target)`. Loum's are in the `Loum` namespace and
+the game's in its own, so a presenter's file adds `using Loum;` to ask Loum's. A query names an entity by its id, the
+snapshot's [IdOf](xref:Loum.Presentation.Snapshot.IdOf*) its slot.
+
+The method returns a [QueryHandle](xref:Loum.Presentation.QueryHandle`1), and its answer comes by it:
+
+- [TryGet(out answer)](xref:Loum.Presentation.QueryHandle`1.TryGet*) gives the answer once it's
+  [Ready](xref:Loum.Presentation.QueryHandle`1.Ready), and is false while it's
+  [Waiting](xref:Loum.Presentation.QueryHandle`1.Waiting);
+- the answer, a [QueryAnswer](xref:Loum.Presentation.QueryAnswer`1), is a list of items, none or several, read with
+  `foreach`: a question of one value answers with one item, or none for "nothing there";
+- its [Tick](xref:Loum.Presentation.QueryAnswer`1.Tick) says which tick it was taken at.
+
+A view asks in the frame it needs the answer, and keeps the handle while it waits:
+
+[!code-csharp[](../Snippets/Queries/CrewOf.cs#Ask)]
+
+## When the answer comes
+
+The answer is **ready in the frame it's asked, or by the next one**. Today the sim runs on the presenter's thread,
+between two frames' steps, so every answer is ready at once. A game whose ticks get too slow for a frame will run its
+sim on a thread of its own, which answers between its ticks, so by the next frame. Every view handles "not yet", so
+none changes when that day comes: it keeps what it shows until the answer is ready.
+
+In a dev build, [SimSession.DelayAnswers](xref:Loum.Presentation.SimSession.DelayAnswers) makes every answer come a
+frame late, to try that path today:
+
+```csharp
+session.DelayAnswers = true; // every view's "not yet" runs
+```
+
+An answer **lasts until the session's next step**: the step lets it go, and its items with it. Ask again in each frame
+the answer is needed; a handle kept past the step is neither waiting nor ready, and its `TryGet` throws. Copy what a
+view keeps longer.
+
+Asking allocates nothing once each query's buffers have grown, so a view may ask every frame.
+
+## A query's way
+
+```mermaid
+sequenceDiagram
+    participant View as A view
+    participant Session as SimSession
+    participant Sim as The sim
+    participant System as The system that knows
+
+    View->>Session: CrewOf(site)
+    alt the sim on the view's thread
+        Session->>Sim: the question, between two ticks
+        Sim->>System: Answer, read-only
+        System-->>Session: the items, at its tick
+        Session-->>View: a handle, Ready
+    else a sim answering by the next frame
+        Session-->>View: a handle, Waiting
+        View->>Session: Step, the next frame
+        Session->>Sim: the question, after the frame's ticks
+        Sim->>System: Answer, read-only
+        System-->>Session: the items, at its tick
+    end
+    View->>Session: TryGet, in the frame it's Ready
+    Session-->>View: the answer, until the next Step
+```
+
+- **Asked**: the session hands the question to the sim, now or after the frame's ticks.
+- **Answered**: the system that already knows the answer gives it, read-only, from the sim as its last tick left it.
+- **Read**: the view reads it in the frame it's ready, and asks again in a later frame.
+
+## The queries
+
+Each has a page of its own: what it asks, how to ask it and read its answer, and how to try it in the console.
+
+| Query | What it asks | Its answer, an item per |
+|---|---|---|
+| [CrewOf](queries/crew-of.md) | who works on a target, a site's builders say | [CrewMember](xref:Loum.Presentation.CrewMember): a unit's job on it |
+
+## In the console
+
+A query typed in the console says its answer, an item a line, at once or after the next step:
+
+```text
+crew_of 42
+2 at tick 120:
+unit 7, layer 1, active
+unit 9, layer 1, paused
+```
+
+A console takes Loum's queries when its catalogue holds Loum's beside the game's; Messy's console holds Messy's alone
+([The console](console.md)).
+
+## Design notes
+
+- The three paths, and a query answered read-only by the system that knows: decision 517,
+  [#379](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/379), built in
+  [#380](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/380).
+- One API for every way the sim runs, the answer ready by the next frame, and the dev delay: decision 517.
+- Read-only, enforced: a handler that writes, spawns, assigns, walks, publishes or draws doesn't build (LOUM2007 to
+  LOUM2009).
+- A page per query, kept complete by a test, as commands' are.

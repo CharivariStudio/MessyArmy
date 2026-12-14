@@ -162,6 +162,115 @@ public class CommandsGeneratorTests
             )
         );
 
+    // Decision 517: queries beside a command, each kind of field, a parameter named by a keyword, dev-only, renamed and
+    // hidden ones, and one answered through a generic base.
+    private const string Queries = """
+        using Loum.Authoring;
+        using Loum.Core;
+        namespace Game.Rules;
+
+        public enum Way { Left, Right }
+
+        [SectionData("units")]
+        public partial struct UnitEntry { }
+
+        /// <summary>What stands at <paramref name="X"/>, <c>Y</c> &amp; <see cref="Way"/>, the <c>&lt;first&gt;</c>.</summary>
+        /// <param name="X">Across, in tiles.</param>
+        /// <param name="Y">Down.</param>
+        public readonly record struct At(int X, int Y) : IQuery<SimId>;
+
+        /// <summary>A unit's secret count, for a debug view.</summary>
+        [DevOnly]
+        public readonly record struct Peek(SimId Unit) : IQuery<int>;
+
+        [ConsoleName("count.of")]
+        public readonly record struct CountOf(Ref<UnitEntry> Kind, Way Event) : IQuery<long>;
+
+        [ConsoleHidden]
+        public readonly record struct Hidden(int X) : IQuery<int>;
+
+        public readonly record struct Everything : IQuery<int>;
+
+        public readonly record struct Move(SimId Unit);
+
+        internal sealed class Answers
+            : ICommandHandler<Move>,
+                IQueryHandler<At, SimId>,
+                IQueryHandler<Peek, int>,
+                IQueryHandler<CountOf, long>,
+                IQueryHandler<Hidden, int>
+        {
+            public void Handle(in Tick tick, in Command<Move> command) { }
+            public void Answer(in At query, Answer<SimId> answer) { }
+            public void Answer(in Peek query, Answer<int> answer) { }
+            public void Answer(in CountOf query, Answer<long> answer) { }
+            public void Answer(in Hidden query, Answer<int> answer) { }
+        }
+
+        internal abstract class AnswersBase<T> : IQueryHandler<T, int>
+            where T : unmanaged, IQuery<int>
+        {
+            public void Answer(in T query, Answer<int> answer) { }
+        }
+
+        internal sealed class All : AnswersBase<Everything>;
+        """;
+
+    [Fact]
+    public Task The_catalogue_names_each_answered_query_and_a_session_asks_each_by_its_own_method() =>
+        Verify(Generate.Run(new CommandsGenerator(), Queries));
+
+    [Theory]
+    [InlineData("a release build's")]
+    [InlineData("LOUM_NAMES")]
+    public void What_it_writes_for_queries_compiles_in_a_release_build_and_a_dev_one(string symbol)
+    {
+        var options =
+            symbol == "LOUM_NAMES"
+                ? CSharpParseOptions.Default.WithPreprocessorSymbols("LOUM_NAMES")
+                : CSharpParseOptions.Default;
+        IIncrementalGenerator[] loums = [new DataGenerator(), new ComponentsGenerator()];
+        var (files, problems) = Generate.CompileWithOutput(options, [new CommandsGenerator(), .. loums], Queries);
+        var (loumsFiles, _) = Generate.CompileWithOutput(options, loums, Queries);
+
+        Assert.Equal(1, files - loumsFiles);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task A_broken_query_is_an_error_on_it_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                public readonly struct Plain : IQuery<int> { public int X { get; init; } }
+
+                [ConsoleName("Bad Name")]
+                public readonly record struct Named(int X) : IQuery<int>;
+
+                public readonly record struct Look(int X) : IQuery<int>;
+
+                [ConsoleName("look")]
+                public readonly record struct Glance(int X);
+
+                internal sealed class Answers
+                    : IQueryHandler<Plain, int>,
+                        IQueryHandler<Named, int>,
+                        IQueryHandler<Look, int>,
+                        ICommandHandler<Glance>
+                {
+                    public void Answer(in Plain query, Answer<int> answer) { }
+                    public void Answer(in Named query, Answer<int> answer) { }
+                    public void Answer(in Look query, Answer<int> answer) { }
+                    public void Handle(in Tick tick, in Command<Glance> command) { }
+                }
+                """
+            )
+        );
+
     [Fact]
     public void An_edit_that_only_moves_a_command_writes_nothing_again()
     {

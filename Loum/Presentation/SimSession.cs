@@ -26,6 +26,7 @@ public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly Sim _sim;
     private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
+    private readonly CommandRelay _relay; // decision 517: the loopback, with the session's input delay
     private readonly Dictionary<Type, AskedQueries> _askedByKind = []; // decision 517: by query kind; looked up only
     private readonly List<AskedQueries> _asked = []; // the same, in the order first asked, for each step
     private long _frame; // one more each step: an answer is its frame's
@@ -43,13 +44,18 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// </remarks>
     /// <param name="sim">A sim with the game's systems added, before or after its first step.</param>
     /// <param name="player">The player it sends commands as: 0 for the one player of a game on one machine.</param>
+    /// <param name="inputDelay">
+    /// How many ticks later than the next one a command sent runs: 0, the default, for the next tick. A game played over
+    /// a network delays its commands to hide the network's latency; on one machine, a delay lets you feel what players
+    /// would.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="sim"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative: the sim is disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> or <paramref name="inputDelay"/> is negative: the sim is disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// Another session shows the sim's map: the sim is left to it, not disposed. Or the game's map gave no whole state
     /// when the session first read it: the sim is disposed.
     /// </exception>
-    public SimSession(Sim sim, int player = 0)
+    public SimSession(Sim sim, int player = 0, int inputDelay = 0)
     {
         ArgumentNullException.ThrowIfNull(sim);
         if (sim.MapOpen)
@@ -64,6 +70,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         {
             ArgumentOutOfRangeException.ThrowIfNegative(player);
             Player = player;
+            _relay = new CommandRelay(sim, inputDelay);
             var data = sim.Content.Data;
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
@@ -148,13 +155,20 @@ public sealed class SimSession : IDisposable, ICommandSink
             return;
         }
         for (var t = 1; t < ticks; t++)
-            _sim.Step();
+            StepSim();
         if (ticks > 1)
             Snapshot.TakePrevious();
-        _sim.Step();
+        StepSim();
         Snapshot.Build();
         Map.Apply(Snapshot.Map);
         AnswerWaiting();
+    }
+
+    // One tick, the relay's commands for it handed over first (decision 517).
+    private void StepSim()
+    {
+        _relay.Deliver();
+        _sim.Step();
     }
 
     // Decision 517: the frame's answers let go and the asks waiting answered, every kind's, as the sim now is; a
@@ -177,7 +191,10 @@ public sealed class SimSession : IDisposable, ICommandSink
         thrown?.Throw();
     }
 
-    /// <summary>How many ticks the sim has run: 0 before the first. A command sent now runs on the next.</summary>
+    /// <summary>
+    /// How many ticks the sim has run: 0 before the first. A command sent now runs on the next, or
+    /// <see cref="InputDelay"/> ticks after it.
+    /// </summary>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     public long Tick
     {
@@ -192,14 +209,28 @@ public sealed class SimSession : IDisposable, ICommandSink
     public int Player { get; }
 
     /// <summary>
-    /// Sends one of the game's commands, a player's order such as moving a unit, as <see cref="Player"/>. It runs first
-    /// in the next tick, where the sim checks it again and may reject it. A command names an entity by
-    /// <see cref="Snapshot.IdOf"/> and a point in milli-tiles (<see cref="Space"/>).
+    /// How many ticks later than the next one a command sent runs, as the session was started with: 0 for the next
+    /// tick. The player sees an order taken that many ticks later. Until its tick a command is the session's, not the
+    /// game's: a save taken meanwhile doesn't hold it, so a game saved within the delay of an order loses that order.
     /// </summary>
     /// <remarks>
-    /// Decision 374, #104: the command goes in an envelope (tick, player, sequence) the sim stamps. Decision 515: the
-    /// session notes the command's kind by its sequence, for its last 1024 commands, so a rejection names the
-    /// command's own refusal; that costs nothing per send once a kind has been sent once.
+    /// Decision 517, #384: every game on Loum is lockstep, so a command goes through a relay that orders each tick's
+    /// commands for every peer; the session's is the loopback (<see cref="CommandRelay"/>), and its input delay is what
+    /// a relay over the network will need to hide the latency.
+    /// </remarks>
+    public int InputDelay => _relay.InputDelay;
+
+    /// <summary>
+    /// Sends one of the game's commands, a player's order such as moving a unit, as <see cref="Player"/>. It runs first
+    /// in the next tick, or <see cref="InputDelay"/> ticks after it, where the sim checks it again and may reject it.
+    /// Commands for the same tick run in the order sent. A command names an entity by <see cref="Snapshot.IdOf"/> and a
+    /// point in milli-tiles (<see cref="Space"/>).
+    /// </summary>
+    /// <remarks>
+    /// Decision 374, #104: the command goes in an envelope (tick, player, sequence) the sim stamps, through the
+    /// session's relay (decision 517, <see cref="CommandRelay"/>). Decision 515: the session notes the command's kind by
+    /// its sequence, for its last 1024 commands, so a rejection names the command's own refusal; that costs nothing per
+    /// send once a kind has been sent once.
     /// </remarks>
     /// <typeparam name="T">One of the game's command types: Messy's <c>MoveUnit</c>, say.</typeparam>
     /// <param name="command">The command, naming what it acts on.</param>
@@ -220,7 +251,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         where T : unmanaged
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var sequence = _sim.Send(Player, command).Sequence;
+        var sequence = _relay.Send(Player, command).Sequence;
         _sent.Add(sequence, RefusalNames.Of<T>());
         return sequence;
     }

@@ -187,7 +187,7 @@ public sealed partial class Sim
                 var command = log.Commands[sent];
                 var (layout, rows) = log.Kinds[command.Kind];
                 var row = rows.AsSpan(next[command.Kind]++ * layout.Size, layout.Size);
-                if (Send(command.Player, kinds[command.Kind], row).Sequence != command.Sequence)
+                if (Send(command.Player, kinds[command.Kind], row, command.Sequence).Sequence != command.Sequence)
                     return new SimReplay(tick, Checksum(), header.ValuesChecksum, sent, tick + 1);
                 sent++;
             }
@@ -203,13 +203,14 @@ public sealed partial class Sim
         };
     }
 
-    // A logged command sent as Send<T> sends one: stamped for the next tick with its player's next sequence number.
-    private CommandStamp Send(int player, ICommandKind kind, ReadOnlySpan<byte> row)
+    // A logged command sent as Send<T> sends one: stamped for the next tick with the sequence number it ran with, its
+    // player's next unless a relay gave one past it after a command it kept was lost (#384), the numbers skipped again.
+    private CommandStamp Send(int player, ICommandKind kind, ReadOnlySpan<byte> row, long sequence)
     {
         Claim();
         try
         {
-            return _commands.Send(_simState.Read().Tick + 1, player, kind, row);
+            return _commands.Send(_simState.Read().Tick + 1, player, kind, row, sequence);
         }
         finally
         {

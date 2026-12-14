@@ -9,7 +9,7 @@ namespace Loum.Core;
 /// for it, from 1. Commands run first in their tick, in (tick, player, sequence) order (decision 414), so the same
 /// commands run alike on every machine whatever order they were sent in.
 /// </summary>
-/// <param name="Tick">The tick it runs on: the one after the tick it was sent.</param>
+/// <param name="Tick">The tick it runs on: the one after the tick it was sent, or its relay handed it on (decision 517).</param>
 /// <param name="Player">Who sent it.</param>
 /// <param name="Sequence">The player's own count of the commands sent, from 1: what a <see cref="CommandRejected"/> names it by.</param>
 public readonly record struct CommandStamp(long Tick, int Player, long Sequence);
@@ -195,11 +195,13 @@ internal sealed partial class CommandQueue
 
     /// <summary>
     /// Stamps a command of <paramref name="kind"/>, the one <paramref name="row"/> holds in its log's layout, for tick
-    /// <paramref name="tick"/>, by <paramref name="player"/>, with its next sequence number: a replay's send (#304).
+    /// <paramref name="tick"/>, by <paramref name="player"/>, with <paramref name="given"/>, the number it ran with: a
+    /// replay's send (#304), a relay's gaps kept (#384).
     /// </summary>
-    public CommandStamp Send(long tick, int player, ICommandKind kind, ReadOnlySpan<byte> row)
+    /// <exception cref="InvalidOperationException">The sequence given is below the player's next.</exception>
+    public CommandStamp Send(long tick, int player, ICommandKind kind, ReadOnlySpan<byte> row, long given)
     {
-        var sequence = Take(player);
+        var sequence = Take(player, given);
         Wait(player, sequence, kind, kind.Add(row));
         return new CommandStamp(tick, player, sequence);
     }
@@ -224,8 +226,14 @@ internal sealed partial class CommandQueue
     }
 
     /// <summary>Stamps <paramref name="command"/> for tick <paramref name="tick"/>, by <paramref name="player"/>, with its next sequence number.</summary>
-    /// <exception cref="InvalidOperationException">No system handles the kind.</exception>
-    public CommandStamp Send<T>(long tick, int player, in T command)
+    /// <remarks>
+    /// <paramref name="given"/>, when above 0, is the sequence number a relay gave the command when it was sent, ticks
+    /// before (decision 517): at least the player's next, which it moves past, so a player's numbers still never repeat.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// No system handles the kind; or the sequence given is below the player's next: another sent it.
+    /// </exception>
+    public CommandStamp Send<T>(long tick, int player, in T command, long given = 0)
         where T : unmanaged
     {
         if (!_kinds.TryGetValue(typeof(T), out var kind))
@@ -234,23 +242,43 @@ internal sealed partial class CommandQueue
                 $"No system handles {typeof(T).Name}: a game's system says it does in its constructor, setup.Handle<{typeof(T).Name}>(this)."
             );
         }
-        var sequence = Take(player);
+        var sequence = Take(player, given);
         Wait(player, sequence, kind, ((CommandKind<T>)kind).Add(command));
         return new CommandStamp(tick, player, sequence);
     }
 
-    // The player's next sequence number, taken: from 1, a player new to the queue put in its place among the others.
-    private long Take(int player)
+    // The player's next sequence number, taken: from 1, a player new to the queue put in its place among the others; or
+    // `given`, when above 0, the numbers below it skipped.
+    private long Take(int player, long given)
     {
         var at = PlaceOf(player);
-        if (at < _players && _next[at].Player == player)
-            return _next[at].Next++;
+        var known = at < _players && _next[at].Player == player;
+        var next = known ? _next[at].Next : 1;
+        if (given > 0 && given < next)
+        {
+            throw new InvalidOperationException(
+                $"Player {player}'s command {given} was sent before: send a player's commands through one relay, whose numbers the sim's follow."
+            );
+        }
+        var sequence = given > 0 ? given : next;
+        if (known)
+        {
+            _next[at].Next = sequence + 1;
+            return sequence;
+        }
         if (_players == _next.Length)
             Array.Resize(ref _next, _next.Length * 2);
         Array.Copy(_next, at, _next, at + 1, _players - at);
-        _next[at] = (player, 2);
+        _next[at] = (player, sequence + 1);
         _players++;
-        return 1;
+        return sequence;
+    }
+
+    /// <summary>The sequence number <paramref name="player"/>'s next command gets: 1 for a player who sent none.</summary>
+    public long Next(int player)
+    {
+        var at = PlaceOf(player);
+        return at < _players && _next[at].Player == player ? _next[at].Next : 1;
     }
 
     // Where `player` is among the players, or would be: the first place whose player isn't below it.

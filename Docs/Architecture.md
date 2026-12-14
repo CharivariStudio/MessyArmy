@@ -9643,6 +9643,17 @@ back into C# everywhere.
       LoumCommands.Catalogue]`, for a presenter, which can't call `CommandCatalogue.Combine`: Messy's console has
       `crew_of`, `entry_of` and `unassign`.
     - **#374's pages** find the building or the site under a click with `At`, the footprint search and its limit gone.
+  - **Built in #384.** The loopback relay, `Loum.Presentation.CommandRelay`, keeps a command for the tick after the
+    sim's plus its input delay, in (tick, player, sequence) order, and hands it over when that tick is the sim's next
+    (`Deliver`, before each step), with delay 0 at once as `Sim.Send`. The commands it keeps are the session's, like
+    network traffic (the user's answer): the sim's queue, checksum and saves are as before, a save drops them and a
+    load starts with an empty relay; the command log (decision 414, #304) records one the relay handed over at the tick
+    it ran, so a save under a delay replays to its checksum. Each keeps the sequence `Send` returned: the relay numbers
+    on from the sim's own and hands it over with it (`Sim.SendNumbered`, internal), the sim refusing a number below its
+    next. The delay is fixed for a relay's life, so a player's commands run in the order sent. A session sends through
+    its own, `new SimSession(sim, inputDelay: 3)`, `InputDelay` read back, the console's lines waiting for the later
+    tick; `run --input-delay N`. Delay 0 changes no checksum. A relay over the network, holding a step back until every
+    peer's commands for it are in, comes with multiplayer.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

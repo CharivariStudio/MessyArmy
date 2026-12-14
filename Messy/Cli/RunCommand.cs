@@ -4,6 +4,7 @@ using System.Text;
 using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
+using Loum.Presentation;
 using Loum.Values;
 using Messy.Game;
 using Messy.Game.Commands;
@@ -54,12 +55,14 @@ internal readonly partial struct WalkersQuery;
 /// With <c>--build</c> (#282), units set to build the site standing on a tile by an <see cref="AssignBuilder"/> each,
 /// sent before tick <c>--at</c> (the one after <c>--place</c>'s unless said), each rejected order said by its reason, how
 /// far the site is built with each row, and the tick it's built (<see cref="Builds"/>).
+/// With <c>--input-delay</c> (decision 517, #384), every command sent through a relay that runs it that many ticks after
+/// the next.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--place <building> <x,y> [--at <tick>]] [--build <x,y> <unit>,<unit> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--input-delay <ticks>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--place <building> <x,y> [--at <tick>]] [--build <x,y> <unit>,<unit> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -176,10 +179,13 @@ internal static class RunCommand
             );
             return 1;
         }
+        var delay = options.InputDelay; // #384: a command sent for `--at` runs that many ticks after it
         var moveAt = options.Move?.At ?? first + 1;
-        if (options.Move is not null && (moveAt <= first || moveAt > last))
+        if (options.Move is not null && (moveAt <= first || moveAt + delay > last))
         {
-            output.WriteLine($"--at {moveAt} isn't a tick this run reaches: {first + 1} to {last}.");
+            output.WriteLine(
+                $"--at {moveAt} isn't a tick this run reaches: {first + 1} to {last - delay}{Delayed(delay)}."
+            );
             return 1;
         }
         // Decision 432: the terrain `--edit` names, one of the data's; its tick one the run reaches, as an order's.
@@ -192,9 +198,11 @@ internal static class RunCommand
                 output.WriteLine($"`{asked.Terrain}` isn't a terrain of the data: {known}.");
                 return 1;
             }
-            if (editAt <= first || editAt > last)
+            if (editAt <= first || editAt + delay > last)
             {
-                output.WriteLine($"--at {editAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                output.WriteLine(
+                    $"--at {editAt} isn't a tick this run reaches: {first + 1} to {last - delay}{Delayed(delay)}."
+                );
                 return 1;
             }
         }
@@ -210,15 +218,17 @@ internal static class RunCommand
                 output.WriteLine($"`{placing.Building}` isn't a building of the data: {known}.");
                 return 1;
             }
-            if (placeAt <= first || placeAt > last)
+            if (placeAt <= first || placeAt + delay > last)
             {
-                output.WriteLine($"--at {placeAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                output.WriteLine(
+                    $"--at {placeAt} isn't a tick this run reaches: {first + 1} to {last - delay}{Delayed(delay)}."
+                );
                 return 1;
             }
         }
         // #282: the builders `--build` sends, mobile units of the start or the save; its tick one the run reaches, after
         // `--place`'s, whose site stands from the tick after it.
-        var buildAt = options.Build?.At ?? (options.Place is not null ? placeAt + 1 : first + 1);
+        var buildAt = options.Build?.At ?? (options.Place is not null ? placeAt + 1 + delay : first + 1);
         if (options.Build is not null)
         {
             if (run.Builds!.Missing() is { } missing) // !: Watch ran the factory
@@ -230,23 +240,25 @@ internal static class RunCommand
                 );
                 return 1;
             }
-            if ((buildAt <= first || buildAt > last) && options.Build.At is null && options.Place is not null)
+            if ((buildAt <= first || buildAt + delay > last) && options.Build.At is null && options.Place is not null)
             {
                 // A tick the command line didn't write: said as the one after --place's.
                 output.WriteLine(
-                    $"--build comes the tick after --place's, {buildAt}, which this run doesn't reach ({first + 1} to {last}): give --place an earlier --at, or more --ticks."
+                    $"--build comes the tick after --place's, {buildAt}, which this run doesn't reach ({first + 1} to {last - delay}{Delayed(delay)}): give --place an earlier --at, or more --ticks."
                 );
                 return 1;
             }
-            if (buildAt <= first || buildAt > last)
-            {
-                output.WriteLine($"--at {buildAt} isn't a tick this run reaches: {first + 1} to {last}.");
-                return 1;
-            }
-            if (options.Place is not null && buildAt <= placeAt)
+            if (buildAt <= first || buildAt + delay > last)
             {
                 output.WriteLine(
-                    $"--at {buildAt} is before the building stands: --build comes after --place's tick, {placeAt}."
+                    $"--at {buildAt} isn't a tick this run reaches: {first + 1} to {last - delay}{Delayed(delay)}."
+                );
+                return 1;
+            }
+            if (options.Place is not null && buildAt <= placeAt + delay)
+            {
+                output.WriteLine(
+                    $"--at {buildAt} is before the building stands: --build comes after --place's tick, {placeAt + delay}{Delayed(delay)}."
                 );
                 return 1;
             }
@@ -337,31 +349,36 @@ internal static class RunCommand
             (sim, census, walkers, builds) = (run.Sim, run.Census, run.Walkers, run.Builds); // a reload's, or the same: the wait may have reloaded, stopped or not
             if (!waited)
                 break;
-            // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names.
+            // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names, run that many ticks
+            // later with `--input-delay` (#384).
             if (options.Move is { } order && sim.Tick == moveAt - 1 && walkers!.Moved is { } mover) // !: with --move
             {
-                sim.Send(Player, new MoveUnit(mover, order.To)); // found above, or the run stopped; a reload may lose it
-                walkers.Ordering(mover);
+                var moving = run.Relay.Send(Player, new MoveUnit(mover, order.To)); // found above, or the run stopped; a reload may lose it
+                walkers.Ordering(mover, moving.Tick);
             }
             // Decision 432: the edit, sent the same way; a terrain a reload took from the data is said by its refusal.
             if (options.Edit is { } edit && sim.Tick == editAt - 1)
-                walkers!.Editing(sim.Send(Player, edit.Command(run.Data)), edit); // !: with --edit
+                walkers!.Editing(run.Relay.Send(Player, edit.Command(run.Data)), edit, sim.Tick); // !: with --edit
             // #280: the building, sent the same way, after the edit: a building the data lost on a reload is rejected.
             if (options.Place is { } place && sim.Tick == placeAt - 1)
-                walkers!.Placing(sim.Send(Player, place.Command(run.Data)), place); // !: with --place
+                walkers!.Placing(run.Relay.Send(Player, place.Command(run.Data)), place, sim.Tick); // !: with --place
             // #282: the builders, sent the same way to the site standing on the tile; their rejections said by the builds'
             // watcher, by their refusal, not the walkers' as a move's.
             if (options.Build is not null && sim.Tick == buildAt - 1)
             {
-                foreach (var sequence in builds!.Send(sim, Player)) // !: with --build
+                foreach (var sequence in builds!.Send(sim, run.Relay, Player)) // !: with --build
                     walkers?.Skip(sequence);
             }
             // Decision 491: each unit free of an order takes its next, sent as `--move`'s is.
             if (run.Orders is { } orders)
             {
                 foreach (var due in orders.Due())
-                    orders.Sent(due, sim.Send(Player, new MoveUnit(due.Unit, due.Goal)), sim.Tick + 1);
+                {
+                    var stamp = run.Relay.Send(Player, new MoveUnit(due.Unit, due.Goal));
+                    orders.Sent(due, stamp, stamp.Tick);
+                }
             }
+            run.Relay.Deliver(); // #384: the commands kept for this tick, handed over first
             sim.Step();
             WriteMismatches(run, wait: false);
             // Decision 491: every order done, the run ends as if this tick were its last asked for, its row written as
@@ -490,11 +507,17 @@ internal static class RunCommand
             _options = options;
             _last = last;
             _output = output;
-            (Sim, Map, Data) = (sim, map, data);
+            (Sim, Map, Data, Relay) = (sim, map, data, new CommandRelay(sim, options.InputDelay));
             (Census, Walkers, Builds) = Watched(sim, map, data);
         }
 
         public Sim Sim { get; private set; }
+
+        /// <summary>
+        /// What the run sends its commands through, to the sim it holds, with <c>--input-delay</c> (decision 517, #384): a
+        /// reload's starts empty, the commands kept in the one it replaces lost, as a save drops them.
+        /// </summary>
+        public CommandRelay Relay { get; private set; }
 
         /// <summary>The map the sim walks on: a reload's is made again from the seed, without what was edited in play, until a save holds the grid (decision 438).</summary>
         public MessyMap Map { get; private set; }
@@ -528,7 +551,7 @@ internal static class RunCommand
         {
             var old = Sim;
             _splitBefore += old.SplitPasses;
-            (Sim, Map, Data) = (sim, map, data); // held first: a dispose that throws can't leak it
+            (Sim, Map, Data, Relay) = (sim, map, data, new CommandRelay(sim, _options.InputDelay)); // held first: a dispose that throws can't leak it
             (Census, Walkers, Builds) = Watched(sim, map, data);
             old.Dispose();
         }
@@ -561,6 +584,10 @@ internal static class RunCommand
 
         public void Dispose() => Sim.Dispose();
     }
+
+    // #384: what a refused `--at` says of the input delay, which moves the tick its command runs on; nothing without one.
+    private static string Delayed(int delay) =>
+        delay == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $", with --input-delay {delay}");
 
     // What a refused load is about, as it names it: a system and its reason, a key and its table (decision 449).
     private static string Subject(SimLoad load) =>
@@ -1054,7 +1081,8 @@ internal static class RunCommand
         int? Orders = null,
         string? OrdersOut = null,
         BuildingPlace? Place = null,
-        BuildOrder? Build = null
+        BuildOrder? Build = null,
+        int InputDelay = 0
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -1293,6 +1321,11 @@ internal static class RunCommand
                     // Decision 433: which search answers the walk's routes, the Mosaic unless said.
                     "--search" when value == "mosaic" => options with { Search = Loum.Core.Search.Mosaic },
                     "--search" when value == "jpsw" => options with { Search = Loum.Core.Search.Jpsw },
+                    // Decision 517, #384: how many ticks after the next one each command sent runs, 0 for the next.
+                    "--input-delay" when Count(value, 0) is { } delay and <= int.MaxValue => options with
+                    {
+                        InputDelay = (int)delay,
+                    },
                     // Decision 383: a save's sim, run on.
                     "--load" when value.Length > 0 => options with { Load = value },
                     // Decision 384: the checksums every 100 ticks, to that file.
@@ -1536,9 +1569,9 @@ internal static class RunCommand
         private readonly long _every;
         private readonly long _last;
         private readonly TextWriter _output;
-        private (long Sequence, TerrainEdit Edit, long Edits)? _editing; // sent, for this tick
-        private (long Sequence, BuildingPlace Place)? _placing; // sent, for this tick
-        private SimId? _ordered; // the unit an order was sent for this tick
+        private (long Sequence, TerrainEdit Edit, long Edits, long Tick)? _editing; // sent, for its tick
+        private (long Sequence, BuildingPlace Place, long Tick)? _placing; // sent, for its tick
+        private (SimId Unit, long Tick)? _ordered; // the unit an order was sent for, for its tick
         private readonly HashSet<long> _skipped = []; // other watchers' commands, said by them; looked up only (D2)
 
         public Walkers(WatchSetup setup, Options options, long last, TextWriter output, MessyMap map)
@@ -1563,24 +1596,45 @@ internal static class RunCommand
         public SimId? Moved { get; }
 
         /// <summary>
-        /// Says the edit just sent as <paramref name="stamp"/> runs on the next tick (decision 432): that tick's
-        /// watching says what it did to the map, or why it was rejected, and where each unit standing on its tiles
-        /// now went (decision 442), which is why they're noted now, between the ticks.
+        /// Says the edit just sent as <paramref name="stamp"/> runs on its tick (decision 432), the next one unless the
+        /// run has an input delay (#384): that tick's watching says what it did to the map, or why it was rejected, and
+        /// where each unit standing on its tiles now went (decision 442), which is why they're noted between the tick
+        /// before and its own: now, sent on <paramref name="now"/> for the next, or by the tick before's watching.
         /// </summary>
-        public void Editing(in CommandStamp stamp, TerrainEdit edit)
+        public void Editing(in CommandStamp stamp, TerrainEdit edit, long now)
         {
-            _editing = (stamp.Sequence, edit, _map.Edits);
-            Note(edit.X, edit.Y, edit.Width, edit.Height, "edit");
+            _editing = (stamp.Sequence, edit, _map.Edits, stamp.Tick);
+            if (stamp.Tick == now + 1)
+                NoteEditing();
+        }
+
+        // The units on the edit's tiles, and the map's edits so far, as the edit's tick starts.
+        private void NoteEditing()
+        {
+            if (_editing is not { } editing)
+                return;
+            _editing = editing with { Edits = _map.Edits };
+            Note(editing.Edit.X, editing.Edit.Y, editing.Edit.Width, editing.Edit.Height, "edit");
         }
 
         /// <summary>
-        /// Says the building just sent as <paramref name="stamp"/> is placed on the next tick (#280): that tick's
-        /// watching says it placed, or why it was rejected, and where each unit standing on its footprint now went
-        /// (decision 442), noted now as an edit's. Sent after an edit of the same tick, as <c>run</c> sends them.
+        /// Says the building just sent as <paramref name="stamp"/> is placed on its tick (#280), the next one unless the
+        /// run has an input delay (#384): that tick's watching says it placed, or why it was rejected, and where each
+        /// unit standing on its footprint now went (decision 442), noted as an edit's. Sent after an edit of the same
+        /// tick, as <c>run</c> sends them.
         /// </summary>
-        public void Placing(in CommandStamp stamp, BuildingPlace place)
+        public void Placing(in CommandStamp stamp, BuildingPlace place, long now)
         {
-            _placing = (stamp.Sequence, place);
+            _placing = (stamp.Sequence, place, stamp.Tick);
+            if (stamp.Tick == now + 1)
+                NotePlacing();
+        }
+
+        // The units on the building's footprint, as its tick starts.
+        private void NotePlacing()
+        {
+            if (_placing is not { Place: var place })
+                return;
             var buildings = _map.Objects.Buildings;
             var number = buildings.Index.NumberOf(place.Building);
             if (number < 0)
@@ -1619,10 +1673,10 @@ internal static class RunCommand
         }
 
         /// <summary>
-        /// Says an order was just sent for <paramref name="unit"/>, to run on the next tick: what its walk does on
-        /// that tick is the order's doing, a new goal or none, and no way cut nor route lost.
+        /// Says an order was just sent for <paramref name="unit"/>, to run on tick <paramref name="runsOn"/>: what its
+        /// walk does on that tick is the order's doing, a new goal or none, and no way cut nor route lost.
         /// </summary>
-        public void Ordering(SimId unit) => _ordered = unit;
+        public void Ordering(SimId unit, long runsOn) => _ordered = (unit, runsOn);
 
         /// <summary>
         /// Leaves the command sent as <paramref name="sequence"/> to another watcher, which says its rejection by its own
@@ -1632,6 +1686,11 @@ internal static class RunCommand
 
         public void Watch(in Tick tick)
         {
+            // #384: what was sent for this tick, which an input delay may have sent ticks ago.
+            var now = tick.Number;
+            var editing = _editing is { } forEdit && forEdit.Tick == now ? _editing : null;
+            var placing = _placing is { } forPlace && forPlace.Tick == now ? _placing : null;
+            var ordered = _ordered is { } order && order.Tick == now ? order.Unit : (SimId?)null;
             bool refused = false,
                 placeRefused = false;
             foreach (var rejected in _rejected.Read())
@@ -1640,7 +1699,7 @@ internal static class RunCommand
                     continue; // another watcher's to say
                 // A reason is its command kind's own: the edit's and the building's are told from an order's by their
                 // sequence.
-                if (_editing is { } sent && sent.Sequence == rejected.Sequence)
+                if (editing is { } sent && sent.Sequence == rejected.Sequence)
                 {
                     refused = true;
                     _output.WriteLine(
@@ -1651,7 +1710,7 @@ internal static class RunCommand
                     );
                     continue;
                 }
-                if (_placing is { } asked && asked.Sequence == rejected.Sequence)
+                if (placing is { } asked && asked.Sequence == rejected.Sequence)
                 {
                     placeRefused = true;
                     _output.WriteLine(
@@ -1670,9 +1729,9 @@ internal static class RunCommand
                 );
             }
             // A building placed is always one edit of the map: the edit changed tiles when the map's edits grew by more.
-            var placed = _placing is not null && !placeRefused;
-            var changed = _editing is { } made && !refused && _map.Edits - made.Edits > (placed ? 1 : 0);
-            if (_editing is { } edit && !refused)
+            var placed = placing is not null && !placeRefused;
+            var changed = editing is { } made && !refused && _map.Edits - made.Edits > (placed ? 1 : 0);
+            if (editing is { } edit && !refused)
             {
                 _output.WriteLine(
                     string.Create(
@@ -1681,7 +1740,7 @@ internal static class RunCommand
                     )
                 );
             }
-            if (_placing is { } building && placed)
+            if (placing is { } building && placed)
             {
                 _output.WriteLine(
                     string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  place {building.Place}")
@@ -1689,8 +1748,10 @@ internal static class RunCommand
             }
             // Decision 442: the units on the tiles of the edit or the building looked at only when either changed some.
             var edited = changed || placed;
-            _editing = null;
-            _placing = null;
+            if (editing is not null)
+                _editing = null;
+            if (placing is not null)
+                _placing = null;
             var row = tick.Number % _every == 0 || tick.Number == _last; // as the census's rows
             _said.Clear();
             foreach (var chunk in _walkers.Chunks)
@@ -1718,7 +1779,7 @@ internal static class RunCommand
                     // A unit moved off says no more of a way cut: it asks its way on from where it was put.
                     if (
                         _walking.TryGetValue(ids[i], out var before)
-                        && ids[i] != _ordered
+                        && ids[i] != ordered
                         && (!moved || at == walk.Goal)
                     )
                     {
@@ -1730,7 +1791,8 @@ internal static class RunCommand
                         _walking.Remove(ids[i]);
                 }
             }
-            _ordered = null;
+            if (ordered is not null)
+                _ordered = null;
             _noted.Clear();
             // D5: the report reads alike in any row order, a unit's lines in the order said.
             _said.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
@@ -1740,6 +1802,11 @@ internal static class RunCommand
                     string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  unit {id.Value}  {line}")
                 );
             }
+            // #384: an edit or a building sent ticks ago with an input delay, its units noted as its own tick starts.
+            if (_editing is { } nextEdit && nextEdit.Tick == now + 1)
+                NoteEditing();
+            if (_placing is { } nextPlace && nextPlace.Tick == now + 1)
+                NotePlacing();
         }
 
         // What became this tick of a unit that was walking to `before.Goal`, its waypoint `before.Next`, no order

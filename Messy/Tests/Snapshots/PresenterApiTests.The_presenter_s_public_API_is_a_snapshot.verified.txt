@@ -69,6 +69,14 @@ namespace Loum.Presentation
         public static bool operator !=(Loum.Presentation.CommandRefusal left, Loum.Presentation.CommandRefusal right) { }
         public static bool operator ==(Loum.Presentation.CommandRefusal left, Loum.Presentation.CommandRefusal right) { }
     }
+    public sealed class CommandRelay
+    {
+        public CommandRelay(Loum.Core.Sim sim, int inputDelay = 0) { }
+        public int InputDelay { get; }
+        public void Deliver() { }
+        public Loum.Core.CommandStamp Send<T>(int player, in T command)
+            where T :  unmanaged { }
+    }
     public sealed class ContentLooks
     {
         public const int None = -1;
@@ -360,8 +368,9 @@ namespace Loum.Presentation
     }
     public sealed class SimSession : System.IDisposable
     {
-        public SimSession(Loum.Core.Sim sim, int player = 0) { }
+        public SimSession(Loum.Core.Sim sim, int player = 0, int inputDelay = 0) { }
         public bool DelayAnswers { get; set; }
+        public int InputDelay { get; }
         public Loum.Presentation.ContentLooks Looks { get; }
         public Loum.Presentation.ClientMap Map { get; }
         public int Player { get; }

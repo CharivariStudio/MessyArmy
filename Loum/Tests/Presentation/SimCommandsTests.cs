@@ -144,6 +144,30 @@ public sealed class SimCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_command_typed_in_a_session_with_an_input_delay_waits_for_its_later_tick()
+    {
+        // Decision 517, #384: a session that runs its commands 2 ticks after the next answers the line once that has run.
+        var sim = new Sim(1, Loaded, SimStart.Empty);
+        Nudging? nudging = null;
+        sim.Add(setup => nudging = new Nudging(setup));
+        using var session = new SimSession(sim, inputDelay: 2);
+        var console = new CommandConsole();
+        console.Context.Data = Loaded;
+        var commands = new SimCommands(LoumCommands.Catalogue, session, console);
+        console.Add(commands);
+
+        var run = console.Submit("nudge 4 3 right runner");
+        session.Step(2);
+        commands.Answer();
+        Assert.False(run.IsCompleted);
+        session.Step(1);
+        commands.Answer();
+
+        Assert.Equal(ConsoleStatus.Done, await run);
+        Assert.Equal(["3: unit 4 by 3 Right runner"], nudging!.Seen); // !: Add ran the factory
+    }
+
+    [Fact]
     public async Task A_command_waits_for_its_tick_however_often_it_is_asked()
     {
         var run = _console.Submit("nudge 4 3 right runner");

@@ -11,7 +11,8 @@ public sealed class SystemNamesTests
 {
     // Changing this list reseeds the game: maps, starts and every pinned checksum and route move with it. Do it on
     // purpose, as when the systems moved to Messy.Game.Systems (#280) and were renamed to <Responsibility>System
-    // (decision 516, #354), and update those tests knowingly.
+    // (decision 516, #354), and update those tests knowingly. The Godot smoke run's seed moves too, `Smoke.Seed` in
+    // Messy/Presenter/Smoke.cs: re-pick one whose map has a tile for its walk between two trunks (#396).
     [Fact]
     public void Messys_systems_keep_their_full_names_which_seed_their_streams()
     {

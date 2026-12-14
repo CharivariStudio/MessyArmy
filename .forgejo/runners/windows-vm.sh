@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Windows CI runner as a VM on this Linux machine (quickemu), from nothing to a runner taking
-# jobs. Linux only; Arch gets its packages offered, other distros are told what's missing.
+# jobs. Linux only; Arch gets its packages offered, NixOS and other distros are told what's missing.
 #
 #   windows-vm.sh                  create the VM (or finish creating it), then boot it: Windows
 #                                  installs unattended, and at its first logon a window asks for
@@ -32,9 +32,11 @@ fail() { printf '\n\033[31mwindows-vm: %s\033[0m\n' "$1" >&2; exit 1; }
 running() { [[ -f "$vm/$name.pid" ]] && kill -0 "$(cat "$vm/$name.pid")" 2> /dev/null; }
 
 is_arch() { [[ -r /etc/os-release ]] && grep -qE '^(ID|ID_LIKE)=.*arch' /etc/os-release; }
+is_nixos() { [[ -e /etc/NIXOS ]]; }
 
 # quickemu's command line needs QEMU's SPICE, USB redirection, smartcard, virtio-vga and PipeWire
-# modules; Arch splits them out of qemu-system-x86 (qemu-desktop brings them all).
+# modules; Arch splits them out of qemu-system-x86 (qemu-desktop brings them all), NixOS builds
+# them into QEMU itself. NixOS installs nothing from here: it's told what to add to its config.
 check_host() {
     [[ -e /dev/kvm ]] || fail "no /dev/kvm: turn on virtualization (VT-x / AMD-V) in the firmware."
     # What's missing, as Arch packages: the official repos' ones for pacman, quickemu (AUR) apart.
@@ -45,13 +47,15 @@ check_host() {
         package="${tool#*:}"
         if [[ $package == quickemu ]]; then aur=(quickemu); else packages+=("$package"); fi
     done
-    for module in ui-spice-core chardev-spice hw-usb-redirect hw-usb-smartcard hw-display-virtio-vga audio-pipewire; do
+    is_nixos || for module in ui-spice-core chardev-spice hw-usb-redirect hw-usb-smartcard hw-display-virtio-vga audio-pipewire; do
         [[ -e "/usr/lib/qemu/$module.so" ]] && continue
         missing+=("qemu:$module")
         [[ " ${packages[*]} " == *" qemu-desktop "* ]] || packages+=(qemu-desktop)
     done
     (( ${#missing[@]} == 0 )) && return
     echo "Missing: ${missing[*]}"
+    # nixpkgs names these packages as Arch does, quickemu included.
+    is_nixos && fail "add $(printf '%s ' "${packages[@]}" "${aur[@]}")to environment.systemPackages, run nixos-rebuild switch, then rerun."
     is_arch || fail "install them (quickemu, QEMU with its SPICE and USB-redirection modules, mkisofs, swtpm, socat, spicy)."
 
     if (( ${#packages[@]} > 0 )); then

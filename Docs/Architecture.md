@@ -775,6 +775,10 @@ back into C# everywhere.
   wish but is Unity-only; Microsoft.Extensions.DependencyInjection and DryIoc were set aside
   (they check the wiring at run time), and so was a container inside the sim that systems
   resolve from (hidden dependencies, lookups at run time).
+  - **Dropped for the sim** (the user, 2026-12-14; #124 closed). The sim's systems stay wired by hand in
+    `MessySystems.Add`, as they have been since m1's first two: `Messy.Game` has no sim composition. Decision 65's
+    boundary holds through the project references alone, `Messy.Game` referencing only Loum and its generators. Pure.DI
+    wires the presenter only (decision 477). If the hand wiring grows painful, it comes back as a new decision.
 - <a id="decision-67"></a>**Logging: the standard `ILogger`, ZLogger behind it** (decided 2026-10-31, decision 67).
   Loum and `Messy.Game` reference only `Microsoft.Extensions.Logging.Abstractions`; each
   program's composition root picks ZLogger and where it writes (console, file, the engine's
@@ -1362,6 +1366,8 @@ back into C# everywhere.
   compose (built ahead of their caller, against decision 156, as decision 157 set aside a
   composition of zero systems) and ZLogger alone to trace grants (`run --events` already shows
   every zone change, and Loum would take a logging dependency for a trace).
+  - **Pure.DI's half dropped** (the user, 2026-12-14; #124 closed): the systems stay wired by hand, decision 64's
+    note. ZLogger still waits for the first thing worth logging.
 - <a id="decision-178"></a>**A live unit's trait list, shown by `run --unit`** (decided 2026-11-03, decision 178).
   `sim.TraitsOf(entity)` is the unit's entry tree (decision 166) and a line per zone trait it
   holds, its source the zone (`freezing (zone of needs.heat)`) and its own words below it, as the

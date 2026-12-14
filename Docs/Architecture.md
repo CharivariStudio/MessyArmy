@@ -9631,6 +9631,16 @@ back into C# everywhere.
     - **Decided on these numbers (2026-12-14, the user): C is planned now, on a native world copy.** A rollback
       through a save isn't viable; the floor is taken as the copy's target, its first step measuring how near it
       comes. Set aside: a prototype of the copy before any plan; dropping C for B with an input delay.
+    - **Then, the same day (the user): C dropped, #387 not planned.** Its planning found 25 to 32 hours and more than
+      the outline assumed: every Loum query a Flecs entity, so the two sims' ids drift; a restore, unlike a load,
+      leaving the systems' derived state stale; no snapshot in Flecs 4.1.6 nor a copy call in the Mosaic library; a
+      checksum too dear to run every tick; realistic only up to about 100k units. Its drafts are kept on #387.
+    - **Multiplayer is lockstep without rollback,** as in the user's earlier game: mode B, the input delay, and the
+      relay as an authoritative server ordering each tick's commands and sending its "go"; every peer runs the same
+      handlers and checks, one code path, and the server's own sim may drop what it refused before broadcasting.
+      Set aside: checks on the server alone, clients replaying unchecked (two code paths, where a check and its
+      effect are often one computation, a desync's source; and hiding the rules hides nothing, every peer holding
+      the whole state). Planned with the multiplayer milestone. Milestone "Run modes B and C" becomes "Run mode B".
   - **Built in #380** (mode A, queries' first step):
     - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
       answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler

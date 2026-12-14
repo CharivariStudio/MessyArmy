@@ -313,6 +313,138 @@ public class CommandsGeneratorTests
             )
         );
 
+    // LOUM1610 (#390): one struct handled as a command by one system and as a query by another, one handled as a
+    // command though it's a query, and one hidden from consoles, still sent and asked: neither kind is picked, and it's
+    // left out.
+    [Fact]
+    public Task A_struct_both_a_command_and_a_query_is_an_error_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                public readonly record struct Look(int X) : IQuery<int>;
+
+                public readonly record struct Peek(int X) : IQuery<int>;
+
+                public readonly record struct Fine(int X);
+
+                // Out of consoles: only LOUM1610, though it isn't positional and takes Fine's console name.
+                [ConsoleHidden, ConsoleName("fine")]
+                public readonly struct Unseen : IQuery<int> { public int X { get; init; } }
+
+                internal sealed class Sends
+                    : ICommandHandler<Look>,
+                        ICommandHandler<Peek>,
+                        ICommandHandler<Fine>,
+                        ICommandHandler<Unseen>
+                {
+                    public void Handle(in Tick tick, in Command<Look> command) { }
+                    public void Handle(in Tick tick, in Command<Peek> command) { }
+                    public void Handle(in Tick tick, in Command<Fine> command) { }
+                    public void Handle(in Tick tick, in Command<Unseen> command) { }
+                }
+
+                internal sealed class Answers : IQueryHandler<Look, int>
+                {
+                    public void Answer(in Look query, Answer<int> answer) { }
+                }
+                """
+            )
+        );
+
+    // A hidden struct both sent and asked is LOUM1610 alone, and no catalogue is written for it.
+    [Fact]
+    public void A_hidden_struct_both_a_command_and_a_query_gets_its_error_and_no_catalogue()
+    {
+        var run = Generate
+            .Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                [ConsoleHidden]
+                public readonly record struct Unseen(int X) : IQuery<int>;
+
+                internal sealed class Sends : ICommandHandler<Unseen>
+                {
+                    public void Handle(in Tick tick, in Command<Unseen> command) { }
+                }
+                """
+            )
+            .GetRunResult();
+
+        Assert.Empty(run.GeneratedTrees);
+        Assert.Equal(["LOUM1610"], run.Diagnostics.AsValueEnumerable().Select(static d => d.Id).ToArray());
+    }
+
+    // LOUM1611 (#390): a query answering two IQuery<T>, which its handler and its method each give one of.
+    [Fact]
+    public Task A_query_with_two_answers_is_an_error_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                public readonly record struct Both(int X) : IQuery<int>, IQuery<long>;
+
+                public readonly record struct One(int X) : IQuery<int>;
+
+                internal sealed class Answers : IQueryHandler<Both, int>, IQueryHandler<Both, long>, IQueryHandler<One, int>
+                {
+                    public void Answer(in Both query, Answer<int> answer) { }
+                    public void Answer(in Both query, Answer<long> answer) { }
+                    public void Answer(in One query, Answer<int> answer) { }
+                }
+                """
+            )
+        );
+
+    // LOUM1612 (#390): in Loum, which declares the session, a query named as a member of the session, which a call
+    // would reach instead, and two named alike in two namespaces, their console names apart, whose methods would be
+    // written twice: each left out, the first of the two kept.
+    [Fact]
+    public Task A_query_of_loums_whose_method_name_is_taken_is_an_error_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new CommandsGenerator(),
+                """
+                using Loum.Core;
+                namespace Game.Rules;
+
+                public readonly record struct Step(int Ticks) : IQuery<int>;
+
+                public readonly record struct Near(int X) : IQuery<int>;
+
+                public static class Other
+                {
+                    [ConsoleName("other.near")]
+                    public readonly record struct Near(long Far) : IQuery<int>;
+                }
+
+                internal sealed class Answers : IQueryHandler<Step, int>, IQueryHandler<Near, int>, IQueryHandler<Other.Near, int>
+                {
+                    public void Answer(in Step query, Answer<int> answer) { }
+                    public void Answer(in Near query, Answer<int> answer) { }
+                    public void Answer(in Other.Near query, Answer<int> answer) { }
+                }
+                """,
+                """
+                namespace Loum.Presentation;
+
+                public sealed class SimSession
+                {
+                    public void Step() { }
+                }
+                """
+            )
+        );
+
     [Fact]
     public void An_edit_that_only_moves_a_command_writes_nothing_again()
     {

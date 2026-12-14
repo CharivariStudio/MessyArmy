@@ -23,15 +23,18 @@ namespace Loum.Generators.Commands;
 /// method that makes it and asks it; and, in the assembly that declares <c>Loum.Presentation.SimSession</c>, Loum's,
 /// a method a presenter asks it by, <c>session.CrewOf(site)</c>, in <c>LoumQueries</c>. A game's sim assembly never
 /// names the session (CSharpRules A1): its queries' methods are written in its presenter's assembly, by
-/// Loum.Presentation.Generators (#382). A <c>[DevOnly]</c> command or query is
-/// written inside <c>#if LOUM_NAMES</c>, a <c>[ConsoleHidden]</c> one not at all, nor one only its own file or type can
-/// name. Nothing is written for an assembly with neither.
+/// Loum.Presentation.Generators (#382). A struct both a command and a query, or answering several
+/// <c>IQuery&lt;T&gt;</c>, is an error (#390), as is one of Loum's queries whose method's name the session or another
+/// query takes. A
+/// <c>[DevOnly]</c> command or query is written inside <c>#if LOUM_NAMES</c>, a <c>[ConsoleHidden]</c> one not at all,
+/// nor one only its own file or type can name. Nothing is written for an assembly with neither.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class CommandsGenerator : IIncrementalGenerator
 {
     private const string Handler = "Loum.Core.ICommandHandler<T>";
     private const string QueryHandler = "Loum.Core.IQueryHandler<TQuery, TAnswer>";
+    private const string Query = "Loum.Core.IQuery<TAnswer>";
     private const string Hidden = "Loum.Core.ConsoleHiddenAttribute";
     private const string DevOnly = "Loum.Core.DevOnlyAttribute";
     private const string NameMark = "Loum.Core.ConsoleNameAttribute";
@@ -69,32 +72,69 @@ public sealed class CommandsGenerator : IIncrementalGenerator
                     new EquatableArray<Command>(
                         all.SelectMany(found => found)
                             .GroupBy(command => command.Type)
-                            .Select(group => group.First())
+                            .Select(Merged)
                             .OrderBy(command => command.Name, StringComparer.Ordinal)
                             .ThenBy(command => command.Type, StringComparer.Ordinal)
                             .ToImmutableArray()
                     )
             );
-        var assembly = context.CompilationProvider.Select(
-            static (compilation, _) =>
-                new Target(
-                    compilation.AssemblyName ?? "",
-                    SymbolEqualityComparer.Default.Equals(
-                        compilation.GetTypeByMetadataName(Session)?.ContainingAssembly,
-                        compilation.Assembly
-                    )
-                )
-        );
-        context.RegisterSourceOutput(commands, static (output, all) => Report(output, all));
+        var assembly = context.CompilationProvider.Select(static (compilation, _) => TargetOf(compilation));
+        var named = commands.Combine(assembly).Select(static (pair, _) => Named(pair.Left, pair.Right));
+        context.RegisterSourceOutput(named, static (output, all) => Report(output, all));
 
         // What's written holds no place in a file: an edit that only moves a command re-reports its errors and
         // rewrites nothing.
-        var written = commands.Select(static (all, _) => Written(all));
+        var written = named.Select(static (all, _) => Written(all));
         context.RegisterSourceOutput(
             written.Combine(assembly),
             static (output, input) => Write(output, input.Left, input.Right)
         );
     }
+
+    // The assembly written for, with its session's members' names when it declares the session: Loum alone does.
+    private static Target TargetOf(Compilation compilation)
+    {
+        if (
+            compilation.GetTypeByMetadataName(Session) is not { } session
+            || !SymbolEqualityComparer.Default.Equals(session.ContainingAssembly, compilation.Assembly)
+        )
+        {
+            return new Target(compilation.AssemblyName ?? "", false, default);
+        }
+
+        // Its own and its bases', object's Equals among them: a call reaches any of them before an extension method.
+        var members = Bases(session)
+            .SelectMany(type => type.GetMembers())
+            .Select(member => member.Name)
+            .Distinct()
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToImmutableArray();
+        return new Target(compilation.AssemblyName ?? "", true, new EquatableArray<string>(members));
+    }
+
+    // The answers a struct says it has, IQuery<int>: a command's none, a query's one.
+    private static List<string> Answers(INamedTypeSymbol command) =>
+        command
+            .AllInterfaces.Where(each => each.OriginalDefinition.ToDisplayString() == Query)
+            .Select(each => $"IQuery<{each.TypeArguments[0].ToDisplayString()}>")
+            .ToList();
+
+    // The type and each type it derives from, object last.
+    private static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? each = type; each is not null; each = each.BaseType)
+            yield return each;
+    }
+
+    // One struct as each of its handlers takes it, as one, with the errors of each: a struct handled as a command and
+    // as a query is LOUM1610 on its command's description, so neither is picked silently.
+    private static Command Merged(IGrouping<string, Command> group) =>
+        group.First() with
+        {
+            Problems = new EquatableArray<Problem>(
+                group.SelectMany(command => command.Problems).Distinct().ToImmutableArray()
+            ),
+        };
 
     // The commands and queries a type handles that the catalogue may name: each described, its errors with it.
     private static EquatableArray<Command> Handled(GeneratorSyntaxContext syntax, CancellationToken token)
@@ -108,13 +148,41 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             var definition = handled.OriginalDefinition.ToDisplayString();
             var query = definition == QueryHandler;
             if (
-                (definition == Handler || query)
-                && handled.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Struct } command
-                && !Hides(command)
-                && Nameable(command, compilation)
+                (definition != Handler && !query)
+                || handled.TypeArguments[0] is not INamedTypeSymbol { TypeKind: TypeKind.Struct } command
             )
             {
+                continue;
+            }
+
+            if (!Hides(command) && Nameable(command, compilation))
+            {
                 found.Add(Describe(command, query ? handled.TypeArguments[1] : null, token));
+            }
+            else if (!query && Answers(command) is { Count: > 0 } asks)
+            {
+                // Out of consoles, yet sent and asked: LOUM1610 alone, the console's rules not its.
+                found.Add(
+                    new Command(
+                        command.ToDisplayString(Qualified),
+                        command.Name,
+                        "",
+                        "",
+                        false,
+                        null,
+                        default,
+                        default,
+                        Place.Nowhere,
+                        new EquatableArray<Problem>([
+                            new Problem(
+                                Diagnostics.BothKinds,
+                                Place.Of(command),
+                                command.Name,
+                                string.Join(" and ", asks)
+                            ),
+                        ])
+                    )
+                );
             }
         }
 
@@ -178,6 +246,12 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             problems.Add(new Problem(Diagnostics.BadName, place, command.Name, name));
         else if (Loum.Presentation.Console.ConsoleOwnNames.Contains(name))
             problems.Add(new Problem(Diagnostics.ConsolesOwn, place, command.Name, name));
+
+        var asks = Answers(command);
+        if (answer is null && asks.Count > 0)
+            problems.Add(new Problem(Diagnostics.BothKinds, place, command.Name, string.Join(" and ", asks)));
+        else if (asks.Count > 1)
+            problems.Add(new Problem(Diagnostics.TwoAnswers, place, command.Name, string.Join(" and ", asks)));
 
         var reasons = ImmutableArray.CreateBuilder<Reason>();
         if (answer is not null && Has(command, Refusals))
@@ -297,43 +371,89 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         return SyntaxFacts.GetKeywordKind(camel) == SyntaxKind.None ? camel : "@" + camel;
     }
 
-    // Each command's and query's errors, and each name a second one takes.
-    private static void Report(SourceProductionContext output, EquatableArray<Command> commands)
+    // The commands and queries with the errors their names give: a console name an earlier one takes (LOUM1604); and,
+    // where the assembly declares the session, a query whose method's name the session or an earlier query takes
+    // (LOUM1612), which the session's member would hide or which would be written twice.
+    private static EquatableArray<Command> Named(EquatableArray<Command> commands, Target target)
     {
         var names = new Dictionary<string, Command>(StringComparer.Ordinal);
+        var methods = new Dictionary<string, Command>(StringComparer.Ordinal); // a method's name: its query
+        var result = ImmutableArray.CreateBuilder<Command>(commands.Items.Length);
+        foreach (var command in commands)
+        {
+            Problem? taken = null;
+            // One out of consoles, an error already (LOUM1610), takes no name and isn't checked further.
+            if (command.Name.Length == 0)
+            {
+                result.Add(command);
+                continue;
+            }
+
+            if (names.TryGetValue(command.Name, out var first))
+                taken = new Problem(Diagnostics.Duplicate, command.Place, first.Display, command.Display, command.Name);
+            else
+                names[command.Name] = command;
+            if (taken is null && target.Asks && command.Answer is not null && command.Problems.Items.Length == 0)
+            {
+                if (target.SessionMembers.Items.Contains(command.Display))
+                {
+                    taken = new Problem(
+                        Diagnostics.SameMethod,
+                        command.Place,
+                        command.Type,
+                        command.Display,
+                        "the session itself"
+                    );
+                }
+                else if (methods.TryGetValue(command.Display, out var asked))
+                {
+                    taken = new Problem(
+                        Diagnostics.SameMethod,
+                        command.Place,
+                        command.Type,
+                        command.Display,
+                        asked.Type
+                    );
+                }
+                else
+                {
+                    methods[command.Display] = command;
+                }
+            }
+
+            result.Add(
+                taken is null
+                    ? command
+                    : command with
+                    {
+                        Problems = new EquatableArray<Problem>(command.Problems.Items.Add(taken)),
+                    }
+            );
+        }
+
+        return new EquatableArray<Command>(result.MoveToImmutable());
+    }
+
+    // Each command's and query's errors.
+    private static void Report(SourceProductionContext output, EquatableArray<Command> commands)
+    {
         foreach (var command in commands)
         {
             foreach (var problem in command.Problems)
                 output.ReportDiagnostic(problem.ToDiagnostic());
-            if (names.TryGetValue(command.Name, out var first))
-            {
-                output.ReportDiagnostic(
-                    new Problem(
-                        Diagnostics.Duplicate,
-                        command.Place,
-                        first.Display,
-                        command.Display,
-                        command.Name
-                    ).ToDiagnostic()
-                );
-                continue;
-            }
-
-            names[command.Name] = command;
         }
     }
 
-    // The commands and queries written, the first of a name and none with an error, each without its place; null when
-    // the assembly has neither, so no catalogue.
+    // The commands and queries written, none with an error, each without its place; null when the assembly has
+    // neither, so no catalogue (a struct out of consoles, which LOUM1610 found, is none).
     private static EquatableArray<Command>? Written(EquatableArray<Command> commands)
     {
-        if (commands.Items.Length == 0)
+        if (!commands.Any(command => command.Name.Length > 0))
             return null;
-        var names = new HashSet<string>(StringComparer.Ordinal);
         var written = ImmutableArray.CreateBuilder<Command>();
         foreach (var command in commands)
         {
-            if (names.Add(command.Name) && command.Problems.Items.Length == 0)
+            if (command.Problems.Items.Length == 0)
                 written.Add(command with { Place = Place.Nowhere });
         }
 
@@ -510,9 +630,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         Entry,
     }
 
-    // The assembly written for: its name, and whether it declares a presenter's session, which the ask methods extend:
-    // Loum's alone.
-    private sealed record Target(string Assembly, bool Asks);
+    // The assembly written for: its name, whether it declares a presenter's session, which the ask methods extend
+    // (Loum's alone), and then the names of the session's members, which no ask method may take.
+    private sealed record Target(string Assembly, bool Asks, EquatableArray<string> SessionMembers);
 
     // A place in a source file, by value, so the pipeline's cache compares it.
     private sealed record Place(string Path, TextSpan Span, LinePositionSpan Lines)

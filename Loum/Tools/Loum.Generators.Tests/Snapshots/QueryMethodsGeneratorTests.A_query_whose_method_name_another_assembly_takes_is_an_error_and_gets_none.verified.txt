@@ -1,0 +1,40 @@
+﻿{
+  Diagnostics: [
+    {
+      Message: global::Game.Other.Far would be asked by session.Far(...), as global::Game.Presenter.Far of Game.Presenter is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1514,
+        Title: Each query a presenter asks has a method name no other assembly's query takes,
+        MessageFormat: {0} would be asked by session.{1}(...), as {2} is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Message: global::Game.Rules.CrewOf would be asked by session.CrewOf(...), as global::Loum.Presentation.CrewOf of Loum is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1514,
+        Title: Each query a presenter asks has a method name no other assembly's query takes,
+        MessageFormat: {0} would be asked by session.{1}(...), as {2} is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Message: global::Game.Rules.Near would be asked by session.Near(...), as global::Game.Other.Near of Game.Other is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1514,
+        Title: Each query a presenter asks has a method name no other assembly's query takes,
+        MessageFormat: {0} would be asked by session.{1}(...), as {2} is: a file importing both namespaces couldn't tell the two methods apart; rename this one, which has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

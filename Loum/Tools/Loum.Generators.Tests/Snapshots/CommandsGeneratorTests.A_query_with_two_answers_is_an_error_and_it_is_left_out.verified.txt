@@ -1,0 +1,17 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (3,30)-(3,34),
+      Message: Both answers IQuery<int> and IQuery<long>, and a query's handler and method give one: split it into a query per answer, each with a name of its own,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1611,
+        Title: A query has one answer,
+        MessageFormat: {0} answers {1}, and a query's handler and method give one: split it into a query per answer, each with a name of its own,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

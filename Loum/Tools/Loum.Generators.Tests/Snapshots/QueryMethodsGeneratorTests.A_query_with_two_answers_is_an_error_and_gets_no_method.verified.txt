@@ -1,0 +1,28 @@
+﻿{
+  Diagnostics: [
+    {
+      Message: global::Game.Rules.Both answers IQuery<int> and IQuery<long>, and its method returns one: split it into a query per answer, each with a name of its own; it has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1515,
+        Title: A query a presenter asks has one answer,
+        MessageFormat: {0} answers {1}, and its method returns one: split it into a query per answer, each with a name of its own; it has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Message: global::Game.Rules.Three answers IQuery<int> and IQuery<long> and IQuery<Loum.Core.SimId>, and its method returns one: split it into a query per answer, each with a name of its own; it has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1515,
+        Title: A query a presenter asks has one answer,
+        MessageFormat: {0} answers {1}, and its method returns one: split it into a query per answer, each with a name of its own; it has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

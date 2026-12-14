@@ -21,6 +21,11 @@ A game's query methods are written into the presenter's own project as it builds
 assemblies it references: a project that asks them references the presentation generator,
 `Loum/Tools/Loum.Presentation.Generators`, as Messy's does for its console commands.
 
+A method is named after its query's type, so each query a presenter sees takes a type name of its own: one named like
+a member of the session (`Step`), like Loum's (`CrewOf`) or like another query of any assembly the presenter
+references gets no method, and the build says which to rename (LOUM1513, LOUM1514). A query answers one
+`IQuery<T>`, and a struct is a command or a query, never both (LOUM1515, LOUM1610 and LOUM1611).
+
 The method returns a [QueryHandle](xref:Loum.Presentation.QueryHandle`1), and its answer comes by it:
 
 - [TryGet(out answer)](xref:Loum.Presentation.QueryHandle`1.TryGet*) gives the answer once it's
@@ -149,3 +154,5 @@ A console takes Loum's queries when it's given Loum's catalogue beside the game'
   catalogue in Messy's console: [#382](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/382).
 - The session's special calls for the debug views, `Route`, `Structure`, `Chain` and `Costs`, become dev-only queries:
   decision 517, built in [#381](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/381).
+- A query's method name refused where it's taken anywhere the presenter sees, rather than written under a qualified
+  name, so every method reads as its query: [#390](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/390).

@@ -125,9 +125,21 @@ internal static class Generate
         CSharpParseOptions options,
         IIncrementalGenerator generator,
         params string[] sources
+    ) => RunWith(assembly, [reference], options, generator, sources);
+
+    /// <summary>
+    /// As <see cref="RunWith(string, MetadataReference, CSharpParseOptions, IIncrementalGenerator, string[])"/>, the
+    /// assembly referencing each of <paramref name="references"/>.
+    /// </summary>
+    internal static (GeneratorDriver Driver, IEnumerable<Diagnostic> Problems) RunWith(
+        string assembly,
+        MetadataReference[] references,
+        CSharpParseOptions options,
+        IIncrementalGenerator generator,
+        params string[] sources
     )
     {
-        var compilation = Compile(assembly, sources, options).AddReferences(reference);
+        var compilation = Compile(assembly, sources, options).AddReferences(references);
         var driver = CSharpGeneratorDriver
             .Create([generator.AsSourceGenerator()], parseOptions: options)
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var run);

@@ -16,3 +16,11 @@ seealso:
   linkId: ../manual/commands-and-rejections.html
   altText: "The Manual: Commands and rejections"
 ---
+
+---
+uid: Loum.Presentation.CommandRelay
+seealso:
+- linkType: HRef
+  linkId: ../manual/commands-and-rejections.html
+  altText: "The Manual: Commands and rejections"
+---

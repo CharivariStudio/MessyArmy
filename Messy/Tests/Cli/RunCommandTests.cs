@@ -1709,6 +1709,112 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void An_edit_sent_with_an_input_delay_prints_the_later_tick_its_tiles_change()
+    {
+        // Decision 517, #384: sent before tick 3 as above, run on tick 3 + 4.
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "9",
+            "--edit",
+            "10,12,4,3",
+            "water",
+            "--at",
+            "3",
+            "--input-delay",
+            "4"
+        );
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 7  edit 10,12 4x3 water", lines);
+        Assert.DoesNotContain(lines, static l => l.Contains("tick 3  edit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_edit_sent_with_an_input_delay_notes_the_units_on_its_tiles_as_its_own_tick_starts()
+    {
+        // #384: the whole map turned to rock on tick 1 + 3: every unit stays where it stood then, said on that tick.
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "6",
+            "--edit",
+            "0,0,64,64",
+            "rock",
+            "--input-delay",
+            "3"
+        );
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 4  edit 0,0 64x64 rock", lines);
+        Assert.Equal(
+            6,
+            lines
+                .AsValueEnumerable()
+                .Count(static l =>
+                    l.StartsWith("  tick 4  unit ", StringComparison.Ordinal)
+                    && l.Contains(" stays at ", StringComparison.Ordinal)
+                )
+        );
+    }
+
+    [Fact]
+    public void Builders_sent_with_an_input_delay_go_to_the_site_once_it_stands()
+    {
+        // #384: --build's tick, unless said, is the one after the building's, the delay counted.
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "12",
+            "--place",
+            "warehouse",
+            "45,41",
+            "--at",
+            "2",
+            "--build",
+            "45,41",
+            "2,3",
+            "--input-delay",
+            "2"
+        );
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 4  place warehouse 45,41", lines);
+        Assert.DoesNotContain(lines, static l => l.Contains("no builder sent", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_at_whose_command_the_input_delay_takes_past_the_run_is_refused()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "5",
+            "--edit",
+            "1,1,1,1",
+            "rock",
+            "--at",
+            "5",
+            "--input-delay",
+            "1"
+        );
+
+        Assert.Equal(1, code);
+        Assert.Contains("--at 5 isn't a tick this run reaches: 1 to 4, with --input-delay 1.", lines);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("soon")]
+    public void An_input_delay_that_isnt_a_count_of_ticks_is_refused(string delay)
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--input-delay", delay);
+
+        Assert.Equal(1, code);
+        Assert.Equal(RunCommand.Usage, Assert.Single(lines));
+    }
+
+    [Fact]
     public void An_edit_off_the_map_is_printed_rejected()
     {
         var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "60,60,10,10", "rock");
@@ -1851,7 +1957,8 @@ public sealed class RunCommandTests
         var edit = wall(x, y);
         walkers!.Editing( // !: Watch ran the factory
             sim.Send(0, edit),
-            new RunCommand.TerrainEdit(edit.X, edit.Y, edit.Width, edit.Height, terrain, null)
+            new RunCommand.TerrainEdit(edit.X, edit.Y, edit.Width, edit.Height, terrain, null),
+            sim.Tick
         );
         MovementTests.Steps(sim, 300);
         return
@@ -1898,10 +2005,10 @@ public sealed class RunCommandTests
         int x = at.X / 1000,
             y = at.Y / 1000;
         sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x - 8, y)));
-        walkers!.Ordering(unit); // !: Watch ran the factory
+        walkers!.Ordering(unit, sim.Tick + 1); // !: Watch ran the factory
         sim.Step();
         var wall = SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x - 1, y - 2, 1, 5);
-        walkers.Editing(sim.Send(0, wall), new RunCommand.TerrainEdit(wall.X, wall.Y, 1, 5, "rock", null));
+        walkers.Editing(sim.Send(0, wall), new RunCommand.TerrainEdit(wall.X, wall.Y, 1, 5, "rock", null), sim.Tick);
         MovementTests.Steps(sim, 300);
 
         var said = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -1940,7 +2047,8 @@ public sealed class RunCommandTests
         var sent = edit(x, y);
         walkers!.Editing( // !: Watch ran the factory
             sim.Send(0, sent),
-            new RunCommand.TerrainEdit(sent.X, sent.Y, sent.Width, sent.Height, terrain, null)
+            new RunCommand.TerrainEdit(sent.X, sent.Y, sent.Width, sent.Height, terrain, null),
+            sim.Tick
         );
         MovementTests.Steps(sim, 300);
         return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -2035,10 +2143,10 @@ public sealed class RunCommandTests
         sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
         var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
         sim.Send(0, new MoveUnit(unit, at with { X = at.X + 8_000 }));
-        walkers!.Ordering(unit); // !: Watch ran the factory
+        walkers!.Ordering(unit, sim.Tick + 1); // !: Watch ran the factory
         sim.Step(); // it waits where it stands for its way on
         sim.Send(0, new MoveUnit(unit, at));
-        walkers.Ordering(unit);
+        walkers.Ordering(unit, sim.Tick + 1);
         MovementTests.Steps(sim, 20);
 
         Assert.Equal("", output.ToString());
@@ -2383,12 +2491,13 @@ public sealed class RunCommandTests
         if (edit is not null)
         {
             var terrain = new RunCommand.TerrainEdit(x - 4, y, 1, 1, edit, null);
-            walkers!.Editing(sim.Send(0, terrain.Command(GameDataFileTests.Data)), terrain); // !: Watch ran the factory
+            walkers!.Editing(sim.Send(0, terrain.Command(GameDataFileTests.Data)), terrain, sim.Tick); // !: Watch ran the factory
         }
         var (px, py) = place(x, y);
         walkers!.Placing( // !: Watch ran the factory
             sim.Send(0, PlaceBuilding.Of(GameDataFileTests.Points, Messy.Content.Buildings.Warehouse, px, py)),
-            new RunCommand.BuildingPlace("warehouse", px, py, null)
+            new RunCommand.BuildingPlace("warehouse", px, py, null),
+            sim.Tick
         );
         MovementTests.Steps(sim, 300);
         return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);

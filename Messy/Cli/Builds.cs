@@ -1,6 +1,7 @@
 using System.Globalization;
 using Loum.Core;
 using Loum.Ecs;
+using Loum.Presentation;
 using Messy.Game;
 using Messy.Game.Commands;
 
@@ -95,11 +96,11 @@ internal sealed class Builds : IWatcher
     }
 
     /// <summary>
-    /// Sends the order's builders to the site under construction on its tile, between two ticks, for the next: the
-    /// sequences sent, for the walkers' watcher to leave their rejections to this one; none when no site under
-    /// construction stands there, which is said.
+    /// Sends the order's builders through <paramref name="relay"/> to the site under construction on its tile, between two
+    /// ticks, for the next after the relay's input delay (#384): the sequences sent, for the walkers' watcher to leave
+    /// their rejections to this one; none when no site under construction stands there, which is said.
     /// </summary>
-    public IReadOnlyList<long> Send(Sim sim, int player)
+    public IReadOnlyList<long> Send(Sim sim, CommandRelay relay, int player)
     {
         if (SiteAt(MessyMap.Centre(_order.X, _order.Y)) is not { } site)
         {
@@ -125,7 +126,7 @@ internal sealed class Builds : IWatcher
         {
             if (ids.TryGetValue(unit, out var id))
             {
-                var sequence = sim.Send(player, new AssignBuilder(id, site)).Sequence;
+                var sequence = relay.Send(player, new AssignBuilder(id, site)).Sequence;
                 _sent.Add(sequence);
                 sent.Add(sequence);
                 continue;

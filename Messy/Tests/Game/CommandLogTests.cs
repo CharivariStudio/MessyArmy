@@ -1,5 +1,6 @@
 using Loum.Authoring;
 using Loum.Core;
+using Loum.Presentation;
 using Loum.TestSupport;
 using Messy.Content;
 using Messy.Game;
@@ -163,6 +164,41 @@ public sealed class CommandLogTests
                 (0L, 9L, 1L, 2L, 400L),
                 (info.HistoryFrom, info.Commands, info.Pending, info.FirstCommandTick, info.LastCommandTick)
             );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_game_saved_under_an_input_delay_replays_to_its_checksum_the_relays_commands_dropped()
+    {
+        // Decision 517, #384: what the relay handed over is logged at the tick it ran, with the number Send returned;
+        // what it still keeps at the save is the session's, not the game's, so the save and its replay leave it out.
+        var folder = Directory.CreateTempSubdirectory("messy-replay-");
+        try
+        {
+            using var sim = New(threads: 1);
+            var units = MovementTests.Ids(sim);
+            var relay = new CommandRelay(sim, inputDelay: 3);
+            for (var tick = 1; tick <= 40; tick++)
+            {
+                if (tick is 2 or 30)
+                    relay.Send(0, new MoveUnit(units[tick == 2 ? 0 : 1], new Position(20_500 + tick, 20_500)));
+                relay.Deliver();
+                sim.Step();
+            }
+            relay.Send(0, new MoveUnit(units[2], new Position(30_500, 30_500))); // kept at the save, dropped
+            var path = Saved(sim, folder, "a.sav");
+
+            var replay = Sim.Replay(path, Data, AddSystems, threads: 1, rowsPerWorker: 2, pathWorkers: 0);
+
+            Assert.Equal((null, null), (replay.Refusal, replay.PartedAt));
+            Assert.Equal((40L, sim.Checksum(), 2L), (replay.Tick, replay.Checksum, replay.Commands));
+            Assert.True(replay.Matches);
+            var info = SaveInfo.Read(path);
+            Assert.Equal((2L, 0L, 5L, 33L), (info.Commands, info.Pending, info.FirstCommandTick, info.LastCommandTick));
         }
         finally
         {

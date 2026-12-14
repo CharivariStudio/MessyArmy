@@ -28,6 +28,31 @@ send it and read its answer, what to tell the player of each refusal, and how to
 A command that names a data entry takes it by its handle, through its `Of`:
 `PlaceBuilding.Of(data, Buildings.Warehouse, 30, 30)`.
 
+## The input delay
+
+A session can run its commands a few ticks later than the next: its **input delay**, given when it starts,
+`new SimSession(game.Sim, inputDelay: 3)`, and read back from
+[SimSession.InputDelay](xref:Loum.Presentation.SimSession.InputDelay). It's 0 unless set, and then a command runs on
+the next tick, as above. With 3, a command sent before tick 10 runs on tick 13, and the player sees the order taken
+3 ticks, 150 ms at 20 ticks a second, after the click.
+
+A game played over a network will need it: every machine runs the whole game on the same commands, so each command
+must reach them all before its tick, and the delay is the time it has to get there. On one machine it lets you feel
+what players would. Nothing else changes for the presenter:
+
+- `Send` still returns the sequence at once, and the rejection still comes in the frame of the tick the command ran
+  on: `Rejected` is false while it waits, however long.
+- The commands for one tick run in the order each player sent them, player by player in a game of several, the same
+  on every machine.
+- The console says `ran` once the command's own tick has run, the delay counted.
+- Until its tick, a command is the session's, not the game's, as it would be on its way over a network: a save taken
+  meanwhile doesn't hold it, so a game saved within the delay of an order loses that order, and a loaded game starts
+  with none waiting.
+
+A headless run tries it the same way: `run --input-delay 3`. Underneath, the session sends through a
+[CommandRelay](xref:Loum.Presentation.CommandRelay), the same path a game over a network will take; a presenter never
+needs one of its own.
+
 ## A command's way
 
 ```mermaid
@@ -53,8 +78,9 @@ sequenceDiagram
     end
 ```
 
-- **Sent**: the command is stamped with the next tick and the session's player; `Send` returns its sequence.
-- **Run**: in the next tick the sim runs its commands first, in the order sent, and checks each again. A refused one
+- **Sent**: the command is stamped with the next tick, or later with an input delay, and the session's player; `Send`
+  returns its sequence.
+- **Run**: in that tick the sim runs its commands first, in the order sent, and checks each again. A refused one
   changes nothing.
 - **Answered**: the snapshot built after that step lists the frame's rejections. A command whose tick has run and
   that isn't in them ran.
@@ -122,3 +148,5 @@ In Messy, the player takes a unit off its job by giving it another order: a [Mov
 - Loum's `Unassign`, its own command: decision 512. A way for a presenter to send it, for a "stop working" button, is
   an open point of [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374), for a decision.
 - A page per command, kept complete by a test: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).
+- Lockstep, the relay and the input delay: decision 517, [#379](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/379),
+  built in [#384](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/384).

@@ -192,7 +192,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   decision 511).
   Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--build 30,30 2,3 [--at 21]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--input-delay 3] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--place warehouse 30,30 [--at 20]] [--build 30,30 2,3 [--at 21]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch] [--map <file>] [--orders 300 [--orders-out o.csv]]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432, 433, 487 to 490 and 491:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -207,6 +207,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `bodies:` section and every `body` key dropped, the copy refused unless it's the data but for them); a save holds a
   hash of the Mosaic's tables (decision 428), which `save info` prints,
   so one made under a search is refused under the other, and loads with `--dev` and a warning;
+  `--input-delay`, each command run that many ticks after the next, through a relay (decision 517, #384);
   `--save-at`, a save after that many of the run's ticks written to that file, the run going on;
   `--load`, the save's sim run on for `--ticks` more, its seed, units and tick its own, so `--seed` and `--factions`
   with it are refused, and a file that wouldn't load is refused with its reason (decisions 383, 388 and 407); its

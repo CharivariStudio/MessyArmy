@@ -87,6 +87,33 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void A_move_sent_with_an_input_delay_runs_that_many_ticks_later()
+    {
+        // Decision 517, #384: the move above, run on tick 4 rather than 1, its first waypoint `Delay` ticks on.
+        var game = MessyGame.New(BakedContent.Data, 1, Factions.Goblin, Factions.Orc);
+        using var session = new SimSession(game.Sim, inputDelay: 3);
+        var positions = session.Snapshot.Component<Position>();
+        var from = positions.Current(0);
+
+        session.Send(new MoveUnit(session.Snapshot.IdOf(0), Away(game.Map, from)));
+
+        Assert.Equal(3, session.InputDelay);
+        session.Step(MovementTests.Delay + 3);
+        Assert.Equal(from, positions.Current(0));
+        session.Step(1);
+        Assert.NotEqual(from, positions.Current(0));
+    }
+
+    [Fact]
+    public void A_session_s_input_delay_is_never_negative()
+    {
+        var game = MessyGame.New(BakedContent.Data, 1, Factions.Goblin, Factions.Orc);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SimSession(game.Sim, inputDelay: -1));
+        Assert.Throws<ObjectDisposedException>(() => game.Sim.Tick); // the session owned it, and freed it
+    }
+
+    [Fact]
     public void A_move_no_route_answers_is_rejected_in_its_own_tick_s_snapshot_by_its_number_typed()
     {
         // An island of grass walled in by water, east of the centre (MovementTests' own): no route leads there.

@@ -763,19 +763,59 @@ public sealed partial class Sim : IDisposable
     /// That system checks it again then, and what no longer holds is a <see cref="CommandRejected"/> naming the stamp
     /// this returns. Between two ticks, on the sim's thread: a presenter's call after a click. A save holds each player's
     /// next sequence number (#108), so a load stamps on from where the save left off, and every command that ran and
-    /// those still waiting, which a load runs on their tick (decision 414).
+    /// those still waiting, which a load runs on their tick (decision 414). A presenter sends through a relay (decision
+    /// 517), which keeps a command with an input delay until its tick is the next, and which a save doesn't hold:
+    /// <c>Loum.Presentation.CommandRelay</c>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">No system handles the kind; or the sim is stepping, faulted, or on another thread.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
     public CommandStamp Send<T>(int player, in T command)
+        where T : unmanaged => SendNumbered(player, command, 0);
+
+    /// <summary>
+    /// Sends a command as <see cref="Send{T}"/> does, with <paramref name="sequence"/>, the number a relay gave it when
+    /// it was sent ticks before and kept it until its tick came (decision 517, #384): at least the player's next, which it
+    /// moves past. 0 takes the player's next, as <see cref="Send{T}"/> does.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> or <paramref name="sequence"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No system handles the kind; the sequence is below the player's next; or the sim is stepping, faulted, or on
+    /// another thread.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal CommandStamp SendNumbered<T>(int player, in T command, long sequence)
         where T : unmanaged
     {
         ArgumentOutOfRangeException.ThrowIfNegative(player);
+        ArgumentOutOfRangeException.ThrowIfNegative(sequence);
         Claim();
         try
         {
-            return _commands.Send(_simState.Read().Tick + 1, player, command);
+            return _commands.Send(_simState.Read().Tick + 1, player, command, sequence);
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>True when a system of the sim handles command kind <typeparamref name="T"/>: what a relay checks as it keeps one.</summary>
+    internal bool Handles<T>()
+        where T : unmanaged => _commands.Handles<T>();
+
+    /// <summary>
+    /// The sequence number <paramref name="player"/>'s next command gets (#108): what a relay numbers the commands it
+    /// keeps from (decision 517, #384).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal long NextSequence(int player)
+    {
+        Claim();
+        try
+        {
+            return _commands.Next(player);
         }
         finally
         {

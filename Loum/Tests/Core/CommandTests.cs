@@ -1,5 +1,6 @@
 using Loum.Authoring;
 using Loum.Core;
+using Loum.Presentation;
 using Loum.TestGame;
 using Loum.Tests.Support;
 using Loum.TestSupport;
@@ -8,7 +9,8 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// The command queue (decisions 374 and 414): <c>sim.Send</c> stamps a command for the next tick, in the envelope (tick,
-/// player, sequence), and the system handling its kind runs it first in that tick, in that order.
+/// player, sequence), and the system handling its kind runs it first in that tick, in that order; a relay stamps it with
+/// an input delay (decision 517, #384).
 /// </summary>
 public sealed partial class CommandTests
 {
@@ -209,6 +211,152 @@ public sealed partial class CommandTests
         {
             folder.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void A_command_sent_through_a_relay_with_an_input_delay_runs_that_many_ticks_after_the_next()
+    {
+        // Decision 517, #384: sent before tick 2, run on 2 + 3, the relay keeping it until then.
+        using var sim = New(out var poking);
+        var relay = new CommandRelay(sim, inputDelay: 3);
+        Step(relay, sim);
+
+        Assert.Equal(5, relay.RunsOn);
+        Assert.Equal(new CommandStamp(5, 0, 1), relay.Send(0, new Poke(1)));
+        for (var tick = 0; tick < 4; tick++)
+            Step(relay, sim);
+
+        Assert.Equal(["1: run", "2: run", "3: run", "4: run", "5: 5 0 1 1", "5: run"], poking.Seen);
+        Assert.Equal(0, relay.Waiting);
+    }
+
+    // A tick of a sim whose commands go through relays: each hands over its commands for it first.
+    private static void Step(CommandRelay relay, Sim sim, params CommandRelay[] others)
+    {
+        relay.Deliver();
+        foreach (var other in others)
+            other.Deliver();
+        sim.Step();
+    }
+
+    [Fact]
+    public void Commands_meeting_on_a_tick_from_relays_of_other_delays_run_by_player_then_sequence()
+    {
+        // Player 1's, sent first with the longer delay, and player 0's, sent a tick later with the shorter, both run on
+        // tick 3, player 0's first; player 2's, sent with none, runs on tick 2.
+        using var sim = New(out var poking);
+        var later = new CommandRelay(sim, inputDelay: 2);
+        var sooner = new CommandRelay(sim, inputDelay: 1);
+        later.Send(1, new Poke(10));
+        Step(later, sim, sooner);
+        sooner.Send(0, new Poke(20));
+        sim.Send(2, new Poke(30));
+        Step(later, sim, sooner);
+        Step(later, sim, sooner);
+
+        Assert.Equal(["1: run", "2: 2 2 1 30", "2: run", "3: 3 0 1 20", "3: 3 1 1 10", "3: run"], poking.Seen);
+    }
+
+    [Fact]
+    public void A_player_s_commands_through_a_relay_keep_their_numbers_and_their_order()
+    {
+        // #384: numbered on from the sim's own as they're sent, so a rejection names the number Send returned, and
+        // the sim numbers on after them.
+        using var sim = New(out var poking);
+        Rejected? rejected = null;
+        sim.Watch(setup => rejected = new Rejected(setup));
+        sim.Send(0, new Poke(1));
+        var relay = new CommandRelay(sim, inputDelay: 2);
+        var first = relay.Send(0, new Poke(2));
+        var refused = relay.Send(0, new Poke(-4));
+        for (var tick = 0; tick < 3; tick++)
+            Step(relay, sim);
+
+        Assert.Equal((2L, 3L), (first.Sequence, refused.Sequence));
+        Assert.Equal(["1: 1 0 1 1", "1: run", "2: run", "3: 3 0 2 2", "3: run"], poking.Seen);
+        Assert.Equal([new CommandRejected(0, 3, 4)], rejected!.Seen); // !: Watch ran the factory
+        Assert.Equal(new CommandStamp(4, 0, 4), sim.Send(0, new Poke(5)));
+    }
+
+    [Fact]
+    public void A_relay_s_commands_are_no_part_of_the_sim()
+    {
+        // #384: kept by the relay, like network traffic, they're in neither the sim's checksum nor its save: a load
+        // numbers the player's commands from 1 again, the relay's dropped.
+        var folder = Directory.CreateTempSubdirectory("loum-relay-");
+        try
+        {
+            using var sent = New(out _);
+            using var quiet = New(out _);
+            sent.Step();
+            quiet.Step();
+
+            new CommandRelay(sent, inputDelay: 4).Send(0, new Poke(1));
+            using var loaded = Loaded(sent, folder);
+
+            Assert.Equal(quiet.Checksum(), sent.Checksum());
+            Assert.Equal(new CommandStamp(2, 0, 1), loaded.Send(0, new Poke(2)));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_sim_stepped_past_a_relay_s_command_without_it_is_refused_at_the_next_delivery()
+    {
+        using var sim = New(out _);
+        var relay = new CommandRelay(sim, inputDelay: 1);
+        relay.Send(0, new Poke(1));
+        sim.Step();
+        sim.Step();
+
+        var error = Assert.Throws<InvalidOperationException>(relay.Deliver);
+
+        Assert.StartsWith("The sim stepped past tick 2", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_number_a_relay_gave_that_the_sim_has_given_since_is_refused_on_delivery()
+    {
+        // One player sending both through a relay and straight to the sim: the sim took the relay's number first.
+        using var sim = New(out _);
+        var relay = new CommandRelay(sim, inputDelay: 1);
+        relay.Send(0, new Poke(1));
+        sim.Send(0, new Poke(2));
+        sim.Step();
+
+        var error = Assert.Throws<InvalidOperationException>(relay.Deliver);
+
+        Assert.StartsWith("Player 0's command 1 was sent before", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, relay.Waiting); // dropped, not handed again
+    }
+
+    [Fact]
+    public void A_relay_refuses_a_kind_no_system_handles_as_it_s_sent()
+    {
+        using var sim = New(out _);
+
+        var error = Assert.Throws<InvalidOperationException>(() => new CommandRelay(sim, 2).Send(0, new Prod(1)));
+
+        Assert.StartsWith("No system handles Prod", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_relay_s_input_delay_is_never_negative()
+    {
+        using var sim = New(out _);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CommandRelay(sim, inputDelay: -1));
+    }
+
+    [Fact]
+    public void A_relay_refuses_a_negative_player()
+    {
+        using var sim = New(out _);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CommandRelay(sim, inputDelay: 2).Send(-1, new Poke(1)));
     }
 
     [Fact]

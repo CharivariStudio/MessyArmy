@@ -1705,6 +1705,56 @@ public partial class AllocationTests
         Assert.Equal(1, busy);
     }
 
+    [Loum.Core.ConsoleHidden] // the allocation test's, no console's: kept out of this assembly's catalogue
+    internal readonly record struct Tally(int Value);
+
+    // Sums the tallies it runs.
+    private sealed class Tallying : Loum.Core.ISystem, Loum.Core.ICommandHandler<Tally>
+    {
+        public Tallying(Loum.Core.SystemSetup setup) => setup.Handle(this);
+
+        public long Sum { get; private set; }
+
+        public void Handle(in Loum.Core.Tick tick, in Loum.Core.Command<Tally> command) => Sum += command.Value.Value;
+
+        public void Run(in Loum.Core.Tick tick) { }
+    }
+
+    [Fact]
+    public void Sends_through_a_relay_with_an_input_delay_allocate_nothing_once_the_queue_has_grown()
+    {
+        // #384: four ticks' commands always kept in the relay, two players' a tick, each tick's handed to the sim and
+        // its slots taken again by the next sent.
+        var data = Loum
+            .Authoring.GameData.Load(
+                [("beasts.yaml", Loum.TestGame.Beasts.Text)],
+                Loum.TestGame.LoumGame.Definition,
+                Path.Combine(Path.GetTempPath(), "loum-no-assets")
+            )
+            .Data!; // !: the game's data has no error
+        using var sim = new Loum.Core.Sim(1, data, Loum.Core.SimStart.Empty, threads: 1);
+        Tallying? tallying = null;
+        sim.Add(setup => tallying = new Tallying(setup));
+        var relay = new Loum.Presentation.CommandRelay(sim, inputDelay: 3);
+        void Turn()
+        {
+            relay.Send(1, new Tally(1));
+            relay.Send(0, new Tally(2));
+            relay.Deliver();
+            sim.Step();
+        }
+        for (var i = 0; i < 8; i++)
+            Turn();
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
+
+        var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(Turn, times: 200);
+
+        Assert.Equal(0, managedBytes);
+        // !: Add ran the factory. Each turn's commands ran 4 ticks on, but the last 3 turns': still waiting.
+        Assert.Equal(3 * (sim.Tick - 3), tallying!.Sum);
+        Assert.Equal(6, relay.Waiting);
+    }
+
     [Fact]
     public void A_grouped_loop_reading_up_a_relationship_allocates_nothing()
     {

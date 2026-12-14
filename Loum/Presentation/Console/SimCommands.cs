@@ -120,7 +120,7 @@ public sealed class SimCommands : IConsoleCommands
         var commands = _catalogue.Commands.Length;
         if (command >= commands)
             return Ask(command - commands, arguments);
-        var runsOn = _session.Tick + 1;
+        var runsOn = _session.Tick + 1 + _session.InputDelay;
         long sequence;
         _values.Arguments = arguments;
         try

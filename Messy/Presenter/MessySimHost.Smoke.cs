@@ -22,7 +22,7 @@ public sealed partial class MessySimHost
     {
         // A smoke run starts on its own seed (#396), unless the command line gives one, which the kit's host reads over
         // Seed.
-        if (Godot.OS.GetCmdlineUserArgs().AsSpan().Contains("--smoke"))
+        if (Godot.OS.GetCmdlineUserArgs().AsSpan().Contains(Smoke.Argument))
             Seed = Smoke.Seed;
         base._Ready();
     }

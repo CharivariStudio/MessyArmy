@@ -85,6 +85,9 @@ public sealed partial class Smoke : Node
     /// </summary>
     internal const ulong Seed = 11;
 
+    /// <summary>The argument after Godot's own that starts a smoke run, which the host reads too, for its seed.</summary>
+    internal const string Argument = "--smoke";
+
     // What the frames' snapshots hold while the console's check listens, one entry a frame with rejections or map
     // changes: read in this node's _Process, after the host's, as every view reads them. Null while it doesn't listen.
     private List<(string[] Refusals, MapChange[] Changes)>? _heard;
@@ -132,7 +135,7 @@ public sealed partial class Smoke : Node
     /// <inheritdoc/>
     public override void _Ready()
     {
-        if (!OS.GetCmdlineUserArgs().AsSpan().Contains("--smoke"))
+        if (!OS.GetCmdlineUserArgs().AsSpan().Contains(Argument))
             return;
         // After every node's _Ready: the views have their colors and channels.
         Callable

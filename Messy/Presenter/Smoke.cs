@@ -14,9 +14,6 @@ using Messy.Presenter.Looks;
 #if TOOLS
 using Loum.GodotKit.Editor;
 #endif
-#if LOUM_NAMES
-using Loum;
-#endif
 
 namespace Messy.Presenter;
 
@@ -333,6 +330,7 @@ public sealed partial class Smoke : Node
     {
         const int Frames = 4;
         var (chains, routesTaken) = (mosaic.Taken, routes.Taken);
+        var delayed = host.Session.DelayAnswers; // the run's own, `--delay-answers`
         host.Session.DelayAnswers = true;
         try
         {
@@ -353,7 +351,7 @@ public sealed partial class Smoke : Node
         }
         finally
         {
-            host.Session.DelayAnswers = false;
+            host.Session.DelayAnswers = delayed;
         }
         GD.Print(
             $"smoke: with answers delayed, F3 took {mosaic.Taken - chains} chains and F1 {routes.Taken - routesTaken} routes in {Frames} frames"
@@ -2324,16 +2322,27 @@ public sealed partial class Smoke : Node
     }
 
 #if LOUM_NAMES
-    // The route of the unit in `slot` as the debug view asks it (#111), the RouteOf query (decision 517): answered at
-    // once, the smoke run never delaying answers but where it checks the views do; empty for a unit standing still.
+    // The route of the unit in `slot` as the debug view asks it (#111), the RouteOf query (decision 517): asked with
+    // the delay off, even under `--delay-answers`, so it's answered at once between two of the run's own steps; empty
+    // for a unit standing still.
     private static List<Position> Route(MessySimHost host, int slot)
     {
-        if (!host.Session.RouteOf(host.Session.Snapshot.IdOf(slot)).TryGet(out var answer))
-            throw new InvalidOperationException("The route's answer waits: the smoke run asks it with no delay.");
-        var route = new List<Position>(answer.Length);
-        foreach (var waypoint in answer)
-            route.Add(new Position(waypoint.X, waypoint.Y));
-        return route;
+        var session = host.Session;
+        var delayed = session.DelayAnswers;
+        session.DelayAnswers = false;
+        try
+        {
+            if (!session.RouteOf(session.Snapshot.IdOf(slot)).TryGet(out var answer))
+                throw new InvalidOperationException("The route's answer waits, though asked with no delay.");
+            var route = new List<Position>(answer.Length);
+            foreach (var waypoint in answer)
+                route.Add(new Position(waypoint.X, waypoint.Y));
+            return route;
+        }
+        finally
+        {
+            session.DelayAnswers = delayed;
+        }
     }
 #endif
 

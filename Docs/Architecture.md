@@ -5816,6 +5816,15 @@ back into C# everywhere.
   unit sets off on it, and it waits on the waypoint for the rest of the k ticks; a leg walked within a tick is asked
   on the waypoint. By test at k = 1, 2, 3 and 5, a route of four turns through the zigzag's walls arrives k ticks,
   once, after the tick its lines' effort says.
+  Amended (the user, 2026-12-14, #311): a unit no longer waits on a waypoint a leg shorter than k ticks away. The
+  answer that gave that waypoint also carries the route's turns beyond it: the unit holds the point that answer pulls
+  on to from the waypoint, as decision 469 holds a cut's points, walks there with no search, and asks from there as
+  from any waypoint, k ticks ahead. The wait was a stall of k ticks (0.1 s at 20 ticks a second) at a turn, wherever
+  a route turns near an obstacle, and broke the user's B (#114: a walk arrives on the tick its lines' effort says).
+  That leg follows the answer already held rather than a fresh search from its waypoint, the one exception to this
+  decision's "searches again at each one". Set aside: keeping the wait and counting it in the tests' expectation (a
+  visible stall, often in woods); searching ahead from the pulled waypoint on the path workers (every waypoint
+  searched fresh, but the pull moved onto the worker or each such leg asked twice, a larger change for the same walk).
   An order is looked at once its unit's tick is walked. The unit walks out the step it's on, as #112 has it, and asks
   from its end, or from where it stands; the answer comes k ticks after the order ran, and the unit waits there if it
   gets there first. So a unit standing sets off k ticks after its order. An order to where the unit is going already

@@ -18,6 +18,8 @@ Loum/Native/.tools/
 Loum/Native/cmake-build-*/
 *.user
 **/.claude/settings.local.json
+# Claude Code's worktrees, a full checkout each, made by its agents
+.claude/worktrees/
 
 # The repo's own .NET SDK, installed by setup.sh / setup.ps1
 /.dotnet/

@@ -354,7 +354,9 @@ public sealed class SnapshotBuffersTests
         using var owned = session;
 
         Assert.Throws<InvalidOperationException>(() => session.Step(0));
+        Assert.Throws<InvalidOperationException>(() => session.Step(1));
         Assert.Throws<InvalidOperationException>(() => session.Snapshot.StartBuffers());
+        Assert.Equal(1, session.Sim.Tick); // refused before a tick ran
     }
 
     [Fact]
@@ -366,8 +368,30 @@ public sealed class SnapshotBuffersTests
         session.PublishTick(0);
 
         Assert.Throws<InvalidOperationException>(() => session.Snapshot.Publish(0));
+        Assert.Throws<InvalidOperationException>(() => plain.PublishTick(0));
         Assert.Throws<InvalidOperationException>(() => plain.Snapshot.Publish(0));
         Assert.Throws<InvalidOperationException>(() => plain.Snapshot.Take());
+        Assert.Equal(0, plain.Sim.Tick); // refused before a tick ran
+    }
+
+    [Fact]
+    public void A_channel_mode_B_can_t_make_is_refused_at_the_next_take_and_the_channels_after_it_keep_their_values()
+    {
+        var (session, _) = Buffered();
+        using var owned = session;
+        var snapshot = session.Snapshot;
+
+        var none = snapshot.Component<UnitJob>(); // not a component: no query reads it
+        var calm = snapshot.Stat(Vital(session, "calm"));
+        session.PublishTick(0);
+        var refused = Assert.Throws<InvalidOperationException>(() => snapshot.Take());
+        session.PublishTick(0);
+        var next = snapshot.Take(); // refused once
+
+        Assert.Contains("UnitJob", refused.Message, StringComparison.Ordinal);
+        Assert.True(next);
+        Assert.False(none.Has(0));
+        Assert.Equal(50, calm.Current(0)); // its own column, not the refused one's
     }
 
     [Fact]
@@ -404,28 +428,38 @@ public sealed class SnapshotBuffersTests
                 Volatile.Write(ref done, 2);
             }
         });
+        simThread.IsBackground = true; // never keeps the test host alive
         simThread.Start();
-        while (Volatile.Read(ref done) == 0)
-            session.Snapshot.Take(); // the warm-up, alongside
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect(); // as Allocated.By: no background collection ends in the window
-        var (flecs, own) = (Allocations.Flecs, Allocations.OwnNative);
-        var presenterBefore = Allocations.ManagedBytes;
-        go.Set();
-        var takes = 0;
+        var (flecs, own) = (0L, 0L);
+        var presenterBytes = 0L;
         var taken = 0;
-        while (Volatile.Read(ref done) == 1)
+        try
         {
-            takes++;
-            if (session.Snapshot.Take())
-                taken++;
-            _ = stamina.Current(takes % 1_000);
+            while (Volatile.Read(ref done) == 0)
+                session.Snapshot.Take(); // the warm-up, alongside
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect(); // as Allocated.By: no background collection ends in the window
+            (flecs, own) = (Allocations.Flecs, Allocations.OwnNative);
+            var presenterBefore = Allocations.ManagedBytes;
+            go.Set();
+            var takes = 0;
+            while (Volatile.Read(ref done) == 1)
+            {
+                takes++;
+                if (session.Snapshot.Take())
+                    taken++;
+                _ = stamina.Current(takes % 1_000);
+            }
+            presenterBytes = Allocations.ManagedBytes - presenterBefore;
         }
-        var presenterBytes = Allocations.ManagedBytes - presenterBefore;
-        simThread.Join();
+        finally
+        {
+            go.Set(); // a failure here leaves the sim's thread no wait to hang in
+            simThread.Join();
+            sim.MoveToCurrentThread(); // back, to be disposed here
+        }
         var native = (Allocations.Flecs - flecs, Allocations.OwnNative - own);
-        sim.MoveToCurrentThread(); // back, to be disposed here
 
         Assert.Null(failed);
         Assert.True(taken > 0, "the presenter took no buffer while the sim published");

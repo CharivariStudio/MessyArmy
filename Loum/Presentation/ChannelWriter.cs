@@ -122,9 +122,6 @@ internal abstract class ChannelWriter
     /// <summary>Frees its query, if it built one.</summary>
     public abstract void Free();
 
-    /// <summary>Empties its own change list: a frame that ran no tick (mode A).</summary>
-    public void ClearChanges() => Own.Changes = 0;
-
     /// <summary>
     /// Mode B, after <see cref="Copy"/>: keeps the slots that changed in <paramref name="tick"/>, each stamped with it,
     /// beside those kept from the ticks before, until a buffer holding them is known to be taken.
@@ -317,4 +314,33 @@ internal sealed class ChannelWriter<T> : ChannelWriter
         Array.Resize(ref _takenAt, length);
         Array.Resize(ref _own.Changed, length);
     }
+}
+
+/// <summary>
+/// Mode B: in place of a channel asked for whose query the sim's thread couldn't build (a type that isn't a component,
+/// say), so every channel after it keeps its place among the buffers' columns. It copies nothing: the channel stays
+/// empty, and the presenter's next take throws why.
+/// </summary>
+internal sealed class RefusedWriter(ChannelWriter refused) : ChannelWriter
+{
+    /// <inheritdoc/>
+    public override ChannelColumns Own => refused.Own;
+
+    /// <inheritdoc/>
+    public override void Open(World world) { }
+
+    /// <inheritdoc/>
+    public override void TakePrevious(SnapshotSlots slots) { }
+
+    /// <inheritdoc/>
+    public override void Copy(SnapshotSlots slots, bool previousTaken) { }
+
+    /// <inheritdoc/>
+    public override ChannelColumns NewColumns() => refused.NewColumns();
+
+    /// <inheritdoc/>
+    public override void CopyValues(ChannelColumns into, int count) => refused.CopyValues(into, count); // none held
+
+    /// <inheritdoc/>
+    public override void Free() { }
 }

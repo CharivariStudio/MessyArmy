@@ -155,6 +155,12 @@ public sealed class SimSession : IDisposable, ICommandSink
     {
         ArgumentOutOfRangeException.ThrowIfNegative(ticks);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Snapshot.Buffered) // refused before a tick runs: its snapshot would miss it
+        {
+            throw new InvalidOperationException(
+                "The snapshot is published tick by tick (mode B): the sim's thread runs the ticks, not Step."
+            );
+        }
         if (ticks == 0)
         {
             Snapshot.ClearChanges();
@@ -183,8 +189,11 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// when the tick was due in <see cref="System.Diagnostics.Stopwatch"/> ticks. The worker's (#402); the tests run it
     /// by hand.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Mode B wasn't started: refused before the tick runs.</exception>
     internal void PublishTick(long due)
     {
+        if (!Snapshot.Buffered)
+            throw new InvalidOperationException("Start the buffers (mode B) before publishing a tick.");
         StepSim();
         Snapshot.Publish(due);
     }

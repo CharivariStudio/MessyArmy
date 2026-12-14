@@ -35,7 +35,7 @@ public class PublishBenchmarks
                     clans: { types: { moles: { traits: {} } } }
                     beasts: { types: { digger: { is: moles, traits: { include: [ strong ] } } } }
                     traits: { types: { strong: {} } }
-                    jobs: { layers: [ urge, task ], types: { dig: { layer: task, requires: [ strong ] }, rest: { layer: urge } } }
+                    jobs: { layers: [ urge, task ], types: { dig: { layer: task, requires: [ strong ] }, haul: { layer: task }, rest: { layer: urge } } }
                     """
                 ),
             ],

@@ -40,6 +40,14 @@ internal sealed class Moments<T>
         var first = 0;
         while (first < _count && _ticks[first] <= tick)
             first++;
+        DropFirst(first);
+    }
+
+    /// <summary>Forgets the first moments past the last <paramref name="most"/>, the oldest.</summary>
+    public void KeepLast(int most) => DropFirst(Math.Max(0, _count - most));
+
+    private void DropFirst(int first)
+    {
         if (first == 0)
             return;
         _count -= first;

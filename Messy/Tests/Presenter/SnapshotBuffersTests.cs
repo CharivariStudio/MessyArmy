@@ -102,6 +102,7 @@ public sealed class SnapshotBuffersTests
                     Volatile.Write(ref done, 1);
                 }
             });
+            ticking.IsBackground = true; // never keeps the test host alive
             ticking.Start();
             var random = new Random((int)seed * 31);
             var (takes, empty, moments, taken) = (0, 0, 0, 0L);

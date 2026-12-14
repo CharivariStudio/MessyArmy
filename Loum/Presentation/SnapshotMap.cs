@@ -148,7 +148,12 @@ internal sealed class MapChanges
     /// Opens the door on the game's map, if it shows one, and reads its fixed facts; <see cref="MapFacts.None"/> when
     /// it shows none.
     /// </summary>
-    public MapFacts Open(Sim sim) => sim.OpenMap(_door) ? new MapFacts(_door.TakeFacts()!) : MapFacts.None; // !: OpenMap checked the map pushed them
+    public MapFacts Open(Sim sim)
+    {
+        if (!sim.OpenMap(_door))
+            return MapFacts.None;
+        return new MapFacts(_door.TakeFacts()!); // !: OpenMap checked the map pushed them
+    }
 
     /// <summary>
     /// Adds the changes the map recorded since the last take to <paramref name="into"/>, in order, stamped with

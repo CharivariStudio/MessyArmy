@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using Loum.Core;
 
 namespace Loum.Presentation;
@@ -29,6 +30,7 @@ internal sealed class SnapshotWriter
     private SnapshotBuffers? _buffers; // mode B's, once started
     private long _unconfirmed = NonePublished; // mode B: the tick of the last buffer published not known taken
     private long _published; // mode B: the tick of the last buffer filled, the first the one mode B started at
+    private ExceptionDispatchInfo? _refused; // mode B: why a channel asked for couldn't be made, for the next take
     private bool _built;
 
     /// <summary>
@@ -189,8 +191,17 @@ internal sealed class SnapshotWriter
         }
         while (_asked.TryDequeue(out var asked))
         {
-            asked.Open(_sim.World);
-            _writers.Add(asked);
+            try
+            {
+                asked.Open(_sim.World);
+                _writers.Add(asked);
+            }
+            catch (InvalidOperationException e) // a type no query can read: not a component, or a sparse one
+            {
+                // The presenter asked: it hears why at its next take, and the channels after it keep their places.
+                _writers.Add(new RefusedWriter(asked));
+                Interlocked.Exchange(ref _refused, ExceptionDispatchInfo.Capture(e));
+            }
         }
         foreach (var writer in _writers)
         {
@@ -199,6 +210,7 @@ internal sealed class SnapshotWriter
         }
         _moments.Take(Slots, _kept.Started, _kept.Ended, tick);
         _rejections.Take(_kept.Rejections, tick);
+        _kept.Rejections.KeepLast(SnapshotRejections.Kept); // as between two frames in mode A: the oldest go first
         _map.Take(_kept.MapChanges, tick);
         if (_unconfirmed != NonePublished && buffers.Taken)
         {
@@ -214,6 +226,12 @@ internal sealed class SnapshotWriter
         _unconfirmed = tick;
         _published = tick;
     }
+
+    /// <summary>
+    /// Mode B, on the presenter's thread: throws why a channel it asked for couldn't be made, once; nothing when every
+    /// one was.
+    /// </summary>
+    public void ThrowIfRefused() => Interlocked.Exchange(ref _refused, null)?.Throw();
 
     /// <summary>Frees every writer's query, and closes the map's door: on the sim's thread.</summary>
     public void Free()

@@ -22,7 +22,8 @@ namespace Loum.Presentation;
 /// Decision 517, amended (#401): what reads the sim, on the sim's thread, is apart from what the views read. With the
 /// sim on the presenter's thread, the views read the sim's side's columns as they are, nothing copied; with the sim on
 /// a worker thread, the sim's side publishes a copy after every tick into one of three buffers, and each frame takes
-/// the newest, the moments of every tick since the frame before carried in it, each once. There an entity made and
+/// the newest, the moments of every tick since the frame before carried in it, each once: every job moment and map
+/// change, however long the presenter goes without a frame, and the last 1024 rejections. There an entity made and
 /// removed between two frames may get a slot that holds no value, where the presenter's thread would give it none.
 /// </para>
 /// </remarks>
@@ -385,24 +386,31 @@ public sealed class Snapshot
     /// frame's change lists and moments and keeps the values, as a frame that ran no tick does in mode A.
     /// </summary>
     /// <returns>True when it took a new buffer.</returns>
-    /// <exception cref="InvalidOperationException">Mode B wasn't started.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Mode B wasn't started; or the sim's thread couldn't make a channel asked for (<see cref="Component{T}"/> of a type
+    /// that isn't a component, or a sparse one), which stays empty: thrown once, after the frame's buffer is taken.
+    /// </exception>
     internal bool Take()
     {
         var buffers =
             _writer.Buffers ?? throw new InvalidOperationException("Start the buffers (mode B) before taking one.");
         Frame++;
-        if (!buffers.TryTake())
+        var taken = buffers.TryTake();
+        if (taken)
+        {
+            var front = buffers.Front;
+            front.DropThrough(_taken); // carried by the sim's thread, which couldn't know the last buffer was taken
+            _taken = front.Tick;
+            for (var slot = _slots.Count; slot < front.IdCount; slot++)
+                _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
+            Show(front);
+        }
+        else
         {
             buffers.Front.ClearChanges();
-            return false;
         }
-        var front = buffers.Front;
-        front.DropThrough(_taken); // carried by the sim's thread, which couldn't know the last buffer was taken
-        _taken = front.Tick;
-        for (var slot = _slots.Count; slot < front.IdCount; slot++)
-            _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
-        Show(front);
-        return true;
+        _writer.ThrowIfRefused();
+        return taken;
     }
 
     // The frame reads `buffer` from now on: every channel's columns it holds, and its moments.

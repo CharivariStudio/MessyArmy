@@ -172,9 +172,9 @@ public sealed class MovementSaveTests
                 var after = MovementTests.Look.On(loaded);
 
                 MovementTests.Steps(loaded, MovementTests.Delay + 5);
-                Assert.Equal((inside, Walking.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Equal((inside, MovementSystem.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
                 MovementTests.Steps(loaded, 50);
-                Assert.Equal((inside, Walking.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Equal((inside, MovementSystem.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
             }
         );
     }
@@ -576,7 +576,7 @@ public sealed class MovementSaveTests
 
         var (_, at, walk) = look.Units()[0];
         var end = walking.StepEnd;
-        Assert.Equal((end, Walking.Standing(end)), (at, walk)); // the step it was on walked, and no step after it
+        Assert.Equal((end, MovementSystem.Standing(end)), (at, walk)); // the step it was on walked, and no step after it
     }
 
     [Fact]
@@ -727,7 +727,7 @@ public sealed class MovementSaveTests
         // waypoint its goal. Saved there and loaded with the second shape grown 60 milli-tiles north, across the row:
         // still no sub-tile's centre covered, so the same masks and tables, but the held line now crosses a shape, so
         // the repair pulls it afresh, round the post, and it gets to its goal. Onto the post as it was, it keeps it.
-        using var bare = MovementTests.New(map: MovementTests.Grid(64));
+        using var bare = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(bare).Units()[0].At;
         var post = start with { X = start.X + 3_000 };
         (int, int)[] blocking = [(-50, 150), (50, 150), (50, 250), (-50, 250)];
@@ -739,7 +739,7 @@ public sealed class MovementSaveTests
                 ],
             ]);
         var map = WithPost(post, Post(30));
-        using var played = MovementTests.New(map: map);
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: map);
         var look = MovementTests.Look.On(played);
         var goal = start with { X = start.X + 8_000 };
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
@@ -992,9 +992,9 @@ public sealed class MovementSaveTests
         Assert.Equal(before, look.Units()[0]); // as the save holds it: a strict load repairs nothing
         loaded.Step();
 
-        Assert.Equal((before.At, Walking.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((before.At, MovementSystem.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
         MovementTests.Steps(loaded, 20);
-        Assert.Equal((before.At, Walking.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((before.At, MovementSystem.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
     }
 
     [Fact]
@@ -1027,7 +1027,7 @@ public sealed class MovementSaveTests
             var (_, at, walk) = look.Units()[0];
             Assert.True(rocky.Cost(byFoot, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
             // Standing before the rock, its goal kept, the way on asked and still to come.
-            var waiting = Walking.Standing(stood) with
+            var waiting = MovementSystem.Standing(stood) with
             {
                 Goal = goal,
                 Due = walk.Due,
@@ -1036,7 +1036,7 @@ public sealed class MovementSaveTests
                 waited++;
         }
         Assert.Equal(MovementTests.Delay, waited); // the tick it stopped on, and those before the answer's
-        Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((goal, MovementSystem.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
     }
 
@@ -1052,7 +1052,7 @@ public sealed class MovementSaveTests
         played.Send(0, new MoveUnit(unit, goal));
         played.Step();
         Assert.Equal(
-            Walking.Standing(origin) with
+            MovementSystem.Standing(origin) with
             {
                 Goal = goal,
                 Due = 21,
@@ -1065,7 +1065,7 @@ public sealed class MovementSaveTests
         loaded.Step(); // tick 2
 
         Assert.Equal(
-            Walking.Standing(origin) with
+            MovementSystem.Standing(origin) with
             {
                 Goal = goal,
                 Due = 2 + MovementTests.Delay,
@@ -1180,7 +1180,7 @@ public sealed class MovementSaveTests
                     var now = after.Units()[0].At;
                     Assert.True(map.Cost(walk, now.X / 1000, now.Y / 1000) != 0, $"On a closed tile at {now}.");
                 }
-                Assert.Equal((goal, Walking.Standing(goal)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Equal((goal, MovementSystem.Standing(goal)), (after.Units()[0].At, after.Units()[0].Walk));
             }
         );
     }
@@ -1323,7 +1323,7 @@ public sealed class MovementSaveTests
                 for (var i = 0; i < before.Length; i++)
                 {
                     var to = small.Reachable(walk, before[i].At);
-                    Assert.Equal((to!.Value, Walking.Standing(to.Value)), (after[i].At, after[i].Walk));
+                    Assert.Equal((to!.Value, MovementSystem.Standing(to.Value)), (after[i].At, after[i].Walk));
                     Assert.NotEqual(0, small.Cost(walk, to.Value.X / 1000, to.Value.Y / 1000));
                 }
                 // On the map's edge nearest the old centre, and they walk again.
@@ -1344,11 +1344,11 @@ public sealed class MovementSaveTests
     {
         // Grass but one tile of dirt, east of unit 1's start, where it's sent and stands; then dirt made a terrain
         // nothing crosses. Saved and loaded across that edit onto the same ground.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var dirt = (X: (start.X / 1000) + 3, Y: start.Y / 1000);
         string Ground(int x, int y) => (x, y) == dirt ? "dirt" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var onDirt = new Position((dirt.X * 1000) + 700, (dirt.Y * 1000) + 400);
         played.Send(0, new MoveUnit(look.Units()[0].Id, onDirt));
@@ -1374,7 +1374,7 @@ public sealed class MovementSaveTests
                 // To the nearest grass by the point (decision 416's note, #108): the tile east, (x + 1, y), 300 off,
                 // where the one above is 401; the point's nearest there. One unit, said once.
                 var to = new Position((dirt.X * 1000) + 1000, onDirt.Y);
-                Assert.Equal((to, Walking.Standing(to)), (after[0].At, after[0].Walk));
+                Assert.Equal((to, MovementSystem.Standing(to)), (after[0].At, after[0].Walk));
                 Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
                 Assert.Equal(before[1..], after[1..]);
             }
@@ -1423,14 +1423,14 @@ public sealed class MovementSaveTests
                     new((point.X / 200 * 200) + 100, (point.Y / 200 * 200) + 100);
 
                 Assert.Equal(
-                    (CentreOf(off), Walking.Standing(CentreOf(off))),
+                    (CentreOf(off), MovementSystem.Standing(CentreOf(off))),
                     (after.Units()[1].At, after.Units()[1].Walk)
                 );
                 Assert.Equal(CentreOf(goal), after.Units()[0].Walk.Goal);
                 Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
                 MovementTests.Steps(loaded, 300);
                 Assert.Equal(
-                    (CentreOf(goal), Walking.Standing(CentreOf(goal))),
+                    (CentreOf(goal), MovementSystem.Standing(CentreOf(goal))),
                     (after.Units()[0].At, after.Units()[0].Walk)
                 );
             }
@@ -1501,7 +1501,7 @@ public sealed class MovementSaveTests
                 Assert.Equal((at, walk), (after.Units()[0].At, after.Units()[0].Walk));
                 Assert.DoesNotContain(load.Report, static note => (note with { Count = 0 }) == WalkersMoved);
                 MovementTests.Steps(loaded, 40);
-                Assert.Equal((south, Walking.Standing(south)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Equal((south, MovementSystem.Standing(south)), (after.Units()[0].At, after.Units()[0].Walk));
             }
         );
     }
@@ -1555,7 +1555,7 @@ public sealed class MovementSaveTests
                 var centre = new Position(left + 500, top + 500);
 
                 Assert.Equal(
-                    (centre, Walking.Standing(centre)),
+                    (centre, MovementSystem.Standing(centre)),
                     (MovementTests.Look.On(loaded).Units()[0].At, MovementTests.Look.On(loaded).Units()[0].Walk)
                 );
                 Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
@@ -1602,7 +1602,7 @@ public sealed class MovementSaveTests
                 var walk = map.Terrains.Kind(MessyTerrains.Walk);
 
                 var moved = new Position(40_125, 32_050);
-                Assert.Equal((moved, Walking.Standing(moved)), (after[0].At, after[0].Walk));
+                Assert.Equal((moved, MovementSystem.Standing(moved)), (after[0].At, after[0].Walk));
                 Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
                 Assert.True(
                     SimColumns.Maps(loaded)[0].Reaches(walk, new MapPoint(moved.X, moved.Y), new MapPoint(500, 500))
@@ -1665,7 +1665,7 @@ public sealed class MovementSaveTests
                     var at = after.Units()[0].At;
                     Assert.True(map.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On the dirt at {at}.");
                 }
-                Assert.Equal((moved, Walking.Standing(moved)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Equal((moved, MovementSystem.Standing(moved)), (after.Units()[0].At, after.Units()[0].Walk));
                 Assert.Empty(after.Rejected);
             }
         );
@@ -1679,12 +1679,12 @@ public sealed class MovementSaveTests
         // the dirt's edge, and loaded with dirt made a terrain nothing crosses: that end is on the closed tile, so the
         // stretch is let go and it asks its way again from where it stands, goes round to its goal, stands on no
         // dirt, and is moved by no repair.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         int sx = start.X / 1000,
             sy = start.Y / 1000;
         string Ground(int x, int y) => x >= sx + 3 && x <= sx + 5 && Math.Abs(y - sy) <= 4 ? "dirt" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var goal = start with { X = start.X + 8_000 };
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
@@ -1718,7 +1718,7 @@ public sealed class MovementSaveTests
                     Assert.True(map.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On a closed tile at {at}.");
                 }
                 Assert.Equal(goal, after.Units()[0].At);
-                Assert.Equal(Walking.Standing(goal), after.Units()[0].Walk);
+                Assert.Equal(MovementSystem.Standing(goal), after.Units()[0].Walk);
                 Assert.Empty(after.Rejected);
             }
         );
@@ -1793,7 +1793,7 @@ public sealed class MovementSaveTests
         played.Send(0, new MoveUnit(unit, goal));
         played.Step();
         Assert.Equal(
-            Walking.Standing(origin) with
+            MovementSystem.Standing(origin) with
             {
                 Goal = goal,
                 Due = 1 + MovementTests.Delay,
@@ -1843,11 +1843,11 @@ public sealed class MovementSaveTests
         // on its first leg, the way on asked a tick or so before it gets to where it asked from, due the tick it gets
         // there. The repair keeps the way it holds, which still holds (decision 475), and what it asked from its last
         // point is asked again on its tick: no tick lost at the turn.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var rock = ((start.X / 1000) + 1, start.Y / 1000);
         string Ground(int x, int y) => (x, y) == rock ? "rock" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         Assert.Equal(start, origin);
@@ -2195,7 +2195,7 @@ public sealed class MovementSaveTests
                     units.AsValueEnumerable().Select(static u => u.At).ToArray()
                 );
                 var walker = Assert.Single(units, static u => u.Walk.Left == 0); // the swimmer's step goes on
-                Assert.Equal(Walking.Standing(walker.At), walker.Walk);
+                Assert.Equal(MovementSystem.Standing(walker.At), walker.Walk);
                 loaded.Send(0, new MoveUnit(units[0].Id, new Position(3_500, 3_500)));
                 loaded.Send(0, new MoveUnit(units[1].Id, new Position(3_500, 3_500)));
                 loaded.Step();

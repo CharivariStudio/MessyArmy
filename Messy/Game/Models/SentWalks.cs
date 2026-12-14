@@ -14,12 +14,13 @@ namespace Messy.Game;
 internal record struct SentWalk(SimId Unit, Position To);
 
 /// <summary>
-/// The walks systems' passes asked of <see cref="Systems.Walking"/> (decision 513), in the order they were asked, each
-/// waiting for the tick after the one it was asked on: sim state the walk keeps beside its components, which a save
-/// holds as a table of <see cref="SentWalk"/> rows (decision 449). Between two ticks it holds the last tick's alone, each
-/// given on the next; a load's are given on its first. A save holds each unit's last walk alone, by unit, the only one
-/// given: so what it holds doesn't hang on the order the passes sent different units in, which follows their rows'
-/// (decision 402). A pass sending one unit from several rows, the last asked given, orders those asks itself.
+/// The walks systems' passes asked of <see cref="Systems.MovementSystem"/> (decision 513), in the order they were
+/// asked, each waiting for the tick after the one it was asked on: sim state the walk keeps beside its components,
+/// which a save holds as a table of <see cref="SentWalk"/> rows (decision 449). Between two ticks it holds the last
+/// tick's alone, each given on the next; a load's are given on its first. A save holds each unit's last walk alone, by
+/// unit, the only one given: so what it holds doesn't hang on the order the passes sent different units in, which
+/// follows their rows' (decision 402). A pass sending one unit from several rows, the last asked given, orders those
+/// asks itself.
 /// </summary>
 internal sealed class SentWalks : ISavedTable<SentWalk>
 {

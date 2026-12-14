@@ -5,7 +5,7 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// The <c>while</c> service (decision 198): evaluates the written <c>while</c>s whose inputs
+/// The <c>while</c> system (decision 198): evaluates the written <c>while</c>s whose inputs
 /// flipped (decisions 200 and 216), then sets each marked unit's own modifier sums from the traits
 /// it holds in play (decisions 172, 175, 181 and 219). Run after the threshold pass, which marks
 /// every unit it moves and flips its zones' trait bits, and before the stats system's second pass,
@@ -42,7 +42,7 @@ namespace Loum.Core;
 /// holds the trait from its data holds the stat as any other.
 /// </para>
 /// </summary>
-internal sealed class WhileService : ISystem, IPartJob
+internal sealed class WhileSystem : ISystem, IPartJob
 {
     private readonly World _world;
     private readonly TraitBits _bits;
@@ -116,7 +116,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// none: an effect's trait then holds itself alone.
     /// </param>
     /// <param name="state">The sim's state (decision 386); null in a bare world, which gets one of its own.</param>
-    public WhileService(
+    public WhileSystem(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
         WhileRegistry whiles,
@@ -322,8 +322,8 @@ internal sealed class WhileService : ISystem, IPartJob
     /// makes them: each zone's trait in <paramref name="traits"/> with what the zone includes, then
     /// what each <c>while</c> in <paramref name="holds"/> grants, then each trait in
     /// <paramref name="effects"/> and in <paramref name="granted"/> with what it includes (decisions 348 and 511). For
-    /// the effects pass, which runs before this service writes a zone's includes (decisions 252 and 339), and the
-    /// Spawning slot.
+    /// the effects pass, which runs before this system writes a zone's includes (decisions 252 and 339), and the
+    /// SpawnSystem slot.
     /// </summary>
     /// <param name="traits">The unit's own bits, <see cref="TraitBits.Own"/>'s words.</param>
     /// <param name="holds">Its <c>while</c>s holding, <see cref="TraitBits.Holds"/>'s words.</param>
@@ -366,7 +366,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// <summary>
     /// The sums the types pass down from load, before the first tick: a unit is placed, and hears
     /// its zone's hooks (decision 339), by its value with them, the first stats pass running before
-    /// this service's <see cref="Run"/>.
+    /// this system's <see cref="Run"/>.
     /// </summary>
     internal void PassFromLoad() => _types?.PassFromLoad(_world);
 
@@ -382,7 +382,7 @@ internal sealed class WhileService : ISystem, IPartJob
 
     public void Run(in Tick tick)
     {
-        // Decision 386: what this service remembers from the tick before, read once here for the
+        // Decision 386: what this system remembers from the tick before, read once here for the
         // views and the types too; written back only when it changes, which most ticks it doesn't.
         var state = _state.Read();
         var spawned = _world.Spawned != state.WhilesSeen;

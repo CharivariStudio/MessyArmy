@@ -5,8 +5,8 @@ namespace Messy.Game;
 
 /// <summary>
 /// A site's construction (#282), <c>constructible</c>'s: the points it takes and those its builders have put in. Given
-/// by <see cref="Systems.Constructing"/> as the site is placed (decision 510), written by its pass, and taken off once
-/// <see cref="Progress"/> reaches <see cref="Points"/>: a placed building holding none is built, one of
+/// by <see cref="Systems.ConstructionSystem"/> as the site is placed (decision 510), written by its pass, and taken off
+/// once <see cref="Progress"/> reaches <see cref="Points"/>: a placed building holding none is built, one of
 /// <c>points: 0</c> as it's placed. In points, as the data counts them, so a save loaded under another
 /// <c>ticks_per_second</c> keeps what was built, but for <see cref="Part"/>, less than a point.
 /// </summary>

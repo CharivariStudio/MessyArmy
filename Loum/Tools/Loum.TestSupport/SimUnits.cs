@@ -4,7 +4,7 @@ using Loum.Core;
 namespace Loum.TestSupport;
 
 /// <summary>
-/// A game's tests spawning and removing a unit between two ticks, through the sim's Spawning system (decision 507): a
+/// A game's tests spawning and removing a unit between two ticks, through the sim's SpawnSystem (decision 507): a
 /// test asks as a command's handler would on its tick, and the request is applied at once, as the system's slot would
 /// apply it, so a save taken next holds no request waiting. So a game checks what its systems do with a unit new to the
 /// world, and with an order for one that has died. Tests' doors only: unlike <see cref="Sim.Send{T}"/>, neither claims
@@ -14,14 +14,14 @@ public static class SimUnits
 {
     /// <summary>
     /// Spawns one unit of <paramref name="entry"/> in <paramref name="sim"/>, between two ticks, with the next
-    /// <see cref="SimId"/> (decision 139), as the Spawning system spawns it: made in its final table with its id
+    /// <see cref="SimId"/> (decision 139), as the SpawnSystem spawns it: made in its final table with its id
     /// (decision 140). Its id.
     /// </summary>
     public static SimId Spawn<T>(Sim sim, Id<T> entry)
         where T : struct, ISpawnData<T>
     {
         ArgumentNullException.ThrowIfNull(sim);
-        return sim.Spawning.SpawnNow(entry);
+        return sim.SpawnSystem.SpawnNow(entry);
     }
 
     /// <summary>
@@ -32,7 +32,7 @@ public static class SimUnits
     public static string? TemplateOf(Sim sim, SimId unit)
     {
         ArgumentNullException.ThrowIfNull(sim);
-        var entity = sim.Spawning.Find(unit);
+        var entity = sim.SpawnSystem.Find(unit);
         return entity.IsNone ? null : sim.Content.EntryNameOf(sim.World, entity);
     }
 
@@ -52,14 +52,14 @@ public static class SimUnits
     /// a test spawned (a site's construction).
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// As <see cref="Spawning.Add{T}(SimId, in T)"/>'s: <typeparamref name="T"/> isn't a [State] a game gives, or no
+    /// As <see cref="SpawnSystem.Add{T}(SimId, in T)"/>'s: <typeparamref name="T"/> isn't a [State] a game gives, or no
     /// living unit has that id.
     /// </exception>
     public static void Add<T>(Sim sim, SimId unit, in T value)
         where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(sim);
-        sim.Spawning.AddNow(unit, value);
+        sim.SpawnSystem.AddNow(unit, value);
     }
 
     /// <summary>Removes the unit <paramref name="unit"/> from <paramref name="sim"/>, between two ticks: it has died.</summary>
@@ -67,6 +67,6 @@ public static class SimUnits
     public static void Delete(Sim sim, SimId unit)
     {
         ArgumentNullException.ThrowIfNull(sim);
-        sim.Spawning.DespawnNow(unit);
+        sim.SpawnSystem.DespawnNow(unit);
     }
 }

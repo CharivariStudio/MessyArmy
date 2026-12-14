@@ -14,7 +14,7 @@ namespace Messy.Game.Systems;
 /// map, then writes the save over the rest; a save holding no grid, one of format 4, gets the generator's map from its
 /// seed. It does nothing in a tick.
 /// </summary>
-internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
+internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
 {
     /// <summary>
     /// About the most bytes of costs an edit hands the routes at once: a rectangle of more goes row band by row
@@ -62,7 +62,13 @@ internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
     [NotSimState("scratch: the tick `_edited` and `_opened` are of, 0 for none: read on that tick alone")]
     private long _editedOn;
 
-    internal Mapping(SystemSetup setup, MessyMap map, bool saved, Search search = Search.Mosaic, int patch = PatchBytes)
+    internal MapSystem(
+        SystemSetup setup,
+        MessyMap map,
+        bool saved,
+        Search search = Search.Mosaic,
+        int patch = PatchBytes
+    )
     {
         // Decision 474: a body's radius is grown by the Mosaic alone; JPSW is frozen (decision 433) and keeps none.
         if (search == Search.Jpsw && map.Terrains.Radii().AsValueEnumerable().Any(static each => each > 0))
@@ -161,7 +167,7 @@ internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
             {
                 var start = starts[Array.BinarySearch(ids, units[row].Value)];
                 positions[row] = start;
-                walks[row] = Walking.Standing(start);
+                walks[row] = MovementSystem.Standing(start);
             }
         }
     }
@@ -234,7 +240,7 @@ internal sealed class Mapping : ISystem, ICommandHandler<SetTerrain>
     /// among the searches (decision 450); the rectangle is listed among the tick's for the walk, which moves the units
     /// on it off a tile closed to them and has the walkers it cuts ask their way again (decisions 440 and 442); and
     /// which kinds of movement cross the map, and the spawn places, are worked out again. A terrain's edit
-    /// (<see cref="SetTerrain"/>) calls it; <see cref="Constructing"/> does, after adding an object to the map, and later
+    /// (<see cref="SetTerrain"/>) calls it; <see cref="ConstructionSystem"/> does, after adding an object to the map, and later
     /// removing one, over its bounds (decisions 498 and 507).
     /// </summary>
     /// <remarks>

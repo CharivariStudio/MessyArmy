@@ -43,14 +43,14 @@ public sealed partial class Sim : IDisposable
     private readonly int _tickMicroseconds; // a tick's length, for Flecs' statistics on sim time (decision 372)
 #endif
     private readonly SimStateCell _simState; // decision 386: the tick, the SimId counter, what the services remember
-    private readonly Spawning _spawning; // decision 507: Loum's, its slots right after the commands and after the game's systems (decision 512)
-    private readonly Assigning _assigning; // decision 512: Loum's jobs, its asks applied at Spawning's slots
+    private readonly SpawnSystem _spawning; // decision 507: Loum's, its slots right after the commands and after the game's systems (decision 512)
+    private readonly Assigning _assigning; // decision 512: Loum's jobs, its asks applied at SpawnSystem's slots
     private ISystem[] _systems = []; // the game's, in Add order
     private IWatcher[] _watchers = []; // decision 406: after every system, in Watch order; no part of the sim
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly StatsSystem _stats; // _after's first, every stat: a rebuild's too (decision 382)
-    private readonly WhileService _whiles; // _after's: a rebuild's sums
-    private readonly TraitHolding? _holding; // decision 511: grants and table traits' tags, kept in step with the bits
+    private readonly WhileSystem _whiles; // _after's: a rebuild's sums
+    private readonly TraitHoldingSystem? _holding; // decision 511: grants and table traits' tags, kept in step with the bits
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
@@ -63,7 +63,7 @@ public sealed partial class Sim : IDisposable
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
-    private readonly (ulong Location, string Name)[] _spawningZone = []; // the Spawning system's, by slot
+    private readonly (ulong Location, string Name)[] _spawningZone = []; // SpawnSystem's, by slot
     private (ulong Location, string Name)[] _gameZones = []; // the game's, as they're added
 #endif
     private readonly List<(string System, SimRandom Random)> _streams = []; // in Add order, for the save (Save and load)
@@ -157,7 +157,7 @@ public sealed partial class Sim : IDisposable
             _world.SealComponents();
             _simState = new SimStateCell(_world);
             _content = SimContent.Build(_world, data, bits, companions);
-            var bySimId = new EntitiesBySimId(); // decision 141: the start's written as it spawns, then Spawning's
+            var bySimId = new EntitiesBySimId(); // decision 141: the start's written as it spawns, then SpawnSystem's
             _simState.Write(
                 new SimState
                 {
@@ -166,7 +166,7 @@ public sealed partial class Sim : IDisposable
                     Spawned = _world.Spawned,
                 }
             );
-            _spawning = new Spawning(_world, _content, _simState, bySimId);
+            _spawning = new SpawnSystem(_world, _content, _simState, bySimId);
             _assigning = new Assigning(_world, _content, _spawning, _commands, _events, _simState);
             _spawning.Assigning = _assigning;
             var zoneChanges = _events.AddSorted<ZoneChanged, ZoneChangedBySimId>();
@@ -178,7 +178,7 @@ public sealed partial class Sim : IDisposable
             var views = new TemplateViews(_content.Views);
             // Decision 351: the units' and types' stacks, read on the sim's thread.
             var stacks = _content.Hooks is { } stacked ? new StackCounts(_world, stacked) : null;
-            var whileService = new WhileService(
+            var whileService = new WhileSystem(
                 _world,
                 _content.GaugeInfos,
                 _content.Whiles,
@@ -205,7 +205,9 @@ public sealed partial class Sim : IDisposable
             _stats = new StatsSystem(_world, _content.StatKeys, marks, _workers, _content, state: _simState);
             _whiles = whileService;
             // Decision 511: the slot computes a changed unit's grants again, its tags with them; the start's units get theirs now.
-            _holding = _content.Held is { } held ? new TraitHolding(_world, bits, held, whileService, marks) : null;
+            _holding = _content.Held is { } held
+                ? new TraitHoldingSystem(_world, bits, held, whileService, marks)
+                : null;
             _spawning.Holding = _holding;
             _holding?.GrantAll();
             _typeStats = typeStats;
@@ -265,12 +267,12 @@ public sealed partial class Sim : IDisposable
                 ), // decisions 248 and 252: the tick's hooks, before the `while`s see what they changed
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
-                .. (typeStats is null ? (ISystem[])[] : [typeStats.Settling(_world, averageChanges)]), // and the types' own (decision 334)
+                .. (typeStats is null ? (ISystem[])[] : [typeStats.StatsSystem(_world, averageChanges)]), // and the types' own (decision 334)
             ];
             whileService.PassFromLoad();
 #if LOUM_PROFILE
             _loumZones = Tracy.Zones(_after);
-            _spawningZone = Tracy.Zones([_spawning, _spawning]); // its second slot as `Spawning #2`
+            _spawningZone = Tracy.Zones([_spawning, _spawning]); // its second slot as `SpawnSystem #2`
 #endif
         }
         catch
@@ -322,8 +324,8 @@ public sealed partial class Sim : IDisposable
     /// <summary>What the sim itself holds (decision 386), for Loum.Core's own services and tests.</summary>
     internal SimStateCell State => _simState;
 
-    /// <summary>The Spawning system (decision 507), for the tests' doors (<c>SimUnits</c>).</summary>
-    internal Spawning Spawning => _spawning;
+    /// <summary>The SpawnSystem (decision 507), for the tests' doors (<c>SimUnits</c>).</summary>
+    internal SpawnSystem SpawnSystem => _spawning;
 
     /// <summary>The sim's jobs (decision 512): for the snapshot, which reads each unit's, and tests.</summary>
     internal Assigning Assigning => _assigning;
@@ -844,7 +846,7 @@ public sealed partial class Sim : IDisposable
 
     /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
-    /// one's; then the tick's commands, then the <see cref="Core.Spawning"/> system's first slot (decision 507), which
+    /// one's; then the tick's commands, then <see cref="Core.SpawnSystem"/>'s first slot (decision 507), which
     /// makes, removes and changes what they asked; then every system's <see cref="ISystem.Run"/>, in the order they were
     /// added; then its second slot (decision 512), which applies what their passes asked; then Loum's
     /// own (decisions 149, 159, 164 and 173): the stats system, the new units' first zones, every
@@ -1027,7 +1029,7 @@ public sealed partial class Sim : IDisposable
         _simState.Write(state);
     }
 
-    // A Spawning system's slot, the first or the `second`, in its own Tracy zone in the Profile build (decision 369).
+    // One of SpawnSystem's slots, the first or the `second`, in its own Tracy zone in the Profile build (decision 369).
     private void RunSpawning(in Tick tick, bool second)
     {
 #if LOUM_PROFILE

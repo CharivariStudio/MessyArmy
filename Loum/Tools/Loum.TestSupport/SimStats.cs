@@ -37,7 +37,7 @@ public static class SimStats
 
     private static Entity Entity(Sim sim, SimId unit)
     {
-        var entity = sim.Spawning.Find(unit);
+        var entity = sim.SpawnSystem.Find(unit);
         return entity.IsNone ? throw new InvalidOperationException($"No living unit has id {unit.Value}.") : entity;
     }
 }

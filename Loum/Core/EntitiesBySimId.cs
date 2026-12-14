@@ -5,7 +5,7 @@ namespace Loum.Core;
 
 /// <summary>
 /// Every entity the sim spawned, by its <see cref="SimId"/> (decision 141): an array indexed by <c>SimId - 1</c>, ids
-/// being dense, so a lookup is one read, no hash and no native call. The <see cref="Spawning"/> system's, written as
+/// being dense, so a lookup is one read, no hash and no native call. <see cref="SpawnSystem"/>'s, written as
 /// the start spawns, as its slot spawns and removes, and by a load once its units are spawned. It's no sim state:
 /// derived from the entities' <see cref="SimId"/> components, never saved, filled again by a load; and read by lookup
 /// only (D2), so no order of it reaches a result.
@@ -31,7 +31,7 @@ internal sealed class EntitiesBySimId
 
     /// <summary>
     /// The entity written for <paramref name="id"/>; none for an id never given, removed, or 0. Unchecked against the
-    /// world: <see cref="Spawning.Find"/> checks the entity still holds it.
+    /// world: <see cref="SpawnSystem.Find"/> checks the entity still holds it.
     /// </summary>
     public Entity EntityOf(SimId id) =>
         id.Value > 0 && id.Value <= _entities.Length ? _entities[id.Value - 1] : Entity.None;

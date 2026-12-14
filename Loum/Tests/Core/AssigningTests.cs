@@ -6,7 +6,7 @@ using Loum.TestSupport;
 namespace Loum.Tests.Core;
 
 /// <summary>
-/// Loum's jobs (decision 512), through the test game's <c>dig</c>: a unit holds at most one, given at the Spawning slot,
+/// Loum's jobs (decision 512), through the test game's <c>dig</c>: a unit holds at most one, given at SpawnSystem's slot,
 /// ended replaced, cancelled or completed, each with its event; the index of who does what follows each slot and is
 /// rebuilt by a load; the data's entry and the game's component are checked both ways when the sim is built; and what
 /// the entry requires and grants.
@@ -101,7 +101,7 @@ public sealed class AssigningTests
 
     private static int Grit(Sim sim, long unit) =>
         sim
-            .World.GetStat(sim.Spawning.Find(Id(unit)), sim.Content.KeyOf(Data.Stat(new StatKey("grit", "value"))))
+            .World.GetStat(sim.SpawnSystem.Find(Id(unit)), sim.Content.KeyOf(Data.Stat(new StatKey("grit", "value"))))
             .Value;
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class AssigningTests
         Assert.Equal([Id(1)], Units(sim.Assigning.On(Id(9))));
         Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1)], moments.Started);
         Assert.Empty(moments.Ended);
-        Assert.Equal(new DigJob(Id(9), 1), sim.World.Get<DigJob>(sim.Spawning.Find(Id(1)))); // its system dug once
+        Assert.Equal(new DigJob(Id(9), 1), sim.World.Get<DigJob>(sim.SpawnSystem.Find(Id(1)))); // its system dug once
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class AssigningTests
         Assert.Equal([Id(1)], Units(sim.Assigning.On(Id(8))));
         Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced, 1)], moments.Ended);
         Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1), new JobStarted(Id(1), Dig, Id(8), 1)], moments.Started);
-        Assert.Equal(new DigJob(Id(8), 1), sim.World.Get<DigJob>(sim.Spawning.Find(Id(1)))); // the new job's own fields
+        Assert.Equal(new DigJob(Id(8), 1), sim.World.Get<DigJob>(sim.SpawnSystem.Find(Id(1)))); // the new job's own fields
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class AssigningTests
 
         sim.Send(0, new AssignHauler(Id(1), Id(8)));
         sim.Step();
-        var unit = sim.Spawning.Find(Id(1));
+        var unit = sim.SpawnSystem.Find(Id(1));
         var hauling = (sim.World.Has<DigJob>(unit), sim.World.Get<HaulJob>(unit));
         sim.Send(0, new Unassign(Id(1)));
         sim.Step();
@@ -165,7 +165,7 @@ public sealed class AssigningTests
             moments.Ended
         );
         Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1), new JobStarted(Id(1), haul, Id(8), 1)], moments.Started);
-        Assert.False(sim.World.Has<HaulJob>(sim.Spawning.Find(Id(1))));
+        Assert.False(sim.World.Has<HaulJob>(sim.SpawnSystem.Find(Id(1))));
         Assert.Equal(haul, sim.Assigning.KindRef<HaulJob>());
     }
 
@@ -182,7 +182,7 @@ public sealed class AssigningTests
 
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
-        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
+        Assert.False(sim.World.Has<DigJob>(sim.SpawnSystem.Find(Id(1))));
         Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Cancelled, 1)], moments.Ended);
     }
 
@@ -225,7 +225,7 @@ public sealed class AssigningTests
     [Fact]
     public void A_complete_from_a_handler_ends_the_job_completed()
     {
-        // Decision 512: a handler's complete, applied at Spawning's first slot.
+        // Decision 512: a handler's complete, applied at SpawnSystem's first slot.
         using var sim = New();
         var moments = Watch(sim);
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
@@ -253,7 +253,7 @@ public sealed class AssigningTests
 
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
-        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
+        Assert.False(sim.World.Has<DigJob>(sim.SpawnSystem.Find(Id(1))));
         Assert.Equal([new JobStarted(Id(1), Dig, Id(9), 1)], moments.Started);
         Assert.Equal([new JobEnded(Id(1), Dig, Id(9), JobEnd.Completed, 1)], moments.Ended);
         Assert.Equal(2_000, Grit(sim, 1));
@@ -303,7 +303,7 @@ public sealed class AssigningTests
         sim.Step();
 
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
-        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(1))));
+        Assert.False(sim.World.Has<DigJob>(sim.SpawnSystem.Find(Id(1))));
         Assert.Equal([Id(3)], Units(sim.Assigning.On(Id(8))));
         Assert.Equal(
             [new JobEnded(Id(1), Dig, Id(9), JobEnd.Replaced, 1), new JobEnded(Id(1), Dig, Id(8), JobEnd.Cancelled, 1)],
@@ -364,7 +364,7 @@ public sealed class AssigningTests
         sim.Step();
 
         Assert.True(sim.Assigning.Of(Id(2)).IsNone);
-        Assert.False(sim.World.Has<DigJob>(sim.Spawning.Find(Id(2))));
+        Assert.False(sim.World.Has<DigJob>(sim.SpawnSystem.Find(Id(2))));
         Assert.Equal([new JobStarted(Id(2), Dig, Id(9), 1)], moments.Started);
         Assert.Equal([new JobEnded(Id(2), Dig, Id(9), JobEnd.Cancelled, 1)], moments.Ended);
     }
@@ -378,7 +378,7 @@ public sealed class AssigningTests
         sim.Send(0, new AssignDigger(Id(2), Id(9)));
         sim.Send(0, new AssignHauler(Id(2), Id(8)));
         sim.Step();
-        var unit = sim.Spawning.Find(Id(2));
+        var unit = sim.SpawnSystem.Find(Id(2));
 
         Assert.False(sim.World.Has<DigJob>(unit));
         Assert.Equal(new HaulJob(Id(8)), sim.World.Get<HaulJob>(unit));
@@ -430,7 +430,7 @@ public sealed class AssigningTests
         sim.Step();
         var digging = Grit(sim, 1);
         var other = Grit(sim, 2);
-        var lines = sim.TraitsOf(sim.Spawning.Find(Id(1)));
+        var lines = sim.TraitsOf(sim.SpawnSystem.Find(Id(1)));
         sim.Send(0, new Unassign(Id(1)));
         sim.Step();
 
@@ -454,7 +454,7 @@ public sealed class AssigningTests
         sim.Send(0, new AskOf(Id(1), Asking.Remove));
         sim.Step(); // a tick, its events read
 
-        Assert.True(sim.Spawning.Find(Id(1)).IsNone);
+        Assert.True(sim.SpawnSystem.Find(Id(1)).IsNone);
         Assert.True(sim.Assigning.Of(Id(1)).IsNone);
         Assert.Equal([Id(2)], Units(sim.Assigning.On(Id(9))));
         Assert.Empty(moments.Ended);
@@ -487,7 +487,7 @@ public sealed class AssigningTests
         sim.Send(0, new AskOf(Id(1), Asking.RemoveThenCancel));
         sim.Step();
 
-        Assert.True(sim.Spawning.Find(Id(1)).IsNone);
+        Assert.True(sim.SpawnSystem.Find(Id(1)).IsNone);
         Assert.True(sim.Assigning.On(Id(9)).IsEmpty);
         Assert.Empty(moments.Ended);
     }
@@ -603,7 +603,7 @@ public sealed class AssigningTests
     }
 
     [Fact]
-    public void Spawning_refuses_a_jobs_component_asked_of_it_directly()
+    public void SpawnSystem_refuses_a_jobs_component_asked_of_it_directly()
     {
         using var sim = New();
         Bypass? made = null;
@@ -739,7 +739,7 @@ public sealed class AssigningTests
         public void Watch(in Tick tick) => Seen.AddRange(_rejected.Read().ToArray());
     }
 
-    // Completes unit 1's job in its pass, applied at Spawning's second slot.
+    // Completes unit 1's job in its pass, applied at SpawnSystem's second slot.
     private sealed class Finisher(SystemSetup setup) : ISystem
     {
         private readonly Assigning _assigning = setup.Assigning();
@@ -751,7 +751,7 @@ public sealed class AssigningTests
         }
     }
 
-    // Completes unit 1's job from another thread during its pass, which Spawning refuses.
+    // Completes unit 1's job from another thread during its pass, which SpawnSystem refuses.
     private sealed class OffThread(SystemSetup setup) : ISystem
     {
         private readonly Assigning _assigning = setup.Assigning();
@@ -788,15 +788,15 @@ public sealed class AssigningTests
 
     private readonly record struct AskOf(SimId Unit, Asking How);
 
-    // Asks Spawning and Assigning what its commands say, in one handler.
+    // Asks SpawnSystem and Assigning what its commands say, in one handler.
     private sealed class Asker : ISystem, ICommandHandler<AskOf>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly Assigning _assigning;
 
         public Asker(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _assigning = setup.Assigning();
             setup.Handle(this);
         }
@@ -815,14 +815,14 @@ public sealed class AssigningTests
 
     private readonly record struct BypassAsk(SimId Unit, bool Assign = false);
 
-    // Asks Spawning for a job's component itself, or assigns a job no system registered; keeps the refusals.
+    // Asks SpawnSystem for a job's component itself, or assigns a job no system registered; keeps the refusals.
     private sealed class Bypass : ISystem, ICommandHandler<BypassAsk>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
 
         public Bypass(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             Late = setup.Assigning();
             setup.Handle(this);
         }

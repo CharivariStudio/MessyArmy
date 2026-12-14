@@ -592,13 +592,13 @@ public sealed class FootprintTests
 
     // The walk on `map`, with the map's system that holds its routes (decision 507), on a sim of its own with no unit:
     // what a test asks the way of.
-    private static Walking WalkOn(Sim sim, MessyMap map)
+    private static MovementSystem WalkOn(Sim sim, MessyMap map)
     {
-        Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        MapSystem? mapping = null;
+        sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
         var made = mapping!; // !: Add ran the factory
-        Walking? walking = null;
-        sim.Add(setup => walking = new Walking(setup, made));
+        MovementSystem? walking = null;
+        sim.Add(setup => walking = new MovementSystem(setup, made));
         return walking!; // !: Add ran the factory
     }
 
@@ -615,9 +615,9 @@ public sealed class FootprintTests
 
         var next = walk.NextWaypoint(from, new Position(20_500, 5_500), Walk);
 
-        Assert.False(Walking.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
+        Assert.False(MovementSystem.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
         Assert.Equal(new Position(9_500, 5_500), next);
-        Assert.True(Walking.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
+        Assert.True(MovementSystem.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
     }
 
     [Fact]
@@ -703,7 +703,7 @@ public sealed class FootprintTests
         sim.Step();
 
         var moved = new Position(40_000, 32_250);
-        Assert.Equal((moved, Walking.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((moved, MovementSystem.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(moved.X, moved.Y), new MapPoint(500, 500)));
         sim.Send(0, new MoveUnit(look.Units()[0].Id, MessyMap.Centre(45, 32)));
         Assert.True(Arrives(sim, look, MessyMap.Centre(45, 32)) > 0, $"It never left: at {look.Units()[0].At}.");
@@ -811,12 +811,12 @@ public sealed class FootprintTests
         );
 
     [Theory]
-    [InlineData(Search.Mosaic, false, false, 8_925_778_442_418_151_056UL)]
-    [InlineData(Search.Jpsw, false, false, 9_744_453_496_851_692_470UL)]
-    [InlineData(Search.Mosaic, true, false, 5_632_432_210_723_765_125UL)]
-    [InlineData(Search.Jpsw, true, false, 17_693_500_784_379_141_498UL)]
-    [InlineData(Search.Mosaic, true, true, 10_817_202_005_948_800_753UL)]
-    [InlineData(Search.Jpsw, true, true, 8_814_548_719_826_053_145UL)]
+    [InlineData(Search.Mosaic, false, false, 2_904_562_263_364_715_982UL)]
+    [InlineData(Search.Jpsw, false, false, 2_465_725_141_960_430_050UL)]
+    [InlineData(Search.Mosaic, true, false, 17_329_882_840_674_274_911UL)]
+    [InlineData(Search.Jpsw, true, false, 8_780_118_986_868_554_034UL)]
+    [InlineData(Search.Mosaic, true, true, 12_051_474_389_062_806_760UL)]
+    [InlineData(Search.Jpsw, true, true, 17_606_132_467_555_670_054UL)]
     public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, bool wrap, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
@@ -827,7 +827,7 @@ public sealed class FootprintTests
         // when they came. Each unwrapped, the walk before decision 470's wraps; and wrapped, as written again when a
         // wrap whose bends would stand a milli-tile into a dirt stripe came to be cut instead (#263). And all written
         // again when Messy's systems moved to Messy.Game.Systems, their streams reseeded: the start's units stand
-        // elsewhere.
+        // elsewhere; and again when they were renamed to <Responsibility>System (#354), reseeded once more.
         using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None, wraps: wrap);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();

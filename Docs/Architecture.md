@@ -9459,6 +9459,19 @@ back into C# everywhere.
     purpose, in that PR alone.
   - **Set aside:** keeping A6 (two styles in one codebase, Loum's `…System` beside Messy's `-ing`), and renaming Messy's
     four alone (Loum's styles left mixed).
+  - **Built in #354.** The eight renamed, each type with its file (`MovementSystem`'s routes in
+    `MovementSystemRoutes.cs`), and the accessors with them: `setup.SpawnSystem()`, `sim.SpawnSystem`,
+    `TypeStats.StatsSystem(...)`, its nested system `TypeStatsSystem`; `Assigning` and `setup.Assigning()` unchanged; the
+    tests and benchmark named after Spawning are `SpawnSystemTests` and `SpawnSystemBenchmarks`, and the comments that
+    called the `while`s' system a service call it a system. The test game's systems (`Loum.TestGame`'s `Digging`,
+    `Hauling` and the rest) aren't among the eight and keep their names, their streams unchanged. Seed 1's map and every
+    seed's were drawn anew, `SystemNamesTests` and the pins that moved taken again in the same PR; the tests that put
+    something east of unit 1 on an open grid start on `MovementTests.EastSeed`, where unit 1 stands east of the
+    start's other units, and the Godot smoke runs on seed 11, seed 1's map having no tile two trunks cut with room for
+    a body between them. A save from before
+    names the old streams and tables (the map's grid, its placed objects and buildings, the sent walks): a strict load
+    refuses it, a tolerant one drops them and loads onto the seed's map, accepted with no save shipped yet (the user's
+    answer 1a); no former name is kept.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

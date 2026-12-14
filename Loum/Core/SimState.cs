@@ -31,7 +31,7 @@ internal struct SimState
     /// <summary><see cref="World.Spawned"/> at the placing pass's last run (decision 164).</summary>
     public long PlacingSeen;
 
-    /// <summary><see cref="World.Spawned"/> at the <c>while</c> service's last evaluation (decision 216).</summary>
+    /// <summary><see cref="World.Spawned"/> at the <c>while</c> system's last evaluation (decision 216).</summary>
     public long WhilesSeen;
 
     /// <summary>

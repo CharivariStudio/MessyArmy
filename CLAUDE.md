@@ -247,7 +247,9 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   mobile one, or a tick before the building stands, refused before the run; a save holds the map's grid, its placed map objects (decision 449) and its buildings, each where it
   stands and which by key in a table of its own (`BuildingTile`, #280; its entity by its template's table), so
   a save taken after an edit, `--save-at`, loads back onto the edited map, a hot reload (`--watch`) keeps the edit, and
-  a save of format 4, from before, gets the seed's map; a data edit of `map.size` doesn't change a loaded map;
+  a save of format 4, from before, gets the seed's map; a save from before the systems' rename (#354, decision 516)
+  names their old streams and tables: a strict load refuses it, a tolerant one drops them (the map's grid, its placed
+  objects and buildings, the sent walks) and loads onto the seed's map; a data edit of `map.size` doesn't change a loaded map;
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails), and every one of them a `--move`, an `--edit` across its way, a `--place` across its way on (#280) and a `--build` of that warehouse by three units (#282),
@@ -332,8 +334,9 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   code (#314), a type a file, with its refusal enum or small helpers: `Components/` (`Position`, `Walk`, `Mobile`,
   `OrderWalk`, a site's `Construction`, the jobs `MoveJob`, `ImproveNeedJob` and `BuildJob`),
   `Commands/` (`MoveUnit`, `SetTerrain`, `PlaceBuilding`, `RemoveBuilding`, `AssignBuilder`), `Events/` (a game's
-  events, `[HookEvent]`: `SiteBuilt`), `Queries/`, `Systems/` (`Mapping`,
-  `Walking`, `Constructing`, `SeeingToNeeds`, added in order by `MessySystems`), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
+  events, `[HookEvent]`: `SiteBuilt`), `Queries/`, `Systems/` (`MapSystem`,
+  `MovementSystem`, `ConstructionSystem`, `NeedsSystem`, added in order by `MessySystems`; a system named
+  `<Responsibility>System`, decision 516), `Rules/` (`Placement`, `PlacementRules`, `MapRules`),
   `Tables/` and `Models/` (the sim's state outside the components: `MessyMap`'s files, `MessyTerrains`,
   `MessyObjects`, `SentWalks`); the wiring, `MessyGame`, `MessyStart` and `MessySystems`, at its root. Folders only: each type keeps
   its namespace (`Messy.Game`, `Messy.Game.Commands`, `Messy.Game.Systems`, `Messy.Game.Tables`), since saves name
@@ -386,8 +389,10 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
-  res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision 480),
-  and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`, which bakes the game from
+  res://Messy/Presenter/Main.tscn -- --smoke --seed 11` (the game's scene: the project's main scene is the `Bootstrap`,
+  decision 480; seed 11 since the systems' rename, #354, seed 1's map having no tile two trunks cut with room for a
+  body to thread between them), and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs --
+  --seed 11`, which bakes the game from
   `points`' copy (JPSW refuses bodies, #213), runs `-- --smoke --search jpsw`, and bakes Messy/Data back, failing,
   on Ctrl+C, and on Linux and macOS on SIGTERM or SIGHUP too (after a hangup its output in
   `artifacts/smoke-jpsw-bake-back.log`); a hard kill can't, nor a Ctrl+C during the bake back, which says so: the game
@@ -447,8 +452,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.
-- An entity spawned, removed or changed in play goes through the sim's Spawning system (decision 507, #307,
-  `Loum/Core/Spawning.cs`): a command's handler asks `setup.Spawning()` (`Spawn(entry)`, `Spawn(entry, value)`,
+- An entity spawned, removed or changed in play goes through the sim's `SpawnSystem` (decision 507, #307,
+  `Loum/Core/SpawnSystem.cs`): a command's handler asks `setup.SpawnSystem()` (`Spawn(entry)`, `Spawn(entry, value)`,
   `Despawn(id)`; a unit's state added in play, decision 510, #320: `Add(id, value)` for a [State], `Add<T>(id)` for a
   [Tag], `Remove<T>(id)`; a [Tag] held as bits flipped in place; a named trait's component never added nor removed),
   the `SimId` given at once, the entity made, removed or changed at its first slot right after the commands, in id
@@ -456,7 +461,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   system's pass asks the same, on the sim's thread only, applied at its second slot, after the game's systems and before
   Loum's own passes, which see it on that tick (decision 512, #326), a pass spawning from a loop over its rows asking in
   `SimId` order, its ids given in asking order. The tests' `SimUnits.Spawn`, `Add` (a [State] a system gives in play) and `Delete` go through it, applied at once
-  between two ticks. A system's pass sends a unit with `Walking.Send(tick, unit, to)` (decision 513, #326), given on the
+  between two ticks. A system's pass sends a unit with `MovementSystem.Send(tick, unit, to)` (decision 513, #326), given on the
   next tick before that tick's player's orders, which replace it, and saved while it waits (`SentWalks`).
 - A unit's job goes through the sim's `Assigning` (decision 512, #326, `Loum/Core/Assigning.cs`; named for what it does,
   `Jobs` being the bake's handles): a job is an entry of Loum's `jobs:` section (`look`, `requires`, `grants`) and a
@@ -465,7 +470,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `setup.Assigning().Register<BuildJob>()`, then its handler checks `CanTake<BuildJob>(unit)` (the entry's `requires`)
   and asks `Assign(unit, job)`, the old job ending `replaced`; any other order of the player's asks `Cancel(unit)`
   (Messy's `MoveUnit`), Loum's own `Unassign` command too; the job's system `Complete(unit)` (from a pass, applied at
-  Spawning's second slot). Every ask goes through Spawning's slots, the index (`Of(unit)`, `On(target)`) and the events
+  `SpawnSystem`'s second slot). Every ask goes through `SpawnSystem`'s slots, the index (`Of(unit)`, `On(target)`) and the events
   (`JobStarted`, `JobEnded`) following as it applies; the index is rebuilt by a load, never saved; the entry's `grants`
   is held while the job is. Loum's console commands are `Loum.LoumCommands.Catalogue` (`unassign`), a game's console
   taking them with `CommandCatalogue.Combine`.

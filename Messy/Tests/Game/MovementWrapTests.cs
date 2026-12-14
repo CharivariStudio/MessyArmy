@@ -252,7 +252,7 @@ public sealed class MovementWrapTests(ITestOutputHelper output)
 
         Assert.True(map.BySubTile); // the Mosaic's by sub-tile, which the routes' exact test is asked under
         Assert.True(map.LineClear(walks, from, to));
-        Assert.False(Walking.Straight(map, walks, from, to, out _));
+        Assert.False(MovementSystem.Straight(map, walks, from, to, out _));
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         foreach (var point in new[] { from, to })

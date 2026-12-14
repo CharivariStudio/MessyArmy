@@ -7,7 +7,7 @@ namespace Loum.Core;
 /// holds, with what it grants. The bake numbers the data's: a gauge's zones, each lowered into the
 /// trait its zone holds while the unit is in it (decision 198), and every <c>while</c> the data
 /// writes, each with its bit in <see cref="TraitBits.Holds"/> (decision 216). Read by the
-/// <c>while</c> service and the inspector; filled before the first tick and only read after, so
+/// <c>while</c> system and the inspector; filled before the first tick and only read after, so
 /// the workers read it with no lock.
 /// </summary>
 internal sealed class WhileRegistry

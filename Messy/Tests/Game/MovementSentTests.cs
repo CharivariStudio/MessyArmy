@@ -9,7 +9,7 @@ using Messy.Tests.Data;
 namespace Messy.Tests.Game;
 
 /// <summary>
-/// A walk asked from a system's pass (decision 513, <see cref="Walking.Send"/>): the walk a job asks for itself, given on
+/// A walk asked from a system's pass (decision 513, <see cref="MovementSystem.Send"/>): the walk a job asks for itself, given on
 /// the next tick as an order run then, before that tick's player's orders, which replace it, of a unit's orders on one
 /// tick the last being given (decision 413); it cancels nothing and no one is told of one refused; a save holds it while
 /// it waits.
@@ -27,7 +27,7 @@ public sealed class MovementSentTests
     {
         private Tick _last;
 
-        public Walking? Walking { get; set; }
+        public MovementSystem? MovementSystem { get; set; }
 
         public List<(SimId Unit, Position To)> Next { get; } = [];
 
@@ -43,7 +43,7 @@ public sealed class MovementSentTests
             {
                 try
                 {
-                    Walking!.Send(asked, unit, to); // !: set once the walk was made
+                    MovementSystem!.Send(asked, unit, to); // !: set once the walk was made
                 }
                 catch (Exception refusal) when (refusal is ArgumentOutOfRangeException or InvalidOperationException)
                 {
@@ -70,16 +70,16 @@ public sealed class MovementSentTests
             rowsPerWorker: 4,
             pathWorkers: threads - 1
         );
-        Mapping? mapping = null;
-        Walking? walking = null;
+        MapSystem? mapping = null;
+        MovementSystem? walking = null;
         Early? early = null;
         Late? late = null;
-        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
         sim.Add(_ => early = new Early());
-        sim.Add(setup => walking = new Walking(setup, mapping!)); // !: Add ran the factory
+        sim.Add(setup => walking = new MovementSystem(setup, mapping!)); // !: Add ran the factory
         sim.Add(_ => late = new Late());
         (before, after) = (early!, late!); // !: as above
-        before.Walking = after.Walking = walking;
+        before.MovementSystem = after.MovementSystem = walking;
         return sim;
     }
 
@@ -297,7 +297,7 @@ public sealed class MovementSentTests
 
     // Sends every unit, from its pass after the walk's on every fifth tick, to a point of a 32-tile map by its id and the
     // tick alone: nothing kept, so a load goes on as the run that never saved.
-    private sealed class Roaming(SystemSetup setup, Walking walking) : ISystem
+    private sealed class Roaming(SystemSetup setup, MovementSystem walking) : ISystem
     {
         private readonly LookQuery _units = LookQuery.Build(setup.World);
 
@@ -321,10 +321,10 @@ public sealed class MovementSentTests
 
     private static void AddRoaming(Sim sim)
     {
-        Mapping? mapping = null;
-        Walking? walking = null;
-        sim.Add(setup => mapping = new Mapping(setup, Roamed, saved: false));
-        sim.Add(setup => walking = new Walking(setup, mapping!)); // !: Add ran the factory
+        MapSystem? mapping = null;
+        MovementSystem? walking = null;
+        sim.Add(setup => mapping = new MapSystem(setup, Roamed, saved: false));
+        sim.Add(setup => walking = new MovementSystem(setup, mapping!)); // !: Add ran the factory
         sim.Add(setup => new Roaming(setup, walking!)); // !: as above
     }
 
@@ -398,10 +398,10 @@ public sealed class MovementSentAllocationTests
             rowsPerWorker: 4,
             pathWorkers: 0
         );
-        Mapping? mapping = null;
-        Walking? walking = null;
-        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
-        sim.Add(setup => walking = new Walking(setup, mapping!)); // !: Add ran the factory
+        MapSystem? mapping = null;
+        MovementSystem? walking = null;
+        sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
+        sim.Add(setup => walking = new MovementSystem(setup, mapping!)); // !: Add ran the factory
         sim.Add(setup => new Pacing(setup, walking!)); // !: as above
         MovementTests.Steps(sim, 40); // every unit sent ten times, the scratch grown
 
@@ -413,7 +413,7 @@ public sealed class MovementSentAllocationTests
     }
 
     // Sends every unit to one corner then the other, every fourth tick, from its pass.
-    private sealed class Pacing(SystemSetup setup, Walking walking) : ISystem
+    private sealed class Pacing(SystemSetup setup, MovementSystem walking) : ISystem
     {
         private readonly LookQuery _units = LookQuery.Build(setup.World);
 

@@ -230,7 +230,7 @@ internal sealed class Orders : IWatcher
         order.Sequence = stamp.Sequence;
         order.Ran = ran;
         order.Prev = _at[slot];
-        order.Before = Walking.Standing(_at[slot]);
+        order.Before = MovementSystem.Standing(_at[slot]);
         _walking[slot] = order;
         _taken[slot]++;
     }
@@ -322,7 +322,7 @@ internal sealed class Orders : IWatcher
     {
         if (from == to)
             return;
-        if (Walking.Straight(_map, order.Kind, from, to, out var effort))
+        if (MovementSystem.Straight(_map, order.Kind, from, to, out var effort))
             order.Walked += effort;
         else
             order.Exact = false;

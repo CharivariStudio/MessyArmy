@@ -83,7 +83,7 @@ public sealed class MovementEditTests
         sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 3, y)));
         sim.Step();
         Assert.Equal([new CommandRejected(0, 3, (int)MoveRefusal.Unreachable)], look.Rejected);
-        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((origin, MovementSystem.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
     }
 
     [Fact]
@@ -158,13 +158,13 @@ public sealed class MovementEditTests
             Assert.True(map.Cost(byFoot, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
             Assert.True(at.X <= stood.X, $"Past the wall at {at}.");
         }
-        Assert.Equal((stood, Walking.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((stood, MovementSystem.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
 
         sim.Send(0, new MoveUnit(unit, goal));
         sim.Step();
         Assert.Equal([new CommandRejected(0, 3, (int)MoveRefusal.Unreachable)], look.Rejected);
-        Assert.Equal((stood, Walking.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((stood, MovementSystem.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
 
         // One tile of the gap opened: the same order is taken, and it arrives.
         sim.Send(0, Grass(x + 6, y, 1, 1));
@@ -208,7 +208,7 @@ public sealed class MovementEditTests
             sim.Step();
             var (_, at, walk) = look.Units()[0];
             Assert.True(map.Cost(byFoot, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
-            var waiting = Walking.Standing(stood) with { Goal = goal, Due = walk.Due };
+            var waiting = MovementSystem.Standing(stood) with { Goal = goal, Due = walk.Due };
             if (at == stood && walk.Due != 0 && walk.Equals(waiting))
                 waited++;
             if (at == goal && walk.Left == 0)
@@ -236,13 +236,20 @@ public sealed class MovementEditTests
 
         sim.Send(0, new MoveUnit(unit, goal));
         sim.Step(); // tick 1: the order, its way on due on tick 1 + Delay
-        Assert.Equal(Walking.Standing(origin) with { Goal = goal, Due = 1 + Delay }, look.Units()[0].Walk);
+        Assert.Equal(MovementSystem.Standing(origin) with { Goal = goal, Due = 1 + Delay }, look.Units()[0].Walk);
         sim.Send(0, Rock(x + 1, y - 2, 1, 5));
         MovementTests.Steps(sim, Delay); // the edit, then the tick its answer, asked again, is taken on
 
         Assert.Equal((long)(1 + Delay), sim.Tick);
         Assert.NotEqual(origin, look.Units()[0].At); // set off on the answer's tick
-        Assert.NotEqual(Walking.Standing(origin) with { Goal = goal, Due = 1 + (2 * Delay) }, look.Units()[0].Walk);
+        Assert.NotEqual(
+            MovementSystem.Standing(origin) with
+            {
+                Goal = goal,
+                Due = 1 + (2 * Delay),
+            },
+            look.Units()[0].Walk
+        );
         Assert.Equal(1L, SimColumns.MapEdits(sim).AskedAgain);
         var arrived = UntilThere(sim, look, map, goal);
         // Round the wall's end, three tiles up or down and back: longer than the eight tiles straight there.
@@ -273,7 +280,7 @@ public sealed class MovementEditTests
         sim.Step();
 
         Assert.Equal([new CommandRejected(0, 1, (int)MoveRefusal.Unreachable)], look.Rejected);
-        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((origin, MovementSystem.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
     }
 
 #if LOUM_NAMES
@@ -432,7 +439,7 @@ public sealed class MovementEditTests
         sim.Step();
 
         var moved = new Position((x + 1) * 1000, origin.Y);
-        Assert.Equal((moved, Walking.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((moved, MovementSystem.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
         var goal = MessyMap.Centre(x - 4, y);
         sim.Send(0, new MoveUnit(unit, goal));
         Assert.True(UntilThere(sim, look, map, goal) > 0, "It never arrived, round its old tile.");
@@ -452,7 +459,7 @@ public sealed class MovementEditTests
         sim.Send(0, Grass(x, y, 1, 1));
         sim.Step();
 
-        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((origin, MovementSystem.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
     }
 
@@ -483,7 +490,7 @@ public sealed class MovementEditTests
         Assert.NotEqual(at, moved);
         var (_, now, walk) = look.Units()[0];
         Assert.Equal(moved, now);
-        Assert.Equal(Walking.Standing(now) with { Goal = goal, Due = sim.Tick + Delay }, walk);
+        Assert.Equal(MovementSystem.Standing(now) with { Goal = goal, Due = sim.Tick + Delay }, walk);
         Assert.True(UntilThere(sim, look, map, goal) > Delay, "It never arrived round the rock.");
         Assert.Empty(look.Rejected);
         Assert.Equal(0L, SimColumns.UnaskedAnswers(sim));
@@ -508,7 +515,7 @@ public sealed class MovementEditTests
         sim.Step();
 
         Assert.Equal(
-            [.. before.AsValueEnumerable().Select(static u => (u.Id, u.At, Walking.Standing(u.At)))],
+            [.. before.AsValueEnumerable().Select(static u => (u.Id, u.At, MovementSystem.Standing(u.At)))],
             look.Units()
         );
         sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x, y)));
@@ -597,7 +604,7 @@ public sealed class MovementEditTests
             Assert.NotNull(to);
             Assert.InRange(to.Value.X, 10_000, 13_999);
             Assert.InRange(to.Value.Y, 10_000, 13_999);
-            Assert.Equal((stranded[i].Id, to.Value, Walking.Standing(to.Value)), after[i]);
+            Assert.Equal((stranded[i].Id, to.Value, MovementSystem.Standing(to.Value)), after[i]);
         }
         sim.Send(0, Grass(50, 50, 2, 2));
         sim.Step();
@@ -779,7 +786,7 @@ public sealed class MovementEditTests
     public void An_edit_of_more_costs_than_one_band_holds_goes_in_bands_of_whole_storage_tiles_rows()
     {
         // A map of 200 tiles a side turned to dirt but for its first ten rows by one command, the walk made to hand
-        // the routes about 16,000 bytes at once where it hands a million (`Mapping.PatchBytes`): 80 rows of 200
+        // the routes about 16,000 bytes at once where it hands a million (`MapSystem.PatchBytes`): 80 rows of 200
         // would fit, so a band is 64, a storage tile's, and ends where storage tiles do. Rows 10 to 63, 64 to 127,
         // 128 to 191 and 192 to 199: four edits, each storage tile rebuilt by one of them. The routes' tables are
         // then those of a map made so from the start (decision 430), by their hash.
@@ -803,9 +810,9 @@ public sealed class MovementEditTests
     // what the walk reads in its pass.
     private sealed class EditedSeen : ISystem
     {
-        private readonly Mapping _mapping;
+        private readonly MapSystem _mapping;
 
-        public EditedSeen(Mapping mapping) => _mapping = mapping;
+        public EditedSeen(MapSystem mapping) => _mapping = mapping;
 
         [NotSimState("a test's record, read between ticks")]
         public List<(long Tick, (int X, int Y, int Width, int Height) Rectangle)> Seen { get; } = new(8);
@@ -819,11 +826,11 @@ public sealed class MovementEditTests
 
     // The map's system alone on `map`, with no walk, on a sim of the real data with no unit (decision 507), and what
     // a system after it sees of each tick's edits.
-    private static (Sim Sim, Mapping Mapping, EditedSeen Seen) MappingAlone(MessyMap map)
+    private static (Sim Sim, MapSystem MapSystem, EditedSeen Seen) MapSystemAlone(MessyMap map)
     {
         var sim = new Sim(1, Data, SimStart.Empty, 1);
-        Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map, saved: false));
+        MapSystem? mapping = null;
+        sim.Add(setup => mapping = new MapSystem(setup, map, saved: false));
         var made = mapping!; // !: Add ran the factory
         EditedSeen? seen = null;
         sim.Add(_ => seen = new EditedSeen(made));
@@ -833,11 +840,11 @@ public sealed class MovementEditTests
     [Fact]
     public void The_maps_system_alone_handles_a_SetTerrain_and_edits_the_routes_with_the_map()
     {
-        // Decision 507: Mapping owns the map and its routes, and handles SetTerrain, with no walk at all. A wall of rock
+        // Decision 507: MapSystem owns the map and its routes, and handles SetTerrain, with no walk at all. A wall of rock
         // edited in leaves the routes' tables those of a map made so from the start (decision 430), by their hash.
-        var (sim, mapping, _) = MappingAlone(MovementTests.Grid(64));
+        var (sim, mapping, _) = MapSystemAlone(MovementTests.Grid(64));
         using var edited = sim;
-        var (fresh, _, _) = MappingAlone(MovementTests.Grid(64, static (x, y) => x == 36 && y < 40));
+        var (fresh, _, _) = MapSystemAlone(MovementTests.Grid(64, static (x, y) => x == 36 && y < 40));
         using var walled = fresh;
 
         sim.Send(0, Rock(36, 0, 1, 40));
@@ -854,7 +861,7 @@ public sealed class MovementEditTests
     {
         // Decision 507: the map's system lists what each tick's edits changed for a system after it, the walk, to read
         // on that tick; the tick after, with no edit, it lists nothing, and a later tick's edits only their own.
-        var (sim, _, seen) = MappingAlone(MovementTests.Grid(64));
+        var (sim, _, seen) = MapSystemAlone(MovementTests.Grid(64));
         using var edited = sim;
 
         sim.Send(0, Rock(36, 0, 1, 40));
@@ -871,8 +878,8 @@ public sealed class MovementEditTests
     [Fact]
     public void An_edit_off_the_map_is_rejected_by_the_maps_system_alone()
     {
-        // Decision 507: Mapping checks a SetTerrain, with no walk: a rectangle not whole on the map changes nothing.
-        var (sim, mapping, seen) = MappingAlone(MovementTests.Grid(64));
+        // Decision 507: MapSystem checks a SetTerrain, with no walk: a rectangle not whole on the map changes nothing.
+        var (sim, mapping, seen) = MapSystemAlone(MovementTests.Grid(64));
         using var edited = sim;
         var look = MovementTests.Look.On(sim);
 

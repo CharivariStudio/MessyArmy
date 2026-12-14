@@ -6,14 +6,14 @@ using Loum.Core;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// A removal by <see cref="SimId"/> through the Spawning system (decisions 141 and 507): finding the unit, then deleting
+/// A removal by <see cref="SimId"/> through the SpawnSystem (decisions 141 and 507): finding the unit, then deleting
 /// it, each invocation the next unit up from the middle of the ids, so its row is found halfway through the tables,
 /// where a pass over every unit would meet it. A new sim for each iteration, so every one removes from the same world.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Monitoring, warmupCount: 2, iterationCount: 10)]
 [InvocationCount(500, 1)]
-public class SpawningBenchmarks
+public class SpawnSystemBenchmarks
 {
     private Sim _sim = null!; // set by [IterationSetup] before each iteration
     private long _next;
@@ -50,5 +50,5 @@ public class SpawningBenchmarks
 
     /// <summary>One unit removed, between two ticks, as the tests' door removes one.</summary>
     [Benchmark]
-    public void Despawn() => _sim.Spawning.DespawnNow(new SimId(_next++));
+    public void Despawn() => _sim.SpawnSystem.DespawnNow(new SimId(_next++));
 }

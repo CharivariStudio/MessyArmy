@@ -42,7 +42,7 @@ public sealed class MovementSearchTests
         {
             sim.Step();
             var (_, at, walk) = look.Units()[0];
-            Assert.Equal(Walking.Standing(origin) with { Goal = goal, Due = 1 + Delay }, walk);
+            Assert.Equal(MovementSystem.Standing(origin) with { Goal = goal, Due = 1 + Delay }, walk);
             Assert.Equal(origin, at);
             if (tick == 1 && held)
                 Assert.True(SimColumns.PathWorkerSearching(sim, TimeSpan.FromSeconds(60)), "No worker took it.");
@@ -155,7 +155,13 @@ public sealed class MovementSearchTests
         // the way on as it sets off, tick 21, due on tick 41; it's on the turn on tick 28, and stands there 13 ticks.
         // The turn sharp (decision 468), so the unit waits on it: a cut's waits are MovementCutTests'.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None, wraps: false);
+        using var sim = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: map,
+            delay: 20,
+            cuts: TurnCuts.None,
+            wraps: false
+        );
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         Assert.Equal(origin, look.Units()[0].At);
@@ -172,7 +178,7 @@ public sealed class MovementSearchTests
             sim.Step();
             var (_, at, walk) = look.Units()[0];
             Assert.Equal(turn, at);
-            Assert.Equal(Walking.Standing(turn) with { Goal = goal, Due = 41 }, walk); // waiting for the way on
+            Assert.Equal(MovementSystem.Standing(turn) with { Goal = goal, Due = 41 }, walk); // waiting for the way on
         }
         sim.Step(); // tick 41: the answer, the goal itself, and a tick along the row
         Assert.Equal(
@@ -182,7 +188,7 @@ public sealed class MovementSearchTests
         MovementTests.Steps(sim, 14);
         Assert.NotEqual(goal, look.Units()[0].At);
         sim.Step(); // tick 56: 2 tiles of 4,000, 16 ticks from the turn
-        Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((goal, MovementSystem.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
         AllAsked(sim);
     }
 
@@ -192,7 +198,13 @@ public sealed class MovementSearchTests
         // As above: on the turn from tick 28, waiting for the way on due on tick 41. Sent back to its start on tick
         // 31: it waits on, for the new way, on the old tick (#114's rule, the user's answer), then walks the tile up.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None, wraps: false);
+        using var sim = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: map,
+            delay: 20,
+            cuts: TurnCuts.None,
+            wraps: false
+        );
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
@@ -200,28 +212,29 @@ public sealed class MovementSearchTests
         sim.Send(0, new MoveUnit(unit, goal));
         MovementTests.Steps(sim, 30);
         Assert.Equal(
-            (turn, Walking.Standing(turn) with { Goal = goal, Due = 41 }),
+            (turn, MovementSystem.Standing(turn) with { Goal = goal, Due = 41 }),
             (look.Units()[0].At, look.Units()[0].Walk)
         );
         sim.Send(0, new MoveUnit(unit, origin));
         sim.Step(); // tick 31
 
-        Assert.Equal(Walking.Standing(turn) with { Goal = origin, Due = 41 }, look.Units()[0].Walk);
+        Assert.Equal(MovementSystem.Standing(turn) with { Goal = origin, Due = 41 }, look.Units()[0].Walk);
         MovementTests.Steps(sim, 9);
         Assert.Equal((turn, 41L), (look.Units()[0].At, look.Units()[0].Walk.Due)); // tick 40: still waiting there
         sim.Step(); // tick 41: the way to its new goal, the goal itself, and a tick up the column
         Assert.Equal((origin, turn.Y - 125), (look.Units()[0].Walk.Next, look.Units()[0].At.Y));
         MovementTests.Steps(sim, 7); // tick 48: a tile of 4,000 at 500 a tick
-        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((origin, MovementSystem.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
         AllAsked(sim);
     }
 
-    // A grass map with one tile of rock east of where unit 1 starts, which is `origin`: a line from there to a point
-    // across the rock's row is refused, so a route east and down keeps its turn (decision 420's note).
+    // A grass map with one tile of rock east of where unit 1 starts under `MovementTests.EastSeed`, which is `origin`:
+    // a line from there to a point across the rock's row is refused, so a route east and down keeps its turn (decision
+    // 420's note).
     private static MessyMap RockEast(out Position origin)
     {
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         origin = start;
         return MovementTests.Grid(64, (x, y) => (x, y) == ((start.X / 1000) + 1, start.Y / 1000));
@@ -283,12 +296,12 @@ public sealed class MovementSearchTests
         Assert.Equal(origin, look.Units()[0].At);
         sim.Step(); // tick 1 + Delay: its first waypoint, the turn, and the whole leg to it
         Assert.Equal(turn, look.Units()[0].At);
-        Assert.Equal(Walking.Standing(turn) with { Goal = goal, Due = 1 + (2 * Delay) }, look.Units()[0].Walk);
+        Assert.Equal(MovementSystem.Standing(turn) with { Goal = goal, Due = 1 + (2 * Delay) }, look.Units()[0].Walk);
         MovementTests.Steps(sim, Delay - 1);
         Assert.Equal(turn, look.Units()[0].At);
         sim.Step(); // tick 1 + 2 × Delay: the way on, the goal itself, and the leg to it
 
-        Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((goal, MovementSystem.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
         AllAsked(sim);
     }
 
@@ -307,7 +320,7 @@ public sealed class MovementSearchTests
         sim.Send(0, new MoveUnit(unit, south));
         sim.Step(); // tick 2: the order south, asked from where it still stands, due with the way east
 
-        Assert.Equal(Walking.Standing(origin) with { Goal = south, Due = 1 + Delay }, look.Units()[0].Walk);
+        Assert.Equal(MovementSystem.Standing(origin) with { Goal = south, Due = 1 + Delay }, look.Units()[0].Walk);
         MovementTests.Steps(sim, Delay - 2);
         Assert.Equal((origin, origin), (look.Units()[0].At, look.Units()[0].Walk.Next));
         sim.Step(); // tick 1 + Delay: the way south, and nothing of the way east
@@ -348,7 +361,7 @@ public sealed class MovementSearchTests
             ticks++;
         }
 
-        Assert.Equal((east, Walking.Standing(east)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Equal((east, MovementSystem.Standing(east)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
         AllAsked(sim);
     }
@@ -440,7 +453,7 @@ public sealed class MovementSearchTests
         Assert.Equal((end, south, 21L, 500), Of(look.Units()[0].Walk));
         sim.Step(); // tick 17: on the stretch's end
         Assert.Equal(
-            (end, Walking.Standing(end) with { Goal = south, Due = 21 }),
+            (end, MovementSystem.Standing(end) with { Goal = south, Due = 21 }),
             (look.Units()[0].At, look.Units()[0].Walk)
         );
         MovementTests.Steps(sim, 3);

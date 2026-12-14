@@ -6,7 +6,7 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// The sim's jobs (decisions 512 and 513), every game's, as Spawning is: a system takes it from its setup
+/// The sim's jobs (decisions 512 and 513), every game's, as SpawnSystem is: a system takes it from its setup
 /// (<see cref="SystemSetup.Assigning"/>), registers its job's component (<see cref="Register{T}"/>), and its command's
 /// handler gives a unit its job (<see cref="Assign{T}"/>); the job's system ends it once it's done
 /// (<see cref="Complete{T}"/>), or drops it (<see cref="Cancel{T}"/>); the player takes away the job of the bottom layer,
@@ -25,9 +25,9 @@ namespace Loum.Core;
 /// alike.
 /// </para>
 /// <para>
-/// Every ask goes through Spawning's slot (decisions 507 and 510): the component is added or taken off there, the bits
+/// Every ask goes through SpawnSystem's slot (decisions 507 and 510): the component is added or taken off there, the bits
 /// flipped, in id order, and this service is told each of its asks right after the changes it rode on
-/// (<see cref="Spawning.Notice"/>), so its index and its events (<see cref="JobStarted"/>, <see cref="JobEnded"/>) follow
+/// (<see cref="SpawnSystem.Notice"/>), so its index and its events (<see cref="JobStarted"/>, <see cref="JobEnded"/>) follow
 /// the slot in order. A unit's asks of one tick see each other: a cancel after an assignment on the same tick takes the
 /// new job off.
 /// </para>
@@ -37,7 +37,7 @@ namespace Loum.Core;
 /// during the commands of a tick, the tick before's.
 /// </para>
 /// <para>
-/// A unit removed while on a job (<see cref="Spawning.Despawn"/>) leaves the index with no event: it ended none of
+/// A unit removed while on a job (<see cref="SpawnSystem.Despawn"/>) leaves the index with no event: it ended none of
 /// decision 512's three ways, and the snapshot no longer holds the unit.
 /// </para>
 /// </remarks>
@@ -45,7 +45,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
 {
     private readonly World _world;
     private readonly SimContent _content;
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly CommandQueue _commands;
     private readonly SimEvents _events;
     private readonly SimStateCell _state;
@@ -128,7 +128,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     internal Assigning(
         World world,
         SimContent content,
-        Spawning spawning,
+        SpawnSystem spawning,
         CommandQueue commands,
         SimEvents events,
         SimStateCell state
@@ -214,13 +214,13 @@ public sealed class Assigning : ICommandHandler<Unassign>
     }
 
     /// <summary>
-    /// Gives <paramref name="unit"/> <paramref name="job"/> at the Spawning slot of this tick, from a command's handler
-    /// or a system's pass, on <typeparamref name="T"/>'s layer (decision 513): the job it holds there, if any, ends
-    /// <c>replaced</c> first, then the new one starts, active when no job of the unit is above it, else paused under it;
-    /// the unit's jobs on other layers stay. Its system checks what the job needs (<see cref="CanTake{T}"/>, its target)
-    /// before.
+    /// Gives <paramref name="unit"/> <paramref name="job"/> at SpawnSystem's slot of this tick, from a command's
+    /// handler or a system's pass, on <typeparamref name="T"/>'s layer (decision 513): the job it holds there, if any,
+    /// ends <c>replaced</c> first, then the new one starts, active when no job of the unit is above it, else paused
+    /// under it; the unit's jobs on other layers stay. Its system checks what the job needs (<see cref="CanTake{T}"/>,
+    /// its target) before.
     /// </summary>
-    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered job's component; or Spawning refuses the ask: nothing asks now, no unit alive or asked for has that id, or its removal is asked (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered job's component; or SpawnSystem refuses the ask: nothing asks now, no unit alive or asked for has that id, or its removal is asked (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
     public void Assign<T>(SimId unit, in T job)
         where T : unmanaged, IJob
     {
@@ -253,19 +253,19 @@ public sealed class Assigning : ICommandHandler<Unassign>
     }
 
     /// <summary>
-    /// Ends <paramref name="unit"/>'s <typeparamref name="T"/> job <c>cancelled</c> at the Spawning slot of this tick,
+    /// Ends <paramref name="unit"/>'s <typeparamref name="T"/> job <c>cancelled</c> at SpawnSystem's slot of this tick,
     /// whether it's active or paused: its system dropping it, or a game's order other than a job's taking it away.
     /// Nothing when the unit holds no <typeparamref name="T"/> job, as this tick's asks before leave it, or when its
     /// removal is asked: its jobs go with it. When it was the active one, the next one down resumes.
     /// </summary>
-    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component; or Spawning refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component; or SpawnSystem refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
     public void Cancel<T>(SimId unit)
         where T : unmanaged, IJob => End(unit, KindOf<T>(), JobEnd.Cancelled);
 
     /// <summary>
     /// Ends <paramref name="unit"/>'s <typeparamref name="T"/> job <c>completed</c>, active or paused (decision 513): its
     /// system saw it done, a site built while one of its builders eats. Asked from its pass, on the sim's thread, applied
-    /// at Spawning's second slot, after the game's systems and before Loum's passes, so its grant goes on that tick
+    /// at SpawnSystem's second slot, after the game's systems and before Loum's passes, so its grant goes on that tick
     /// (decision 512); from a command's handler, at the first. Nothing when it holds none, as <see cref="Cancel{T}"/>.
     /// When it was the active one, the next one down resumes.
     /// </summary>
@@ -275,7 +275,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
 
     /// <summary>
     /// <paramref name="unit"/>'s active job, the highest it holds (decision 513), its kind, target and layer, as the last
-    /// Spawning slot left it; none when it holds none. A lookup a layer above it.
+    /// SpawnSystem slot left it; none when it holds none. A lookup a layer above it.
     /// </summary>
     public JobRef Of(SimId unit)
     {
@@ -285,8 +285,8 @@ public sealed class Assigning : ICommandHandler<Unassign>
     }
 
     /// <summary>
-    /// <paramref name="unit"/>'s job on <paramref name="layer"/>, active or paused, as the last Spawning slot left it;
-    /// none when it holds none there. One lookup.
+    /// <paramref name="unit"/>'s job on <paramref name="layer"/>, active or paused, as the last SpawnSystem slot left
+    /// it; none when it holds none there. One lookup.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is no layer of the data.</exception>
     public JobRef Of(SimId unit, int layer)
@@ -343,10 +343,10 @@ public sealed class Assigning : ICommandHandler<Unassign>
 
     /// <summary>
     /// The units holding a job on <paramref name="target"/>, by <see cref="SimId"/> then layer, each saying whether that
-    /// job is its active one (decision 513), as the last Spawning slot left them: valid until the next slot changes a
-    /// job, so a pass loops over it and asks <see cref="Complete{T}"/> of each. Progress counts the active ones, a crew
-    /// every holder. A job on no target, <c>default</c> (a move order's), is in no crew. A crew changed since it was last
-    /// read is sorted as it's read: joining and leaving one cost the same whatever its size.
+    /// job is its active one (decision 513), as the last SpawnSystem slot left them: valid until the next slot changes
+    /// a job, so a pass loops over it and asks <see cref="Complete{T}"/> of each. Progress counts the active ones, a
+    /// crew every holder. A job on no target, <c>default</c> (a move order's), is in no crew. A crew changed since it
+    /// was last read is sorted as it's read: joining and leaving one cost the same whatever its size.
     /// </summary>
     public ReadOnlySpan<JobHolder> On(SimId target)
     {
@@ -389,9 +389,10 @@ public sealed class Assigning : ICommandHandler<Unassign>
     internal IReadOnlyList<JobKind> Kinds => _kinds;
 
     /// <summary>
-    /// Spawning's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed, on the unit's
-    /// <paramref name="entity"/>. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c> by an
-    /// assignment), then the assigned one starts; then the unit's active layer is settled again, its bits flipped with it.
+    /// SpawnSystem's, at its slot: the ask numbered <paramref name="ask"/> applied, its component changed, on the
+    /// unit's <paramref name="entity"/>. The unit's job on the ask's layer as the index holds it ends (<c>replaced</c>
+    /// by an assignment), then the assigned one starts; then the unit's active layer is settled again, its bits flipped
+    /// with it.
     /// </summary>
     internal void Applied(int ask, Entity entity)
     {
@@ -425,7 +426,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
             Flip(entity, was, top);
     }
 
-    /// <summary>Spawning's, at its slot: the entity of <paramref name="unit"/> removed, its jobs, if any, with it.</summary>
+    /// <summary>SpawnSystem's, at its slot: the entity of <paramref name="unit"/> removed, its jobs, if any, with it.</summary>
     internal void Removed(SimId unit)
     {
         var record = RecordOf(unit);
@@ -458,7 +459,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
         _rejections = null;
     }
 
-    /// <summary>Spawning's, as it clears its requests: the asks were this tick's.</summary>
+    /// <summary>SpawnSystem's, as it clears its requests: the asks were this tick's.</summary>
     internal void ClearAsks()
     {
         foreach (ref readonly var ask in _asks.AsSpan(0, _asked))
@@ -652,7 +653,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     }
 #endif
 
-    // Keeps the ask and has Spawning tell it back at the slot, right after the changes asked before it.
+    // Keeps the ask and has SpawnSystem tell it back at the slot, right after the changes asked before it.
     private void Ask(SimId unit, Entity entity, in Asked ask)
     {
         if (_asked == _asks.Length)

@@ -369,7 +369,7 @@ public sealed class TraitComponentsTests
         using var sim = Units();
         sim.Add(static setup => new Changer(setup));
         sim.Step();
-        var unit = sim.Spawning.Find(new SimId(3));
+        var unit = sim.SpawnSystem.Find(new SimId(3));
         var before = sim.World.TypeOf(unit);
 
         sim.Send(0, new Change(3, How.Mark));
@@ -504,7 +504,7 @@ public sealed class TraitComponentsTests
         sim.Send(0, new Change(1, How.GiveJob));
         sim.Step();
 
-        var lines = sim.TraitsOf(sim.Spawning.Find(new SimId(1)));
+        var lines = sim.TraitsOf(sim.SpawnSystem.Find(new SimId(1)));
 
         Assert.Contains(lines, line => line.Text == "busy" && line.Source == "granted by Loum::Tests::Core::Job");
     }
@@ -572,14 +572,14 @@ public sealed class TraitComponentsTests
 
     private readonly record struct Change(long Id, How How);
 
-    // Asks the Spawning system what its commands say, and keeps each refusal.
+    // Asks the SpawnSystem what its commands say, and keeps each refusal.
     private sealed class Changer : ISystem, ICommandHandler<Change>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
 
         public Changer(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             setup.Handle(this);
         }
 

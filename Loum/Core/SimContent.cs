@@ -1483,7 +1483,7 @@ internal sealed partial class SimContent
         return -1;
     }
 
-    /// <summary>Each linked stat's start on each prefab whose units can gain it (decision 279), for the <c>while</c> service.</summary>
+    /// <summary>Each linked stat's start on each prefab whose units can gain it (decision 279), for the <c>while</c> system.</summary>
     internal IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> Starts => _starts;
 
     // Decision 305: each stat a named trait a `while` grants declares, in the traits' order, then the keys'.
@@ -2270,7 +2270,7 @@ internal sealed partial class SimContent
     /// <summary>
     /// The entry of <typeparamref name="T"/>'s section <paramref name="entity"/> was spawned from, its prefab's own (each
     /// level of an <c>is</c> chain names itself): null for one not alive, from no entry's prefab, or from another
-    /// section's entry (<see cref="Spawning.EntryOf{T}"/>).
+    /// section's entry (<see cref="SpawnSystem.EntryOf{T}"/>).
     /// </summary>
     internal Id<T>? EntryOf<T>(World world, Entity entity)
         where T : struct, ISectionData<T> =>

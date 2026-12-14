@@ -37,7 +37,7 @@ internal readonly struct EffectAppliedBySimId : IEventKey<EffectApplied>
 /// threshold passes and before the <c>while</c>s: each zone event of the tick, placements and
 /// losses included (decision 339), then each declared event, runs the hooks its subject holds, in
 /// their carriers' order (decision 270): a unit's template and own bits, a type's <c>shared</c>
-/// blocks then its live traits. A unit's own bits are read made whole, as the while service makes
+/// blocks then its live traits. A unit's own bits are read made whole, as the while system makes
 /// them later in the tick: each zone with what it includes, each change seen on its own (an exit
 /// in the zone left, an enter in the zone entered), so a zone's own hooks fire on it; never on a
 /// type, which reacts through its <c>shared</c> blocks (decision 343). Each effect draws from one
@@ -46,7 +46,7 @@ internal readonly struct EffectAppliedBySimId : IEventKey<EffectApplied>
 /// below once, the owner nearest it taking it instead of the units below that owner. A linked stat
 /// asleep on a unit (decision 305) takes nothing. A named traits' <c>add</c> or <c>remove</c> is
 /// noted in the pass's order and applied once the pass's last hook has run (decision 347): a unit's
-/// effect bits and its own bits made whole, marked for the <c>while</c> service; a type's effect
+/// effect bits and its own bits made whole, marked for the <c>while</c> system; a type's effect
 /// and removed bits, its <c>Live</c> rebuilt by the types' side (decisions 346 and 348). A few
 /// events a tick: no pass over the units unless an effect aims at a type. The zone events and each
 /// declared event are read as published and those a hook answers kept (decision 405): a unit's own
@@ -60,7 +60,7 @@ internal sealed class EffectsSystem : ISystem
     private readonly World _world;
     private readonly HookTable _hooks;
     private readonly TraitBits _bits;
-    private readonly WhileService _whiles;
+    private readonly WhileSystem _whiles;
     private readonly StatMarks _marks;
     private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
     private readonly Companions _companions;
@@ -167,7 +167,7 @@ internal sealed class EffectsSystem : ISystem
         World world,
         HookTable hooks,
         TraitBits bits,
-        WhileService whiles,
+        WhileSystem whiles,
         StatMarks marks,
         StackCounts? stacks,
         Companions companions,
@@ -367,7 +367,7 @@ internal sealed class EffectsSystem : ISystem
     }
 
     // A unit's hooks for the event: those its template and own bits carry (decision 270), in bit
-    // order, its own made whole as the while service makes them only later in the tick (each zone
+    // order, its own made whole as the while system makes them only later in the tick (each zone
     // with what it includes, what its holding `while`s grant), `gauge` in `zone`'s trait for a
     // zone's event, as stored for -1.
     private void Fire(Entity unit, SimId id, HookKey key, long tick, int gauge = -1, int zone = -1)
@@ -543,7 +543,7 @@ internal sealed class EffectsSystem : ISystem
                     }
                 }
                 _world.SetWords(subject, _bits.Effects, _effects);
-                // Its own bits whole from their sources now (decision 175), so the while service sees
+                // Its own bits whole from their sources now (decision 175), so the while system sees
                 // what flipped this tick (decisions 216 and 252) and starts a linked stat (decision 305);
                 // marked, its sums computed again with its stacks.
                 _world.GetWords(subject, _bits.Own, _own);
@@ -589,7 +589,7 @@ internal sealed class EffectsSystem : ISystem
         return any;
     }
 
-    // Marks a unit for the while service and the stats' second pass (decision 181), counted once;
+    // Marks a unit for the while system and the stats' second pass (decision 181), counted once;
     // one with no stat holds no mark, so the service visits every unit this tick instead.
     private void Mark(Entity unit)
     {

@@ -7,7 +7,7 @@ using Loum.TestSupport;
 namespace Loum.Tests.Core;
 
 /// <summary>
-/// The Spawning system's second slot (decision 512): a system's pass asks it for spawns, removals and changes, applied
+/// The SpawnSystem's second slot (decision 512): a system's pass asks it for spawns, removals and changes, applied
 /// after the game's systems and before Loum's own passes, in id order, those of one id in the order they were asked, as
 /// the first slot applies a handler's; nothing waits across a save.
 /// </summary>
@@ -37,12 +37,12 @@ public sealed class SecondSlotTests
         DespawnAsked, // DespawnAsked's answer kept
     }
 
-    // An ask of the Spawning system for `Id`, `Value` a Pace's.
+    // An ask of the SpawnSystem for `Id`, `Value` a Pace's.
     private readonly record struct Ask(long Id, How How, int Value = 0);
 
     // What `Ask` says, asked of `spawning`; a refusal kept in `refused`, a spawn's id in `spawned`, DespawnAsked's answer
     // in `asked`.
-    private static void Run(Spawning spawning, Ask ask, List<string> refused, List<SimId> spawned, List<bool> asked)
+    private static void Run(SpawnSystem spawning, Ask ask, List<string> refused, List<SimId> spawned, List<bool> asked)
     {
         var id = new SimId(ask.Id);
         try
@@ -81,11 +81,11 @@ public sealed class SecondSlotTests
     // Asks in a command's handler what its command says, and in its pass what a test set for its next pass: both slots.
     private sealed class Asker : ISystem, ICommandHandler<Ask>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
 
         public Asker(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             setup.Handle(this);
         }
 
@@ -312,11 +312,11 @@ public sealed class SecondSlotTests
     // the tick asked, Loum's passes coming after the second slot. TraitComponentsTests' masons and their job.
     private sealed class Hiring : ISystem, ICommandHandler<Hire>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
 
         public Hiring(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             setup.Handle(this);
         }
 
@@ -371,7 +371,7 @@ public sealed class SecondSlotTests
     // Asks from its pass on another thread than the sim's, keeping the refusal.
     private sealed class AskingAside(SystemSetup setup) : ISystem
     {
-        private readonly Spawning _spawning = setup.Spawning();
+        private readonly SpawnSystem _spawning = setup.SpawnSystem();
 
         public string? Refused { get; private set; }
 
@@ -414,13 +414,13 @@ public sealed class SecondSlotTests
     // Pace asked of the same ids by its handler. Nothing kept: a load goes on as the run that never saved.
     private sealed class Herding : ISystem, ICommandHandler<Ask>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly Id<BeastEntry> _cub = Data.Find<BeastEntry>("cub");
         private readonly NestedQuery _cubs;
 
         public Herding(SystemSetup setup)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _cubs = NestedQuery.Build(setup.World);
             setup.Handle(this);
         }

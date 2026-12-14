@@ -7,7 +7,7 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// A zone's grants (decisions 172, 173, 175 and 181): a unit in a zone has its trait's modifiers,
-/// summed into its own sums by the while service the tick it enters, and loses them exactly when
+/// summed into its own sums by the while system the tick it enters, and loses them exactly when
 /// it leaves; a zone a grant leads to follows on the next tick.
 /// </summary>
 public sealed class GrantsTests

@@ -52,9 +52,9 @@ public record struct Trot(int At, int To)
 
     /// <summary>
     /// Sends <paramref name="unit"/>, standing at <paramref name="at"/>, trotting to <paramref name="to"/>, from a
-    /// handler or a pass: its trot given at the Spawning slot, the trot from the next tick.
+    /// handler or a pass: its trot given at SpawnSystem's slot, the trot from the next tick.
     /// </summary>
-    public static void Send(Spawning spawning, SimId unit, int at, int to)
+    public static void Send(SpawnSystem spawning, SimId unit, int at, int to)
     {
         ArgumentNullException.ThrowIfNull(spawning);
         spawning.Add(unit, new Trot(at, to));
@@ -114,8 +114,8 @@ public enum DigRefusal
 }
 
 /// <summary>
-/// The player says <paramref name="Unit"/>'s dig is done, completing it from a handler, at Spawning's first slot; a dig
-/// deep enough its system completes in its pass, at the second (decision 512).
+/// The player says <paramref name="Unit"/>'s dig is done, completing it from a handler, at SpawnSystem's first slot; a
+/// dig deep enough its system completes in its pass, at the second (decision 512).
 /// </summary>
 /// <param name="Unit">The beast.</param>
 public readonly record struct FinishDig(SimId Unit);
@@ -133,7 +133,7 @@ internal readonly partial struct DiggerQuery;
 /// can take it, <see cref="FinishDig"/>, completing it, and <see cref="PlaceDug"/>, completing every dig of a place; each
 /// tick each digger whose dig is active (decision 513) trots to its spot when it isn't there and isn't trotting, the
 /// first walk and the way back alike, and there digs a level deeper, the job's own field, its pass completing a dig
-/// <see cref="Deepest"/> deep, applied at Spawning's second slot (decision 512).
+/// <see cref="Deepest"/> deep, applied at SpawnSystem's second slot (decision 512).
 /// </summary>
 public sealed class Digging
     : ISystem,
@@ -145,7 +145,7 @@ public sealed class Digging
     public const int Deepest = 40;
 
     private readonly Assigning _assigning;
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly CommandRejections _rejections;
     private readonly DiggerQuery _diggers;
 
@@ -155,7 +155,7 @@ public sealed class Digging
         ArgumentNullException.ThrowIfNull(setup);
         _assigning = setup.Assigning();
         _assigning.Register<DigJob>();
-        _spawning = setup.Spawning();
+        _spawning = setup.SpawnSystem();
         _rejections = setup.Rejections();
         _diggers = DiggerQuery.Build(setup.World);
         setup.Handle<AssignDigger>(this);
@@ -276,7 +276,7 @@ public sealed class Resting : ISystem, ICommandHandler<GoRest>
     public const int Restful = 3;
 
     private readonly Assigning _assigning;
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly ResterQuery _resters;
 
     /// <summary>A system of this game, as <c>sim.Add</c> makes it.</summary>
@@ -285,7 +285,7 @@ public sealed class Resting : ISystem, ICommandHandler<GoRest>
         ArgumentNullException.ThrowIfNull(setup);
         _assigning = setup.Assigning();
         _assigning.Register<RestJob>();
-        _spawning = setup.Spawning();
+        _spawning = setup.SpawnSystem();
         _resters = ResterQuery.Build(setup.World);
         setup.Handle<GoRest>(this);
     }

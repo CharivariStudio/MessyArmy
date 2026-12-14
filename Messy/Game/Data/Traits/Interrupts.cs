@@ -7,7 +7,7 @@ namespace Messy.Game.Traits;
 /// A unit whose need enters it, or a zone under it, leaves what it does for that need, above its task, when what it does
 /// is what the zone interrupts or less (idle, then work, then the player's order); a unit's traits move where each
 /// starts (<c>interrupts_at</c>). Written on a zone of a need, a named trait's stat's zone; read by the need layer
-/// (<see cref="Systems.SeeingToNeeds"/>), never baked.
+/// (<see cref="Systems.NeedsSystem"/>), never baked.
 /// </summary>
 [TraitData("interrupts", On = [typeof(TraitEntry)], Sharing = Sharing.Never, ReadByGame = true)]
 public partial struct InterruptData

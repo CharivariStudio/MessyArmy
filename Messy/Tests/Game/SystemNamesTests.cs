@@ -10,7 +10,8 @@ namespace Messy.Tests.Game;
 public sealed class SystemNamesTests
 {
     // Changing this list reseeds the game: maps, starts and every pinned checksum and route move with it. Do it on
-    // purpose, as when the systems moved to Messy.Game.Systems (#280), and update those tests knowingly.
+    // purpose, as when the systems moved to Messy.Game.Systems (#280) and were renamed to <Responsibility>System
+    // (decision 516, #354), and update those tests knowingly.
     [Fact]
     public void Messys_systems_keep_their_full_names_which_seed_their_streams()
     {
@@ -24,10 +25,10 @@ public sealed class SystemNamesTests
 
         Assert.Equal(
             [
-                "Messy.Game.Systems.Constructing",
-                "Messy.Game.Systems.Mapping",
-                "Messy.Game.Systems.SeeingToNeeds",
-                "Messy.Game.Systems.Walking",
+                "Messy.Game.Systems.ConstructionSystem",
+                "Messy.Game.Systems.MapSystem",
+                "Messy.Game.Systems.MovementSystem",
+                "Messy.Game.Systems.NeedsSystem",
             ],
             systems
         );

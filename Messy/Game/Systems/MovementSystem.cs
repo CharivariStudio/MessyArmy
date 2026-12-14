@@ -22,13 +22,14 @@ namespace Messy.Game.Systems;
 /// cancelled when the walk refuses it; its walk marked as its task's (<see cref="OrderWalk"/>, a build's too), so a task
 /// cancelled (<see cref="Unassign"/>) with none on its layer since stops its unit where it is. A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
-/// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="Mapping"/>'s,
+/// again (<see cref="Repair"/>). It moves units only (decision 507): the map and its routes are <see cref="MapSystem"/>'s,
 /// which edits them together (<see cref="SetTerrain"/>, decision 432), first in the tick, the routes in their turn
 /// among the searches, so each walker asks its way on of the map as it then is. The walk reads what the tick's edits
-/// changed (<see cref="Mapping.EditedOn"/>): in the pass, before its tick is walked, each unit on a tile an edit closed
-/// to its kind is moved to the nearest place it can cross, as the repair moves one (decision 442), and each walker
-/// whose way is cut asks it again at once. A system's pass sends a unit too (<see cref="Send"/>, decision 513): the walk
-/// a job asks for itself, given on the next tick as an order then, before that tick's player's orders, which replace it.
+/// changed (<see cref="MapSystem.EditedOn"/>): in the pass, before its tick is walked, each unit on a tile an edit
+/// closed to its kind is moved to the nearest place it can cross, as the repair moves one (decision 442), and each
+/// walker whose way is cut asks it again at once. A system's pass sends a unit too (<see cref="Send"/>, decision 513):
+/// the walk a job asks for itself, given on the next tick as an order then, before that tick's player's orders, which
+/// replace it.
 /// </summary>
 /// <remarks>
 /// The searches run on Loum's path workers across ticks (<see cref="PathSearches"/>), never in this pass; an answer
@@ -37,7 +38,7 @@ namespace Messy.Game.Systems;
 /// a search not done by then makes that tick wait. The pull is this pass's, on the sim's thread, from the answer's
 /// turns.
 /// </remarks>
-internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
+internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
 {
     // What became of an order of this tick: not looked at yet, taken by its unit (or replaced by a later one), or
     // the refusal it's rejected for once the pass has run.
@@ -64,7 +65,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private static readonly DrawPurpose Placing = DrawPurpose.Of("place"); // decision 418: which tile a unit spawned in play takes
 
     // The map's system (decision 507): it edits the map and its routes, and says what each tick's edits changed.
-    private readonly Mapping _mapping;
+    private readonly MapSystem _mapping;
 
     // The map, the same object the map's system holds: its tiles change by that system's edits alone, and a save holds
     // them through its tables (decision 449).
@@ -73,7 +74,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly StillQuery _still;
     private readonly CommandRejections _rejections;
     private readonly Assigning _assigning; // decision 513: a player's move is a job, replacing its unit's task
-    private readonly Spawning _spawning;
+    private readonly SpawnSystem _spawning;
     private readonly MoverQuery _movers; // decision 513: the move orders running
     private readonly int _moveLayer; // decision 513: a move order's layer, its entry's
     private readonly StrayQuery _strays; // decision 513: units walking a move order's walk whose order is gone
@@ -89,7 +90,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly int[] _radii;
 
     [NotSimState(
-        "the map's routes, the map's system's (Mapping.Routes): read here, made and edited there; none when the data has no kind"
+        "the map's routes, the map's system's (MapSystem.Routes): read here, made and edited there; none when the data has no kind"
     )]
     private readonly Map? _ways;
 
@@ -124,9 +125,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     )]
     private bool _asked;
 
-    internal Walking(
+    internal MovementSystem(
         SystemSetup setup,
-        Mapping mapping,
+        MapSystem mapping,
         int delay = SearchDelay,
         TurnCuts? cuts = null,
         bool wraps = true,
@@ -150,7 +151,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _assigning.Register<MoveJob>();
         _moveLayer = _assigning.LayerOf<MoveJob>();
         _strays = StrayQuery.Build(setup.World);
-        _spawning = setup.Spawning();
+        _spawning = setup.SpawnSystem();
         _movers = MoverQuery.Build(setup.World);
         _random = setup.Random;
         if (setup.Loaded<SentWalk>() is { } waiting)

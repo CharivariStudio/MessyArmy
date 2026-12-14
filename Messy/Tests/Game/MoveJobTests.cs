@@ -194,12 +194,12 @@ public sealed class MoveJobTests
     // Spawns the walkers its command asks for, as a command's handler does (decision 507).
     private sealed class Spawner : ISystem, ICommandHandler<SpawnWalker>
     {
-        private readonly Spawning _spawning;
+        private readonly SpawnSystem _spawning;
         private readonly Id<UnitEntry> _walker;
 
         public Spawner(SystemSetup setup, Id<UnitEntry> walker)
         {
-            _spawning = setup.Spawning();
+            _spawning = setup.SpawnSystem();
             _walker = walker;
             setup.Handle(this);
         }

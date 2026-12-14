@@ -357,7 +357,7 @@ public sealed class FieldMergeTests
         );
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1));
 
-        var unit = sim.Spawning.Find(new SimId(1));
+        var unit = sim.SpawnSystem.Find(new SimId(1));
 
         Assert.Equal(2, sim.World.Get<Banner>(unit).Color);
     }

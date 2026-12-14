@@ -514,8 +514,8 @@ public sealed class AssignBuilderTests
         Assert.NotEqual(spot, stopped);
     }
 
-    // Unassigned on the tick after it was sent, its walk not given yet: Walking gives it no more, the unit standing
-    // where it stood.
+    // Unassigned on the tick after it was sent, its walk not given yet: MovementSystem gives it no more, the unit
+    // standing where it stood.
     [Fact]
     public void A_builder_unassigned_before_its_walk_is_given_never_sets_off()
     {
@@ -559,8 +559,8 @@ public sealed class AssignBuilderTests
         Assert.Empty(look.Rejected);
     }
 
-    // A map edit closing the spot's tile on the tick after its builder was sent: Walking gives the walk all the same,
-    // to the point nearest it, and the job takes that point as its spot, held.
+    // A map edit closing the spot's tile on the tick after its builder was sent: MovementSystem gives the walk all the
+    // same, to the point nearest it, and the job takes that point as its spot, held.
     [Fact]
     public void A_spot_closed_by_an_edit_as_its_walk_is_given_moves_with_the_walk()
     {
@@ -613,8 +613,8 @@ public sealed class AssignBuilderTests
         Assert.Empty(look.Rejected);
     }
 
-    // A data's build job off the move's layer: Walking, stopping a task's walk by that layer, would leave a cancelled
-    // build's unit walking; the sim isn't built.
+    // A data's build job off the move's layer: MovementSystem, stopping a task's walk by that layer, would leave a
+    // cancelled build's unit walking; the sim isn't built.
     [Fact]
     public void A_build_job_off_the_moves_layer_is_refused_when_the_sim_is_built()
     {

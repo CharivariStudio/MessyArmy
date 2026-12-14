@@ -7,7 +7,7 @@ namespace Messy.Game;
 /// <summary>
 /// A builder raising a site (#282), <c>jobs.build</c>, on the task layer: <see cref="Commands.AssignBuilder"/> gives it,
 /// replacing the unit's task as any order does. Under a job above it (a need seen to) it waits, keeping the trait it
-/// grants (<c>building</c>); once that ends it resumes, the unit walking back to its spot (<see cref="Systems.Constructing"/>).
+/// grants (<c>building</c>); once that ends it resumes, the unit walking back to its spot (<see cref="Systems.ConstructionSystem"/>).
 /// It ends cancelled when its site is removed, the unit stopping where it is as one whose move is cancelled does
 /// (<see cref="OrderWalk"/>), or when no route reaches its spot, the unit's walk going on as it was, as a refused order
 /// leaves it. It completes when its site is built, every builder's, paused ones too, those walking there stopping where

@@ -16,10 +16,11 @@ public static class MessySystems
     /// 434), the two edited together by <see cref="SetTerrain"/> (decision 507); then the walk, which runs
     /// <see cref="MoveUnit"/> on those routes; then the building sites, which run
     /// <see cref="Messy.Game.Commands.PlaceBuilding"/>, a building put on the map and its routes and spawned, and
-    /// <see cref="Messy.Game.Commands.RemoveBuilding"/>, one taken off them and despawned (<see cref="Constructing"/>),
-    /// after the walk, so it can be handed the walk to send its builders (<see cref="Walking.Send"/>) and, once it
-    /// builds (#282), a builder arriving builds on that tick, units having moved first (decision 513).
-    /// Returns the map, for tests and tools: a presenter sees it through its session (decision 506).
+    /// <see cref="Messy.Game.Commands.RemoveBuilding"/>, one taken off them and despawned
+    /// (<see cref="ConstructionSystem"/>), after the walk, so it can be handed the walk to send its builders
+    /// (<see cref="MovementSystem.Send"/>) and, once it builds (#282), a builder arriving builds on that tick, units
+    /// having moved first (decision 513). Returns the map, for tests and tools: a presenter sees it through its session
+    /// (decision 506).
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or lacks a terrain the generator gives tiles, or the map has fewer walkable tiles than mobile units.</exception>
@@ -32,7 +33,8 @@ public static class MessySystems
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">As <see cref="Add(Sim, GameData)"/>, or units with a body under JPSW, which keeps no radius (decision 474).</exception>
-    public static MessyMap Add(Sim sim, GameData data, Search search) => Add(sim, data, Walking.SearchDelay, search);
+    public static MessyMap Add(Sim sim, GameData data, Search search) =>
+        Add(sim, data, MovementSystem.SearchDelay, search);
 
     /// <summary>
     /// As <see cref="Add(Sim, GameData, Search)"/>, on <paramref name="map"/>, a map read from a file in place of the
@@ -55,13 +57,14 @@ public static class MessySystems
                 nameof(map)
             );
         }
-        return Add(sim, _ => map, Walking.SearchDelay, search, data.Settings<MapSettings>().Cuts);
+        return Add(sim, _ => map, MovementSystem.SearchDelay, search, data.Settings<MapSettings>().Cuts);
     }
 
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, a waypoint coming <paramref name="delay"/> ticks after it's asked in
-    /// place of <see cref="Walking.SearchDelay"/>: what the delay is measured with (decision 415), and no word of the
-    /// data; a need seen to sent where <paramref name="needs"/> says, a test's, until #326's PR 4 picks it (decision 513).
+    /// place of <see cref="MovementSystem.SearchDelay"/>: what the delay is measured with (decision 415), and no word
+    /// of the data; a need seen to sent where <paramref name="needs"/> says, a test's, until #326's PR 4 picks it
+    /// (decision 513).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay"/> is below 1.</exception>
     internal static MessyMap Add(
@@ -105,9 +108,9 @@ public static class MessySystems
     internal static MessyMap Add(
         Sim sim,
         MessyMap map,
-        int delay = Walking.SearchDelay,
+        int delay = MovementSystem.SearchDelay,
         Search search = Search.Mosaic,
-        int patch = Mapping.PatchBytes,
+        int patch = MapSystem.PatchBytes,
         TurnCuts? cuts = null,
         bool wraps = true,
         int radius = 0,
@@ -115,7 +118,7 @@ public static class MessySystems
     ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch, wraps: wraps, radius: radius, needs: needs);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
-    // `Mapping.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
+    // `MapSystem.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
     // (decision 449), where a test's exact grid comes from the test again, as decision 412 has it. `needs`, a test's:
     // where a need seen to goes (decision 513), none until #326's PR 4.
     private static MessyMap Add(
@@ -124,7 +127,7 @@ public static class MessySystems
         int delay,
         Search search,
         TurnCuts cuts,
-        int patch = Mapping.PatchBytes,
+        int patch = MapSystem.PatchBytes,
         bool saved = false,
         bool wraps = true,
         int radius = 0,
@@ -134,14 +137,14 @@ public static class MessySystems
         ArgumentNullException.ThrowIfNull(sim);
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(patch, 1);
-        Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map(setup), saved, search, patch));
+        MapSystem? mapping = null;
+        sim.Add(setup => mapping = new MapSystem(setup, map(setup), saved, search, patch));
         var made = mapping!; // !: Add ran the factory
-        Walking? walking = null;
-        sim.Add(setup => walking = new Walking(setup, made, delay, cuts, wraps, radius));
+        MovementSystem? walking = null;
+        sim.Add(setup => walking = new MovementSystem(setup, made, delay, cuts, wraps, radius));
         var walks = walking!; // !: Add ran the factory
-        sim.Add(setup => new Constructing(setup, made, walks));
-        sim.Add(setup => new SeeingToNeeds(setup, walks, needs));
+        sim.Add(setup => new ConstructionSystem(setup, made, walks));
+        sim.Add(setup => new NeedsSystem(setup, walks, needs));
         return made.Map;
     }
 }

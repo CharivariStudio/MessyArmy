@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Loum.Core;
 
 namespace Loum.Presentation;
@@ -6,10 +7,11 @@ namespace Loum.Presentation;
 /// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
 /// player's orders. Each frame, call <see cref="Step"/> once with the ticks the frame's clock gives, then read
 /// <see cref="Snapshot"/> for the units, <see cref="Map"/> for the map and <see cref="Looks"/> for what each entry of
-/// the data shows, and send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
-/// <see cref="Snapshot.Rejections"/>. The session owns the sim it's given: dispose the session, never the sim. Use it
-/// from the sim's thread, the one that made it. In Godot, the kit's <c>SimHost</c> holds the game's session and steps
-/// it every frame.
+/// the data shows, send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
+/// <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
+/// <c>session.CrewOf(site)</c>, which <see cref="Ask{TQuery, TAnswer}"/> answers. The session owns the sim it's given:
+/// dispose the session, never the sim. Use it from the sim's thread, the one that made it. In Godot, the kit's
+/// <c>SimHost</c> holds the game's session and steps it every frame.
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md. It builds the snapshot once after a frame's steps, and hands out
@@ -24,6 +26,9 @@ public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly Sim _sim;
     private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
+    private readonly Dictionary<Type, AskedQueries> _askedByKind = []; // decision 517: by query kind; looked up only
+    private readonly List<AskedQueries> _asked = []; // the same, in the order first asked, for each step
+    private long _frame; // one more each step: an answer is its frame's
     private bool _disposed;
 
     /// <summary>
@@ -63,6 +68,8 @@ public sealed class SimSession : IDisposable, ICommandSink
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
             snapshot = new Snapshot(sim, Looks, player, _sent);
+            if (!sim.Answers<CrewOf>())
+                sim.AddAnswer(new CrewAnswers(sim.Assigning)); // decision 517: Loum's own question, of its jobs
             snapshot.Build();
             Map.Apply(snapshot.Map);
             Snapshot = snapshot;
@@ -116,7 +123,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// the snapshot keeps its values, and only its change lists are emptied, so a view never sees a frame before's
     /// changes again. However many ticks ran, each value's previous one is that of the tick before the last, for
     /// interpolation, and the change lists cover every tick run. A second call in a frame replaces the first's changes
-    /// with its own: a view reading after the frame's last call never sees the first's.
+    /// with its own: a view reading after the frame's last call never sees the first's. Each call also lets go of the
+    /// answers to the frame's queries, and answers those still waiting (<see cref="Ask{TQuery, TAnswer}"/>).
     /// </summary>
     /// <remarks>The map's change the copy can't follow is one its door couldn't take (decision 506).</remarks>
     /// <param name="ticks">How many ticks to run: 0 on most frames, between two ticks or while paused.</param>
@@ -134,6 +142,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         {
             Snapshot.ClearChanges();
             Map.Apply(Snapshot.Map);
+            AnswerWaiting();
             return;
         }
         for (var t = 1; t < ticks; t++)
@@ -143,6 +152,27 @@ public sealed class SimSession : IDisposable, ICommandSink
         _sim.Step();
         Snapshot.Build();
         Map.Apply(Snapshot.Map);
+        AnswerWaiting();
+    }
+
+    // Decision 517: the frame's answers let go and the asks waiting answered, every kind's, as the sim now is; a
+    // handler that throws leaves every other ask answered, then its exception goes on.
+    private void AnswerWaiting()
+    {
+        _frame++;
+        ExceptionDispatchInfo? thrown = null;
+        foreach (var asked in _asked)
+        {
+            try
+            {
+                asked.Step(_frame);
+            }
+            catch (Exception e)
+            {
+                thrown ??= ExceptionDispatchInfo.Capture(e); // the first goes on, once every kind has stepped
+            }
+        }
+        thrown?.Throw();
     }
 
     /// <summary>How many ticks the sim has run: 0 before the first. A command sent now runs on the next.</summary>
@@ -192,6 +222,68 @@ public sealed class SimSession : IDisposable, ICommandSink
         _sent.Add(sequence, RefusalNames.Of<T>());
         return sequence;
     }
+
+    /// <summary>
+    /// Asks the sim a question, one of the game's queries, and returns the handle its answer comes by. Prefer the method
+    /// written for each query, <c>session.CrewOf(site)</c>, which calls this one with the query's types. The answer
+    /// reads the sim as the last step left it, and changes nothing in it. It's ready at once, or by the next frame:
+    /// read it with <see cref="QueryHandle{T}.TryGet"/>, and handle "not yet", as every way the sim runs may need it.
+    /// It lasts until the next <see cref="Step"/>: ask again in each frame its answer is needed.
+    /// </summary>
+    /// <remarks>
+    /// Decision 517: a query is answered by the system that already knows, read-only, on this machine only; it's never
+    /// sent to another peer nor recorded. On the sim's thread, as today, it's answered at once; a sim on a worker thread
+    /// answers between its ticks. Asking allocates nothing once the query kind's buffers have grown.
+    /// </remarks>
+    /// <typeparam name="TQuery">The query, <see cref="CrewOf"/> say.</typeparam>
+    /// <typeparam name="TAnswer">What one item of its answer is, <see cref="CrewMember"/> for <see cref="CrewOf"/>.</typeparam>
+    /// <param name="query">The question, naming what it's about.</param>
+    /// <exception cref="InvalidOperationException">
+    /// No system of the game answers that kind of query, or the sim can't answer now: it's stepping, it has failed, or
+    /// this isn't its thread.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="Exception">What the query's own code throws while answering, passed on as it is.</exception>
+    /// <example>
+    /// A site's crew asked by a view each frame, the waiting path shown as such:
+    /// <code source="Docs/Presenter/Snippets/Queries/CrewOf.cs" region="Ask" lang="csharp"/>
+    /// </example>
+    public QueryHandle<TAnswer> Ask<TQuery, TAnswer>(in TQuery query)
+        where TQuery : unmanaged, IQuery<TAnswer>
+        where TAnswer : unmanaged
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        AskedAnswers<TQuery, TAnswer> asked;
+        if (_askedByKind.TryGetValue(typeof(TQuery), out var made))
+        {
+            asked = (AskedAnswers<TQuery, TAnswer>)made;
+        }
+        else
+        {
+            asked = new AskedAnswers<TQuery, TAnswer>(_sim);
+            asked.Step(_frame);
+            _askedByKind.Add(typeof(TQuery), asked);
+            _asked.Add(asked);
+        }
+#if LOUM_NAMES
+        return asked.Ask(query, DelayAnswers);
+#else
+        return asked.Ask(query, delay: false);
+#endif
+    }
+
+#if LOUM_NAMES
+    /// <summary>
+    /// Dev builds only: when true, every answer to <see cref="Ask{TQuery, TAnswer}"/> comes a frame late, after the next
+    /// <see cref="Step"/>, as it does where the sim runs on a worker thread. Turn it on to try each view's "not yet"
+    /// path where answers otherwise come at once. False unless set.
+    /// </summary>
+    /// <remarks>
+    /// Decision 517. A query whose handler throws while the step answers it makes that <see cref="Step"/> throw, once
+    /// every other ask is answered, and its handle's <see cref="QueryHandle{T}.TryGet"/> throw after.
+    /// </remarks>
+    public bool DelayAnswers { get; set; }
+#endif
 
 #if LOUM_NAMES
     /// <summary>
@@ -368,6 +460,8 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (_disposed)
             return;
         _disposed = true;
+        foreach (var asked in _asked)
+            asked.Close();
         Snapshot.Free();
         _sim.Dispose();
     }

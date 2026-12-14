@@ -546,6 +546,7 @@ public sealed class EventReader<T> : IReaderPlace
     /// pass, comes sorted by <see cref="SimId"/> (decision 405), passes in the order they ran, so they
     /// read alike in any history; any other kind, in the order published.
     /// </summary>
+    [ChangesSim] // decision 517: its place moves on, a save holding it
     public ReadOnlySpan<T> Read()
     {
         _stream.SortPasses();

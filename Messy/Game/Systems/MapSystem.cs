@@ -248,6 +248,7 @@ internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
     /// pass, on that tick alone, so an edit made after the walk ran would never be seen by it.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map.</exception>
+    [ChangesSim]
     internal void Edited(in Tick tick, int left, int top, int width, int height)
     {
         if (!Map.Holds(left, top, width, height))

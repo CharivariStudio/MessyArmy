@@ -51,6 +51,7 @@ public sealed class CommandRejections
     internal CommandRejections(Events<CommandRejected> stream) => _stream = stream;
 
     /// <summary>Rejects the command sent as <paramref name="stamp"/>, for <paramref name="reason"/>, the handler's own code.</summary>
+    [ChangesSim]
     public void Reject(in CommandStamp stamp, int reason) =>
         _stream.Publish(new CommandRejected(stamp.Player, stamp.Sequence, reason));
 }

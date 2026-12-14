@@ -9562,6 +9562,29 @@ back into C# everywhere.
   - **Set aside:** keeping 506's data-only hedge (a copy, and an index per UI question); the presenter reading the sim
     directly (views break on each sim refactor); read-only ECS queries as the presenter's API (views coupled to
     components).
+  - **Built in #380** (mode A, queries' first step):
+    - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
+      answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler
+      adding items to `Answer<T>`, open for its call only; `setup.Answer<TQuery, TAnswer>(this)`, a second handler, or
+      one that isn't the system, refused as a command's are.
+    - **The handle:** `session.Ask<TQuery, TAnswer>(query)` returns a `QueryHandle<T>`, `Ready`, `Waiting`,
+      `TryGet(out QueryAnswer<T>)`, the answer a span the session owns with its `Tick`. A step lets every answer go,
+      checked in every build: a handle kept past it is neither, its `TryGet` throws. The dev delay,
+      `session.DelayAnswers` (`LOUM_NAMES`), answers each ask at the next step instead; a handler throwing there makes
+      the step throw once every other ask is answered, its handle neither, its `TryGet` saying so.
+    - **Loum's own, in `Loum.Presentation`:** `CrewOf`, `CrewMember`, answered from `Assigning.On` by a handler the
+      session adds as it starts, so `Loum.Core` names no presenter type (CSharpRules A1) and a presenter reads the
+      answer, which the presenter profile's ban of `Loum.Core` wouldn't let it. `Snapshot.SlotOf(SimId)` gives an
+      answer's unit its slot.
+    - **The generator:** Loum.Generators' command catalogue holds the queries too (`CommandCatalogue.Queries`,
+      `QueryInfo`, the console's `crew_of 42` an item a line), names unique across both, and writes `LoumQueries`, a
+      method a query on `SimSession`, `session.CrewOf(site)`, where the assembly sees it. LOUM1601 says "a query" too.
+    - **Read-only, LOUM2007 to LOUM2009:** in an `Answer`, its lambdas and local functions, a query with a write term,
+      a call marked `[ChangesSim]` (`SpawnSystem`'s and `Assigning`'s asks, `EventPublisher.Publish`,
+      `CommandRejections.Reject`, `EventReader.Read`, whose place a save holds, `PathSearches`' asks and edits, the
+      map door's records; Messy's `MovementSystem.Send`, `SentWalks.Add`, `MapSystem.Edited` and `MessyMap`'s edits)
+      and a draw of `SimRandom` or `KeyedRandom` are refused; a method it calls is reviewed. LOUM1606 refuses
+      `[Refusals]` on a query.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

@@ -167,6 +167,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// none of whose systems registers a job publishes neither, so its saves are as they were.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component (<c>[Job]</c>), or the sim has ticked: a system registers its job at its setup.</exception>
+    [ChangesSim]
     public void Register<T>()
         where T : unmanaged, IJob
     {
@@ -221,6 +222,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// its target) before.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered job's component; or SpawnSystem refuses the ask: nothing asks now, no unit alive or asked for has that id, or its removal is asked (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
+    [ChangesSim]
     public void Assign<T>(SimId unit, in T job)
         where T : unmanaged, IJob
     {
@@ -259,6 +261,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// removal is asked: its jobs go with it. When it was the active one, the next one down resumes.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a job's component; or SpawnSystem refuses the ask: nothing asks now (decisions 507 and 510); or, in a dev build, a job held has a target other than the one it was given (decision 512).</exception>
+    [ChangesSim]
     public void Cancel<T>(SimId unit)
         where T : unmanaged, IJob => End(unit, KindOf<T>(), JobEnd.Cancelled);
 
@@ -270,6 +273,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
     /// When it was the active one, the next one down resumes.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Cancel{T}"/>'s.</exception>
+    [ChangesSim]
     public void Complete<T>(SimId unit)
         where T : unmanaged, IJob => End(unit, KindOf<T>(), JobEnd.Completed);
 

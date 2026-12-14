@@ -54,6 +54,7 @@ public sealed class SystemSetup
     private readonly SimContent _content;
     private readonly SimEvents _events;
     private readonly CommandQueue _commands;
+    private readonly QueryBook _queries;
     private readonly SpawnSystem _spawning;
     private readonly Assigning _assigning;
     private readonly string _system;
@@ -73,6 +74,7 @@ public sealed class SystemSetup
         SimEvents events,
         string system,
         CommandQueue commands,
+        QueryBook queries,
         SpawnSystem spawning,
         Assigning assigning,
         int pathWorkers = 0,
@@ -86,6 +88,7 @@ public sealed class SystemSetup
         _events = events;
         _system = system;
         _commands = commands;
+        _queries = queries;
         _spawning = spawning;
         _assigning = assigning;
         _pathWorkers = pathWorkers;
@@ -93,7 +96,7 @@ public sealed class SystemSetup
         _loaded = loaded;
     }
 
-    /// <summary>The handlers the factory registered, each to be the system it made.</summary>
+    /// <summary>The command and query handlers the factory registered, each to be the system it made.</summary>
     internal IReadOnlyList<object> Handlers => _handlers;
 
     /// <summary>The maps the factory made: the sim's to free, or the factory's failure's.</summary>
@@ -239,6 +242,24 @@ public sealed class SystemSetup
         _commands.Add(handler);
         _handlers.Add(handler);
         _ = Rejections(); // decision 374: a sim that runs commands can say one was rejected
+    }
+
+    /// <summary>
+    /// Makes <paramref name="handler"/>, the system being made, the one that answers the game's questions of kind
+    /// <typeparamref name="TQuery"/> (decision 517): called in its constructor, <c>setup.Answer&lt;CrewOf,
+    /// CrewMember&gt;(this)</c>, beside its <see cref="Handle{T}"/>. Between two ticks, it answers each ask read-only.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The kind has a handler already, or setup has ended.</exception>
+    /// <remarks>The handler must be the system the factory returns: anything else is refused once it's made.</remarks>
+    public void Answer<TQuery, TAnswer>(IQueryHandler<TQuery, TAnswer> handler)
+        where TQuery : unmanaged, IQuery<TAnswer>
+        where TAnswer : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        Open();
+        _queries.Add(handler);
+        _handlers.Add(handler);
     }
 
     /// <summary>
@@ -493,5 +514,6 @@ public sealed class EventPublisher<T>
     internal EventPublisher(Events<T> stream) => _stream = stream;
 
     /// <summary>Raises <paramref name="happened"/>, on the sim's thread.</summary>
+    [ChangesSim]
     public void Publish(in T happened) => _stream.Publish(happened);
 }

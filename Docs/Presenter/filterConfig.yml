@@ -52,6 +52,10 @@ apiRules:
   - include: { uidRegex: ^Loum\.Values\.Shapes$, type: Type }
   - include: { uidRegex: ^Loum\.Values\.Footprints$, type: Type }
 
+  # --- Loum's queries, each asked by a method of its own on the session (decision 517): their records are in
+  # Loum.Presentation, the methods Loum.Generators writes in the assembly's own namespace.
+  - include: { uidRegex: ^Loum\.LoumQueries$, type: Type }
+
   # --- Messy.Game: its commands, their refusals and the values they carry.
   - include: { uidRegex: ^Messy\.Game\.MoveUnit$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.MoveRefusal$, type: Type }

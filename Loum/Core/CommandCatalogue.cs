@@ -57,53 +57,135 @@ public interface ICommandValues
 /// <returns>Its sequence number for its player.</returns>
 public delegate long CommandSend(ICommandSink sink, ICommandValues values);
 
+/// <summary>Where a query from the catalogue is asked (decision 517): a console's asker, over a presenter's session.</summary>
+public interface IQuerySink
+{
+    /// <summary>Asks <paramref name="query"/>, its answer the sink's to wait for and show.</summary>
+    void Ask<TQuery, TAnswer>(in TQuery query)
+        where TQuery : unmanaged, IQuery<TAnswer>
+        where TAnswer : unmanaged;
+}
+
+/// <summary>Makes a query from its values and asks it: generated, one per query kind.</summary>
+public delegate void QueryAsk(IQuerySink sink, ICommandValues values);
+
 /// <summary>
-/// A game's commands, as Loum.Generators writes them from its command handlers into the game's assembly (#226):
-/// <c>LoumCommands.Catalogue</c>. A console or a command line shows and sends them without knowing the game's types.
+/// A game's commands and queries, as Loum.Generators writes them from its command and query handlers into the game's
+/// assembly (#226, decision 517): <c>LoumCommands.Catalogue</c>. A console or a command line shows, sends and asks them
+/// without knowing the game's types.
 /// </summary>
 public sealed class CommandCatalogue
 {
     private readonly CommandInfo[] _commands;
+    private readonly QueryInfo[] _queries;
 
-    /// <summary>The catalogue, for generated code.</summary>
+    /// <summary>The catalogue of an assembly with commands only, for generated code.</summary>
     /// <param name="commands">Its commands, by name.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public CommandCatalogue(CommandInfo[] commands)
+        : this(commands, []) { }
+
+    /// <summary>The catalogue, for generated code.</summary>
+    /// <param name="commands">Its commands, by name.</param>
+    /// <param name="queries">Its queries, by name.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public CommandCatalogue(CommandInfo[] commands, QueryInfo[] queries)
     {
         ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(queries);
         _commands = commands;
+        _queries = queries;
     }
 
     /// <summary>Its commands, by name; a release build's without the dev-only ones.</summary>
     public ReadOnlySpan<CommandInfo> Commands => _commands;
 
+    /// <summary>Its queries, by name; a release build's without the dev-only ones.</summary>
+    public ReadOnlySpan<QueryInfo> Queries => _queries;
+
     /// <summary>
-    /// Several assemblies' commands in one catalogue, by name as each is: a game's console with Loum's own,
+    /// Several assemblies' commands and queries in one catalogue, by name as each is: a game's console with Loum's own,
     /// <c>CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, LoumCommands.Catalogue)</c>, its <c>unassign</c> once a
-    /// system registers a job (decision 512).
+    /// system registers a job (decision 512), its <c>crew_of</c> (decision 517).
     /// </summary>
-    /// <exception cref="ArgumentException">Two commands share a name: each is typed by its own.</exception>
+    /// <exception cref="ArgumentException">Two commands or queries share a name: each is typed by its own.</exception>
     public static CommandCatalogue Combine(params CommandCatalogue[] parts)
     {
         ArgumentNullException.ThrowIfNull(parts);
-        var all = new List<CommandInfo>();
+        var commands = new List<CommandInfo>();
+        var queries = new List<QueryInfo>();
+        var names = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var part in parts)
         {
             ArgumentNullException.ThrowIfNull(part, nameof(parts));
             foreach (var command in part.Commands)
             {
-                if (all.AsValueEnumerable().Any(c => c.Name == command.Name))
+                if (!names.Add(command.Name))
                 {
                     throw new ArgumentException(
                         $"Two catalogues have a command `{command.Name}`: a console types each by its own name.",
                         nameof(parts)
                     );
                 }
-                all.Add(command);
+                commands.Add(command);
+            }
+            foreach (var query in part.Queries)
+            {
+                if (!names.Add(query.Name))
+                {
+                    throw new ArgumentException(
+                        $"Two catalogues have a query or a command `{query.Name}`: a console types each by its own name.",
+                        nameof(parts)
+                    );
+                }
+                queries.Add(query);
             }
         }
-        all.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name)); // D5: a name is one command's
-        return new CommandCatalogue([.. all]);
+        commands.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name)); // D5: a name is one command's
+        queries.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        return new CommandCatalogue([.. commands], [.. queries]);
+    }
+}
+
+/// <summary>A query kind as a console shows it (decision 517): its name, help, fields, and how it's asked.</summary>
+public sealed class QueryInfo
+{
+    private readonly CommandField[] _fields;
+    private readonly QueryAsk _ask;
+
+    /// <summary>A query kind, for generated code.</summary>
+    /// <param name="name">What's typed.</param>
+    /// <param name="summary">Its help, from its doc comment; empty when it has none.</param>
+    /// <param name="fields">Its fields, in its constructor's order.</param>
+    /// <param name="ask">Makes it from its values and asks it.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public QueryInfo(string name, string summary, CommandField[] fields, QueryAsk ask)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(summary);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(ask);
+        Name = name;
+        Summary = summary;
+        _fields = fields;
+        _ask = ask;
+    }
+
+    /// <summary>What's typed.</summary>
+    public string Name { get; }
+
+    /// <summary>Its help, from its doc comment; empty when it has none.</summary>
+    public string Summary { get; }
+
+    /// <summary>Its fields, in its constructor's order.</summary>
+    public ReadOnlySpan<CommandField> Fields => _fields;
+
+    /// <summary>Makes the query from <paramref name="values"/> and asks it of <paramref name="sink"/>.</summary>
+    public void Ask(IQuerySink sink, ICommandValues values)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(values);
+        _ask(sink, values);
     }
 }
 

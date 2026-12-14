@@ -250,6 +250,13 @@ public sealed class Snapshot
     /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>
     public SimId IdOf(int slot) => _slots.IdOf(slot);
 
+    /// <summary>
+    /// The slot of the entity whose id is <paramref name="id"/>, <see cref="IdOf"/>'s other way: where a query's answer
+    /// names a unit, <see cref="CrewMember.Unit"/> say, the slot its channels hold it at. <see cref="NoSlot"/> when no
+    /// snapshot has held it: made and removed within a frame, or made since this snapshot was built.
+    /// </summary>
+    public int SlotOf(SimId id) => SlotOrNone(_slots, id);
+
     /// <summary>The slots whose entity is in the snapshot: every slot from 0 below <see cref="Count"/>.</summary>
     internal SnapshotSlots Slots => _slots;
 

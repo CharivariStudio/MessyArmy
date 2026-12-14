@@ -176,6 +176,7 @@ internal sealed partial class MovementSystem : ISystem, ICommandHandler<MoveUnit
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="to"/> is off the map.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="tick"/> isn't the asking pass's own: it's before a walk asked already.</exception>
+    [ChangesSim] // decision 517: no query's handler sends a walk
     internal void Send(in Tick tick, SimId unit, Position to)
     {
         if (!_map.Holds(to))

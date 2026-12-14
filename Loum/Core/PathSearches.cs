@@ -205,6 +205,7 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A point is off the map, <paramref name="kind"/> isn't one of its kinds, or <paramref name="due"/> is a tick already delivered.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public void Ask(long due, SimId unit, Map map, int kind, MapPoint from, MapPoint goal)
     {
         ArgumentNullException.ThrowIfNull(map);
@@ -256,6 +257,7 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public void Edit(Map map, int left, int top, int width, int height, ReadOnlySpan<byte> costs) =>
         Edit(map, left, top, width, height, costs, [], []);
 
@@ -269,6 +271,7 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">As the other's, or the masks aren't none or one a tile with no bit past the sub-tiles squared, or an object stands outside the rectangle or is of no kind of the map's ground.</exception>
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public void Edit(
         Map map,
         int left,
@@ -294,6 +297,7 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
     /// <exception cref="InvalidOperationException">An edit is under way already.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public MapEditing Editing(Map map)
     {
         ArgumentNullException.ThrowIfNull(map);
@@ -410,6 +414,7 @@ public sealed partial class PathSearches : IDisposable
     /// searched it and whenever: the first of the tick's by unit, then in the order asked. It faults the sim as a
     /// system's error does.
     /// </remarks>
+    [ChangesSim]
     public void Deliver(in Tick tick)
     {
         ObjectDisposedException.ThrowIf(_stopping, this);
@@ -745,6 +750,7 @@ public readonly ref struct MapEditing
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="InvalidOperationException">The edit has ended, or this is no edit's, a <c>default</c>.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs) =>
         Edit(left, top, width, height, costs, [], []);
 
@@ -758,6 +764,7 @@ public readonly ref struct MapEditing
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="InvalidOperationException">The edit has ended, or this is no edit's, a <c>default</c>.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    [ChangesSim]
     public void Edit(
         int left,
         int top,

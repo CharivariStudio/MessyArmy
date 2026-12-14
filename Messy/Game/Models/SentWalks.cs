@@ -63,6 +63,7 @@ internal sealed class SentWalks : ISavedTable<SentWalk>
 
     /// <summary>A walk of <paramref name="unit"/> to <paramref name="to"/>, asked on tick <paramref name="tick"/>.</summary>
     /// <exception cref="InvalidOperationException"><paramref name="tick"/> is before the last walk's: not the asking pass's own.</exception>
+    [ChangesSim]
     public void Add(long tick, SimId unit, Position to)
     {
         // The walks are kept in the order asked, so in tick order, which `Due` takes the due ones by.

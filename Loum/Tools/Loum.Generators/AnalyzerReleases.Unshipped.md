@@ -69,8 +69,9 @@ LOUM1229 | Loum.Data | Error | A hook's event implements IHookEvent
 LOUM1230 | Loum.Data | Error | A game's event isn't named as a zone's
 LOUM1231 | Loum.Data | Error | A hook's event is unmanaged
 LOUM1232 | Loum.Data | Error | A data struct has one mark
-LOUM1601 | Loum.Commands | Error | A command in the catalogue is a positional record
-LOUM1602 | Loum.Commands | Error | A command's console name is lowercase words joined by dots
+LOUM1601 | Loum.Commands | Error | A command or a query in the catalogue is a positional record
+LOUM1602 | Loum.Commands | Error | A command's or a query's console name is lowercase words joined by dots
 LOUM1603 | Loum.Commands | Error | A command's refusals are an enum of int codes
-LOUM1604 | Loum.Commands | Error | Each command has a console name of its own
-LOUM1605 | Loum.Commands | Error | A command isn't named as one of the console's own
+LOUM1604 | Loum.Commands | Error | Each command and query has a console name of its own
+LOUM1605 | Loum.Commands | Error | A command or a query isn't named as one of the console's own
+LOUM1606 | Loum.Commands | Error | A query names no refusals

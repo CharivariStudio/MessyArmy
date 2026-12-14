@@ -54,6 +54,7 @@ public sealed partial class Sim : IDisposable
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
+    private readonly QueryBook _queries = new(); // decision 517: who answers each query kind, between two ticks
     private readonly List<Map> _maps = []; // decision 429: what the systems' setups made, freed with the sim
     private readonly List<SimTable> _tables = []; // decision 449: what the systems' setups declared, by row's name
     private Dictionary<string, LoadedRows>? _loadedTables; // decision 449: a load's tables while its systems are set up
@@ -642,6 +643,7 @@ public sealed partial class Sim : IDisposable
             var readers = _events.Readers.Count;
             var kinds = _events.Kinds.Count;
             var handlers = _commands.Count;
+            var answerers = _queries.Count;
             var registrations = _assigning.Registrations;
             T? system = null;
             var setup = new SystemSetup(
@@ -651,6 +653,7 @@ public sealed partial class Sim : IDisposable
                 _events,
                 type.FullName!, // !: as above
                 _commands,
+                _queries,
                 _spawning,
                 _assigning,
                 _pathWorkers,
@@ -689,7 +692,7 @@ public sealed partial class Sim : IDisposable
                     {
                         // A handler is a system, so it keeps nothing a save would lose (LOUM2003).
                         throw new InvalidOperationException(
-                            $"The factory for {type.Name} made a command handler that isn't the system: write setup.Handle<...>(this) in its constructor."
+                            $"The factory for {type.Name} made a command or query handler that isn't the system: write setup.Handle<...>(this) or setup.Answer<...>(this) in its constructor."
                         );
                     }
                 }
@@ -699,6 +702,7 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
+                _queries.Forget(answerers); // nor answers a query
                 _assigning.Forget(registrations); // nor has a job of its registered (decision 512)
                 setup.Searches?.Dispose(); // nor searches: before its maps go, as a worker may be on one
                 foreach (var map in setup.Maps)
@@ -755,6 +759,51 @@ public sealed partial class Sim : IDisposable
         }
         finally
         {
+            Release();
+        }
+    }
+
+    /// <summary>True when a handler answers the query kind <typeparamref name="TQuery"/> (decision 517).</summary>
+    internal bool Answers<TQuery>()
+        where TQuery : unmanaged => _queries.Answers<TQuery>();
+
+    /// <summary>
+    /// Makes <paramref name="handler"/> the one that answers kind <typeparamref name="TQuery"/>, outside any system: Loum
+    /// answering its own questions from its services (a crew from the jobs' index), as a session starts.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The kind has a handler already.</exception>
+    internal void AddAnswer<TQuery, TAnswer>(IQueryHandler<TQuery, TAnswer> handler)
+        where TQuery : unmanaged, IQuery<TAnswer>
+        where TAnswer : unmanaged => _queries.Add(handler);
+
+    /// <summary>
+    /// Answers <paramref name="query"/> into <paramref name="answer"/> (decision 517), by its kind's handler, from the
+    /// sim as the last tick left it: between two ticks, on the sim's thread. What a handler that throws had added is
+    /// taken off again.
+    /// </summary>
+    /// <returns>The tick the answer was taken at: how many ticks the sim has run.</returns>
+    /// <exception cref="InvalidOperationException">No handler answers the kind; or the sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal long Answer<TQuery, TAnswer>(in TQuery query, Answer<TAnswer> answer)
+        where TQuery : unmanaged, IQuery<TAnswer>
+        where TAnswer : unmanaged
+    {
+        Claim();
+        var count = answer.Count;
+        try
+        {
+            answer.Open();
+            _queries.Answer(query, answer);
+            return _simState.Read().Tick;
+        }
+        catch
+        {
+            answer.Truncate(count);
+            throw;
+        }
+        finally
+        {
+            answer.Close();
             Release();
         }
     }

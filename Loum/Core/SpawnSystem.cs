@@ -120,6 +120,7 @@ public sealed class SpawnSystem : ISystem
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The entry comes from another load of the data, or nothing may ask now: a command's handler or a system's pass asks, on the sim's thread (decisions 507 and 512).</exception>
+    [ChangesSim]
     public SimId Spawn<T>(Id<T> entry)
         where T : struct, ISpawnData<T>
     {
@@ -134,6 +135,7 @@ public sealed class SpawnSystem : ISystem
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException"><typeparamref name="TValue"/> is <see cref="SimId"/>, the system's to give.</exception>
     /// <exception cref="InvalidOperationException">As the other's, or <typeparamref name="TValue"/> isn't a per-unit component (a [State], a [Derived] or a [Fixed]) the entry's prefab gives.</exception>
+    [ChangesSim]
     public SimId Spawn<T, TValue>(Id<T> entry, in TValue value)
         where T : struct, ISpawnData<T>
         where TValue : unmanaged
@@ -166,6 +168,7 @@ public sealed class SpawnSystem : ISystem
     /// asked for this tick, which is then made and removed in turn.
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing may ask now, or no entity alive or asked for has that id, or its removal is asked already.</exception>
+    [ChangesSim]
     public void Despawn(SimId id)
     {
         CheckAsking();
@@ -191,6 +194,7 @@ public sealed class SpawnSystem : ISystem
     /// back. A job's component goes through <see cref="Loum.Core.Assigning"/> instead (decision 512).
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing may ask now (a command's handler or a system's pass asks, on the sim's thread: decisions 507 and 512); <typeparamref name="T"/> isn't a [State], or is Loum's own, or a job's component (<see cref="Loum.Core.Assigning"/>'s); no entity alive or asked for has that id, or its removal is asked already this tick (ask <see cref="DespawnAsked"/> first).</exception>
+    [ChangesSim]
     public void Add<T>(SimId id, in T value)
         where T : unmanaged
     {
@@ -211,6 +215,7 @@ public sealed class SpawnSystem : ISystem
     /// tick (decision 510): added when it lacks it, nothing done when it holds it.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [Tag].</exception>
+    [ChangesSim]
     public void Add<T>(SimId id)
         where T : unmanaged
     {
@@ -269,6 +274,7 @@ public sealed class SpawnSystem : ISystem
     /// (decision 510, on decision 508): its value is replaced with <see cref="Add{T}(SimId, in T)"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Add{T}(SimId, in T)"/>'s, <typeparamref name="T"/> a [State] or a [Tag]; or the entity's template gives <typeparamref name="T"/>.</exception>
+    [ChangesSim]
     public void Remove<T>(SimId id)
         where T : unmanaged
     {

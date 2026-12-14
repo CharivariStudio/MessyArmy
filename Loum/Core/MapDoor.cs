@@ -148,6 +148,7 @@ public sealed class MapDoor
     /// state as pushed can't hold, or one before it was pushed, breaks the door, the change dropped; its session says
     /// why when it next takes the changes. Nothing once the door is closed.
     /// </summary>
+    [ChangesSim]
     public void Set(int left, int top, int width, int height, int terrain)
     {
         if (!Recording())
@@ -169,12 +170,14 @@ public sealed class MapDoor
     /// Records that <paramref name="placed"/> was placed on the map. Never throws, as <see cref="Set"/>: one off the map
     /// or of no kind of the map's breaks the door. Nothing once the door is closed.
     /// </summary>
+    [ChangesSim]
     public void Place(MapObject placed) => Record(MapEditKind.Placed, placed);
 
     /// <summary>
     /// Records that <paramref name="removed"/> was taken off the map. Never throws, as <see cref="Set"/>: one off the
     /// map or of no kind of the map's breaks the door. Nothing once the door is closed.
     /// </summary>
+    [ChangesSim]
     public void Remove(MapObject removed) => Record(MapEditKind.Removed, removed);
 
     /// <summary>

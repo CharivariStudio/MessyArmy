@@ -6,7 +6,7 @@
       Severity: Error,
       Descriptor: {
         Id: LOUM1602,
-        Title: A command's console name is lowercase words joined by dots,
+        Title: A command's or a query's console name is lowercase words joined by dots,
         MessageFormat: {0}'s console name '{1}' isn't one: lowercase words of letters, digits and _, each starting with a letter, joined by dots (move_unit, camera.goto); say it with [ConsoleName],
         Category: Loum.Commands,
         DefaultSeverity: Error,
@@ -19,7 +19,7 @@
       Severity: Error,
       Descriptor: {
         Id: LOUM1604,
-        Title: Each command has a console name of its own,
+        Title: Each command and query has a console name of its own,
         MessageFormat: {0} and {1} are both '{2}' in the console: rename one with [ConsoleName],
         Category: Loum.Commands,
         DefaultSeverity: Error,
@@ -45,7 +45,7 @@
       Severity: Error,
       Descriptor: {
         Id: LOUM1605,
-        Title: A command isn't named as one of the console's own,
+        Title: A command or a query isn't named as one of the console's own,
         MessageFormat: {0}'s console name '{1}' is one of the console's own commands (help, commands, clear): name it otherwise with [ConsoleName],
         Category: Loum.Commands,
         DefaultSeverity: Error,
@@ -71,8 +71,8 @@
       Severity: Error,
       Descriptor: {
         Id: LOUM1601,
-        Title: A command in the catalogue is a positional record,
-        MessageFormat: {0} is a command, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden],
+        Title: A command or a query in the catalogue is a positional record,
+        MessageFormat: {0} is {1}, and the catalogue makes one from its fields in order: declare it a positional record struct, record struct {0}(...), give it no field, or leave it out of consoles with [ConsoleHidden],
         Category: Loum.Commands,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

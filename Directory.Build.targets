@@ -1,9 +1,10 @@
 <Project>
 
-  <!-- Loum.Analyzers runs on every project with a profile (LOUM2001 to LOUM2006 so far; the
+  <!-- Loum.Analyzers runs on every project with a profile (LOUM2001 to LOUM2009 so far; the
        others are planned), and on every project outside Loum/, a game's tools and tests among
-       them (#90): there, with the profile none, only LOUM2006 is on, a door for generated code
-       being refused wherever a game writes code by hand (a watcher in Messy/Cli, say). A rule
+       them (#90): there, with the profile none, LOUM2006 to LOUM2009 are on, a door for generated
+       code being refused wherever a game writes code by hand (a watcher in Messy/Cli, say), and a
+       query's handler being read-only wherever it's written (decision 517). A rule
        added to Loum.Analyzers joins the NoWarn list below unless it holds in a game's tools and
        tests too: that list, not the rules, is what keeps them off there. No rule reads the
        profile yet; it's passed to the compiler for the planned ones that will. -->

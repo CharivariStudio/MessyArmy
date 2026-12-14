@@ -278,8 +278,6 @@ internal sealed class SnapshotRejections : IWatcher
     private readonly int _player;
     private readonly SentKinds _sent;
     private readonly Queue<CommandRejected> _since = new(); // grown once, then reused: no allocation a tick
-    private Rejection[] _taken = new Rejection[8];
-    private int _count;
 
     /// <summary>
     /// The rejections of <paramref name="player"/>'s commands in the sim <paramref name="setup"/> watches.
@@ -290,9 +288,6 @@ internal sealed class SnapshotRejections : IWatcher
         _player = player;
         _sent = sent;
     }
-
-    /// <summary>The rejections of the ticks the last snapshot covers, in the order the sim refused them.</summary>
-    public ReadOnlySpan<Rejection> Taken => _taken.AsSpan(0, _count);
 
     /// <inheritdoc/>
     public void Watch(in Tick tick)
@@ -309,19 +304,16 @@ internal sealed class SnapshotRejections : IWatcher
         }
     }
 
-    /// <summary>The rejections kept since the last snapshot, as the snapshot's, each with its command's kind.</summary>
-    public void Take()
+    /// <summary>
+    /// Adds the rejections kept since the last take to <paramref name="into"/>, as the snapshot's, each with its
+    /// command's kind, stamped with <paramref name="tick"/>, the one built after.
+    /// </summary>
+    public void Take(Moments<Rejection> into, long tick)
     {
-        _count = _since.Count;
-        if (_taken.Length < _count)
-            Array.Resize(ref _taken, Math.Max(_count, _taken.Length * 2));
-        for (var i = 0; i < _count; i++)
+        while (_since.TryDequeue(out var rejected))
         {
-            var (_, sequence, reason) = _since.Dequeue();
-            _taken[i] = new Rejection(sequence, new CommandRefusal(_sent.Of(sequence), reason));
+            var (_, sequence, reason) = rejected;
+            into.Add(new Rejection(sequence, new CommandRefusal(_sent.Of(sequence), reason)), tick);
         }
     }
-
-    /// <summary>None: a frame that ran no tick.</summary>
-    public void Clear() => _count = 0;
 }

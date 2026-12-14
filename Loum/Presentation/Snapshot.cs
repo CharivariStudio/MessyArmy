@@ -18,6 +18,14 @@ namespace Loum.Presentation;
 /// whose value changed since the snapshot before; and the game's map's changes, its door opened by the first snapshot
 /// (decisions 506 and 517). Building it allocates nothing, but for its columns growing past the most entities seen so far, and
 /// the map's changes past the most a snapshot took.
+/// <para>
+/// Decision 517, amended (#401): what reads the sim, on the sim's thread, is apart from what the views read. With the
+/// sim on the presenter's thread, the views read the sim's side's columns as they are, nothing copied; with the sim on
+/// a worker thread, the sim's side publishes a copy after every tick into one of three buffers, and each frame takes
+/// the newest, the moments of every tick since the frame before carried in it, each once: every job moment and map
+/// change, however long the presenter goes without a frame, and the last 1024 rejections. There an entity made and
+/// removed between two frames may get a slot that holds no value, where the presenter's thread would give it none.
+/// </para>
 /// </remarks>
 /// <example>
 /// Each unit's position, drawn between the last two ticks:
@@ -29,17 +37,17 @@ namespace Loum.Presentation;
 /// </example>
 public sealed class Snapshot
 {
-    private readonly Sim _sim;
+    private readonly Sim _sim; // its content read here, from any thread; its world by the writer, on the sim's
     private readonly int _perSecond;
-    private readonly SnapshotSlots _slots = new();
-    private readonly List<Channel> _channels = [];
+    private readonly SnapshotWriter _writer; // what reads the sim, on its thread (decision 517, amended, #401)
+    private readonly List<Channel> _channels = []; // by place, each its writer's
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
-    private readonly JobMoments _moments; // decision 512: the job events since the snapshot before
-    private readonly SnapshotRejections _rejections; // decision 515: the player's, since the snapshot before
     private readonly Channel<UnitJob>[] _jobs; // decision 513: each layer's, top first
     private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
+    private SnapshotBuffer _shown; // what the frame reads: mode A's built buffer, or mode B's front
+    private SnapshotSlots _slots; // the slots the frame reads: the writer's in mode A, the presenter's own in mode B
+    private long _taken; // mode B: the tick of the last buffer taken, whose changes and moments a later one may carry
     private bool _previousTaken;
-    private bool _built;
 
     /// <summary>
     /// The snapshot of <paramref name="sim"/>, with its template channel, and <paramref name="player"/>'s rejections,
@@ -49,27 +57,25 @@ public sealed class Snapshot
     {
         _sim = sim;
         _perSecond = sim.Content.Data.TicksPerSecond;
+        _writer = new SnapshotWriter(sim, player, sent);
+        _shown = _writer.Built;
+        _slots = _writer.Slots;
+        Map = new SnapshotMap(_shown, _writer.Map);
         Templates = Add(new TemplateSource(looks.Templates));
         var layers = new Channel<UnitJob>[sim.Assigning.Layers];
         for (var layer = 0; layer < layers.Length; layer++)
         {
             var on = layer;
             JobKind[] kinds = [.. sim.Assigning.Kinds.AsValueEnumerable().Where(kind => kind.Layer == on)];
-            layers[layer] = Add(new JobSource(kinds, _slots));
+            layers[layer] = Add(new JobSource(kinds, _writer.Slots));
         }
         _jobs = layers;
-        JobMoments? moments = null;
-        sim.Watch(setup => moments = new JobMoments(setup));
-        _moments = moments!; // !: Watch made it, or threw
-        SnapshotRejections? rejections = null;
-        sim.Watch(setup => rejections = new SnapshotRejections(setup, player, sent));
-        _rejections = rejections!; // !: Watch made it, or threw
     }
 
     /// <summary>
     /// The game's time at this snapshot, that of the tick it was built after: unchanged after a frame that ran no tick.
     /// </summary>
-    public SimTime Time { get; private set; }
+    public SimTime Time => new(_shown.Tick, _perSecond);
 
     /// <summary>
     /// How many entities the snapshot has seen since the session started, the removed ones included: every slot is a
@@ -127,17 +133,19 @@ public sealed class Snapshot
     /// Each unit's named traits, as the game's data names them (<c>builder</c>), for a UI's filters: which units may
     /// take a job. Made the first time it's asked for, filled at once, then built with the other channels.
     /// </summary>
-    /// <remarks>Decision 512.</remarks>
+    /// <remarks>
+    /// Decision 512. Where the sim runs on a worker thread, a channel asked for once it runs comes empty, and fills from
+    /// a later frame, every unit in its first change list (decision 517, amended, #401).
+    /// </remarks>
     public SnapshotTraits Traits
     {
         get
         {
             if (_traits is not null)
                 return _traits;
-            var traits = new SnapshotTraits(_sim);
-            if (_built)
-                traits.Copy(_slots, previousTaken: false);
-            _channels.Add(traits);
+            var writer = new TraitsWriter(_sim.Content);
+            var traits = new SnapshotTraits(_sim.Content, writer.Columns);
+            Add(traits, writer, new TraitColumns(writer.Columns.Words));
             return _traits = traits;
         }
     }
@@ -154,14 +162,14 @@ public sealed class Snapshot
     /// Empty after a frame that ran no tick. What a unit holds is <see cref="Jobs"/>.
     /// </summary>
     /// <remarks>Decision 512's <c>JobStarted</c> events.</remarks>
-    public ReadOnlySpan<JobMoment> JobsStarted => _moments.Started;
+    public ReadOnlySpan<JobMoment> JobsStarted => _shown.Started.Values;
 
     /// <summary>
     /// The jobs that ended during the ticks this snapshot covers, in order, each saying how: completed, cancelled or
     /// replaced. Empty after a frame that ran no tick.
     /// </summary>
     /// <remarks>Decision 512's <c>JobEnded</c> events.</remarks>
-    public ReadOnlySpan<JobMoment> JobsEnded => _moments.Ended;
+    public ReadOnlySpan<JobMoment> JobsEnded => _shown.Ended.Values;
 
     /// <summary>
     /// The player's commands the sim refused during the ticks this snapshot covers, in the order it refused them: each
@@ -180,7 +188,7 @@ public sealed class Snapshot
     /// Every rejection said in one loop, a move's own reaction in it, and the answer to one order its sender kept:
     /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Rejection" lang="csharp"/>
     /// </example>
-    public ReadOnlySpan<Rejection> Rejections => _rejections.Taken;
+    public ReadOnlySpan<Rejection> Rejections => _shown.Rejections.Values;
 
     /// <summary>
     /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}"/> returned, was
@@ -199,7 +207,7 @@ public sealed class Snapshot
     public bool Rejected<TRefusal>(long sequence, out TRefusal reason)
         where TRefusal : struct, Enum
     {
-        foreach (var rejection in _rejections.Taken)
+        foreach (var rejection in Rejections)
         {
             if (rejection.Sequence == sequence)
                 return rejection.Is(out reason);
@@ -221,7 +229,7 @@ public sealed class Snapshot
     /// about it is the session's <see cref="SimSession.Map"/>.
     /// </summary>
     /// <remarks>Decisions 506 and 517.</remarks>
-    public SnapshotMap Map { get; } = new();
+    public SnapshotMap Map { get; }
 
     /// <summary>
     /// A channel of one of the game's component types, <typeparamref name="T"/>, for every entity that holds one: a
@@ -230,7 +238,10 @@ public sealed class Snapshot
     /// </summary>
     /// <remarks>
     /// A value shared from the prefab is a <c>[SharedFixed]</c> or a <c>[SharedState]</c>. Generated channels
-    /// (<c>Channels.*</c>), planned for m2b and moved to m2c, aren't written yet.
+    /// (<c>Channels.*</c>), planned for m2b and moved to m2c, aren't written yet. Where the sim runs on a worker thread,
+    /// a channel asked for once it runs comes empty, and fills from a later frame, every entity holding the component in
+    /// its first change list (decision 517, amended, #401). There a type no query can read, which throws here on the
+    /// presenter's thread, throws at that later frame's step instead, its channel left empty for good.
     /// </remarks>
     /// <typeparam name="T">The component: Messy's <c>Position</c>, say.</typeparam>
     public Channel<T> Component<T>()
@@ -257,7 +268,7 @@ public sealed class Snapshot
     /// </summary>
     public int SlotOf(SimId id) => SlotOrNone(_slots, id);
 
-    /// <summary>The slots whose entity is in the snapshot: every slot from 0 below <see cref="Count"/>.</summary>
+    /// <summary>The slots the frame reads: every slot from 0 below <see cref="Count"/> holds an entity.</summary>
     internal SnapshotSlots Slots => _slots;
 
     /// <summary>
@@ -266,67 +277,153 @@ public sealed class Snapshot
     /// </summary>
     internal static int SlotOrNone(SnapshotSlots slots, SimId id) => slots.TryGetSlot(id, out var slot) ? slot : NoSlot;
 
+    /// <summary>
+    /// Whether the snapshot is published tick by tick on the sim's thread and taken a frame at a time on the
+    /// presenter's (mode B, <see cref="StartBuffers"/>), rather than built after a frame's ticks (mode A).
+    /// </summary>
+    internal bool Buffered => _writer.Buffers is not null;
+
+    /// <summary>The tick the frame reads: the one built after in mode A, the buffer's taken in mode B.</summary>
+    internal long Tick => _shown.Tick;
+
+    /// <summary>Mode B: when the tick of the buffer the frame reads was due, in <see cref="System.Diagnostics.Stopwatch"/> ticks (#402).</summary>
+    internal long Due => _shown.Due;
+
+    /// <summary>
+    /// The number of the last command the sim had taken for the session's player at the tick the frame reads: a
+    /// command numbered up to it has run. Mode B's alone, for its console's answers (#402).
+    /// </summary>
+    internal long Sequence => _shown.Sequence;
+
+    /// <summary>The sim's side, for the tests: its hook between a buffer filled and handed over among them.</summary>
+    internal SnapshotWriter Writer => _writer;
+
     /// <summary>A channel of one stat's value, by its key's entity, in sim units (#104's tests).</summary>
     internal Channel<int> Stat(Entity key) => Add(new StatSource(key));
 
     /// <summary>
     /// Adds a channel read from <paramref name="source"/>, filled at once once a snapshot is built: every entity is new
-    /// to it, so in its change list, its previous value its current one.
+    /// to it, so in its change list, its previous value its current one. Mode B fills it at the sim's next publish.
     /// </summary>
     internal Channel<T> Add<T>(IChannelSource<T> source)
         where T : unmanaged, IEquatable<T>
     {
-        var channel = new Channel<T>(_sim.World, source);
-        if (_built)
-            channel.Copy(_slots, previousTaken: false);
-        _channels.Add(channel);
+        var writer = new ChannelWriter<T>(source);
+        var channel = new Channel<T>(writer.Columns);
+        Add(channel, writer, new ChannelColumns<T>());
         return channel;
     }
 
-    /// <summary>Reads the tick before the frame's last into each channel's previous column: before that last step.</summary>
+    // Mode A, or mode B before its worker runs: the writer opened and filled now, on the sim's thread, the channel
+    // reading its columns. Mode B: the channel empty until a buffer holds its columns, the writer queued for the sim's
+    // thread, the one a world's query is built on (decision 59).
+    private void Add(Channel channel, ChannelWriter writer, ChannelColumns empty)
+    {
+        if (Buffered)
+        {
+            channel.Show(empty);
+            _writer.Ask(writer);
+        }
+        else
+        {
+            _writer.Add(writer);
+        }
+        _channels.Add(channel);
+    }
+
+    /// <summary>Mode A: reads the tick before the frame's last into each channel's previous column: before that last step.</summary>
     internal void TakePrevious()
     {
-        foreach (var channel in _channels)
-            channel.TakePrevious(_slots);
+        _writer.TakePrevious();
         _previousTaken = true;
     }
 
     /// <summary>
-    /// Empties every channel's change list: after a frame that ran no tick. The map's are those it recorded since,
-    /// none since no tick ran.
+    /// Mode A: empties every channel's change list: after a frame that ran no tick. The map's are those it recorded
+    /// since, none since no tick ran.
     /// </summary>
     internal void ClearChanges()
     {
-        foreach (var channel in _channels)
-            channel.ClearChanges();
-        _moments.Clear();
-        _rejections.Clear();
-        Map.Take();
+        _writer.ClearChanges();
         Frame++;
     }
 
-    /// <summary>Copies every channel from the sim, with what changed: after a frame's steps.</summary>
+    /// <summary>Mode A: copies every channel from the sim, with what changed: after a frame's steps.</summary>
     internal void Build()
     {
-        foreach (var channel in _channels)
-            channel.Copy(_slots, _previousTaken);
-        _moments.Take(_slots);
-        _rejections.Take();
-        if (_built)
-            Map.Take();
-        else
-            Map.Open(_sim); // decisions 506 and 517: the door opened, the map's fixed facts read once
+        if (_writer.Build(_previousTaken) is { } facts)
+            Map.Facts = facts;
         _previousTaken = false;
-        _built = true;
         Frame++;
-        Time = new SimTime(_sim.Tick, _perSecond);
     }
 
-    /// <summary>Frees every channel's query, and closes the map's door.</summary>
-    internal void Free()
+    /// <summary>
+    /// Starts mode B (decision 517, amended, #401), between two ticks on the sim's thread, once the snapshot was built
+    /// and before the worker runs: from then on the sim's thread publishes after each tick (<see cref="Publish"/>) and
+    /// the presenter's takes the newest at each frame (<see cref="Take"/>). The frame reads a copy of what it read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The snapshot wasn't built yet, or mode B has started already.</exception>
+    internal void StartBuffers()
     {
-        foreach (var channel in _channels)
-            channel.Free();
-        Map.Close();
+        var front = _writer.StartBuffers();
+        var slots = new SnapshotSlots();
+        for (var slot = 0; slot < front.IdCount; slot++)
+            slots.SlotOf(front.Ids[slot]);
+        _slots = slots;
+        _taken = front.Tick;
+        Show(front);
     }
+
+    /// <summary>
+    /// Mode B, on the sim's thread after each tick: copies the sim into the back buffer and hands it over, stamped with
+    /// <paramref name="due"/>, when its tick was due in <see cref="System.Diagnostics.Stopwatch"/> ticks.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Mode B wasn't started, or no tick ran since the last publish.</exception>
+    internal void Publish(long due) => _writer.Publish(due);
+
+    /// <summary>
+    /// Mode B, on the presenter's thread at each frame's step: takes the newest buffer the sim's thread published, the
+    /// changes and moments of the ticks it already took dropped, its new slots added; when none is new, empties the
+    /// frame's change lists and moments and keeps the values, as a frame that ran no tick does in mode A.
+    /// </summary>
+    /// <returns>True when it took a new buffer.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Mode B wasn't started; or the sim's thread couldn't make a channel asked for (<see cref="Component{T}"/> of a type
+    /// that isn't a component, or a sparse one), which stays empty: thrown once, after the frame's buffer is taken.
+    /// </exception>
+    internal bool Take()
+    {
+        var buffers =
+            _writer.Buffers ?? throw new InvalidOperationException("Start the buffers (mode B) before taking one.");
+        Frame++;
+        var taken = buffers.TryTake();
+        if (taken)
+        {
+            var front = buffers.Front;
+            front.DropThrough(_taken); // carried by the sim's thread, which couldn't know the last buffer was taken
+            _taken = front.Tick;
+            for (var slot = _slots.Count; slot < front.IdCount; slot++)
+                _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
+            Show(front);
+        }
+        else
+        {
+            buffers.Front.ClearChanges();
+        }
+        _writer.ThrowIfRefused();
+        return taken;
+    }
+
+    // The frame reads `buffer` from now on: every channel's columns it holds, and its moments.
+    private void Show(SnapshotBuffer buffer)
+    {
+        _shown = buffer;
+        Map.Show(buffer);
+        var held = Math.Min(_channels.Count, buffer.Columns.Count); // a channel asked since: empty until its buffer
+        for (var i = 0; i < held; i++)
+            _channels[i].Show(buffer.Columns[i]);
+    }
+
+    /// <summary>Frees every channel's query, and closes the map's door: on the sim's thread.</summary>
+    internal void Free() => _writer.Free();
 }

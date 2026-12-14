@@ -51,8 +51,8 @@ your FMOD paths in an `override.cfg` at the root, which isn't committed: `[Fmod]
 
 | Folder | What |
 |---|---|
-| `Loum/` | the engine: the simulation core, the data loader, the Flecs binding, the native library, the presenter's C# layer |
-| `Messy/` | the game: its data (`Messy/Data`, YAML), its rules (`Messy/Game`), its Godot presenter (`Messy/Presenter`) |
+| `Loum/` | the engine: the sim's core, the data loader, the Flecs binding, the native library, the presenter's C# |
+| `Messy/` | the game: its data (`Messy/Data`), its rules (`Messy/Game`), its Godot presenter (`Messy/Presenter`) |
 | `addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
 | `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the presenter's docs |
 | `Legacy/` | the old code, until the new layout replaces it |

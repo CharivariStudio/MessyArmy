@@ -5670,6 +5670,15 @@ back into C# everywhere.
   so a `CommandRejected` after a load names the sequence the run that never saved would, and a presenter pairing by
   (player, sequence) pairs it with the right order. A save taken between a `Send` and its tick still loses the
   command, its sequence number taken all the same. The log and its replay are still to come.
+  Amended (the user, 2026-12-14, #304): a load that matches the save to other data or another build (a tolerant load,
+  a hot reload after a data edit) starts the history again at its tick, as loading a save from before the log does:
+  the commands before it ran under what the next save no longer names, so `save replay` refuses its save (no history
+  from tick 0) rather than replaying them under the new data and reporting a difference. Such a load drops a waiting
+  command whose kind no system handles any more, with a note, and reads no logged command, so a command renamed or
+  removed by an update never refuses a save. A plain load keeps the history from tick 0. Set aside: keeping the history
+  through such a load (a replay that runs it under the new data parts from it, saying so wrongly), and keeping it with
+  the load's tick recorded so a replay refuses (`save dump` would still show the earlier commands, but every kind they
+  name must still be read).
 - <a id="decision-415"></a>**A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
   decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
   whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes

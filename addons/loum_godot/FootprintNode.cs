@@ -51,8 +51,8 @@ public abstract partial class FootprintNode : Node2D
     private FootprintPreview? _preview;
 
     /// <summary>
-    /// In the editor, adds the preview of the sub-tiles its colliders block, drawn over the art; in a game that runs,
-    /// does nothing. A node deriving it with its own <c>_Ready</c> calls this one first.
+    /// Editor only: adds the preview of the sub-tiles its colliders block, drawn over the art; in a game run from the
+    /// editor, does nothing. A node deriving it with its own <c>_Ready</c> calls this one first.
     /// </summary>
     public override void _Ready()
     {
@@ -64,9 +64,10 @@ public abstract partial class FootprintNode : Node2D
     }
 
     /// <summary>
-    /// What the editor warns of on the node while <see cref="FootprintFromColliders"/> is ticked: no collider (and that
-    /// the build then fails, when the map places the object), a collider the footprint tool can't read or that blocks
-    /// nothing, a scene the game lists for no map object, and a footprint out of date with the data's.
+    /// Editor only: what the editor warns of on the node while <see cref="FootprintFromColliders"/> is ticked: no
+    /// collider (and that the build then fails, when the map places the object), a collider the footprint tool can't
+    /// read or that blocks nothing, a scene the game lists for no map object, and a footprint out of date with the
+    /// data's.
     /// </summary>
     public override string[] _GetConfigurationWarnings() => Preview()?.Warnings ?? [];
 

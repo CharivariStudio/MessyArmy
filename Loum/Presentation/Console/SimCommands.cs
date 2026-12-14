@@ -126,7 +126,8 @@ public sealed class SimCommands : IConsoleCommands
     /// ran; a later rejection of one that ran before is a line of its own. Call it after every step of the session,
     /// 0 ticks included: it reads the rejections of the snapshot the last step built, so a step it didn't follow
     /// leaves its rejections unread, and their commands said to have run. Calling it twice after one step answers
-    /// once.
+    /// once. It also answers the typed queries whose answer the step brought; one whose answer a later step let go
+    /// unread fails.
     /// </summary>
     /// <remarks>Decision 515: the snapshot's list is rebuilt by each step, as every change list is.</remarks>
     public void Answer()
@@ -194,8 +195,9 @@ public sealed class SimCommands : IConsoleCommands
     }
 
     /// <summary>
-    /// Fails every command still waiting for its tick, its line saying <paramref name="why"/>: call it when the session
-    /// ends, disposed or replaced by a reload, since no tick will answer them, then take this out of the console.
+    /// Fails every command still waiting for its tick, and every query for its answer, its line saying
+    /// <paramref name="why"/>: call it when the session ends, disposed or replaced by a reload, since no tick will
+    /// answer them, then take this out of the console.
     /// </summary>
     /// <param name="why">What the waiting lines say, "the game ended".</param>
     /// <exception cref="ArgumentNullException"><paramref name="why"/> is null.</exception>
@@ -278,13 +280,17 @@ public sealed class SimCommands : IConsoleCommands
                 result = default;
                 return false;
             }
-            if (!handle.Ready)
+            // Not waiting: ready, or let go by a step before the console read it, or its handler threw as a step
+            // answered it, which the handle refuses saying why.
+            try
             {
-                result = ConsoleResult.Failed("its answer was let go by a step before the console read it");
-                return true;
+                _ = handle.TryGet(out var answer);
+                result = ConsoleResult.Done(Text(answer));
             }
-            _ = handle.TryGet(out var answer);
-            result = ConsoleResult.Done(Text(answer));
+            catch (InvalidOperationException e)
+            {
+                result = ConsoleResult.Failed(e.Message);
+            }
             return true;
         }
 

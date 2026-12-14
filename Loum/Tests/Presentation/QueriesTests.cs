@@ -118,6 +118,7 @@ public sealed class QueriesTests
         Assert.Equal([3, 3, 3], Items(three));
     }
 
+#if LOUM_NAMES
     [Fact]
     public void With_the_delay_an_answer_waits_for_the_next_step_and_reads_the_sim_then()
     {
@@ -152,25 +153,6 @@ public sealed class QueriesTests
         Assert.Equal([4], Items(echo));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void An_answer_kept_past_the_next_step_is_refused(bool delay)
-    {
-        using var session = Echoes();
-        session.DelayAnswers = delay;
-        var echo = session.Echo(1, 1);
-        if (delay)
-            session.Step(1); // answered here
-
-        session.Step(1);
-
-        Assert.False(echo.Ready);
-        Assert.False(echo.Waiting);
-        var refused = Assert.Throws<InvalidOperationException>(() => echo.TryGet(out _));
-        Assert.Contains("ask again each frame", refused.Message, StringComparison.Ordinal);
-    }
-
     [Fact]
     public void An_answer_given_at_once_beside_one_that_waits_is_let_go_by_the_step_that_answers_the_other()
     {
@@ -187,6 +169,58 @@ public sealed class QueriesTests
         Assert.Throws<InvalidOperationException>(() => now.TryGet(out _));
         session.Step(1);
         Assert.Throws<InvalidOperationException>(() => waits.TryGet(out _));
+    }
+
+    [Fact]
+    public void With_the_delay_a_handler_that_throws_makes_the_step_throw_once_every_other_ask_is_answered()
+    {
+        using var session = Echoes();
+        session.DelayAnswers = true;
+        var crew = session.CrewOf(Id(1)); // another kind
+        var thrown = session.Echo(9, -1);
+        var after = session.Echo(3, 1); // the same kind, after it
+
+        Assert.Throws<InvalidOperationException>(() => session.Step(1));
+
+        Assert.True(crew.TryGet(out var nobody));
+        Assert.True(nobody.IsEmpty);
+        Assert.Equal([3], Items(after));
+        Assert.False(thrown.Ready);
+        Assert.False(thrown.Waiting);
+        var refused = Assert.Throws<InvalidOperationException>(() => thrown.TryGet(out _));
+        Assert.Contains("Step threw", refused.Message, StringComparison.Ordinal);
+    }
+#endif
+
+    [Theory]
+    [InlineData(false)]
+#if LOUM_NAMES
+    [InlineData(true)]
+#endif
+    public void An_answer_kept_past_the_next_step_is_refused(bool delay)
+    {
+        using var session = Echoes();
+        Delay(session, delay);
+        var echo = session.Echo(1, 1);
+        if (delay)
+            session.Step(1); // answered here
+
+        session.Step(1);
+
+        Assert.False(echo.Ready);
+        Assert.False(echo.Waiting);
+        var refused = Assert.Throws<InvalidOperationException>(() => echo.TryGet(out _));
+        Assert.Contains("ask again each frame", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_answer_longer_than_the_buffer_has_every_item()
+    {
+        using var session = Echoes();
+
+        var echo = session.Echo(5, 100);
+
+        Assert.Equal(ValueEnumerable.Repeat(5, 100).ToArray(), Items(echo));
     }
 
     [Fact]
@@ -215,11 +249,13 @@ public sealed class QueriesTests
 
     [Theory]
     [InlineData(false)]
+#if LOUM_NAMES
     [InlineData(true)]
+#endif
     public void Asking_a_query_no_system_answers_is_refused_at_once(bool delay)
     {
         using var session = new SimSession(new Sim(1, TestSims.Minimal, SimStart.Empty));
-        session.DelayAnswers = delay;
+        Delay(session, delay);
 
         var refused = Assert.Throws<InvalidOperationException>(() => session.Echo(1, 1));
 
@@ -227,34 +263,28 @@ public sealed class QueriesTests
     }
 
     [Fact]
-    public void A_handler_that_throws_takes_back_what_it_added_and_the_next_ask_reads_its_own()
+    public void A_handler_that_throws_has_what_it_added_taken_back()
     {
-        using var session = Echoes();
+        using var sim = new Sim(1, TestSims.Minimal, SimStart.Empty);
+        sim.Add(static setup => new Echoing(setup));
+        var buffer = new Answer<int>();
+        _ = sim.Answer(new Echo(1, 2), buffer);
 
-        Assert.Throws<InvalidOperationException>(() => session.Echo(9, -1));
-        var after = session.Echo(2, 1);
+        Assert.Throws<InvalidOperationException>(() => sim.Answer(new Echo(9, -1), buffer));
 
-        Assert.Equal([2], Items(after));
+        Assert.Equal(2, buffer.Count);
     }
 
     [Fact]
-    public void With_the_delay_a_handler_that_throws_makes_the_step_throw_once_every_other_ask_is_answered()
+    public void A_handler_that_throws_at_once_passes_its_exception_to_the_asker_and_the_next_ask_reads_its_own()
     {
         using var session = Echoes();
-        session.DelayAnswers = true;
-        var crew = session.CrewOf(Id(1)); // another kind, answered whatever Echo's does
-        var thrown = session.Echo(9, -1);
-        var after = session.Echo(3, 1);
 
-        Assert.Throws<InvalidOperationException>(() => session.Step(1));
+        var thrown = Assert.Throws<InvalidOperationException>(() => session.Echo(9, -1));
+        var after = session.Echo(2, 1);
 
-        Assert.True(crew.TryGet(out var nobody));
-        Assert.True(nobody.IsEmpty);
-        var refused = Assert.Throws<InvalidOperationException>(() => thrown.TryGet(out _));
-        Assert.Contains("Step threw", refused.Message, StringComparison.Ordinal);
-        Assert.True(after.Waiting); // its kind stopped at the ask that threw: the next step answers it
-        session.Step(1);
-        Assert.Equal([3], Items(after));
+        Assert.Equal("Echo's handler threw.", thrown.Message);
+        Assert.Equal([2], Items(after));
     }
 
     [Fact]
@@ -306,13 +336,32 @@ public sealed class QueriesTests
     }
 
     [Fact]
-    public void Snapshot_slot_of_gives_back_the_slot_id_of_named()
+    public void The_slot_of_an_id_is_the_slot_holding_its_entity()
     {
         using var session = Diggers();
+
         var slot = session.Snapshot.SlotOf(Id(3));
 
         Assert.Equal(Id(3), session.Snapshot.IdOf(slot));
+    }
+
+    [Fact]
+    public void An_id_no_snapshot_held_has_no_slot()
+    {
+        using var session = Diggers();
+
         Assert.Equal(Snapshot.NoSlot, session.Snapshot.SlotOf(Id(99)));
+    }
+
+    // Sets the dev delay; a release build has none, and runs the cases without it alone.
+    private static void Delay(SimSession session, bool delay)
+    {
+#if LOUM_NAMES
+        session.DelayAnswers = delay;
+#else
+        Assert.False(delay);
+        _ = session;
+#endif
     }
 
     [Fact]
@@ -439,6 +488,7 @@ public sealed class QueryConsoleTests : IDisposable
         Assert.Equal("none, at tick 0", LastText);
     }
 
+#if LOUM_NAMES
     [Fact]
     public async Task With_the_delay_crew_of_says_the_crew_after_the_next_step()
     {
@@ -477,22 +527,66 @@ public sealed class QueryConsoleTests : IDisposable
         _commands.Answer();
 
         Assert.Equal(ConsoleStatus.Failed, await asked);
-        Assert.Contains("let go", LastText, StringComparison.Ordinal);
+        Assert.Contains("ask again each frame", LastText, StringComparison.Ordinal);
     }
+#endif
 
     [Fact]
     public void Catalogues_naming_a_query_twice_are_refused()
     {
-        var refused = Assert.Throws<ArgumentException>(() =>
-            CommandCatalogue.Combine(Loum.LoumCommands.Catalogue, Loum.LoumCommands.Catalogue)
-        );
-
-        Assert.Contains("`unassign`", refused.Message, StringComparison.Ordinal);
         var queries = new CommandCatalogue([], Loum.LoumCommands.Catalogue.Queries.ToArray());
+
         var twice = Assert.Throws<ArgumentException>(() => CommandCatalogue.Combine(queries, queries));
+
         Assert.Contains("a query or a command `crew_of`", twice.Message, StringComparison.Ordinal);
     }
 }
+
+#if LOUM_NAMES
+/// <summary>
+/// A typed query whose handler throws as a step answers it, the dev delay on (decision 517): its line fails, the step
+/// throwing as the session says, and the console's other lines are answered.
+/// </summary>
+public sealed class FailedQueryConsoleTests
+{
+    [Fact]
+    public async Task A_query_whose_handler_threw_fails_its_line_and_the_others_are_answered()
+    {
+        var sim = new Sim(1, TestSims.Minimal, SimStart.Empty);
+        sim.Add(static setup => new Throwing(setup));
+        using var session = new SimSession(sim);
+        var console = new CommandConsole();
+        var commands = new SimCommands(Loum.Tests.LoumCommands.Catalogue, session, console);
+        console.Add(commands);
+        session.DelayAnswers = true;
+        var failed = console.Submit("echo 9 -1");
+        var answered = console.Submit("echo 2 1");
+
+        Assert.Throws<InvalidOperationException>(() => session.Step(1));
+        commands.Answer();
+
+        Assert.Equal(ConsoleStatus.Failed, await failed);
+        Assert.Equal(ConsoleStatus.Done, await answered);
+        Assert.Equal("1 at tick 1:\n2", console.Log.Last?.Text);
+    }
+
+    // Answers an Echo as QueriesTests' does: throwing for a count below 0.
+    private sealed class Throwing : ISystem, IQueryHandler<Echo, int>
+    {
+        public Throwing(SystemSetup setup) => setup.Answer<Echo, int>(this);
+
+        public void Run(in Tick tick) { }
+
+        public void Answer(in Echo query, Answer<int> answer)
+        {
+            if (query.Times < 0)
+                throw new InvalidOperationException("Echo's handler threw.");
+            for (var i = 0; i < query.Times; i++)
+                answer.Add(query.Value);
+        }
+    }
+}
+#endif
 
 /// <summary>Asking and reading an answer allocate nothing once the query kind's buffers have grown (decision 517).</summary>
 [Collection(AllocationGuardCollection.Name)]
@@ -528,6 +622,7 @@ public sealed class QueryAllocationTests
         Assert.True(read > 0);
     }
 
+#if LOUM_NAMES
     [Fact]
     public void With_the_delay_asking_and_stepping_allocate_nothing_once_grown()
     {
@@ -550,6 +645,7 @@ public sealed class QueryAllocationTests
         );
         Assert.True(read > 0);
     }
+#endif
 
     // Answers an Echo, as the tests' own does, with nothing kept.
     private sealed class Lister : ISystem, IQueryHandler<Echo, int>

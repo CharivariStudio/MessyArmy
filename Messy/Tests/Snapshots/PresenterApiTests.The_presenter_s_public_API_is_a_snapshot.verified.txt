@@ -1,4 +1,11 @@
 ﻿// Loum
+namespace Loum
+{
+    public static class LoumQueries
+    {
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.CrewMember> CrewOf(this Loum.Presentation.SimSession session, Loum.Core.SimId target) { }
+    }
+}
 namespace Loum.Presentation
 {
     public readonly struct Affine : System.IEquatable<Loum.Presentation.Affine>
@@ -69,6 +76,19 @@ namespace Loum.Presentation
         public Loum.Presentation.Looks.LookId JobLook(int kind) { }
         public int ParentOf(int template) { }
         public bool TryColor(int template, string field, out Loum.Presentation.LookColor color) { }
+    }
+    public readonly struct CrewMember : System.IEquatable<Loum.Presentation.CrewMember>
+    {
+        public CrewMember(Loum.Core.SimId Unit, int Layer, bool Active) { }
+        public bool Active { get; init; }
+        public int Layer { get; init; }
+        public Loum.Core.SimId Unit { get; init; }
+        public override string ToString() { }
+    }
+    public readonly struct CrewOf : System.IEquatable<Loum.Presentation.CrewOf>
+    {
+        public CrewOf(Loum.Core.SimId Target) { }
+        public Loum.Core.SimId Target { get; init; }
     }
     public sealed class DataWrites
     {
@@ -253,6 +273,28 @@ namespace Loum.Presentation
         public ProvideToSceneAttribute(System.Type service) { }
         public System.Type Service { get; }
     }
+    public readonly ref struct QueryAnswer<T>
+        where T :  unmanaged
+    {
+        public bool IsEmpty { get; }
+        public T this[int index] { get; }
+        public System.ReadOnlySpan<T> Items { get; }
+        public int Length { get; }
+        public long Tick { get; }
+        public System.ReadOnlySpan<T>.Enumerator GetEnumerator() { }
+    }
+    public readonly struct QueryHandle<T> : System.IEquatable<Loum.Presentation.QueryHandle<T>>
+        where T :  unmanaged
+    {
+        public bool Ready { get; }
+        public bool Waiting { get; }
+        public bool Equals(Loum.Presentation.QueryHandle<T> other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public bool TryGet(out Loum.Presentation.QueryAnswer<T> answer) { }
+        public static bool operator !=(Loum.Presentation.QueryHandle<T> left, Loum.Presentation.QueryHandle<T> right) { }
+        public static bool operator ==(Loum.Presentation.QueryHandle<T> left, Loum.Presentation.QueryHandle<T> right) { }
+    }
     public readonly struct Rejection : System.IEquatable<Loum.Presentation.Rejection>
     {
         public string Name { get; }
@@ -304,12 +346,16 @@ namespace Loum.Presentation
     public sealed class SimSession : System.IDisposable
     {
         public SimSession(Loum.Core.Sim sim, int player = 0) { }
+        public bool DelayAnswers { get; set; }
         public Loum.Presentation.ContentLooks Looks { get; }
         public Loum.Presentation.ClientMap Map { get; }
         public int Player { get; }
         public Loum.Presentation.Snapshot Snapshot { get; }
         public long Tick { get; }
         public System.TimeSpan TickLength { get; }
+        public Loum.Presentation.QueryHandle<TAnswer> Ask<TQuery, TAnswer>(in TQuery query)
+            where TQuery :  unmanaged, Loum.Core.IQuery<TAnswer>
+            where TAnswer :  unmanaged { }
         public bool Chain(Loum.Core.SimId unit, Loum.Presentation.MapStructure structure, Loum.Presentation.MapChain chain) { }
         public Loum.Presentation.MapCosts? Costs(int kind) { }
         public void Dispose() { }
@@ -355,6 +401,7 @@ namespace Loum.Presentation
         public Loum.Presentation.Channel<Loum.Presentation.UnitJob> Jobs(int layer) { }
         public bool Rejected<TRefusal>(long sequence, out TRefusal reason)
             where TRefusal :  struct, System.Enum { }
+        public int SlotOf(Loum.Core.SimId id) { }
     }
     public sealed class SnapshotMap
     {

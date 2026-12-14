@@ -9,9 +9,9 @@ namespace Loum.Presentation;
 /// <see cref="Snapshot"/> for the units, <see cref="Map"/> for the map and <see cref="Looks"/> for what each entry of
 /// the data shows, send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
 /// <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
-/// <c>session.CrewOf(site)</c>, which <see cref="Ask{TQuery, TAnswer}"/> answers. The session owns the sim it's given: dispose the session, never the sim. Use it
-/// from the sim's thread, the one that made it. In Godot, the kit's <c>SimHost</c> holds the game's session and steps
-/// it every frame.
+/// <c>session.CrewOf(site)</c>, which <see cref="Ask{TQuery, TAnswer}"/> answers. The session owns the sim it's given:
+/// dispose the session, never the sim. Use it from the sim's thread, the one that made it. In Godot, the kit's
+/// <c>SimHost</c> holds the game's session and steps it every frame.
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md. It builds the snapshot once after a frame's steps, and hands out
@@ -156,7 +156,7 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     // Decision 517: the frame's answers let go and the asks waiting answered, every kind's, as the sim now is; a
-    // handler that throws leaves the other kinds stepped, then its exception goes on.
+    // handler that throws leaves every other ask answered, then its exception goes on.
     private void AnswerWaiting()
     {
         _frame++;
@@ -238,9 +238,12 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <typeparam name="TQuery">The query, <see cref="CrewOf"/> say.</typeparam>
     /// <typeparam name="TAnswer">What one item of its answer is, <see cref="CrewMember"/> for <see cref="CrewOf"/>.</typeparam>
     /// <param name="query">The question, naming what it's about.</param>
-    /// <returns>The handle its answer comes by.</returns>
-    /// <exception cref="InvalidOperationException">No system of the game answers that kind of query.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No system of the game answers that kind of query, or the sim can't answer now: it's stepping, it has failed, or
+    /// this isn't its thread.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="Exception">What the query's own code throws while answering, passed on as it is.</exception>
     /// <example>
     /// A site's crew asked by a view each frame, the waiting path shown as such:
     /// <code source="Docs/Presenter/Snippets/Queries/CrewOf.cs" region="Ask" lang="csharp"/>

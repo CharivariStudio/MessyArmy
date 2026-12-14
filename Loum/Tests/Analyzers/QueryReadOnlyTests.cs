@@ -41,6 +41,8 @@ public sealed class QueryReadOnlyTests
             private readonly CommandRejections _rejections = null!;
             private readonly SimRandom _random = null!;
             private readonly Walker _walker = new();
+            private readonly EventReader<ZoneChanged> _reader = null!;
+            private readonly PathSearches _searches = null!;
 
             public void Run(in Tick tick)
             {
@@ -77,6 +79,8 @@ public sealed class QueryReadOnlyTests
     [InlineData("a job cancelled", "_assigning.Cancel<Loum.TestGame.DigJob>(default);", "Assigning.Cancel")]
     [InlineData("a walk sent", "_walker.Send(default, 4);", "Walker.Send")]
     [InlineData("a rejection published", "_rejections.Reject(default, 1);", "CommandRejections.Reject")]
+    [InlineData("events read", "answer.Add(_reader.Read().Length);", "EventReader.Read")]
+    [InlineData("ways on taken", "_searches.Deliver(default);", "PathSearches.Deliver")]
     [InlineData("in a lambda", "System.Action drop = () => _spawning.Despawn(default); drop();", "SpawnSystem.Despawn")]
     [InlineData("in a local function", "void Drop() => _walker.Send(default, 1); Drop();", "Walker.Send")]
     [InlineData("as a method group", "System.Action<SimId> drop = _spawning.Despawn;", "SpawnSystem.Despawn")]

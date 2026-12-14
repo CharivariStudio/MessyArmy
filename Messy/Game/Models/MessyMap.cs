@@ -516,6 +516,7 @@ public sealed partial class MessyMap : IPlacementGround
     /// presenter's map takes it through the map's door (decision 506).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">It stands off the map or isn't one of <see cref="Objects"/>.</exception>
+    [ChangesSim]
     internal void Add(PlacedObject placed)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(placed.At.X, nameof(placed));
@@ -612,6 +613,7 @@ public sealed partial class MessyMap : IPlacementGround
     /// 506).
     /// </summary>
     /// <exception cref="ArgumentException">No such object stands on the map.</exception>
+    [ChangesSim]
     internal void Remove(PlacedObject placed)
     {
         var at = Array.IndexOf(_placed, placed);
@@ -747,6 +749,7 @@ public sealed partial class MessyMap : IPlacementGround
     /// mask of the footprints on it (decision 437), its blocked sub-tiles crossed by nothing whatever its terrain. The
     /// walk's alone, which edits its routes with it.
     /// </summary>
+    [ChangesSim]
     internal bool Set(int left, int top, int width, int height, byte terrain)
     {
         var changed = false;

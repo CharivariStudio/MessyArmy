@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Loum.Core;
 
 namespace Loum.Presentation;
@@ -80,7 +81,11 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
 
     /// <inheritdoc/>
     public override bool Ready(long ticket) =>
-        !_closed && At(ticket) is >= 0 and var at && _entries[at].Answered && _entries[at].Frame == _frame;
+        !_closed
+        && At(ticket) is >= 0 and var at
+        && _entries[at].Answered
+        && !_entries[at].Failed
+        && _entries[at].Frame == _frame;
 
     /// <inheritdoc/>
     public override bool Waiting(long ticket) => !_closed && At(ticket) is >= 0 and var at && !_entries[at].Answered;
@@ -128,6 +133,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             _first += gone;
         }
         _buffer.Truncate(0);
+        ExceptionDispatchInfo? thrown = null;
         for (var at = 0; at < _count; at++)
         {
             ref var entry = ref _entries[at];
@@ -140,13 +146,14 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             {
                 entry.Tick = sim.Answer(entry.Query, _buffer);
             }
-            catch
+            catch (Exception e)
             {
                 entry.Failed = true;
-                throw;
+                thrown ??= ExceptionDispatchInfo.Capture(e); // the first goes on, once every other ask is answered
             }
             entry.Count = _buffer.Count - entry.Start;
         }
+        thrown?.Throw();
     }
 
     /// <inheritdoc/>

@@ -79,7 +79,6 @@ public sealed class PresenterBanTests
                 foreach (var member in answer)
                     _ = member.Active && member.Layer == answer.Tick && session.Snapshot.SlotOf(member.Unit) == answer.Length;
             }
-            session.DelayAnswers = true;
             """
         );
 

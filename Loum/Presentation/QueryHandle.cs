@@ -48,10 +48,10 @@ public readonly struct QueryHandle<T> : IEquatable<QueryHandle<T>>
     /// before, or that it's coming.
     /// </summary>
     /// <param name="answer">Its answer when ready; empty otherwise.</param>
-    /// <returns>True when the answer is ready.</returns>
     /// <exception cref="InvalidOperationException">
     /// The handle was never asked (a default one), or its answer came before the session's last step, which let it go:
-    /// ask again each frame the answer is needed.
+    /// ask again each frame the answer is needed. Or, in a dev build delaying answers, answering it threw, as the step
+    /// did.
     /// </exception>
     /// <exception cref="ObjectDisposedException">Its session is disposed.</exception>
     public bool TryGet(out QueryAnswer<T> answer)

@@ -84,7 +84,8 @@ public sealed class Answer<T>
 }
 
 /// <summary>
-/// Marks a call that changes the sim (decision 517): a spawn, a job's ask, a walk sent, an event published. A query's
+/// Marks a call that changes the sim (decision 517): a spawn, a job's ask, a walk sent, a map edited, an event
+/// published or read (a reader's place is saved). A query's
 /// handler never makes one (LOUM2008), so asking leaves every peer's sim as it was. A game marks its own services' such
 /// calls the same way, Messy's <c>MovementSystem.Send</c> among them.
 /// </summary>

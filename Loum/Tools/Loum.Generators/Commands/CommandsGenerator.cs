@@ -143,7 +143,11 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             problems.Add(new Problem(Diagnostics.ConsolesOwn, place, command.Name, name));
 
         var reasons = ImmutableArray.CreateBuilder<Reason>();
-        if (answer is null && Mark(command, Refusals) is { } refusals) // a query is refused nothing: it's answered
+        if (answer is not null && Has(command, Refusals))
+        {
+            problems.Add(new Problem(Diagnostics.RefusedQuery, place, command.Name)); // it's answered, never refused
+        }
+        else if (Mark(command, Refusals) is { } refusals)
         {
             // Codes a CommandRejected.Reason, an int, holds whole.
             if (
@@ -396,12 +400,18 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             first = false;
             if (query.DevOnly)
                 text.AppendLine("#if LOUM_NAMES");
-            var summary = query.Summary.Length == 0 ? "" : $" {Escaped(query.Summary)}";
+            // The record's first sentence, what it asks: the rest is its own page's, how to ask it among it.
+            var sentence = query.Summary.IndexOf(". ", StringComparison.Ordinal) is var end and >= 0
+                ? query.Summary.Substring(0, end + 1)
+                : query.Summary;
+            var summary = sentence.Length == 0 ? "" : $" {Escaped(sentence)}";
             var dev = query.DevOnly ? "Dev builds only: asks" : "Asks";
             text.AppendLine(
                 $"    /// <summary>{dev} <see cref=\"{query.Type}\"/> of the session's sim.{summary}</summary>"
             );
-            text.AppendLine("    /// <param name=\"session\">The session whose sim answers.</param>");
+            // The session by a name no field of the query takes.
+            var session = query.Fields.Any(field => field.Parameter == "session") ? "asked" : "session";
+            text.AppendLine($"    /// <param name=\"{session}\">The session whose sim answers.</param>");
             foreach (var field in query.Fields)
             {
                 var name = field.Parameter.TrimStart('@');
@@ -414,9 +424,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             var parameters = string.Concat(query.Fields.Select(field => $", {field.Declared} {field.Parameter}"));
             var arguments = string.Join(", ", query.Fields.Select(field => field.Parameter));
             text.AppendLine(
-                $"    public static {Presentation}.QueryHandle<{query.Answer}> {query.Display}(this {Presentation}.SimSession session{parameters}) =>"
+                $"    public static {Presentation}.QueryHandle<{query.Answer}> {query.Display}(this {Presentation}.SimSession {session}{parameters}) =>"
             );
-            text.AppendLine($"        session.Ask<{query.Type}, {query.Answer}>(new {query.Type}({arguments}));");
+            text.AppendLine($"        {session}.Ask<{query.Type}, {query.Answer}>(new {query.Type}({arguments}));");
             if (query.DevOnly)
                 text.AppendLine("#endif");
         }

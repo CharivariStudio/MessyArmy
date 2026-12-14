@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Loum.Generators.Commands;
 
 /// <summary>
-/// The command catalogue's errors (#226, LOUM1601 and up): each says what's wrong and what to do. Listed in
+/// The command catalogue's errors (#226 and decision 517, LOUM1601 and up): each says what's wrong and what to do. Listed in
 /// AnalyzerReleases.Unshipped.md.
 /// </summary>
 internal static class Diagnostics
@@ -21,7 +21,7 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor BadName = new(
         "LOUM1602",
-        "A command's console name is lowercase words joined by dots",
+        "A command's or a query's console name is lowercase words joined by dots",
         "{0}'s console name '{1}' isn't one: lowercase words of letters, digits and _, each starting with a letter, joined by dots (move_unit, camera.goto); say it with [ConsoleName]",
         Category,
         DiagnosticSeverity.Error,
@@ -39,7 +39,7 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor Duplicate = new(
         "LOUM1604",
-        "Each command has a console name of its own",
+        "Each command and query has a console name of its own",
         "{0} and {1} are both '{2}' in the console: rename one with [ConsoleName]",
         Category,
         DiagnosticSeverity.Error,
@@ -48,8 +48,17 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ConsolesOwn = new(
         "LOUM1605",
-        "A command isn't named as one of the console's own",
+        "A command or a query isn't named as one of the console's own",
         "{0}'s console name '{1}' is one of the console's own commands (help, commands, clear): name it otherwise with [ConsoleName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor RefusedQuery = new(
+        "LOUM1606",
+        "A query names no refusals",
+        "{0} is a query, which is answered, never refused (decision 517): take its [Refusals] off, and say \"nothing there\" by an answer with no item",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

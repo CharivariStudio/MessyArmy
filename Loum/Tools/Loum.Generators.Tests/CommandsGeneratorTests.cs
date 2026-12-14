@@ -183,8 +183,9 @@ public class CommandsGeneratorTests
         [DevOnly]
         public readonly record struct Peek(SimId Unit) : IQuery<int>;
 
+        /// <summary>How many of a kind there are. Ask it each frame.</summary>
         [ConsoleName("count.of")]
-        public readonly record struct CountOf(Ref<UnitEntry> Kind, Way Event) : IQuery<long>;
+        public readonly record struct CountOf(Ref<UnitEntry> Kind, Way Event, int Session) : IQuery<long>;
 
         [ConsoleHidden]
         public readonly record struct Hidden(int X) : IQuery<int>;
@@ -256,15 +257,22 @@ public class CommandsGeneratorTests
                 [ConsoleName("look")]
                 public readonly record struct Glance(int X);
 
+                public enum Why { Gone = 1 }
+
+                [Refusals(typeof(Why))]
+                public readonly record struct Refused(int X) : IQuery<int>;
+
                 internal sealed class Answers
                     : IQueryHandler<Plain, int>,
                         IQueryHandler<Named, int>,
                         IQueryHandler<Look, int>,
+                        IQueryHandler<Refused, int>,
                         ICommandHandler<Glance>
                 {
                     public void Answer(in Plain query, Answer<int> answer) { }
                     public void Answer(in Named query, Answer<int> answer) { }
                     public void Answer(in Look query, Answer<int> answer) { }
+                    public void Answer(in Refused query, Answer<int> answer) { }
                     public void Handle(in Tick tick, in Command<Glance> command) { }
                 }
                 """

@@ -27,9 +27,9 @@ public static class LoumCommands
                 ),
                 new global::Loum.Core.QueryInfo(
                     "count.of",
-                    "",
-                    [global::Loum.Core.CommandField.Entry<global::Game.Rules.UnitEntry>("kind", ""), global::Loum.Core.CommandField.Enum<global::Game.Rules.Way>("event", "")],
-                    static (sink, values) => sink.Ask<global::Game.Rules.CountOf, long>(new global::Game.Rules.CountOf(values.Read<global::Loum.Authoring.Ref<global::Game.Rules.UnitEntry>>(0), values.Read<global::Game.Rules.Way>(1)))
+                    "How many of a kind there are. Ask it each frame.",
+                    [global::Loum.Core.CommandField.Entry<global::Game.Rules.UnitEntry>("kind", ""), global::Loum.Core.CommandField.Enum<global::Game.Rules.Way>("event", ""), global::Loum.Core.CommandField.Value<int>("session", "")],
+                    static (sink, values) => sink.Ask<global::Game.Rules.CountOf, long>(new global::Game.Rules.CountOf(values.Read<global::Loum.Authoring.Ref<global::Game.Rules.UnitEntry>>(0), values.Read<global::Game.Rules.Way>(1), values.Read<int>(2)))
                 ),
                 new global::Loum.Core.QueryInfo(
                     "everything",
@@ -60,13 +60,14 @@ public static class LoumQueries
     public static global::Loum.Presentation.QueryHandle<global::Loum.Core.SimId> At(this global::Loum.Presentation.SimSession session, int x, int y) =>
         session.Ask<global::Game.Rules.At, global::Loum.Core.SimId>(new global::Game.Rules.At(x, y));
 
-    /// <summary>Asks <see cref="global::Game.Rules.CountOf"/> of the session's sim.</summary>
-    /// <param name="session">The session whose sim answers.</param>
+    /// <summary>Asks <see cref="global::Game.Rules.CountOf"/> of the session's sim. How many of a kind there are.</summary>
+    /// <param name="asked">The session whose sim answers.</param>
     /// <param name="kind">The query's <c>kind</c>.</param>
     /// <param name="event">The query's <c>event</c>.</param>
+    /// <param name="session">The query's <c>session</c>.</param>
     /// <returns>The handle its answer comes by: ready at once, or by the session's next step.</returns>
-    public static global::Loum.Presentation.QueryHandle<long> CountOf(this global::Loum.Presentation.SimSession session, global::Loum.Authoring.Ref<global::Game.Rules.UnitEntry> kind, global::Game.Rules.Way @event) =>
-        session.Ask<global::Game.Rules.CountOf, long>(new global::Game.Rules.CountOf(kind, @event));
+    public static global::Loum.Presentation.QueryHandle<long> CountOf(this global::Loum.Presentation.SimSession asked, global::Loum.Authoring.Ref<global::Game.Rules.UnitEntry> kind, global::Game.Rules.Way @event, int session) =>
+        asked.Ask<global::Game.Rules.CountOf, long>(new global::Game.Rules.CountOf(kind, @event, session));
 
     /// <summary>Asks <see cref="global::Game.Rules.Everything"/> of the session's sim.</summary>
     /// <param name="session">The session whose sim answers.</param>

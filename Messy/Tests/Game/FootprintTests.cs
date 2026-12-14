@@ -902,6 +902,7 @@ public sealed class FootprintAllocationTests
         using var sim = MovementTests.New(
             map: FootprintTests.With(MovementTests.Grid(64), new PlacedObject(MessyMap.Centre(40, 32), 1))
         );
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 100_000); // decision 414: the log grows by doubling, all logging allocates
         var units = MovementTests.Ids(sim); // no watcher reading the rejections: its list would grow
         var turn = 0;
         void Send()

@@ -297,8 +297,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   systems or the units (their columns, the checksum, the map's route tables) only a load says.
   A save holds its command log (decision 414, #304, format 6): its start, every command run since tick 0, rejected ones
   among them, and those waiting, which a load runs on their tick; `save info` says its length, first and last tick and
-  what waits (`history from tick N` when a save of format 5 began it at its load), `save dump` each command a line
-  (tick, player, sequence, kind, fields by name). `dotnet run --project Messy/Cli -- save replay a.sav Messy/Data
+  what waits (`history from tick N` when a load across a data edit or another build, or of a format 5 save, began it
+  there), `save dump` each command a line (tick, player, sequence, kind, fields by name). `dotnet run --project Messy/Cli -- save replay a.sav Messy/Data
   [--threads 4] [--rows-per-worker 2] [--path-workers 3] [--search jpsw]` plays it again from its seed, start and log with
   Messy's systems, `replay matches` (exit 0), or where it parts from the log, or its end's checksum against the save's
   (exit 1); refused on another build or data, saying which, or a history not from tick 0 (`NoHistory`). The checksum

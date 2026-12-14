@@ -489,6 +489,7 @@ public sealed partial class Sim
             var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
             {
                 Builds = builds,
+                Handles = name => _commands.Named(name) is not null, // decision 414's amendment: the systems are made
 #if LOUM_NAMES
                 DropsTemplates = check == SaveCheck.Dev,
 #endif
@@ -534,7 +535,8 @@ public sealed partial class Sim
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
             _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
-            // Decision 414 (#304): the history kept, appended to from here, and what was waiting run on its tick.
+            // Decision 414 (#304): the history kept, appended to from here, and what was waiting run on its tick; a matching
+            // load's history starting again here, what waited of a kind no system handles any more dropped as it was read.
             if (_commands.RestoreLog(loader.Log) is { } unhandled)
                 return new SimLoad(SaveRefusal.UnknownCommand, unhandled);
             if (builds is not null)

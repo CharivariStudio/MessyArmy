@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Loum.Core;
+using Loum.Ecs;
 
 namespace Loum.TestSupport;
 
@@ -321,6 +322,51 @@ public static partial class SaveKit
         var end = new byte[SaveFormat.HashSize];
         BinaryPrimitives.WriteUInt64LittleEndian(end, chain.Finish());
         File.WriteAllBytes(to, [.. head, .. kept, .. rewritten, .. end]);
+    }
+
+    /// <summary>
+    /// The save at <paramref name="from"/> with its command log's kind <paramref name="kind"/> named
+    /// <paramref name="name"/>, written to <paramref name="to"/>: what a save holds of a command its build has since
+    /// renamed or removed, for a test of what a load does with it (decision 414's amendment).
+    /// </summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">The file isn't a save this build reads, or its log holds no command of <paramref name="kind"/>.</exception>
+    public static void CommandRenamed(string from, string to, string kind, string name)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(name);
+        if (SaveFile.ReadHead(from, out var read) is { } refusal)
+            throw new InvalidOperationException($"{from} isn't a save this build reads: {refusal}.");
+        var header = read!; // !: no refusal, a header
+        if (!header.Log.Kinds.AsValueEnumerable().Any(k => k.Layout.Name == kind))
+            throw new InvalidOperationException($"{from}'s command log holds no {kind}.");
+        var bytes = File.ReadAllBytes(from);
+        var start = RowsStart(header, bytes.Length);
+        var blocks = bytes.AsSpan((int)start, (int)(bytes.Length - SaveFormat.HashSize - start)).ToArray();
+        SaveCommandKindEntry[] kinds =
+        [
+            .. header
+                .Log.Kinds.AsValueEnumerable()
+                .Select(k =>
+                    k.Layout.Name != kind
+                        ? k
+                        : k with
+                        {
+                            Layout = new SavedLayout(name, null, k.Layout.Version, k.Layout.Size, k.Layout.Fields),
+                        }
+                ),
+        ];
+        var renamed = header with { Log = header.Log with { Kinds = kinds } };
+        renamed = renamed with { FileLength = SaveFormat.Head(renamed).Length + blocks.Length + SaveFormat.HashSize };
+        var head = SaveFormat.Head(renamed);
+        var chain = new ChainHash();
+        chain.Add(head);
+        chain.Add(blocks);
+        var end = new byte[SaveFormat.HashSize];
+        BinaryPrimitives.WriteUInt64LittleEndian(end, chain.Finish());
+        File.WriteAllBytes(to, [.. head, .. blocks, .. end]);
     }
 
     // The bytes of a save's command log's blocks (decision 414), the file's last.

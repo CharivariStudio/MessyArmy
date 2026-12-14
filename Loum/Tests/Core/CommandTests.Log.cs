@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
 using Loum.TestGame;
@@ -106,6 +107,52 @@ public sealed partial class CommandTests
             );
 
             Assert.Equal((SaveRefusal.UnknownCommand, "poke"), (load.Refusal, load.Subject));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_load_across_a_data_edit_drops_a_waiting_command_no_system_handles_any_more_and_refuses_nothing()
+    {
+        // Decision 414's amendment: what a build no longer handles waits for no one; it's noted, never a refusal.
+        var folder = Directory.CreateTempSubdirectory("loum-log-");
+        try
+        {
+            var edited = GameData
+                .Load(
+                    [
+                        (
+                            "beasts.yaml",
+                            Beasts.Text.Replace("start: 10, max: 100", "start: 11, max: 100", StringComparison.Ordinal)
+                        ),
+                    ],
+                    TestSims.TestGame,
+                    Path.Combine(Path.GetTempPath(), "loum-no-assets")
+                )
+                .Data!; // !: the edit is one value: no error
+            using var played = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+            played.Add(static setup => new Optional(setup, handles: true));
+            played.Send(0, new Poke(1));
+            played.Step();
+            played.Send(0, new Poke(2)); // waiting
+            var path = Path.Combine(folder.FullName, "a.sav");
+            Save(played, path);
+
+            var load = Sim.Load(
+                path,
+                edited,
+                SaveCheck.Tolerant,
+                static s => s.Add(static setup => new Optional(setup, handles: false)),
+                1
+            );
+
+            Assert.Null(load.Refusal);
+            using var loaded = load.Sim!; // !: not refused
+            Assert.Contains(new LoadNote(LoadChange.Dropped, LoadItem.Command, "poke", null, 1), load.Report);
+            Assert.Equal((1L, 0), (CommandLogKit.From(loaded), CommandLogKit.Count(loaded)));
         }
         finally
         {

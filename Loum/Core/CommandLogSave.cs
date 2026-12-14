@@ -139,9 +139,11 @@ internal sealed partial class CommandQueue
         );
 
     /// <summary>
-    /// Gives back the log a load read (decision 414, #304), on a sim given its systems, after <see cref="Restore(IReadOnlyList{SaveSequenceEntry})"/>: its
-    /// commands that ran join the log, from where its history started, and those waiting wait again, stamped as they
-    /// were, for the tick after the save's. Null, or the name of a kind no system handles.
+    /// Gives back the log a load read (decision 414, #304), on a sim given its systems, after
+    /// <see cref="Restore(IReadOnlyList{SaveSequenceEntry})"/>: its commands that ran join the log, from where its history
+    /// started, and those waiting wait again, stamped as they were, for the tick after the save's. Null, or the name of a
+    /// kind no system handles, which refuses a load of the same; a matching load read none such (decision 414's
+    /// amendment), what waited of one dropped as it read it.
     /// </summary>
     public string? RestoreLog(LoadedLog loaded)
     {

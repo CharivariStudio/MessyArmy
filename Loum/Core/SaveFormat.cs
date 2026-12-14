@@ -102,14 +102,16 @@ public enum SaveRefusal
     MapTablesMismatch,
 
     /// <summary>
-    /// A load's or a replay's (decision 414, #304): the save's command log holds a command of a kind no system of this
-    /// build handles; <see cref="SimLoad.Subject"/> names the kind, as the command catalogue does.
+    /// A plain load's (the same build and data) or a replay's (decision 414, #304): the save's command log holds a command
+    /// of a kind no system of this build handles, which only a forged file does; a matching load drops what waited of one
+    /// (<see cref="LoadItem.Command"/>). <see cref="SimLoad.Subject"/> names the kind, as the command catalogue does.
     /// </summary>
     UnknownCommand,
 
     /// <summary>
-    /// A replay's (decision 414, #304): the save's history doesn't start at tick 0, a load of a save from before the
-    /// command log having begun it, so its earlier commands are lost and its start unknown.
+    /// A replay's (decision 414, #304): the save's history doesn't start at tick 0, a load across another build or other
+    /// data, or of a save from before the command log, having begun it, so its earlier commands are lost and its start
+    /// unknown.
     /// </summary>
     NoHistory,
 }
@@ -248,7 +250,7 @@ internal sealed record SaveCommandKindEntry(SavedLayout Layout, long Rows, IRead
 /// <see cref="From"/>, then those waiting for the tick after the save's, each a stamp (<see cref="LoggedCommand"/>) and
 /// a row of its kind. The checksum skips it all (decision 402).
 /// </summary>
-/// <param name="From">The tick its history starts after: 0 from the start; a save of a sim loaded from one with no log, that load's tick.</param>
+/// <param name="From">The tick its history starts after: 0 from the start; a load's tick, for a save of a sim loaded from one with no log or across another build or other data.</param>
 /// <param name="Start">What the sim was made from, by keys; none when its history starts at a load.</param>
 /// <param name="Commands">Its commands, ran and waiting.</param>
 /// <param name="Pending">Of them, the last, waiting for the tick after the save's.</param>
@@ -1692,7 +1694,8 @@ public sealed class SaveInfo
 
     /// <summary>
     /// The tick its command log's history starts after (decision 414): 0 when it holds every command since the game
-    /// began, so a replay reproduces it; a later tick when a save from before the log began it, its own tick for one.
+    /// began, so a replay reproduces it; a later tick when a load of a save from before the log, or across another build
+    /// or other data, began it, a save from before the log's own tick.
     /// </summary>
     public long HistoryFrom { get; }
 

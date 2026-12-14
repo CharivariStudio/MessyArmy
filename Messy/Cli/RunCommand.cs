@@ -617,6 +617,17 @@ internal static class RunCommand
                 );
                 continue;
             }
+            if (note.Item == LoadItem.Command)
+            {
+                // Decision 414's amendment: a load across an update drops what waited of a command it no longer has.
+                output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  warning: no system of this build handles {note.Key}: {note.Count} waiting command(s) dropped"
+                    )
+                );
+                continue;
+            }
             if (note.Item == LoadItem.CommandRows)
             {
                 // Decision 414 (#304): a dev load's, what a tolerant one refuses, as a table's rows.

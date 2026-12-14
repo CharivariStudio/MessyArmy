@@ -104,11 +104,18 @@ public enum LoadItem
     TableRows,
 
     /// <summary>
-    /// Commands of the kind <see cref="LoadNote.Of"/> names in the command log (decision 414, #304), that pointed at the
+    /// Waiting commands of the kind <see cref="LoadNote.Of"/> names in the command log (decision 414, #304), that pointed at the
     /// key <see cref="LoadNote.Key"/> names, gone from the data: a <c>SaveCheck.Dev</c> load made it none, the count how
     /// many commands, as it does a table's rows; a player's load refuses (<see cref="SaveRefusal.KeyRemoved"/>).
     /// </summary>
     CommandRows,
+
+    /// <summary>
+    /// A command kind, by its name in the command log (decision 414's amendment, #304): <see cref="LoadChange.Dropped"/>,
+    /// the save's commands of it waiting for the next tick dropped, no system of the build handling it any more (renamed or
+    /// removed by an update), the count how many. A matching load only: it reads no command that ran.
+    /// </summary>
+    Command,
 }
 
 /// <summary>

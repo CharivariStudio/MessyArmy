@@ -8,12 +8,14 @@ internal sealed partial class SaveLoader
 {
     /// <summary>
     /// Reads the file's command log (decision 414, #304) as this build lays out each kind and this data numbers its
-    /// entries, a kind by its name: one this build notes no field list for refuses the save
-    /// (<see cref="SaveRefusal.UnknownCommand"/>). A matching load matches each kind's fields by name and its <c>Ref</c>s
-    /// by key, as it does a table's (decision 449), a key gone refusing the save but on a <c>SaveCheck.Dev</c> load,
-    /// which makes it none. A file of format 5 or before holds none: its history starts at its tick, its start unknown.
-    /// What the stamps say is checked against the header: a forged file is refused. Null, or why not; what it read in
-    /// <see cref="Log"/>.
+    /// entries, a kind by its name, what the stamps say checked against the header (a forged file is refused). A load of
+    /// the same reads all of it, keeping the history: a kind this build notes no field list for refuses the save
+    /// (<see cref="SaveRefusal.UnknownCommand"/>), as no build of the same writes one. A matching load starts the history
+    /// again at its tick (decision 414's amendment), so it reads no command that ran, only those waiting: each kind's
+    /// fields by name and its <c>Ref</c>s by key, as it does a table's (decision 449), a key gone refusing the save but on
+    /// a <c>SaveCheck.Dev</c> load, which makes it none; a kind this build has no field list for has its waiting commands
+    /// dropped, noted (<see cref="LoadItem.Command"/>). A file of format 5 or before holds none: its history starts at
+    /// its tick, its start unknown. Null, or why not; what it read in <see cref="Log"/>.
     /// </summary>
     public SaveRefusal? ReadLog()
     {
@@ -21,12 +23,6 @@ internal sealed partial class SaveLoader
         if (_header.Format < SaveFormat.FirstWithLog)
             return null;
         var entry = _header.Log;
-        var kinds = new (SavedLayout, byte[])[entry.Kinds.Count];
-        for (var k = 0; k < kinds.Length; k++)
-        {
-            if (Kind(entry.Kinds[k], out kinds[k]) is { } refusal)
-                return refusal;
-        }
         if (entry.Commands * LoggedCommand.Size > Array.MaxLength)
             return SaveRefusal.TooLarge; // more than an array holds, whatever the machine
         var raw = new byte[entry.Commands * LoggedCommand.Size];
@@ -37,20 +33,82 @@ internal sealed partial class SaveLoader
             commands[c] = CommandQueue.Stamp(raw.AsSpan(c * LoggedCommand.Size, LoggedCommand.Size));
         if (!Ordered(commands, entry))
             return SaveRefusal.BlockCorrupt;
-        Log = new LoadedLog(entry.From, entry.Start, commands, (int)entry.Pending, kinds);
-        return null;
+        return Matching ? Waiting(entry, commands) : Whole(entry, commands);
     }
+
+    /// <summary>
+    /// Whether a system of the sim handles the command kind of a name, the systems made: a matching load drops a waiting
+    /// command of one none handles, before reading it (decision 414's amendment). Null for every kind handled.
+    /// </summary>
+    // S1: no sim state: the load's own question, asked of the queue while it reads.
+    public Func<string, bool>? Handles { get; init; }
 
     /// <summary>The command log <see cref="ReadLog"/> read; none before it reads.</summary>
     public LoadedLog Log { get; private set; } = new(0, [], [], 0, []);
 
-    // A kind's rows, read and written as this build's: null, or why not.
-    private SaveRefusal? Kind(SaveCommandKindEntry entry, out (SavedLayout Layout, byte[] Rows) kind)
+    // A load of the same: the whole log, its history kept.
+    private SaveRefusal? Whole(SaveLogEntry entry, LoggedCommand[] commands)
+    {
+        var kinds = new (SavedLayout, byte[])[entry.Kinds.Count];
+        for (var k = 0; k < kinds.Length; k++)
+        {
+            if (_world.SavedCommandNamed(entry.Kinds[k].Layout.Name) is null)
+                return Refused(SaveRefusal.UnknownCommand, new SaveRefusalDetail(entry.Kinds[k].Layout.Name));
+            if (Kind(entry.Kinds[k], 0, out kinds[k]) is { } refusal)
+                return refusal;
+        }
+        Log = new LoadedLog(entry.From, entry.Start, commands, (int)entry.Pending, kinds);
+        return null;
+    }
+
+    // A matching load's (decision 414's amendment): the history starts again at the save's tick, its start unknown, and
+    // only the commands waiting are read, a kind this build has no field list for dropped with them, noted.
+    private SaveRefusal? Waiting(SaveLogEntry entry, LoggedCommand[] commands)
+    {
+        var ran = commands.Length - (int)entry.Pending;
+        var ranOf = new long[entry.Kinds.Count]; // each kind's rows that ran: its first ones, read past
+        var waitingOf = new long[entry.Kinds.Count];
+        for (var c = 0; c < commands.Length; c++)
+        {
+            if (c < ran)
+                ranOf[commands[c].Kind]++;
+            else
+                waitingOf[commands[c].Kind]++;
+        }
+        var kept = new List<(SavedLayout, byte[])>();
+        var keptAt = new int[entry.Kinds.Count]; // each kind's place among those kept, -1 for one dropped or not waiting
+        keptAt.AsSpan().Fill(-1);
+        for (var k = 0; k < keptAt.Length; k++)
+        {
+            if (waitingOf[k] == 0)
+                continue;
+            var name = entry.Kinds[k].Layout.Name;
+            if (_world.SavedCommandNamed(name) is null || Handles?.Invoke(name) == false)
+            {
+                Note(LoadChange.Dropped, LoadItem.Command, name, null, waitingOf[k]);
+                continue;
+            }
+            if (Kind(entry.Kinds[k], ranOf[k], out var kind) is { } refusal)
+                return refusal;
+            keptAt[k] = kept.Count;
+            kept.Add(kind);
+        }
+        var waiting = new List<LoggedCommand>();
+        for (var c = ran; c < commands.Length; c++)
+        {
+            if (keptAt[commands[c].Kind] >= 0)
+                waiting.Add(commands[c] with { Kind = keptAt[commands[c].Kind] });
+        }
+        Log = new LoadedLog(_header.Tick, [], [.. waiting], waiting.Count, [.. kept]);
+        return null;
+    }
+
+    // A kind's rows past its first `skip`, read and written as this build's: null, or why not.
+    private SaveRefusal? Kind(SaveCommandKindEntry entry, long skip, out (SavedLayout Layout, byte[] Rows) kind)
     {
         kind = default;
         var file = entry.Layout;
-        if (_world.SavedCommandNamed(file.Name) is not { } here)
-            return Refused(SaveRefusal.UnknownCommand, new SaveRefusalDetail(file.Name));
+        var here = _world.SavedCommandNamed(file.Name)!; // !: the callers refused or dropped a kind with none
         RowMap? map = null;
         if (Matching)
         {
@@ -66,11 +124,21 @@ internal sealed partial class SaveLoader
         }
         if (entry.Rows * Math.Max(file.Size, here.Size) > Array.MaxLength)
             return SaveRefusal.TooLarge;
-        var raw = new byte[entry.Rows * file.Size];
-        if (_file.ReadRows(entry.Blocks, raw) is { } unread)
+        var all = new byte[entry.Rows * file.Size];
+        if (_file.ReadRows(entry.Blocks, all) is { } unread)
             return unread;
-        var rows = map is null ? raw : new byte[entry.Rows * here.Size];
-        if ((map is null ? RefsInRange(file, raw) : Commands(map, file, raw, rows, entry.Rows)) is { } refusal)
+        if (map is null)
+        {
+            // Laid out as this build's, positions where they were: the rows as read, past `skip`, copied only then.
+            var read = skip == 0 ? all : all[(int)(skip * file.Size)..];
+            if (RefsInRange(file, read) is { } outOfRange)
+                return outOfRange;
+            kind = (here, read);
+            return null;
+        }
+        var count = entry.Rows - skip;
+        var rows = new byte[count * here.Size];
+        if (Commands(map, file, all.AsSpan((int)(skip * file.Size)), rows, count) is { } refusal)
             return refusal;
         kind = (here, rows);
         return null;
@@ -99,12 +167,12 @@ internal sealed partial class SaveLoader
     // A matching load's: each of the file's commands written as this build's, field by field (decision 376), a Ref by its
     // key, none staying none. A key gone refuses the save but on a Dev load, which makes it none, noted with how many
     // commands, as a table's rows are (decision 449).
-    private SaveRefusal? Commands(RowMap map, SavedLayout file, byte[] from, byte[] to, long count)
+    private SaveRefusal? Commands(RowMap map, SavedLayout file, ReadOnlySpan<byte> from, byte[] to, long count)
     {
         var gone = new Dictionary<(int Field, int Value), long>(); // looked up only (D2): commands by the field and place gone
         for (var row = 0L; row < count; row++)
         {
-            var source = from.AsSpan((int)(row * file.Size), file.Size);
+            var source = from.Slice((int)(row * file.Size), file.Size);
             var target = to.AsSpan((int)(row * map.BuildSize), map.BuildSize);
             foreach (var (at, into, width) in map.Copies)
                 source.Slice(at, width).CopyTo(target.Slice(into, width));

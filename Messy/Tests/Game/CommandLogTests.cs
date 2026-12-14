@@ -10,8 +10,9 @@ namespace Messy.Tests.Game;
 
 /// <summary>
 /// The command log (decision 414, #304) on Messy's real data: every command that ran, rejected ones among them, and
-/// those waiting, in the save; a replay of the save from its seed, its start and its log ends on its checksum; a load
-/// keeps the history, a hot reload too, and runs what was waiting on its tick.
+/// those waiting, in the save; a replay of the save from its seed, its start and its log ends on its checksum; a plain
+/// load keeps the history, a hot reload on the same data too, and one across a data edit starts it again at its tick
+/// (decision 414's amendment); every load runs what was waiting on its tick.
 /// </summary>
 public sealed class CommandLogTests
 {
@@ -20,6 +21,39 @@ public sealed class CommandLogTests
     private static readonly HashSet<Id<FactionEntry>> Picks = [Data.Id(Factions.Goblin), Data.Id(Factions.Orc)];
 
     private static readonly Action<Sim> AddSystems = static sim => MessySystems.Add(sim, Data);
+
+    // The real data with a trait no one uses: a data edit a load matches across, the routes as they were. Made when a
+    // test asks, so the others don't pay for it.
+    private static readonly Lazy<GameData> Edited = new(static () =>
+        GameDataFileTests.Edited(
+            "traits.yaml",
+            static text =>
+                text.Replace(
+                    "    cheerful:",
+                    "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
+                    StringComparison.Ordinal
+                )
+        )
+    );
+
+    private static GameData TraitAdded => Edited.Value;
+
+    private static readonly Action<Sim> AddEditedSystems = static sim => MessySystems.Add(sim, TraitAdded);
+
+    // `save dump`'s lines of the save at `path` from its command log on, each without its line end.
+    private static string[] Dump(string path)
+    {
+        using var text = new StringWriter();
+        Assert.Equal(0, SaveCommand.Run(["dump", path], text, TextWriter.Null));
+        return
+        [
+            .. text.ToString()
+                .Split('\n')
+                .AsValueEnumerable()
+                .Select(static line => line.TrimEnd('\r'))
+                .SkipWhile(static line => !line.StartsWith("history from", StringComparison.Ordinal)),
+        ];
+    }
 
     // Messy's start on its real data at that many threads, split from 2 rows a worker past one.
     private static Sim New(int threads)
@@ -265,7 +299,119 @@ public sealed class CommandLogTests
             folder.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public void A_hot_reload_across_a_data_edit_starts_the_history_again_at_its_tick()
+    {
+        // Decision 414's amendment: the commands before it ran under data the next save no longer names.
+        var folder = Directory.CreateTempSubdirectory("messy-replay-");
+        try
+        {
+            using var sim = Played(1, 270, out var orders);
+            sim.Send(0, new MoveUnit(orders[1], new Position(20_500, 20_500))); // waiting: kept, run on its tick
+            var load = sim.Reload(TraitAdded, AddEditedSystems);
+            Assert.Null(load.Refusal);
+            using var reloaded = load.Sim!; // !: not refused
+            Assert.Equal((270L, 0), (CommandLogKit.From(reloaded), CommandLogKit.Count(reloaded)));
+            orders.Play(reloaded, 270, 420);
+            var path = Saved(reloaded, folder, "reloaded.sav");
+
+            var replay = Sim.Replay(path, TraitAdded, AddEditedSystems, threads: 1, rowsPerWorker: 2, pathWorkers: 0);
+
+            Assert.Equal(2, CommandLogKit.Count(reloaded)); // the move waiting at the reload, and tick 400's
+            Assert.Equal((SaveRefusal.NoHistory, "270"), (replay.Refusal, replay.Subject));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
 #endif
+
+    [Fact]
+    public void A_load_across_a_data_edit_starts_the_history_again_at_its_tick_and_its_save_replays_no_history()
+    {
+        // Decision 414's amendment: a matching load reads no command that ran, only those waiting, which run on their tick.
+        var folder = Directory.CreateTempSubdirectory("messy-replay-");
+        try
+        {
+            using var sim = Played(1, 260, out var orders);
+            // Waiting: a move, its kind with rows that ran before it, and an edit, its kind after one only ran.
+            sim.Send(0, new MoveUnit(orders[1], new Position(20_500, 20_500)));
+            sim.Send(0, SetTerrain.Of(Data, Terrains.Rock, 10, 10, 2, 2));
+            var first = Saved(sim, folder, "first.sav");
+            var load = Sim.Load(first, TraitAdded, SaveCheck.Tolerant, AddEditedSystems, threads: 1);
+            Assert.Null(load.Refusal);
+            using var loaded = load.Sim!; // !: not refused
+            Assert.Equal((260L, 0), (CommandLogKit.From(loaded), CommandLogKit.Count(loaded)));
+            orders.Play(loaded, 260, 300);
+            var second = Saved(loaded, folder, "second.sav");
+
+            var replay = Sim.Replay(second, TraitAdded, AddEditedSystems, threads: 1, rowsPerWorker: 2, pathWorkers: 0);
+
+            var info = SaveInfo.Read(second);
+            Assert.Equal((260L, 6L, 261L), (info.HistoryFrom, info.Commands, info.FirstCommandTick)); // the two waiting, then tick 265's four
+            var dumped = Dump(second);
+            Assert.Contains("  tick 261, player 0, #3, move_unit: Unit.Value=1 To.X=20500 To.Y=20500", dumped);
+            Assert.Contains(
+                "  tick 261, player 0, #4, set_terrain: X=10 Y=10 Width=2 Height=2 Terrain=terrains.rock",
+                dumped
+            );
+            Assert.Equal((SaveRefusal.NoHistory, "260"), (replay.Refusal, replay.Subject));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_plain_load_keeps_the_history_from_tick_0()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-replay-");
+        try
+        {
+            using var sim = Played(1, 260, out _);
+            var load = Sim.Load(Saved(sim, folder, "a.sav"), Data, SaveCheck.Tolerant, AddSystems, threads: 1); // the same: strict
+
+            Assert.Null(load.Refusal);
+            using var loaded = load.Sim!; // !: not refused
+            Assert.Equal((0L, 4), (CommandLogKit.From(loaded), CommandLogKit.Count(loaded)));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_matching_load_drops_a_waiting_command_of_a_kind_the_build_lacks_and_a_plain_load_refuses_the_save()
+    {
+        // Decision 414's amendment: a command renamed or removed by an update never refuses a load across it; a load of the
+        // same build and data meets one only in a forged file.
+        var folder = Directory.CreateTempSubdirectory("messy-replay-");
+        try
+        {
+            using var sim = Played(1, 260, out var orders);
+            sim.Send(0, new MoveUnit(orders[1], new Position(20_500, 20_500))); // waiting
+            var renamed = Path.Combine(folder.FullName, "renamed.sav");
+            SaveKit.CommandRenamed(Saved(sim, folder, "a.sav"), renamed, "move_unit", "walk_to");
+
+            var plain = Sim.Load(renamed, Data, SaveCheck.Strict, AddSystems, threads: 1);
+            var matching = Sim.Load(renamed, TraitAdded, SaveCheck.Tolerant, AddEditedSystems, threads: 1);
+
+            Assert.Equal((SaveRefusal.UnknownCommand, "walk_to"), (plain.Refusal, plain.Subject));
+            Assert.Null(matching.Refusal);
+            using var loaded = matching.Sim!; // !: not refused
+            Assert.Contains(new LoadNote(LoadChange.Dropped, LoadItem.Command, "walk_to", null, 1), matching.Report);
+            loaded.Step();
+            Assert.Equal((260L, 0), (CommandLogKit.From(loaded), CommandLogKit.Count(loaded))); // nothing waited to run
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void A_save_dump_says_each_command_by_its_kind_and_fields_a_ref_by_its_key()
@@ -279,18 +425,9 @@ public sealed class CommandLogTests
             sim.Step();
             sim.Send(0, new MoveUnit(orders[1], new Position(20_500, 20_500))); // waiting
             var path = Saved(sim, folder, "a.sav");
-            using var text = new StringWriter();
 
-            Assert.Equal(0, SaveCommand.Run(["dump", path], text, TextWriter.Null));
+            var log = Dump(path);
 
-            string[] log =
-            [
-                .. text.ToString()
-                    .Split('\n')
-                    .AsValueEnumerable()
-                    .Select(static line => line.TrimEnd('\r'))
-                    .SkipWhile(static line => !line.StartsWith("history from", StringComparison.Ordinal)),
-            ];
             Assert.Equal(["history from tick 0", "start 2", "  units.goblin: 3", "  units.orc: 3"], log[..4]);
             Assert.Contains("commands 10, 1 waiting", log);
             Assert.Contains("  tick 2, player 0, #1, move_unit: Unit.Value=1 To.X=45000 To.Y=32500", log);

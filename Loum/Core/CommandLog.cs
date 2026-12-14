@@ -133,13 +133,14 @@ internal sealed class CommandLog
 
     /// <summary>
     /// The tick its history starts after: 0 for a sim made from its start, a load's tick for a sim loaded from a save
-    /// that held no log (format 5 and before), whose earlier commands are lost.
+    /// that held no log (format 5 and before) or across another build or other data (decision 414's amendment), whose
+    /// earlier commands are lost.
     /// </summary>
     public long From { get; set; }
 
     /// <summary>
-    /// What the sim was made from (decision 77), by keys; empty for a sim loaded from a save that held none, its history
-    /// starting at that load.
+    /// What the sim was made from (decision 77), by keys; empty when its history starts at a load, as <see cref="From"/>
+    /// says.
     /// </summary>
     public IReadOnlyList<SaveStartEntry> Start { get; set; } = [];
 

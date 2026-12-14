@@ -414,8 +414,9 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
   the grid alone under JPSW), checks what's drawn is what the map's queries answer and those answers the sim's map,
   tile by tile, masks and objects (decision 517, #383), counts the map objects drawn and the sub-tiles F2 hatches,
-  ticks until the unit stands there, sends it along a line between two trunks that cut one tile (under the Mosaic it must thread between them, its route sampled every milli-tile
-  against every shape, under JPSW go round the tile), then edits the map (a wall with one
+  ticks until the unit stands there, sends it along a line between two trunks that cut one tile (under the Mosaic it
+  must thread between them, its route sampled every milli-tile against every shape, under JPSW go round the tile),
+  then edits the map (a wall with one
   gap, the unit sent through it, the gap walled as it walks: the map view and the map's queries must show the
   edits, the unit stop before the wall, an order across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:

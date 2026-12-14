@@ -182,7 +182,8 @@ internal sealed class SceneService : ISceneService
     private async Task<bool> Swap(Entry[] entries, IReadOnlyList<SceneKey> unload, IProgress<float>? progress)
     {
         // Every new scene loading at once, the bar the average of their parts; a single one (a Load's) reports
-        // straight to it, not through a Progress<T> part, which would post its reports after the load is done.
+        // straight to it, not through a SharedProgress part, which posts its reports through the main thread's context,
+        // so after the load is done.
         var shared = entries.Length > 1 && progress is not null ? new SharedProgress(progress.Report) : null;
         var parts = new IProgress<float>?[entries.Length];
         for (var i = 0; i < parts.Length; i++)

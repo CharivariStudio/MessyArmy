@@ -251,24 +251,32 @@ public readonly struct ConsoleArguments
     /// <summary>The line typed, its command's name first; empty for arguments the console never made.</summary>
     internal string Line => _line ?? "";
 
-    /// <summary>How many arguments were typed.</summary>
-    public int Count => _tokens.Count - 1;
+    /// <summary>How many arguments were typed: 0 for arguments the console never made (<c>default</c>).</summary>
+    public int Count => _tokens is null ? 0 : _tokens.Count - 1;
 
     /// <summary>The argument at <paramref name="index"/>, read as its parameter's type, for generated code.</summary>
     /// <typeparam name="T">The parameter's type.</typeparam>
     /// <param name="index">The parameter's place, from 0.</param>
-    /// <exception cref="InvalidOperationException">
-    /// The arguments are none the console made, or <typeparamref name="T"/> isn't the parameter's type.
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// No argument was typed at <paramref name="index"/>: it is <see cref="Count"/> or more, or negative.
     /// </exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't the parameter's type.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public T Get<T>(int index) => Read<T>(index);
 
     /// <summary>The argument at <paramref name="index"/>: what <see cref="Get{T}(int)"/>, the door, reads with.</summary>
-    /// <exception cref="InvalidOperationException">The arguments are gone, or the type isn't the parameter's.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">No argument was typed there.</exception>
+    /// <exception cref="InvalidOperationException">The type isn't the parameter's.</exception>
     internal T Read<T>(int index)
     {
-        if (_command is null)
-            throw new InvalidOperationException("These arguments are the console's to make: it passes them to Run");
+        if (index < 0 || index >= Count)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(index),
+                index,
+                $"Only {Count} typed: read an argument below that, or an optional one with its fallback"
+            );
+        }
         if (_command.Parameters[index] is not ConsoleParameter<T> parameter)
         {
             throw new InvalidOperationException(
@@ -281,12 +289,12 @@ public readonly struct ConsoleArguments
 
     /// <summary>
     /// The argument at <paramref name="index"/>, or <paramref name="fallback"/> when it wasn't typed, for generated
-    /// code: an optional parameter's.
+    /// code: an optional parameter's. Arguments the console never made (<c>default</c>) give the fallback.
     /// </summary>
     /// <typeparam name="T">The parameter's type.</typeparam>
     /// <param name="index">The parameter's place, from 0.</param>
     /// <param name="fallback">The parameter's default value.</param>
-    /// <remarks>Only for arguments the console made: on <c>default</c> ones, even <see cref="Count"/> fails.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">
     /// <typeparamref name="T"/> isn't the parameter's type.
     /// </exception>

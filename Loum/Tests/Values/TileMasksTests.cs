@@ -154,6 +154,16 @@ public sealed class TileMasksTests
     }
 
     [Fact]
+    public void A_null_row_is_refused_naming_the_rows()
+    {
+        string[] rows = ["..", null!]; // !: what's tested
+
+        var error = Assert.Throws<ArgumentNullException>(() => TileMasks.FromRows(2, rows, out _));
+
+        Assert.Equal("rows", error.ParamName);
+    }
+
+    [Fact]
     public void Two_blocks_of_the_same_masks_are_equal()
     {
         var one = new TileMasks(4, 2, 1, [1, 2]);

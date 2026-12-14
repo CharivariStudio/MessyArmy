@@ -2,17 +2,21 @@ namespace Loum.Presentation;
 
 /// <summary>
 /// One progress made of several, each told from 0 to 1, reporting their average to one place: a loading bar following
-/// several loads at once. Ask a <see cref="Part"/> for each load and hand it the load's progress. Ask the parts on a
-/// thread with a synchronization context, the engine's main thread (Godot's has one): each part reports through the
-/// context of the thread that asked for it (.NET's <see cref="Progress{T}"/>), so there.
+/// several loads at once. Make it on the thread that owns what it reports to, the engine's main thread, ask a
+/// <see cref="Part"/> for each load and hand it the load's progress. Every report runs there, one at a time, in the
+/// order the parts reported, whichever thread a load reports from.
 /// </summary>
 /// <remarks>
-/// A part asked on a thread with no synchronization context reports on the thread pool, where the parts' reports
-/// would run at once with each other and with <see cref="Part"/>: nothing guards the list of parts.
+/// It posts each report through the <see cref="SynchronizationContext"/> of the thread that made it (Godot's main
+/// thread has one). Made where there's none, a headless test, it reports at once on the part's thread, one report at a
+/// time. A lock guards the parts, so <see cref="Part"/> may be asked from any thread; the report runs under it, so it
+/// mustn't wait on a thread that asks a part. #359.
 /// </remarks>
 /// <param name="report">Told the average, from 0 to 1, each time a part moves.</param>
 public sealed class SharedProgress(Action<float> report)
 {
+    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
+    private readonly Lock _lock = new(); // guards _parts, and runs one report at a time
     private readonly List<float> _parts = [];
 
     /// <summary>
@@ -21,15 +25,39 @@ public sealed class SharedProgress(Action<float> report)
     /// </summary>
     public IProgress<float> Part()
     {
-        var index = _parts.Count;
-        _parts.Add(0f);
-        return new Progress<float>(done =>
+        lock (_lock)
+        {
+            _parts.Add(0f);
+            return new Share(this, _parts.Count - 1);
+        }
+    }
+
+    /// <summary>Part <paramref name="index"/> at <paramref name="done"/>, reported through the creator's context.</summary>
+    private void Move(int index, float done)
+    {
+        if (_context is null)
+            Apply(index, done);
+        else
+            _context.Post(_ => Apply(index, done), null);
+    }
+
+    /// <summary>Part <paramref name="index"/> at <paramref name="done"/>, and the new average reported.</summary>
+    private void Apply(int index, float done)
+    {
+        lock (_lock)
         {
             _parts[index] = done;
             var sum = 0f;
             foreach (var part in _parts)
                 sum += part;
             report(sum / _parts.Count);
-        });
+        }
+    }
+
+    /// <summary>One part of <paramref name="owner"/>, its place <paramref name="index"/>.</summary>
+    private sealed class Share(SharedProgress owner, int index) : IProgress<float>
+    {
+        /// <summary>The part's load at <paramref name="value"/>, from 0 to 1.</summary>
+        public void Report(float value) => owner.Move(index, value);
     }
 }

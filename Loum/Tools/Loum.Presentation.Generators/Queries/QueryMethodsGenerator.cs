@@ -22,8 +22,10 @@ namespace Loum.Presentation.Generators.Queries;
 /// Loum.Generators writes theirs in Loum, which declares the session. A query is a struct implementing
 /// <c>Loum.Core.IQuery&lt;T&gt;</c>, positional (its <c>Deconstruct</c> and the constructor of the same fields) or without
 /// state; a <c>[DevOnly]</c> one is written inside <c>#if LOUM_NAMES</c>, a <c>[ConsoleHidden]</c> one not at all, as
-/// Loum.Generators has them. A query whose method would take a name another of its assembly's or the session's own
-/// takes is an error, LOUM1513, and gets none. Nothing is written for an assembly that sees no session.
+/// Loum.Generators has them. A query gets no method, and is an error, when its method would take a name the session's
+/// own or another query of its assembly takes (LOUM1513), or one of Loum's or of another assembly's, which a file
+/// importing both namespaces couldn't tell apart (LOUM1514, #390); or when it answers several <c>IQuery&lt;T&gt;</c>
+/// (LOUM1515). Nothing is written for an assembly that sees no session.
 /// </summary>
 /// <remarks>
 /// The assembly's own queries come by its syntax, each edit looking at the struct declarations it touched; a referenced
@@ -92,14 +94,14 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
                 {
                     foreach (var clash in assembly.Clashes)
                     {
+                        var descriptor = clash.Why switch
+                        {
+                            Why.Elsewhere => Diagnostics.SameNameElsewhere,
+                            Why.TwoAnswers => Diagnostics.TwoAnswers,
+                            _ => Diagnostics.SameName,
+                        };
                         output.ReportDiagnostic(
-                            Diagnostic.Create(
-                                Diagnostics.SameName,
-                                Location.None,
-                                clash.Type,
-                                clash.Display,
-                                clash.Taken
-                            )
+                            Diagnostic.Create(descriptor, Location.None, clash.Type, clash.Display, clash.Taken)
                         );
                     }
                     if (assembly.Queries.Items.Length > 0)
@@ -132,8 +134,8 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
         return Described(type, query, token);
     }
 
-    // What the compilation sees beside its own declarations: its name, the session's members' names, and each
-    // referenced assembly's public queries, by name; none where it sees no session.
+    // What the compilation sees beside its own declarations: its name, the session's members' names, Loum's queries
+    // that have a method, and each referenced assembly's public queries, by name; none where it sees no session.
     private static Compiled Seen(Compilation compilation, CancellationToken token)
     {
         if (
@@ -141,7 +143,7 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
             || compilation.GetTypeByMetadataName(Query) is not { } query
         )
         {
-            return new Compiled(compilation.AssemblyName ?? "", false, default, default);
+            return new Compiled(compilation.AssemblyName ?? "", false, default, default, default);
         }
         var loum = session.ContainingAssembly;
         var found = ImmutableArray.CreateBuilder<Assembly>();
@@ -163,9 +165,10 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
             if (queries.Items.Length > 0)
                 found.Add(new Assembly(assembly.Name, queries, default));
         }
+        // Its own and its bases', object's Equals among them: a call reaches any of them before an extension method.
         var members = new EquatableArray<string>(
-            session
-                .GetMembers()
+            Bases(session)
+                .SelectMany(type => type.GetMembers())
                 .Select(member => member.Name)
                 .Distinct()
                 .OrderBy(name => name, StringComparer.Ordinal)
@@ -175,7 +178,29 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
             compilation.AssemblyName ?? "",
             true,
             members,
+            Loums(compilation, loum, query, token),
             new EquatableArray<Assembly>(found.ToImmutable())
+        );
+    }
+
+    // Loum's queries a presenter asks by a method of Loum's LoumQueries, which Loum.Generators writes in Loum: a game's
+    // query by the same name would make a call ambiguous.
+    private static EquatableArray<Asked> Loums(
+        Compilation compilation,
+        IAssemblySymbol loum,
+        INamedTypeSymbol query,
+        CancellationToken token
+    )
+    {
+        if (loum.GetTypeByMetadataName($"{AssemblyNamespace.Of(loum.Name)}.LoumQueries") is not { } methods)
+            return default;
+        var names = methods.GetMembers().OfType<IMethodSymbol>().Select(method => method.Name).ToImmutableHashSet();
+        var queries = compilation.GetMetadataReference(loum) is { } reference
+            ? Referenced.GetValue(reference, _ => new Box(Public(loum, query, token))).Queries
+            : Public(loum, query, token);
+        // A dev-only one's method is in a dev build's Loum alone: taken in every build, so both refuse the same names.
+        return new EquatableArray<Asked>(
+            queries.Where(asked => asked.DevOnly || names.Contains(asked.Display)).ToImmutableArray()
         );
     }
 
@@ -217,12 +242,17 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
         }
     }
 
-    // The assembly's own queries and the references', each assembly's with the queries whose method's name another of
-    // its own or the session's takes left out, as clashes.
+    // The assembly's own queries and the references', each assembly's with those that get no method left out, as
+    // clashes: one answering several IQuery<T>, and one whose method's name the session takes, or another query of its
+    // own assembly, of Loum, or of an assembly before it (its own first, then the references by name).
     private static EquatableArray<Assembly> Grouped(EquatableArray<Asked> own, Compiled seen)
     {
         if (!seen.Sees)
             return default;
+        // A method's name: its query and that query's assembly, looked up only.
+        var elsewhere = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var asked in seen.Loums)
+            elsewhere[asked.Display] = $"{asked.Type} of Loum";
         var groups = ImmutableArray.CreateBuilder<Assembly>();
         foreach (
             var (name, queries) in seen
@@ -237,13 +267,21 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
             var taken = new Dictionary<string, string>(StringComparer.Ordinal); // a method's name: its query, looked up only
             foreach (var asked in queries)
             {
-                if (seen.SessionMembers.Items.Contains(asked.Display))
+                if (asked.Several is { } several)
                 {
-                    clashes.Add(new Clash(asked.Type, asked.Display, "the session itself"));
+                    clashes.Add(new Clash(Why.TwoAnswers, asked.Type, several, ""));
+                }
+                else if (seen.SessionMembers.Items.Contains(asked.Display))
+                {
+                    clashes.Add(new Clash(Why.SameName, asked.Type, asked.Display, "the session itself"));
                 }
                 else if (taken.TryGetValue(asked.Display, out var first))
                 {
-                    clashes.Add(new Clash(asked.Type, asked.Display, first));
+                    clashes.Add(new Clash(Why.SameName, asked.Type, asked.Display, first));
+                }
+                else if (elsewhere.TryGetValue(asked.Display, out var other))
+                {
+                    clashes.Add(new Clash(Why.Elsewhere, asked.Type, asked.Display, other));
                 }
                 else
                 {
@@ -251,6 +289,8 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
                     kept.Add(asked);
                 }
             }
+            foreach (var asked in kept)
+                elsewhere[asked.Display] = $"{asked.Type} of {name}";
             groups.Add(
                 new Assembly(
                     name,
@@ -265,24 +305,23 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
     // The query `type` is, when it's one a presenter can ask by a method; null otherwise.
     private static Asked? Described(INamedTypeSymbol type, INamedTypeSymbol query, CancellationToken token)
     {
-        if (
-            type.TypeKind != TypeKind.Struct
-            || type.IsGenericType
-            || Has(type, Hidden)
-            || type.AllInterfaces.FirstOrDefault(each =>
-                SymbolEqualityComparer.Default.Equals(each.OriginalDefinition, query)
-            )
-                is not { } asks
-            || Fields(type, token) is not { } fields
-        )
-        {
+        if (type.TypeKind != TypeKind.Struct || type.IsGenericType || Has(type, Hidden))
             return null;
-        }
+        var asks = type
+            .AllInterfaces.Where(each => SymbolEqualityComparer.Default.Equals(each.OriginalDefinition, query))
+            .Select(each => each.TypeArguments[0])
+            .ToList();
+        if (asks.Count == 0 || Fields(type, token) is not { } fields)
+            return null;
         var (summary, _) = DocComments.Of(type);
         return new Asked(
             type.ToDisplayString(Qualified),
             type.Name,
-            asks.TypeArguments[0].ToDisplayString(Qualified),
+            asks[0].ToDisplayString(Qualified),
+            // As Loum.Generators names them in LOUM1611: IQuery<Loum.Core.SimId>.
+            asks.Count > 1
+                ? string.Join(" and ", asks.Select(answer => $"IQuery<{answer.ToDisplayString()}>"))
+                : null,
             Has(type, DevOnly),
             summary,
             fields
@@ -324,6 +363,13 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
             fields.Add(new Field(Camel(parameter.Name), parameter.Type.ToDisplayString(Qualified), summary ?? ""));
         }
         return new EquatableArray<Field>(fields.ToImmutable());
+    }
+
+    // The type and each type it derives from, object last.
+    private static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? each = type; each is not null; each = each.BaseType)
+            yield return each;
     }
 
     // Whether the type, or one it's nested in, is file-local.
@@ -417,26 +463,38 @@ public sealed class QueryMethodsGenerator : IIncrementalGenerator
         public EquatableArray<Asked> Queries { get; } = queries;
     }
 
-    // What the compilation sees: its name, whether it sees a session, the session's members' names, and its references'
-    // queries, by assembly.
+    // What the compilation sees: its name, whether it sees a session, the session's members' names, Loum's queries with
+    // a method, and its references' queries, by assembly.
     private sealed record Compiled(
         string Name,
         bool Sees,
         EquatableArray<string> SessionMembers,
+        EquatableArray<Asked> Loums,
         EquatableArray<Assembly> Referenced
     );
 
-    // An assembly's queries, by its name, and those left out for their method's name.
+    // An assembly's queries, by its name, and those left out.
     private sealed record Assembly(string Name, EquatableArray<Asked> Queries, EquatableArray<Clash> Clashes);
 
-    // A query left out: its type, its method's name, and what takes that name.
-    private sealed record Clash(string Type, string Display, string Taken);
+    // Why a query is left out: its method's name taken by its assembly or the session (LOUM1513), or by another
+    // assembly's query (LOUM1514); or it answers several IQuery<T> (LOUM1515).
+    private enum Why
+    {
+        SameName,
+        Elsewhere,
+        TwoAnswers,
+    }
 
-    // A query: its type, its name, its answer's item, whether dev-only, its summary and its fields.
+    // A query left out: why, its type, then its method's name and what takes it, or its answers.
+    private sealed record Clash(Why Why, string Type, string Display, string Taken);
+
+    // A query: its type, its name, its answer's item, every answer it has when it has several (an error), whether
+    // dev-only, its summary and its fields.
     private sealed record Asked(
         string Type,
         string Display,
         string Answer,
+        string? Several,
         bool DevOnly,
         string Summary,
         EquatableArray<Field> Fields

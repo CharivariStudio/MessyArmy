@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Loum.Generators.Commands;
 
 /// <summary>
-/// The command catalogue's errors (#226, decision 517 and #304, LOUM1601 and up): each says what's wrong and what to do.
+/// The command catalogue's errors (#226, decision 517, #304 and #390, LOUM1601 and up): each says what's wrong and what to do.
 /// Listed in AnalyzerReleases.Unshipped.md.
 /// </summary>
 internal static class Diagnostics
@@ -86,6 +86,33 @@ internal static class Diagnostics
         "LOUM1609",
         "Each command kind has a name of its own in a save",
         "{0} and {1} are both '{2}' in the save's command log (decision 414), which names each kind once: rename one with [ConsoleName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor BothKinds = new(
+        "LOUM1610",
+        "A struct is a command or a query, not both",
+        "{0} is handled as a command and is a query, {1}: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor TwoAnswers = new(
+        "LOUM1611",
+        "A query has one answer",
+        "{0} answers {1}, and a query's handler and method give one: split it into a query per answer, each with a name of its own",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor SameMethod = new(
+        "LOUM1612",
+        "Each of Loum's queries has a method name of its own",
+        "{0} would be asked by session.{1}(...), a name {2} takes already: rename the query, which has no method until then",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

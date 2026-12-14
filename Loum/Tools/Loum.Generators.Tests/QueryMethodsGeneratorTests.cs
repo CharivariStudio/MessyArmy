@@ -151,6 +151,105 @@ public class QueryMethodsGeneratorTests
                 .Driver
         );
 
+    // #390: queries of two assemblies, each with names of its own, asked from one file importing both namespaces.
+    [Fact]
+    public void Queries_of_two_assemblies_named_apart_each_get_a_method()
+    {
+        var asks = """
+            using Game.Other;
+            using Game.Rules;
+            using Loum.Presentation;
+            namespace Game.Presenter;
+
+            internal static class Asking
+            {
+                public static void Both(SimSession session)
+                {
+                    _ = session.Near(1);
+                    _ = session.Far(2);
+                }
+            }
+            """;
+
+        var (driver, problems) = Generate.RunWith(
+            "Game.Presenter",
+            [
+                Generate.Built(
+                    "Game.Rules",
+                    "namespace Game.Rules; public readonly record struct Near(int X) : Loum.Core.IQuery<int>;"
+                ),
+                Generate.Built(
+                    "Game.Other",
+                    "namespace Game.Other; public readonly record struct Far(int X) : Loum.Core.IQuery<int>;"
+                ),
+            ],
+            CSharpParseOptions.Default,
+            new QueryMethodsGenerator(),
+            asks
+        );
+
+        Assert.Equal(2, driver.GetRunResult().GeneratedTrees.Length); // Game.Rules' and Game.Other's
+        Assert.Empty(problems);
+    }
+
+    // LOUM1514 (#390): queries named as one of another assembly's (Game.Other's Far as the presenter's, Game.Rules'
+    // Near as Game.Other's) and as Loum's CrewOf: two extension methods of one name, which a file importing both namespaces
+    // couldn't tell apart. The later one is left out: Loum's come first, then the presenter's own, then the references
+    // by name.
+    [Fact]
+    public Task A_query_whose_method_name_another_assembly_takes_is_an_error_and_gets_none() =>
+        Verify(
+            Generate
+                .RunWith(
+                    "Game.Presenter",
+                    [
+                        Generate.Built(
+                            "Game.Rules",
+                            """
+                            namespace Game.Rules;
+                            public readonly record struct Near(int X) : Loum.Core.IQuery<int>;
+                            public readonly record struct CrewOf(Loum.Core.SimId Target) : Loum.Core.IQuery<int>;
+                            """
+                        ),
+                        Generate.Built(
+                            "Game.Other",
+                            """
+                            namespace Game.Other;
+                            public readonly record struct Near(long Far) : Loum.Core.IQuery<int>;
+                            public readonly record struct Far(int X) : Loum.Core.IQuery<long>;
+                            """
+                        ),
+                    ],
+                    CSharpParseOptions.Default,
+                    new QueryMethodsGenerator(),
+                    "namespace Game.Presenter; public readonly record struct Far(int X) : Loum.Core.IQuery<int>;"
+                )
+                .Driver
+        );
+
+    // LOUM1515 (#390): a query answering two IQuery<T>, whose method returns one: none is picked.
+    [Fact]
+    public Task A_query_with_two_answers_is_an_error_and_gets_no_method() =>
+        Verify(
+            Generate
+                .RunWith(
+                    "Game.Presenter",
+                    Generate.Built(
+                        "Game.Rules",
+                        """
+                        using Loum.Core;
+                        namespace Game.Rules;
+                        public readonly record struct Both(int X) : IQuery<int>, IQuery<long>;
+                        public readonly record struct Three(int X) : IQuery<int>, IQuery<long>, IQuery<Loum.Core.SimId>;
+                        public readonly record struct One(int X) : IQuery<int>;
+                        """
+                    ),
+                    CSharpParseOptions.Default,
+                    new QueryMethodsGenerator()
+                )
+                .Driver
+        );
+
     // An edit of a file with no query leaves the queries found as they were: nothing written again.
     [Fact]
     public void An_edit_elsewhere_leaves_the_queries_cached()

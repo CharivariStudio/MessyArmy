@@ -1,0 +1,43 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (11,23)-(11,29),
+      Message: Unseen is handled as a command and is a query, IQuery<int>: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1610,
+        Title: A struct is a command or a query, not both,
+        MessageFormat: {0} is handled as a command and is a query, {1}: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,30)-(3,34),
+      Message: Look is handled as a command and is a query, IQuery<int>: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1610,
+        Title: A struct is a command or a query, not both,
+        MessageFormat: {0} is handled as a command and is a query, {1}: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (5,30)-(5,34),
+      Message: Peek is handled as a command and is a query, IQuery<int>: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1610,
+        Title: A struct is a command or a query, not both,
+        MessageFormat: {0} is handled as a command and is a query, {1}: a command is sent and changes the sim, a query is asked and changes nothing; split it into a command and a query, each with a name of its own,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

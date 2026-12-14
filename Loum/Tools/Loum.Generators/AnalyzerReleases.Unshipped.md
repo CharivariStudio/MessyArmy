@@ -78,3 +78,6 @@ LOUM1606 | Loum.Commands | Error | A query names no refusals
 LOUM1607 | Loum.Commands | Error | A command kind is one generated code can name
 LOUM1608 | Loum.Commands | Error | A command holds numbers, enums, bools and Refs
 LOUM1609 | Loum.Commands | Error | Each command kind has a name of its own in a save
+LOUM1610 | Loum.Commands | Error | A struct is a command or a query, not both
+LOUM1611 | Loum.Commands | Error | A query has one answer
+LOUM1612 | Loum.Commands | Error | Each of Loum's queries has a method name of its own

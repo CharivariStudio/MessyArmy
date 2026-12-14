@@ -110,11 +110,13 @@ public abstract partial class SimHost : Node
     /// Starts the game: makes its session through <see cref="Start"/>, with the command line's <c>--seed</c> or else
     /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds the host's commands, the sim's and the
     /// game's to the console. A start that fails quits Godot with exit code 1, the error in its output. From then on
-    /// the host processes before every other node, so the game's nodes read the frame's snapshot.
+    /// the host processes before every other node, so the game's nodes read the frame's snapshot. In a dev build,
+    /// <c>-- --delay-answers</c> on the command line turns on the session's <c>SimSession.DelayAnswers</c>, so
+    /// that every view's "not yet" path runs.
     /// </summary>
     /// <remarks>
     /// It tells <c>LoumNative</c> where <c>loum_native</c> is first, beside the game's assemblies: Godot loads them
-    /// from memory, and .NET's probing misses it.
+    /// from memory, and .NET's probing misses it. <c>--delay-answers</c> is decision 517's, #385.
     /// </remarks>
     public override void _Ready()
     {
@@ -127,6 +129,10 @@ public abstract partial class SimHost : Node
         try
         {
             _session = Start(seed); // first, so a failure after it frees it
+#if LOUM_NAMES
+            if (OS.GetCmdlineUserArgs().AsSpan().Contains("--delay-answers"))
+                _session.DelayAnswers = true; // before any view asks
+#endif
             _clock = new TickClock(_session.TickLength);
             Console.Add(this);
             if (Commands is not null)

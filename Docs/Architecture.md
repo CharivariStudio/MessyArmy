@@ -9628,6 +9628,9 @@ back into C# everywhere.
     - **The second sim's memory:** +65 MB resident on 1 thread, +88 MB on 4. At 1M units R(3) is 0.55 to 0.68 s,
       the floor plus 3 ticks 27 to 39 ms; at 10k, 20 to 25 ms and 0.6 to 2.6 ms.
     - **Not measured:** a rollback across a map edit (the Mosaic's tables rebuilt, decision 432) and Messy's own tick.
+    - **Decided on these numbers (2026-12-14, the user): C is planned now, on a native world copy.** A rollback
+      through a save isn't viable; the floor is taken as the copy's target, its first step measuring how near it
+      comes. Set aside: a prototype of the copy before any plan; dropping C for B with an input delay.
   - **Built in #380** (mode A, queries' first step):
     - **One interface for every query:** `IQuery<TAnswer>`, every answer a list of `TAnswer`, a question of one value
       answering one item or none; `IQueryHandler<TQuery, TAnswer>.Answer(in TQuery, Answer<TAnswer>)`, the handler

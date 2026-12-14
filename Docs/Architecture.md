@@ -8360,6 +8360,9 @@ back into C# everywhere.
   authoritative one with the presenter a client over a network, without a presenter being rewritten. Decision "Goals"'
   determinism keeps lockstep open; this keeps the other model open too. It holds for everything the presenter shows,
   not only the map.
+  - **Amended by decision 517** (2026-12-14): lockstep is the network model for every game on Loum, so the
+    authoritative server this kept open is dropped. The presenter still never holds a sim object, but asks the local
+    sim by query instead of keeping a copy of it: what follows on the client map and its door is retired by 517.
   - **What crosses, through the session alone** (`SimSession`, `Loum.Presentation`), as values a network could carry:
     - the snapshot, the units' state, as today;
     - the map's state once: its grid by terrain, its placed objects with their kinds' keys and shapes, its sub-tiles,
@@ -9506,6 +9509,50 @@ back into C# everywhere.
     names the old streams and tables (the map's grid, its placed objects and buildings, the sent walks): a strict load
     refuses it, a tolerant one drops them and loads onto the seed's map, accepted with no save shipped yet (the user's
     answer 1a); no former name is kept.
+- <a id="decision-517"></a>**Lockstep is the network model; the presenter writes by command, draws from the snapshot, asks by query**
+  (decided 2026-12-14, decision 517; #379, found in #377; amends decision 506). Every game on Loum, Messy and the
+  future RTS alike, is lockstep: every peer runs the whole sim and only commands cross the network, so no state is
+  ever streamed from a server. Fog of war is drawn, not secret: a competitive game fights maphacks with anti-cheat, as
+  StarCraft II does (the user). Decision 506's hedge for an authoritative server, the presenter on data only with a
+  copy of the map kept in step, no longer earns its cost: each new UI question needed new plumbing (#377).
+  - **Three paths, and no other:**
+    - **Write: commands,** through a relay that orders each tick's commands for every peer; solo play uses a loopback
+      relay, the same code, with a configurable input delay. Their answers stay decision 515's rejections.
+    - **Draw: the snapshot,** narrowed to the render feed: what's drawn every frame, with previous and current values,
+      change lists and moments (map edits, jobs started and ended, rejections).
+    - **Ask: queries,** answered read-only from the local sim, never sent to another peer nor recorded in the command
+      log, saves or replays.
+  - **A query** is a record naming its answer, `CrewOf(SimId Target) : IQuery<CrewMember>`, answered by the system
+    that already knows (`setup.Answer<CrewOf, CrewMember>(this)` beside its `setup.Handle<...>`), asked through a
+    method the generator writes per query, `session.CrewOf(site)`.
+    - **Read-only, enforced:** an analyzer refuses writes, random draws, spawning and walking in a handler.
+    - **Lists:** a `ReadOnlySpan` the session owns, valid until the next step, nothing allocated (the user).
+    - **Where:** Loum declares and answers generic questions (`CrewOf`, jobs being Loum's), each game its own
+      (Messy's `At(x, y)`), a catalogue per assembly combined for the console, as commands are (the user).
+    - **One API for every mode** (the user): an ask returns a handle, ready in the same frame when the mode can (A,
+      C) and by the next frame otherwise (B), and views always handle "not ready yet", so no view changes between
+      modes. A dev option delays every answer by a frame so that path runs in A and C too, and the cross-mode test
+      checks it.
+    - **Tooling as commands':** a generated catalogue (the console runs `crew_of 42`), a Manual page per query kept
+      complete by a test, the API snapshot (#341) covering the records.
+    - **Read-only ECS queries** over components (Loum's generated `[Read<T>]` in presenter-side systems, `Write<T>`
+      refused) are a dev-only escape hatch for debug tools and overlays, never game views (the user).
+  - **Run modes,** behind the same session:
+    - A: one sim on Godot's main thread, as today.
+    - B: one sim on a worker thread, commands and asks queued, the snapshot double-buffered; built when a tick gets
+      too slow for a frame.
+    - C: an authoritative sim on a worker and a predicted client sim on the main thread, replayed after a wrong guess;
+      built when multiplayer comes, with input delay, minimum machine specs and what a rollback costs at 100k units
+      settled then.
+    - Every mode gives the same checksums on the same commands: one command script, compared across modes.
+  - **Retired by it:** `ClientMap` and the map door with its push on open, the map being asked; the session's special
+    calls, `Route`, `Structure`, `Chain` and `Costs` becoming dev-only queries. #377's index is not built.
+  - **Known costs, accepted** (#379's red team, per mode): fog of war isn't secret; the slowest machine sets a
+    multiplayer game's pace; determinism carries multiplayer; in B, answers may come a frame late and a tick newer
+    than the picture; in C, twice the memory and visible corrections.
+  - **Set aside:** keeping 506's data-only hedge (a copy, and an index per UI question); the presenter reading the sim
+    directly (views break on each sim refactor); read-only ECS queries as the presenter's API (views coupled to
+    components).
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

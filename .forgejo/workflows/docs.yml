@@ -94,7 +94,8 @@ jobs:
           sha256=549b131635da3eb10c1779ffbfb2a6c473d7b4c0309a424a696bc3136fb220f3
           cli="$HOME/.cache/loum/git-pages-cli-$version"
           mkdir -p "$HOME/.cache/loum"
-          if ! echo "$sha256  $cli" | sha256sum --check --quiet 2> /dev/null; then
+          if ! echo "$sha256  $cli" | sha256sum --check --quiet > /dev/null 2>&1; then
+            echo "Downloading git-pages-cli $version."
             curl -fsSL --retry 3 -o "$cli.partial" \
               "https://codeberg.org/git-pages/git-pages-cli/releases/download/v$version/git-pages-cli.linux-amd64"
             echo "$sha256  $cli.partial" | sha256sum --check --quiet \

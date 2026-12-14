@@ -17,8 +17,9 @@ public static partial class SaveKit
 {
     /// <summary>
     /// The sim's schema (decision 376), to keep as a <c>.verified</c> file: every saved component's, event
-    /// kind's and table's fields and version (decision 449), and each random stream and event reader by its system's type, so
-    /// a change fails a test until someone reads it and says what it is; and the code's words the names
+    /// kind's and table's fields and version (decision 449), each command kind's fields (decision 414), and each random
+    /// stream and event reader by its system's type, so a change fails a test until someone reads it and says what it
+    /// is; and the code's words the names
     /// read through, each section's key and scope word, each keyed trait's and event's. The data's own names aren't in
     /// it: a component of words lists its fields, each repeated for a stat once, with no bit and no place,
     /// so an edit of the data alone fails it only when it brings the first of a kind: the first hook makes
@@ -46,6 +47,8 @@ public static partial class SaveKit
             Layout(text, $"event {kind.Name} v{kind.Version}", kind);
         foreach (var table in sim.Tables) // decision 449: a system's table, by its row
             Layout(text, $"table {table.Layout.Name} v{table.Layout.Version} of {table.System}", table.Layout);
+        foreach (var command in sim.CommandLayouts) // decision 414: a command kind, as the command log writes it
+            Layout(text, $"command {command.Name}", command);
         foreach (var stream in save.Streams)
             text.AppendLine(CultureInfo.InvariantCulture, $"stream {stream}");
         foreach (var (system, kind) in save.Readers)

@@ -17,3 +17,7 @@ events Loum::Core::ZoneChanged: 3 rows, first 0, this tick's from 3
 events Loum::TestGame::Hatched: 2 rows, first 0, this tick's from 0
   0: Subject=unit 1 Gauge=traits.calm.value Zone=traits.serene Where=places.den
   1: Subject=unit 3 Gauge=traits.calm.value Zone=traits.serene Where=places.den
+history from tick 0
+start 1
+  beasts.cub: 3
+commands 0, 0 waiting

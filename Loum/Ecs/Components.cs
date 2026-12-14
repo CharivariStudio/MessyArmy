@@ -252,6 +252,40 @@ public static class ComponentRegistration
     }
 
     /// <summary>
+    /// Lists <typeparamref name="T"/>, a command kind a system of the game handles, with the field list its command log
+    /// writes it by (decision 414, #304): its name the command catalogue's, <c>move_unit</c>, its fields by name, as a
+    /// saved table's rows. A kind two assemblies' handlers name is listed once.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="size"/> isn't the struct's, a field is an entity, a gauge, a zone, an effect or bits, or another
+    /// kind is listed by <paramref name="name"/>.
+    /// </exception>
+    public static void RegisterCommand<T>(World world, string name, int size, IReadOnlyList<SavedField> fields)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(fields);
+        foreach (var field in fields)
+        {
+            if (
+                field.Kind
+                is SavedKind.Entity
+                    or SavedKind.Gauge
+                    or SavedKind.Zone
+                    or SavedKind.Effect
+                    or SavedKind.Bits
+            )
+            {
+                throw new InvalidOperationException(
+                    $"{name}.{field.Name} is {field.Kind}: a command holds numbers, enums, bools and Refs, a unit by its SimId (decision 414)."
+                );
+            }
+        }
+        world.AddSavedCommand(typeof(T), new SavedLayout<T>(name, null, 1, size, fields));
+    }
+
+    /// <summary>
     /// Registers <typeparamref name="T"/>, a [Tag] held as bits (<c>[Tag(Storage = Storage.Bits)]</c>, decision 511):
     /// its bit in Loum's own word set of tags, given when the world's components are sealed, saved by its name.
     /// </summary>

@@ -58,6 +58,8 @@ public partial class AllocationTests
         using var sim = WarmJobs();
         var next = 0;
 
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
+
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
             {
@@ -80,6 +82,8 @@ public partial class AllocationTests
             sim.Send(0, new AssignDigger(JobId(unit), JobSite(unit, 0)));
         sim.Step();
         var turn = 1;
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
@@ -107,6 +111,8 @@ public partial class AllocationTests
             sim.Send(0, new AssignDigger(JobId(unit), JobSite(unit, 0)));
         sim.Step();
         var next = 1;
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
@@ -139,6 +145,8 @@ public partial class AllocationTests
                 sim.Step(); // every rest done, every dig resumed
         }
         var next = 0;
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
@@ -189,6 +197,8 @@ public partial class AllocationTests
         sim.Step(); // every crew completed in this tick's pass
         var next = 0;
         var before = completed;
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>

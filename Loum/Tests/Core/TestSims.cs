@@ -11,6 +11,16 @@ internal static class TestSims
     /// <summary>The smallest data a sim is made with: <c>sim:</c> only.</summary>
     public static GameData Minimal { get; } = Load("sim: { ticks_per_second: 20 }\n");
 
+    /// <summary>
+    /// The test game's declarations with this assembly's components: the field lists of the command kinds the tests'
+    /// systems handle, which a save's command log writes them by (decision 414).
+    /// </summary>
+    public static GameDefinition TestGame { get; } =
+        GameDefinition.Combine(
+            Loum.TestGame.LoumGame.Definition,
+            new GameDefinition(new DataShapes([], []), LoumComponents.Register)
+        );
+
     /// <summary>A sim of <see cref="Minimal"/> with nothing spawned.</summary>
     public static Sim New(ulong seed = 42) => new(seed, Minimal, SimStart.Empty);
 

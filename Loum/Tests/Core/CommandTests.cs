@@ -10,18 +10,19 @@ namespace Loum.Tests.Core;
 /// The command queue (decisions 374 and 414): <c>sim.Send</c> stamps a command for the next tick, in the envelope (tick,
 /// player, sequence), and the system handling its kind runs it first in that tick, in that order.
 /// </summary>
-public sealed class CommandTests
+public sealed partial class CommandTests
 {
     private static readonly GameData Data = GameData
         .Load(
             [("beasts.yaml", Beasts.Text)],
-            Loum.TestGame.LoumGame.Definition,
+            TestSims.TestGame, // with this assembly's command kinds, which a save logs (decision 414)
             Path.Combine(Path.GetTempPath(), "loum-no-assets")
         )
         .Data!; // !: the game's data has no error
 
     // A game's command kind.
-    private readonly record struct Poke(int Value);
+    [ConsoleHidden]
+    internal readonly record struct Poke(int Value);
 
     // Another, which no system handles.
     private readonly record struct Prod(int Value);
@@ -185,7 +186,8 @@ public sealed class CommandTests
     public void A_command_sent_after_a_load_gets_the_sequence_the_run_that_never_saved_gives()
     {
         // #108: each player's next sequence number is sim state, so a load stamps on from where the save left off, a
-        // command waiting at the save counted though not saved (decision 414), and a player new to it starts at 1.
+        // command waiting at the save counted, and saved to run on its tick (decision 414), and a player new to it starts
+        // at 1.
         var folder = Directory.CreateTempSubdirectory("loum-sequences-");
         try
         {
@@ -382,7 +384,7 @@ public sealed class CommandTests
     }
 
     [Collection(AllocationGuardCollection.Name)]
-    public sealed class Allocations
+    public sealed partial class Allocations
     {
         [Fact]
         public void A_tick_with_commands_or_none_allocates_nothing_once_the_queue_has_grown()
@@ -390,6 +392,7 @@ public sealed class CommandTests
             using var sim = new Sim(1, Data, SimStart.Empty, threads: 1); // no unit: what Loum does with units is tested apart
             Counting? counting = null;
             sim.Add(setup => counting = new Counting(setup));
+            CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
             AllocationGuard.AssertNone(
                 100,

@@ -617,6 +617,17 @@ internal static class RunCommand
                 );
                 continue;
             }
+            if (note.Item == LoadItem.CommandRows)
+            {
+                // Decision 414 (#304): a dev load's, what a tolerant one refuses, as a table's rows.
+                output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  warning: {note.Key} is gone from the data: {note.Count} {note.Of} command(s) of the log name none"
+                    )
+                );
+                continue;
+            }
             var of = note.Of is null ? "" : $" of {note.Of}";
             var count = note.Count == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $": {note.Count}");
             output.WriteLine($"  {Word(note.Change)} {Word(note.Item)} {note.Key}{of}{count}");

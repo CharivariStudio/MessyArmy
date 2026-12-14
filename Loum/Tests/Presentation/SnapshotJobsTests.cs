@@ -38,6 +38,7 @@ public sealed class SnapshotJobsTests
         );
         sim.Add(static setup => new Digging(setup));
         sim.Add(static setup => new Resting(setup));
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
         return new SimSession(sim);
     }
 

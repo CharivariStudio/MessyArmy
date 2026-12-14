@@ -96,7 +96,7 @@ The sim's commands come without code. Loum.Generators writes each assembly's com
 handlers, `Messy.Game.LoumCommands.Catalogue`: each command by its type's name in snake_case (`move_unit`, or the
 name its `[ConsoleName]` gives), its fields in order, its rejections' reasons by the enum its `[Refusals]` names
 (`[Refusals(typeof(MoveRefusal))]`). `[DevOnly]` on the command leaves it out of a release build, `[ConsoleHidden]`
-out of the console. Its mistakes are build errors, LOUM1601 to LOUM1605. Loum's own commands are
+out of the console. Its mistakes are build errors, LOUM1601 to LOUM1609. Loum's own commands are
 `Loum.LoumCommands.Catalogue` (`unassign`); a game's console takes both with `CommandCatalogue.Combine`.
 
 [SimCommands](xref:Loum.Presentation.Console.SimCommands) puts a catalogue in the console, sent through the session as

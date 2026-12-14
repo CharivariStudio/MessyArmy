@@ -4583,6 +4583,24 @@ public sealed partial class GameData
     /// <summary>True when <paramref name="id"/> is this load's id of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
     internal bool Owns(Type section, int index, object id) =>
         _tables.TryGetValue(section, out var table) && table.Owns(index, id);
+
+    /// <summary>
+    /// The entry keyed <paramref name="entry"/> of the section keyed <paramref name="section"/>, by its section's type, its
+    /// index and this load's id object: what a save's start names it by (decision 77, #304). False when the data has none.
+    /// </summary>
+    internal bool TryEntry(string section, string entry, out Type type, out int index, out object id)
+    {
+        foreach (var table in _ordered)
+        {
+            if (table.Shape.Key != section || !table.TryIndex(entry, out index))
+                continue;
+            type = table.Shape.Type;
+            id = table.IdAt(index);
+            return true;
+        }
+        (type, index, id) = (typeof(void), -1, new object());
+        return false;
+    }
 }
 
 /// <summary>An entry and the entries its <c>is</c> leads to, all the way up: what the entry "is".</summary>

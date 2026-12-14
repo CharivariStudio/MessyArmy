@@ -41,6 +41,44 @@ public sealed class SimStart
 
         return new SimStart([.. _spawns, new StartSpawn(typeof(T), T.Shape.Key, entry.Index, entry, (int)count)]);
     }
+
+    /// <summary>
+    /// The start as a save records it (decision 77, #304): each spawn by its section's key and its entry's, in order, so
+    /// a replay makes the same sim from <paramref name="data"/>, the data it was made from.
+    /// </summary>
+    internal SaveStartEntry[] Saved(GameData data)
+    {
+        var saved = new SaveStartEntry[_spawns.Length];
+        for (var i = 0; i < saved.Length; i++)
+        {
+            var spawn = _spawns[i];
+            saved[i] = new SaveStartEntry(spawn.SectionKey, data.KeyAt(spawn.Section, spawn.Index), spawn.Count);
+        }
+        return saved;
+    }
+
+    /// <summary>
+    /// The start a save recorded (decision 77, #304), each spawn this data's entry by its keys: what a replay makes its
+    /// sim from. Null when the data has no such entry, or its section doesn't spawn.
+    /// </summary>
+    internal static SimStart? Of(GameData data, IReadOnlyList<SaveStartEntry> saved)
+    {
+        var spawns = new StartSpawn[saved.Count];
+        for (var i = 0; i < spawns.Length; i++)
+        {
+            var (section, entry, count) = saved[i];
+            if (
+                !data.TryEntry(section, entry, out var type, out var index, out var id)
+                || !GameData.Spawns(type)
+                || count is < 1 or > int.MaxValue
+            )
+            {
+                return null;
+            }
+            spawns[i] = new StartSpawn(type, section, index, id, (int)count);
+        }
+        return new SimStart(spawns);
+    }
 }
 
 /// <summary>One spawn of a start: the entry by its section and index, the id object to check it's this load's, and how many.</summary>

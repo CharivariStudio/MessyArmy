@@ -239,7 +239,7 @@ public sealed class SystemSetup
     {
         ArgumentNullException.ThrowIfNull(handler);
         Open();
-        _commands.Add(handler);
+        _commands.Add(handler, _world.SavedCommandOf(typeof(T))); // decision 414: the log writes it by its field list
         _handlers.Add(handler);
         _ = Rejections(); // decision 374: a sim that runs commands can say one was rejected
     }

@@ -59,6 +59,13 @@ public class CommandsGeneratorTests
         }
 
         internal sealed class Waving : HandlerBase<Wave>;
+        """;
+
+    // Commands no generated code can name: no catalogue makes them, and a build refuses them (LOUM1607), the save's
+    // command log having no writer for them (decision 414).
+    private const string Unnameable = """
+        using Loum.Core;
+        namespace Game.Rules;
 
         // A command only its own file can name: no catalogue can make it.
         file readonly record struct Local(int X);
@@ -82,7 +89,7 @@ public class CommandsGeneratorTests
 
     [Fact]
     public Task The_catalogue_names_each_handled_command_with_its_fields_and_refusals() =>
-        Verify(Generate.Run(new CommandsGenerator(), Commands));
+        Verify(Generate.Run(new CommandsGenerator(), Commands, Unnameable));
 
     [Theory]
     [InlineData("a release build's")]
@@ -96,10 +103,17 @@ public class CommandsGeneratorTests
                 : CSharpParseOptions.Default;
         IIncrementalGenerator[] loums = [new DataGenerator(), new ComponentsGenerator()];
         var (files, problems) = Generate.CompileWithOutput(options, [new CommandsGenerator(), .. loums], Commands);
+        var (_, refused) = Generate.CompileWithOutput(
+            options,
+            [new CommandsGenerator(), .. loums],
+            Commands,
+            Unnameable
+        );
         var (loumsFiles, _) = Generate.CompileWithOutput(options, loums, Commands);
 
         Assert.Equal(1, files - loumsFiles);
         Assert.Empty(problems);
+        Assert.Equal(["LOUM1607", "LOUM1607"], refused.AsValueEnumerable().Select(static p => p.Id).ToArray()); // decision 414
     }
 
     [Fact]

@@ -355,6 +355,49 @@ public class ComponentsGeneratorTests
     public Task Each_saved_table_row_lists_its_fields_and_one_with_an_entity_or_a_gap_is_an_error() =>
         Verify(Generate.Run(new ComponentsGenerator(), TableRows));
 
+    // Decision 414 (#304): the command kinds the assembly's systems handle, each as the save's command log writes it, by
+    // the name the command catalogue gives it; what the log can't write is an error on the kind.
+    private const string CommandKinds = """
+        using Loum.Authoring;
+        using Loum.Core;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        [SectionData("places")] public partial struct PlaceEntry { }
+        public enum Way { Left, Right }
+        public record struct At(int X, int Y);
+        public readonly record struct Move(SimId Unit, At To, Way Way, bool Run);
+        public readonly record struct Build(Ref<PlaceEntry> Place, long Points);
+        [ConsoleHidden, ConsoleName("cheat.gold")] public readonly record struct Gold(int Amount);
+        [ConsoleHidden] public readonly struct Ping { }
+        [ConsoleHidden] public readonly record struct Point(Entity Who);
+        [ConsoleHidden, ConsoleName("move")] public readonly record struct Shove(int By);
+        [ConsoleHidden, ConsoleName("Bad Name")] public readonly record struct Bad(int X);
+        internal sealed class Handler
+            : ICommandHandler<Move>, ICommandHandler<Build>, ICommandHandler<Gold>, ICommandHandler<Ping>,
+              ICommandHandler<Point>, ICommandHandler<Shove>, ICommandHandler<Bad>
+        {
+            public void Handle(in Tick tick, in Command<Move> command) { }
+            public void Handle(in Tick tick, in Command<Build> command) { }
+            public void Handle(in Tick tick, in Command<Gold> command) { }
+            public void Handle(in Tick tick, in Command<Ping> command) { }
+            public void Handle(in Tick tick, in Command<Point> command) { }
+            public void Handle(in Tick tick, in Command<Shove> command) { }
+            public void Handle(in Tick tick, in Command<Bad> command) { }
+        }
+        internal static class Nested
+        {
+            private readonly record struct Private(int X);
+            private sealed class Handler : ICommandHandler<Private>
+            {
+                public void Handle(in Tick tick, in Command<Private> command) { }
+            }
+        }
+        """;
+
+    [Fact]
+    public Task Each_command_kind_lists_its_fields_for_the_log_and_one_it_cant_write_is_an_error() =>
+        Verify(Generate.Run(new ComponentsGenerator(), CommandKinds));
+
     [Fact]
     public Task What_a_save_cant_describe_is_an_error_on_its_struct_and_it_is_left_out() =>
         Verify(

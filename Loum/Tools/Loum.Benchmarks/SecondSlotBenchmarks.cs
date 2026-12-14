@@ -78,7 +78,8 @@ public class SecondSlotBenchmarks
     }
 
     // The command asking the adds.
-    private readonly record struct AskAdds;
+    [ConsoleHidden]
+    internal readonly record struct AskAdds;
 
     // Asks a Position for every `stride`th unit, `Adds` of them, in its handler or, once told, in its pass.
     private sealed class Asking : ISystem, ICommandHandler<AskAdds>

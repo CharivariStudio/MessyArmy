@@ -1,4 +1,4 @@
-﻿save format 5
+﻿save format 6
 content hash f46a5afd967da96a
 data version 0
 mods none
@@ -472,3 +472,7 @@ events Loum::Core::EffectApplied: 0 rows, first 30, this tick's from 0
 events Loum::Core::TemplateZoneChanged: 0 rows, first 4, this tick's from 0
 events Loum::Core::ZoneChanged: 0 rows, first 6, this tick's from 0
 events Loum::TestGame::Hatched: 0 rows, first 4, this tick's from 0
+history from tick 0
+start 1
+  beasts.cub: 3
+commands 0, 0 waiting

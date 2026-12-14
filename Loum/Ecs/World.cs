@@ -36,6 +36,10 @@ public sealed partial class World : IDisposable
     private readonly Dictionary<Type, SavedLayout> _savedEvents = [];
     private readonly Dictionary<Type, SavedLayout> _savedTables = []; // decision 449: a table's row, looked up only (D2)
     private readonly Dictionary<string, (Type Type, SavedLayout Layout)> _savedTableNames = new(StringComparer.Ordinal); // looked up only (D2)
+    private readonly Dictionary<Type, SavedLayout> _savedCommands = []; // decision 414: a command kind's, looked up only (D2)
+    private readonly Dictionary<string, (Type Type, SavedLayout Layout)> _savedCommandNames = new(
+        StringComparer.Ordinal
+    ); // looked up only (D2)
 
     // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
     private readonly Dictionary<string, ulong> _wordNames = new(StringComparer.Ordinal);
@@ -347,6 +351,38 @@ public sealed partial class World : IDisposable
             throw new InvalidOperationException($"{layout.Name}'s field list is noted already: once a world.");
         _savedTableNames.Add(layout.Name, (type, layout));
     }
+
+    /// <summary>
+    /// Notes the field list of a command kind (decision 414, #304), by which the command log writes it; a kind noted
+    /// already under the same name, its handlers in two assemblies, is left as it is.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Another kind is noted by its name, or it's noted by another name.</exception>
+    internal void AddSavedCommand(Type type, SavedLayout layout)
+    {
+        if (_savedCommands.TryGetValue(type, out var noted))
+        {
+            if (noted.Name == layout.Name)
+                return;
+            throw new InvalidOperationException(
+                $"{type.FullName} is noted as the command {noted.Name} and as {layout.Name}: a command kind has one name."
+            );
+        }
+        if (_savedCommandNames.TryGetValue(layout.Name, out var other))
+        {
+            throw new InvalidOperationException(
+                $"{type.FullName} and {other.Type.FullName} are both the command {layout.Name}: a command log names each kind once. Rename one with [ConsoleName]."
+            );
+        }
+        _savedCommands.Add(type, layout);
+        _savedCommandNames.Add(layout.Name, (type, layout));
+    }
+
+    /// <summary>The field list of the command kind <paramref name="type"/>, null when no generated code noted one.</summary>
+    internal SavedLayout? SavedCommandOf(Type type) => _savedCommands.GetValueOrDefault(type);
+
+    /// <summary>The field list of the command kind named <paramref name="name"/> (decision 414), null when none is noted.</summary>
+    internal SavedLayout? SavedCommandNamed(string name) =>
+        _savedCommandNames.TryGetValue(name, out var noted) ? noted.Layout : null;
 
     /// <summary>The field list of the table row <paramref name="type"/>, null when no generated code noted one.</summary>
     internal SavedLayout? SavedTableOf(Type type) => _savedTables.GetValueOrDefault(type);

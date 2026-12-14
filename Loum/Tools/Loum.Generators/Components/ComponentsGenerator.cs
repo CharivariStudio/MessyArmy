@@ -22,7 +22,8 @@ namespace Loum.Generators.Components;
 /// out, shown without its values. And for a save (decision 387): each component a save holds,
 /// [State], [SharedState] or [Sparse], and each event kind, [HookEvent] or [SavedEvent] (decision
 /// 392), registers with its own field list, independent of reflection's; what that list can't
-/// describe is an error on the struct.
+/// describe is an error on the struct. And each command kind a system of the assembly handles registers with the
+/// field list its save's command log writes it by (decision 414, #304), named as the command catalogue names it.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ComponentsGenerator : IIncrementalGenerator
@@ -91,10 +92,134 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 )
         );
 
+        // Decision 414 (#304): each command kind the assembly's systems handle, its field list for the command log.
+        var commands = context
+            .SyntaxProvider.CreateSyntaxProvider(
+                static (node, _) => node is TypeDeclarationSyntax { BaseList: not null },
+                static (syntax, token) => CommandKinds(syntax, token)
+            )
+            .Collect()
+            .Select(
+                static (all, _) =>
+                    new EquatableArray<CommandKind>(
+                        all.SelectMany(found => found)
+                            .GroupBy(kind => kind.FullName)
+                            .Select(group => group.First())
+                            .OrderBy(kind => kind.FullName, StringComparer.Ordinal)
+                            .ToImmutableArray()
+                    )
+            );
+
         context.RegisterSourceOutput(
-            found.Combine(assembly),
-            static (output, input) => Emit(output, input.Left, input.Right)
+            found.Combine(assembly).Combine(commands),
+            static (output, input) => Emit(output, input.Left.Left, input.Left.Right, input.Right)
         );
+    }
+
+    // A command kind a system of the assembly handles (decision 414, #304): its name in a save, whether consoles hide it,
+    // its field list, and what's wrong with it.
+    private sealed record CommandKind(
+        string FullName,
+        string Display,
+        string Name,
+        bool Hidden,
+        Place Place,
+        EquatableArray<Problem> Problems,
+        SavedShape? Saved
+    );
+
+    // The command kinds a type handles, each described.
+    private static EquatableArray<CommandKind> CommandKinds(GeneratorSyntaxContext syntax, CancellationToken token)
+    {
+        if (syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, token) is not INamedTypeSymbol type)
+            return default;
+        var compilation = syntax.SemanticModel.Compilation;
+        var found = ImmutableArray.CreateBuilder<CommandKind>();
+        foreach (var command in Commands.CommandsGenerator.KindsHandledBy(type))
+        {
+            token.ThrowIfCancellationRequested();
+            var display = command.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var problems = ImmutableArray.CreateBuilder<Problem>();
+            SavedShape? saved = null;
+            if (!Commands.CommandsGenerator.Nameable(command, compilation))
+            {
+                problems.Add(new Problem(Commands.Diagnostics.NotNameable.Id, display));
+            }
+            else
+            {
+                var fields = ImmutableArray.CreateBuilder<SavedField>();
+                var (size, _, refusal) = Lay(command, "", fields, 0, command.ContainingAssembly);
+                refusal ??= fields
+                    .Where(field => field.Kind is "Entity" or "Gauge" or "Zone" or "Effect")
+                    .Select(field => $"`{field.Name}`, a{(field.Kind == "Entity" ? "n" : "")} {field.Kind}")
+                    .FirstOrDefault();
+                if (refusal is not null)
+                    problems.Add(new Problem(Commands.Diagnostics.Unwritable.Id, display, refusal));
+                else
+                    saved = new SavedShape(new EquatableArray<SavedField>(fields.ToImmutable()), size);
+            }
+            var location = command.Locations.FirstOrDefault(candidate => candidate.IsInSource) ?? Location.None;
+            found.Add(
+                new CommandKind(
+                    command.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    display,
+                    Commands.CommandsGenerator.NameOf(command),
+                    Commands.CommandsGenerator.Hides(command),
+                    new Place(location.SourceTree?.FilePath ?? "", location.SourceSpan, location.GetLineSpan().Span),
+                    new EquatableArray<Problem>(problems.ToImmutable()),
+                    saved
+                )
+            );
+        }
+        return new EquatableArray<CommandKind>(found.ToImmutable());
+    }
+
+    // Decision 414: the kinds whose field list the command log writes them by, their errors reported. A kind consoles show
+    // has its name checked by the catalogue (LOUM1602, LOUM1604): only left out here; a hidden one's is checked here.
+    private static List<CommandKind> Logged(SourceProductionContext output, EquatableArray<CommandKind> kinds)
+    {
+        var logged = new List<CommandKind>();
+        var named = new Dictionary<string, CommandKind>(StringComparer.Ordinal);
+        foreach (var kind in kinds)
+        {
+            foreach (var problem in kind.Problems)
+                output.ReportDiagnostic(Report(problem, kind.Place));
+            if (!Commands.CommandsGenerator.IsName(kind.Name))
+            {
+                if (kind.Hidden)
+                {
+                    output.ReportDiagnostic(
+                        Diagnostic.Create(
+                            Commands.Diagnostics.BadName,
+                            kind.Place.ToLocation(),
+                            kind.Display,
+                            kind.Name
+                        )
+                    );
+                }
+                continue;
+            }
+            if (named.TryGetValue(kind.Name, out var first))
+            {
+                if (kind.Hidden || first.Hidden)
+                {
+                    output.ReportDiagnostic(
+                        Diagnostic.Create(
+                            Commands.Diagnostics.SameLogName,
+                            kind.Place.ToLocation(),
+                            first.Display,
+                            kind.Display,
+                            kind.Name
+                        )
+                    );
+                }
+                continue;
+            }
+            named.Add(kind.Name, kind);
+            if (kind.Problems.Items.IsEmpty)
+                logged.Add(kind);
+        }
+        return logged;
     }
 
     // What the output needs to know about one marked struct: plain values only, so the pipeline's
@@ -745,10 +870,18 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.JobKey,
         Diagnostics.LayerShape,
         Diagnostics.LayerKey,
+        Commands.Diagnostics.NotNameable,
+        Commands.Diagnostics.Unwritable,
     }.ToDictionary(descriptor => descriptor.Id);
 
-    private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
+    private static void Emit(
+        SourceProductionContext output,
+        ImmutableArray<Component> found,
+        Target target,
+        EquatableArray<CommandKind> commandKinds
+    )
     {
+        var commands = Logged(output, commandKinds);
         var registered = new List<Component>();
         var events = new List<Component>();
         var tables = new List<Component>();
@@ -899,6 +1032,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                     registered,
                     events,
                     tables,
+                    commands,
                     storages
                 ),
                 Encoding.UTF8
@@ -1000,10 +1134,12 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         return SyntaxFacts.GetKeywordKind(camel) != SyntaxKind.None ? "@" + camel : camel;
     }
 
-    private static Diagnostic Report(Problem problem, Component component) =>
+    private static Diagnostic Report(Problem problem, Component component) => Report(problem, component.Place);
+
+    private static Diagnostic Report(Problem problem, Place place) =>
         Diagnostic.Create(
             ById[problem.Id],
-            component.Place.ToLocation(),
+            place.ToLocation(),
             [problem.Argument, .. problem.Detail.Split('|')] // a detail of several arguments, `|` between them
         );
 
@@ -1013,6 +1149,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         List<Component> components,
         List<Component> events,
         List<Component> tables,
+        List<CommandKind> commands,
         List<StorageOverride> storages
     )
     {
@@ -1104,6 +1241,14 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             var shape = table.Saved!; // !: only those with a list are kept
             code.AppendLine(
                 $"            global::Loum.Ecs.ComponentRegistration.RegisterTable<{table.FullName}>(world, \"{SavedName(table)}\", {Text(table.Version)}, {Text(shape.Size)}, {SavedFields(shape)});"
+            );
+        }
+        // Decision 414: each command kind the systems handle, by its name in the command log.
+        foreach (var command in commands)
+        {
+            var shape = command.Saved!; // !: only those with a list are kept
+            code.AppendLine(
+                $"            global::Loum.Ecs.ComponentRegistration.RegisterCommand<{command.FullName}>(world, {SymbolDisplay.FormatLiteral(command.Name, quote: true)}, {Text(shape.Size)}, {SavedFields(shape)});"
             );
         }
 

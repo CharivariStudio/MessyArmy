@@ -39,6 +39,9 @@ internal abstract class SectionTable
     /// <summary>True when <paramref name="id"/> is this table's id object of the entry at <paramref name="index"/> (decision 103).</summary>
     public abstract bool Owns(int index, object id);
 
+    /// <summary>The id object of the entry at <paramref name="index"/>: what a start names it by (decision 77).</summary>
+    public abstract object IdAt(int index);
+
     /// <summary>Writes one entry (or the one block) as lines of the dump under <paramref name="path"/>.</summary>
     public abstract void Dump(int index, string path, DataDump dump);
 
@@ -154,6 +157,8 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
 
     public override bool Owns(int index, object id) =>
         index >= 0 && index < Ids.Length && ReferenceEquals(Ids[index], id);
+
+    public override object IdAt(int index) => Ids[index];
 
     public override void Dump(int index, string path, DataDump dump)
     {

@@ -1,3 +1,5 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using Messy.Game;
 using Messy.Tests.Data;
@@ -213,7 +215,9 @@ public sealed class PresenterApiTests
     /// <summary>
     /// The Godot project's assembly, refused when it's missing or older than what this project built: nothing builds
     /// it before these tests but a build of the solution, so a run of this project alone could read a stale one. Its
-    /// folder's copies of Loum and Messy.Game are the build it was made with, so they must be the ones read here.
+    /// folder's copies of Loum and Messy.Game are the build it was made with, so they must be the ones read here: the
+    /// same build, by module version id, which coverlet keeps when it rewrites the tests' copies to count what runs
+    /// (#368), where their bytes differ.
     /// </summary>
     private static string GameAssembly()
     {
@@ -226,14 +230,20 @@ public sealed class PresenterApiTests
         foreach (var assembly in new[] { typeof(Loum.Presentation.SimSession).Assembly, typeof(MoveUnit).Assembly })
         {
             var copy = Path.Combine(Godot, Path.GetFileName(assembly.Location));
-            if (
-                !File.Exists(copy)
-                || !File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(assembly.Location))
-            )
+            if (!File.Exists(copy) || Mvid(copy) != assembly.ManifestModule.ModuleVersionId)
             {
                 throw new InvalidOperationException($"{path} was built with another {copy}: {Build}.");
             }
         }
         return path;
+    }
+
+    /// <summary>An assembly file's module version id, read from its metadata without loading it.</summary>
+    private static Guid Mvid(string path)
+    {
+        using var file = File.OpenRead(path);
+        using var pe = new PEReader(file);
+        var metadata = pe.GetMetadataReader();
+        return metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
     }
 }

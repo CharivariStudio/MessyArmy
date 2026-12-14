@@ -59,7 +59,8 @@ session.DelayAnswers = true; // every view's "not yet" runs
   --delay-answers`, and the kit's `SimHost` turns the delay on as the game starts. Each view that asks must keep what
   it shows for a frame, then draw the answer.
 - **In the smoke run:** `./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke --delay-answers` runs
-  every check with the answers late, and must pass as the plain run does. A view that asks is checked by both runs.
+  every check with the answers late, on the smoke run's own seed as the plain run, and must pass as the plain run
+  does. A view that asks is checked by both runs.
 - **In a test:** set `DelayAnswers` on the test's session, and step once between the ask and the answer.
 
 A release build has no delay, and ignores `--delay-answers`.

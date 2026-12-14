@@ -20,7 +20,8 @@ namespace Messy.Presenter;
 /// <summary>
 /// The headless smoke run (#104, #109, #116): with <c>-- --smoke</c> on Godot's command line, it checks the main
 /// scene's chain from a click to the sim, through Godot's own input and camera, then quits, 0 when every check held, 1
-/// when one didn't, printing what it saw. It checks that the map's <c>TileMapLayer</c> puts a few cells (the map's
+/// when one didn't, printing what it saw. It starts on its own seed, <see cref="Seed"/>, unless the command line gives
+/// one (<c>-- --smoke --seed 7</c>). It checks that the map's <c>TileMapLayer</c> puts a few cells (the map's
 /// corners and one inside) on the projection's tiles, a point near each corner of their diamonds in that cell; that a
 /// left click on unit 0's disc, pushed to the viewport at one zoom and pan of the camera, selects it; and that a right
 /// click at the centre of a milli-tile, at another zoom and pan, sends it to that milli-tile: the centre of the nearest
@@ -75,6 +76,18 @@ public sealed partial class Smoke : Node
     // The most milliseconds two saves' writes in turn take, each bound by the program's 5 s, and more.
     private const ulong MostSavingTime = 15_000;
 
+    /// <summary>
+    /// The seed a smoke run starts on when its command line gives none, <c>-- --seed N</c> winning over it: one whose
+    /// map has a tile two map objects cut with room for a body to thread between them, which the walk between two
+    /// trunks needs. A system's random stream is seeded by its full type name (decision 62), so whatever reseeds the
+    /// maps, a system renamed or moved to another namespace, must re-pick it: 11 since the systems' rename (#354), seed
+    /// 1's map having no such tile.
+    /// </summary>
+    internal const ulong Seed = 11;
+
+    /// <summary>The argument after Godot's own that starts a smoke run, which the host reads too, for its seed.</summary>
+    internal const string Argument = "--smoke";
+
     // What the frames' snapshots hold while the console's check listens, one entry a frame with rejections or map
     // changes: read in this node's _Process, after the host's, as every view reads them. Null while it doesn't listen.
     private List<(string[] Refusals, MapChange[] Changes)>? _heard;
@@ -122,7 +135,7 @@ public sealed partial class Smoke : Node
     /// <inheritdoc/>
     public override void _Ready()
     {
-        if (!OS.GetCmdlineUserArgs().AsSpan().Contains("--smoke"))
+        if (!OS.GetCmdlineUserArgs().AsSpan().Contains(Argument))
             return;
         // After every node's _Ready: the views have their colors and channels.
         Callable
@@ -380,7 +393,11 @@ public sealed partial class Smoke : Node
         var (map, positions) = (host.SimMap, host.Positions);
         if (Between(map, Body(host, 0)) is not { } found)
         {
-            GD.PrintErr("smoke: no tile two map objects cut with a clear line between them, to thread a unit through");
+            GD.PrintErr(
+                "smoke: no tile two map objects cut with a clear line between them, to thread a unit through, on seed "
+                    + $"{host.Seed}: if the maps were reseeded (a system renamed or moved, decision 62), re-pick "
+                    + $"Smoke.Seed ({Seed}) for a seed whose map has one"
+            );
             return false;
         }
         var (tile, upright, first, second) = found;

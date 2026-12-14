@@ -400,10 +400,11 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
-  res://Messy/Presenter/Main.tscn -- --smoke --seed 11` (the game's scene: the project's main scene is the `Bootstrap`,
-  decision 480; seed 11 since the systems' rename, #354, seed 1's map having no tile two trunks cut with room for a
-  body to thread between them), and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs --
-  --seed 11`, which bakes the game from
+  res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision
+  480; the smoke run picks its own seed, `Smoke.Seed` in `Messy/Presenter/Smoke.cs`, 11, unless `--seed N` is given:
+  one whose map has a tile two trunks cut with room for a body to thread between them, re-picked when a system's
+  rename reseeds the maps, #396), and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`
+  (the same seed), which bakes the game from
   `points`' copy (JPSW refuses bodies, #213), runs `-- --smoke --search jpsw`, and bakes Messy/Data back, failing,
   on Ctrl+C, and on Linux and macOS on SIGTERM or SIGHUP too (after a hangup its output in
   `artifacts/smoke-jpsw-bake-back.log`); a hard kill can't, nor a Ctrl+C during the bake back, which says so: the game

@@ -19,10 +19,21 @@ namespace Loum.GodotKit;
 /// <see cref="_Process"/>; the snapshot is built once after a frame's steps, its change lists emptied after a frame
 /// with none. It processes before the presenter's nodes through <see cref="Node.ProcessPriority"/>. The sim's commands
 /// in the console are #227's: the host adds them, answers them after each step and abandons them when the game ends.
+/// The console's <c>step</c> runs its ticks in the next <see cref="_Process"/> (#351): run as it's typed, during the
+/// frame's input, its snapshot's changes were emptied by that frame's own step before any view read them.
 /// </remarks>
 public abstract partial class SimHost : Node
 {
+    // The most ticks the console's steps typed in one frame ask together: the clock's own ticks added to them still an
+    // int. Not a pace: a frame runs all it's asked, however long that takes, as the step run at once did.
+    private const int MostAsked = int.MaxValue / 2;
+
     private TickClock? _clock;
+
+    // The console's steps since the last frame (#351): their ticks, added to the next frame's, and each one's answer, in
+    // the order typed.
+    private int _asked;
+    private readonly List<TaskCompletionSource<ConsoleResult>> _steps = [];
 
     /// <summary>
     /// The seed the game starts from: the same seed gives the same game, so a demo is repeatable. Set it in the
@@ -33,8 +44,9 @@ public abstract partial class SimHost : Node
     public ulong Seed { get; set; } = 1;
 
     /// <summary>
-    /// Whether the sim is paused: no tick runs while it's true, and the game draws on, the snapshot keeping its values
-    /// and its change lists empty. The console's <c>pause</c> sets it.
+    /// Whether the sim is paused: the clock runs no tick while it's true, and the game draws on, the snapshot keeping its
+    /// values and its change lists empty, but on a frame that runs the console's <c>step</c>. The console's
+    /// <c>pause</c> sets it.
     /// </summary>
     [Export]
     public bool Paused { get; set; }
@@ -130,17 +142,21 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// Runs the ticks the frame's real time gives at the data's tick rate, none while <see cref="Paused"/> and 5 at
-    /// most, a slower frame dropping the rest, then builds the snapshot and answers the console's commands whose tick
-    /// has run. Every frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's
-    /// again. A tick that fails quits Godot with exit code 1, the error in its output.
+    /// most, a slower frame dropping the rest, plus those the console's <c>step</c> asked since the frame before; then
+    /// builds the snapshot and answers the console's commands whose tick has run, its <c>step</c>s among them. Every
+    /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A tick that
+    /// fails quits Godot with exit code 1, the error in its output.
     /// </summary>
     public override void _Process(double delta)
     {
         if (_session is null || _clock is null)
             return;
         // Every frame steps, 0 ticks when paused or between two ticks, which empties the snapshot's change lists: a
-        // node reading them each frame never sees a frame before's changes again.
-        var ticks = Paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta));
+        // node reading them each frame never sees a frame before's changes again. The console's steps run here, so the
+        // views read their changes this frame. A step typed while this one answers waits for the next frame.
+        var steps = _steps.Count;
+        var ticks = (Paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta))) + _asked;
+        _asked = 0;
         try
         {
             StepAndAnswer(ticks);
@@ -148,7 +164,23 @@ public abstract partial class SimHost : Node
         catch (Exception error) // a faulted sim refuses every step after: the game stops saying so
         {
             Fail("stopped", error);
+            return;
         }
+
+        // None when an answer's continuation ended the game meanwhile: leaving the console failed them.
+        if (steps > 0 && _session is not null)
+            AnswerSteps(steps);
+    }
+
+    // The console's first `count` steps answered with the tick the sim is at. They're taken off the list first: an
+    // answer may run a continuation that types another step, which waits for the next frame.
+    private void AnswerSteps(int count)
+    {
+        var answers = _steps.GetRange(0, count);
+        _steps.RemoveRange(0, count);
+        var said = ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"tick {Session.Tick}"));
+        foreach (var answer in answers)
+            answer.TrySetResult(said);
     }
 
     // The ticks, then the console's answers to its commands whose tick has run.
@@ -179,7 +211,15 @@ public abstract partial class SimHost : Node
     /// <summary>
     /// Runs <paramref name="ticks"/> ticks at once, outside the frame's clock, then builds the snapshot and answers the
     /// console's commands whose tick has run: for a headless check that drives the sim itself, as the smoke run does.
+    /// The game's views don't see its changes: the next frame's <see cref="_Process"/> steps again before they read,
+    /// which replaces the change lists (empties them on a frame with no tick). Read them yourself before then; for the
+    /// views to read them, pause and ask the ticks of the console's <c>step</c> (<see cref="StepCommand"/>), which the
+    /// next frame runs before the views.
     /// </summary>
+    /// <remarks>
+    /// The console's <c>step</c> no longer calls it (#351): called during the frame's input, the change lists it built
+    /// were gone by the time the views read them.
+    /// </remarks>
     /// <param name="ticks">How many ticks to run; 0 runs none and only empties the snapshot's change lists.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">
@@ -211,34 +251,45 @@ public abstract partial class SimHost : Node
         return on ? "paused" : "running";
     }
 
-    /// <summary>Runs ticks at once while paused, then says the tick it's at.</summary>
-    /// <remarks>The console's <c>step</c>: this summary is its help. It steps as <see cref="StepNow"/> does.</remarks>
+    /// <summary>Runs ticks while paused, on the next frame, then says the tick it's at.</summary>
+    /// <remarks>
+    /// The console's <c>step</c>: this summary is its help. Its ticks are added to the next <see cref="_Process"/>'s
+    /// (#351), so the views read their changes in that frame as they read a clock's tick; several steps typed in one
+    /// frame run in one step of the session, each answered with the same tick.
+    /// </remarks>
     /// <param name="ticks">How many, 1 unless said.</param>
     /// <returns>
-    /// <c>tick N</c>, the tick the sim is at; a failure when the sim isn't paused, when <paramref name="ticks"/> is
-    /// below 1, or when a tick failed, which quits the game as a frame's tick does.
+    /// <c>tick N</c>, the tick the sim is at once they ran; a failure when the sim isn't paused, when
+    /// <paramref name="ticks"/> is below 1 or, with the other steps typed in the frame, past a billion, or when the sim
+    /// stops or the game ends first.
     /// </returns>
     [ConsoleCommand("step")]
-    public ConsoleResult StepCommand(int ticks = 1)
+    public ValueTask<ConsoleResult> StepCommand(int ticks = 1)
     {
         if (!Paused)
-            return ConsoleResult.Failed("the sim is running: pause first");
+            return new(ConsoleResult.Failed("the sim is running: pause first"));
         if (ticks < 1)
-            return ConsoleResult.Failed("step runs 1 tick at least");
-        try
+            return new(ConsoleResult.Failed("step runs 1 tick at least"));
+        if (ticks > MostAsked - _asked)
         {
-            StepNow(ticks);
-        }
-        catch (Exception error) // a faulted sim stops the game, as a tick of the clock's would
-        {
-            Fail("stopped", error);
-            return ConsoleResult.Failed("the sim stopped: see the error");
+            return new(
+                ConsoleResult.Failed(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"the steps typed in one frame ask {MostAsked} ticks at most"
+                    )
+                )
+            );
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"tick {Session.Tick}");
+        _asked += ticks;
+        var answer = new TaskCompletionSource<ConsoleResult>();
+        _steps.Add(answer);
+        return new(answer.Task);
     }
 
-    // The host's commands and the sim's out of the console, those still waiting failed: no tick will answer them.
+    // The host's commands and the sim's out of the console, those still waiting failed: no tick will answer them. The
+    // steps waiting are failed last, the host out of the console: an answer's continuation can't type another.
     private void LeaveConsole(string why)
     {
         if (Commands is not null)
@@ -255,6 +306,11 @@ public abstract partial class SimHost : Node
         }
 
         Console.Remove(this);
+        _asked = 0;
+        var steps = _steps.ToArray();
+        _steps.Clear();
+        foreach (var step in steps)
+            step.TrySetResult(ConsoleResult.Failed(why));
     }
 
     // `-- --seed 7` on Godot's command line.

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using Godot;
 using Loum.GodotKit;
@@ -49,12 +50,14 @@ namespace Messy.Presenter;
 /// drawn easing onto the corner the sim turns at with no stand, slowing near it, and setting off again.
 /// Then a walker round a cut turn (#187), ten frames a tick: its drawn path turns by little from a frame to the next,
 /// drawn along a curve through the sim's positions where their polyline turns at each joint at once.
-/// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
+/// Then the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
 /// tile a walker can't cross nor past the wall; sent across again, it must stand on, its order refused (decision
 /// 425). The map view must show the edited cells' new tiles, and in a dev build F3 must follow: every tile a walker
 /// crosses tinted, as the map now is, and the pieces beyond the wall hatched, or under JPSW still the grid alone.
+/// Then the console (#227), its <c>step</c> run on the next frame before the views (#351), which must read its
+/// rejections and its edit of the map; the game ends with it, a step still waiting answered as failed.
 /// Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
@@ -68,6 +71,10 @@ public sealed partial class Smoke : Node
 
     // The most milliseconds two saves' writes in turn take, each bound by the program's 5 s, and more.
     private const ulong MostSavingTime = 15_000;
+
+    // What the frames' snapshots hold while the console's check listens, one entry a frame with rejections or map
+    // changes: read in this node's _Process, after the host's, as every view reads them. Null while it doesn't listen.
+    private List<(string[] Refusals, MapChange[] Changes)>? _heard;
 
     /// <summary>The host whose session it checks.</summary>
     [Export]
@@ -1681,6 +1688,9 @@ public sealed partial class Smoke : Node
     // The console (#227): loaded as the Bootstrap loads it, opened by its key, a command typed by keys (Tab completing
     // it, Enter running it, Up bringing it back), then sim commands that run and that the sim refuses, Position read
     // for one, each answered under its line once a step has run their tick; closed by Esc, then unloaded by its key.
+    // Its steps run on the next frame, before the views (#351): two typed in one frame run together, each answered with
+    // the tick they reach, and a node processed after the host reads their rejections and their edit of the map, the
+    // map view showing the edit. Then a step waiting when the game ends fails, saying so: the game is gone after it.
     private async Task<bool> Consoled()
     {
         if (
@@ -1732,24 +1742,53 @@ public sealed partial class Smoke : Node
             return false;
         }
 
+        // Tile (0, 0) given a terrain it hasn't, so the edit is a change of the map's (an edit to the same is none).
+        var host = GetNode<MessySimHost>(Host);
+        var grass = host.Map.TerrainOf(Terrains.Grass);
+        var (key, terrain) =
+            host.Map.Tiles[0] == grass ? ("dirt", host.Map.TerrainOf(Terrains.Dirt)) : ("grass", grass);
+        var edit = $"set_terrain 0 0 1 1 {key}";
+        var tick = host.Session.Tick;
         view.Line.Clear();
-        view.Run("set_terrain 0 0 1 1 grass");
+        _heard = [];
+        view.Run(edit);
         view.Run("set_terrain -5 0 1 1 rock");
         view.Run("move_unit 999999 3,4.5");
         view.Run("can_place warehouse -5 0"); // the client's own answer, at once (#280)
         view.Run("step");
+        view.Run("step 1"); // two steps in one frame run in one step of the session (#351)
         await Drawn();
+        var heard = _heard;
+        _heard = null;
+        var stepped = string.Create(CultureInfo.InvariantCulture, $"tick {tick + 2}");
         if (
             !Answered(view, "pause ", "paused")
-            || !Answered(view, "set_terrain 0 0 1 1 grass", "ran")
+            || !Answered(view, edit, "ran")
             || !Answered(view, "set_terrain -5 0 1 1 rock", "rejected: OffMap")
             || !Answered(view, "move_unit 999999 3,4.5", "rejected: NoSuchUnit")
             || !Answered(view, "can_place warehouse -5 0", "no: OffMap")
-            || !Answered(view, "step", "tick ", startsWith: true)
+            || !Answered(view, "step", stepped)
+            || !Answered(view, "step 1", stepped)
+            || !HeardStep(heard, new MapChange(MapChangeKind.Terrain, 0, 0, 1, 1, terrain))
         )
         {
             return false;
         }
+
+        if (!GetNode<MapView>(Map).Shows(0, 0, terrain))
+        {
+            GD.PrintErr($"smoke: the map view doesn't show tile (0, 0) as {key} after the console's step");
+            return false;
+        }
+
+        // Last of the game's checks: a step still waiting when the game ends is answered as failed, saying why. The
+        // host leaves the tree before the frame that would run it.
+        view.Run("step 3");
+        host.GetParent().RemoveChild(host);
+        await Drawn();
+        host.QueueFree();
+        if (!Answered(view, "step 3", "the game ended"))
+            return false;
 
         Typed(Key.Escape);
         await Drawn();
@@ -1769,8 +1808,49 @@ public sealed partial class Smoke : Node
             return false;
         }
 
-        GD.Print("smoke: the console completed, ran and brought back pause, ran a set_terrain and said two rejections");
+        GD.Print(
+            "smoke: the console completed, ran and brought back pause, ran a set_terrain and said two rejections; its two"
+                + " steps ran in one frame, before the views, which read their changes; a step waiting failed as the game ended"
+        );
         return true;
+    }
+
+    // Whether the frames' snapshots, read while the console's step ran, as a view reads them, held in one frame the step's
+    // two rejections and its edit of the map; said if not. Before #351, the step ran during the frame's input, and that
+    // frame's own step emptied the change lists before any view read them.
+    private static bool HeardStep(List<(string[] Refusals, MapChange[] Changes)> heard, MapChange edit)
+    {
+        if (
+            heard.Count == 1
+            && heard[0].Refusals.AsSpan().Contains("OffMap")
+            && heard[0].Refusals.AsSpan().Contains("NoSuchUnit")
+            && heard[0].Changes.AsSpan().Contains(edit)
+        )
+        {
+            return true;
+        }
+
+        var frames = new List<string>();
+        foreach (var (refusals, changes) in heard)
+            frames.Add($"[{string.Join(", ", refusals)}; {string.Join(", ", changes)}]");
+        GD.PrintErr(
+            $"smoke: a node processed after the host read, frame by frame, {(frames.Count == 0 ? "nothing" : string.Join(" ", frames))}, not the step's OffMap and NoSuchUnit and {edit} in one frame"
+        );
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        if (_heard is null || GetNode<MessySimHost>(Host) is not { Running: true } host)
+            return;
+        var snapshot = host.Session.Snapshot;
+        if (snapshot.Rejections.IsEmpty && snapshot.Map.Changes.IsEmpty)
+            return;
+        var refusals = new string[snapshot.Rejections.Length];
+        for (var i = 0; i < refusals.Length; i++)
+            refusals[i] = snapshot.Rejections[i].Name;
+        _heard.Add((refusals, snapshot.Map.Changes.ToArray()));
     }
 
     // A key pressed and released, as the keyboard sends it to the window: the console's line has the keyboard.
@@ -1781,8 +1861,8 @@ public sealed partial class Smoke : Node
     }
 
     // Whether the line typed has its answer under it, the log's next line but Godot's own, mirrored there from any
-    // thread, as expected (or starting so); said if not.
-    private static bool Answered(ConsoleView view, string line, string expected, bool startsWith = false)
+    // thread, as expected; said if not.
+    private static bool Answered(ConsoleView view, string line, string expected)
     {
         var entries = new List<Loum.Presentation.Console.ConsoleEntry>();
         view.Console.Log.CopyTo(entries);
@@ -1800,7 +1880,7 @@ public sealed partial class Smoke : Node
             }
 
             var answer = entries[next].Text;
-            if (startsWith ? answer.StartsWith(expected, StringComparison.Ordinal) : answer == expected)
+            if (answer == expected)
                 return true;
             GD.PrintErr($"smoke: the console answered '{line}' with '{answer}', not '{expected}'");
             return false;

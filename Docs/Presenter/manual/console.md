@@ -121,8 +121,11 @@ sim's (Messy's `can_place`, answered `yes` or `no:` and its refusal from the ses
 `Start` beside them, which the host adds after them and removes when the game ends or the sim fails, so it never
 outlives its session.
 
-The host's own commands are `pause [on|off]` and `step [ticks]`, which runs ticks at once while paused. Messy's menu
-adds `play`, while it's shown.
+The host's own commands are `pause [on|off]` and `step [ticks]`, which runs ticks while paused. A `step` is run by the
+next frame, before the game's nodes, so the views read its changes, its rejections among them, as they read a clock's
+tick; it answers `tick N` once its ticks have run. Several typed in one frame run together, each answered with the
+tick they reach; one still waiting when the sim stops or the game ends fails, saying why. Messy's menu adds `play`,
+while it's shown.
 
 ## Design notes
 
@@ -133,3 +136,5 @@ adds `play`, while it's shown.
 - `can_place`, answered on the client: [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280).
 - The rejections read from the snapshot, the console one reader among others: decision 515,
   [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349).
+- `step` run by the next frame rather than as it's typed, whose changes that frame's own step emptied before the
+  views read them: [#351](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/351).

@@ -1089,7 +1089,7 @@ namespace Loum.GodotKit
         public string Pause(bool on = true) { }
         protected abstract Loum.Presentation.SimSession Start(ulong seed);
         [Loum.Presentation.Console.ConsoleCommand("step")]
-        public Loum.Presentation.Console.ConsoleResult StepCommand(int ticks = 1) { }
+        public System.Threading.Tasks.ValueTask<Loum.Presentation.Console.ConsoleResult> StepCommand(int ticks = 1) { }
         public void StepNow(int ticks) { }
         public override void _ExitTree() { }
         public override void _Process(double delta) { }

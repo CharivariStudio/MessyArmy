@@ -91,6 +91,60 @@ internal static class Generate
     /// <summary>The sources compiled as assembly Game.Rules, for a test that drives a generator itself.</summary>
     internal static CSharpCompilation Compilation(params string[] sources) => Compile("Game.Rules", sources);
 
+    /// <summary>The sources compiled as assembly <paramref name="assembly"/>, for a test that drives a generator itself.</summary>
+    internal static CSharpCompilation CompilationAs(string assembly, params string[] sources) =>
+        Compile(assembly, sources);
+
+    /// <summary>
+    /// <paramref name="sources"/> built as assembly <paramref name="assembly"/>, with no generator, into a reference as a
+    /// build hands one to the next project: metadata alone, no doc comments beside it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sources don't build: the test's own mistake.</exception>
+    internal static MetadataReference Built(string assembly, params string[] sources)
+    {
+        using var image = new MemoryStream();
+        var emitted = Compile(assembly, sources).Emit(image);
+        if (!emitted.Success)
+        {
+            throw new InvalidOperationException(
+                $"The referenced sources don't build: {emitted.Diagnostics.AsValueEnumerable().JoinToString("; ")}"
+            );
+        }
+        return MetadataReference.CreateFromImage(image.ToArray());
+    }
+
+    /// <summary>
+    /// <paramref name="generator"/> run on <paramref name="sources"/> as assembly <paramref name="assembly"/>, which
+    /// references <paramref name="reference"/> beside Loum and the runtime, parsed with <paramref name="options"/>; the
+    /// errors of the sources compiled with its output, and the run's warnings, as
+    /// <see cref="CompileWithOutput(CSharpParseOptions, IIncrementalGenerator[], string[])"/> gives them.
+    /// </summary>
+    internal static (GeneratorDriver Driver, IEnumerable<Diagnostic> Problems) RunWith(
+        string assembly,
+        MetadataReference reference,
+        CSharpParseOptions options,
+        IIncrementalGenerator generator,
+        params string[] sources
+    )
+    {
+        var compilation = Compile(assembly, sources, options).AddReferences(reference);
+        var driver = CSharpGeneratorDriver
+            .Create([generator.AsSourceGenerator()], parseOptions: options)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var run);
+        return (
+            driver,
+            run.AsValueEnumerable()
+                .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+                .Concat(
+                    output
+                        .GetDiagnostics()
+                        .AsValueEnumerable()
+                        .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+                )
+                .ToList()
+        );
+    }
+
     private static CSharpCompilation Compile(string assembly, string[] sources, CSharpParseOptions? options = null) =>
         CSharpCompilation.Create(
             assembly,

@@ -12,9 +12,14 @@ The presenter has three ways to the sim, and no other:
 
 ## Ask a query
 
-Each query has a method of its own on the session: `session.CrewOf(target)`. Loum's are in the `Loum` namespace and
-the game's in its own, so a presenter's file adds `using Loum;` to ask Loum's. A query names an entity by its id, the
-snapshot's [IdOf](xref:Loum.Presentation.Snapshot.IdOf*) its slot.
+Each query has a method of its own on the session: `session.CrewOf(target)`, `session.At(x, y)`. Loum's are in the
+`Loum` namespace and the game's in its sim assembly's, so a presenter's file adds `using Loum;` to ask Loum's and
+`using Messy.Game;` to ask Messy's. A query names an entity by its id, the snapshot's
+[IdOf](xref:Loum.Presentation.Snapshot.IdOf*) its slot.
+
+A game's query methods are written into the presenter's own project as it builds, from the queries of the sim
+assemblies it references: a project that asks them references the presentation generator,
+`Loum/Tools/Loum.Presentation.Generators`, as Messy's does for its console commands.
 
 The method returns a [QueryHandle](xref:Loum.Presentation.QueryHandle`1), and its answer comes by it:
 
@@ -96,7 +101,9 @@ Each has a page of its own: what it asks, how to ask it and read its answer, and
 
 | Query | What it asks | Its answer, an item per |
 |---|---|---|
+| [At](queries/at.md) | what stands on a tile: its terrain, a tree, a building | [OnTile](xref:Messy.Game.Commands.OnTile): the tile, once |
 | [CrewOf](queries/crew-of.md) | who works on a target, a site's builders say | [CrewMember](xref:Loum.Presentation.CrewMember): a unit's job on it |
+| [EntryOf](queries/entry-of.md) | which entry of the data an entity was made from | [MadeFrom](xref:Loum.Presentation.MadeFrom): its template, once |
 
 ## In the console
 
@@ -109,7 +116,7 @@ unit 7, layer 1, active
 unit 9, layer 1, paused
 ```
 
-A console takes Loum's queries when its catalogue holds Loum's beside the game's; Messy's console holds Messy's alone
+A console takes Loum's queries when it's given Loum's catalogue beside the game's, as Messy's console is
 ([The console](console.md)).
 
 ## Design notes
@@ -121,3 +128,5 @@ A console takes Loum's queries when its catalogue holds Loum's beside the game's
 - Read-only, enforced: a handler that writes, spawns, assigns, walks, publishes or draws doesn't build (LOUM2007 to
   LOUM2009).
 - A page per query, kept complete by a test, as commands' are.
+- The first game queries, `At` and `EntryOf`, a game's query methods written in its presenter's project, and Loum's
+  catalogue in Messy's console: [#382](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/382).

@@ -20,11 +20,9 @@ The order runs at the start of the next tick.
 `new RemoveBuilding(building)`, the building by its id: the snapshot's
 [IdOf(slot)](xref:Loum.Presentation.Snapshot.IdOf*), for the building's slot.
 
-A building has a slot in the snapshot as a unit has. To find the one under a click: the session's map lists the
-objects placed on it, [Placed](xref:Loum.Presentation.ClientMap.Placed), each with the tiles its footprint covers,
-[Footprint](xref:Loum.Presentation.ClientMap.Footprint*); a building's entity stands at that same point, the centre of
-its centre tile, its [Position](xref:Messy.Game.Position). A tree or a boulder has no slot, and a unit holds a
-[Mobile](xref:Messy.Game.Mobile), so the slot standing at an object's point that doesn't walk is the building's.
+To find the one under a click, ask the sim what stands on the clicked tile, [At](../queries/at.md): its answer names
+the building covering it by its id, [Building](xref:Messy.Game.Commands.OnTile.Building), or says there's none. The
+answer may come a frame later, so the order is made once it has come.
 
 [!code-csharp[](../../Snippets/Commands/RemoveBuilding.cs#Make)]
 
@@ -64,4 +62,5 @@ The console answers `ran` once its tick has run, or `rejected:` and the reason's
 - The removal, the mirror of a placement: [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280); its
   builders' jobs cancelled, decision 513.
 - The map that can't be edited, read from a file: decision 490.
-- The page: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).
+- The page: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374); the building under a click asked with
+  `At`, [#382](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/382).

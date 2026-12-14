@@ -1,0 +1,28 @@
+﻿{
+  Diagnostics: [
+    {
+      Message: global::Game.Rules.Asks.Other.Near would be asked by session.Near(...), a name global::Game.Rules.Asks.Near takes already: rename the query, which has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1513,
+        Title: Each query a presenter asks has a method name of its own,
+        MessageFormat: {0} would be asked by session.{1}(...), a name {2} takes already: rename the query, which has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Message: global::Game.Rules.Asks.Step would be asked by session.Step(...), a name the session itself takes already: rename the query, which has no method until then,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1513,
+        Title: Each query a presenter asks has a method name of its own,
+        MessageFormat: {0} would be asked by session.{1}(...), a name {2} takes already: rename the query, which has no method until then,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

@@ -103,8 +103,8 @@ In the console, a sim command typed waits for its tick, then says `ran`, or `rej
 ## Taking a unit off its job
 
 Loum has a command of its own, `Unassign`, which ends a unit's job. A presenter can't send it: it's Loum's, in
-`Loum.Core`, which a presenter may not use. A console takes it, as `unassign`, only when its catalogue holds Loum's
-commands beside the game's; Messy's console holds Messy's alone.
+`Loum.Core`, which a presenter may not use. A console takes it, as `unassign`, when it's given Loum's catalogue beside
+the game's, as Messy's console is.
 
 In Messy, the player takes a unit off its job by giving it another order: a [MoveUnit](commands/move-unit.md) or an
 [AssignBuilder](commands/assign-builder.md) replaces what the unit was doing, the job it replaces ending `Replaced`.

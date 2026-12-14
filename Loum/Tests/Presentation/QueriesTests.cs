@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.Presentation;
 using Loum.Presentation.Console;
+using Loum.Presentation.Looks;
 using Loum.TestGame;
 using Loum.Tests.Core;
 using Loum.Tests.Support;
@@ -79,6 +80,45 @@ public sealed class QueriesTests
         Assert.Equal(held, answer.Items.ToArray());
         Assert.Equal(1, answer.Tick);
     }
+
+    // #382: each entity's template, the number the snapshot holds for it.
+    [Fact]
+    public void Entry_of_answers_the_template_each_entity_was_made_from()
+    {
+        using var session = Diggers();
+        var (looks, snapshot) = (session.Looks, session.Snapshot);
+        var digger = looks.TemplateOf(new EntryKey<BeastEntry>("digger"));
+        var vole = looks.TemplateOf(new EntryKey<BeastEntry>("vole"));
+
+        Assert.True(session.EntryOf(Id(1)).TryGet(out var first));
+        Assert.Equal([new MadeFrom(digger)], first.Items.ToArray());
+        Assert.True(session.EntryOf(Id(5)).TryGet(out var last));
+        Assert.Equal([new MadeFrom(vole)], last.Items.ToArray());
+        Assert.Equal(vole, snapshot.Templates.Current(snapshot.SlotOf(Id(5)))); // the snapshot's number
+    }
+
+    [Fact]
+    public void Entry_of_an_id_no_entity_has_answers_none()
+    {
+        using var session = Diggers();
+
+        Assert.True(session.EntryOf(Id(99)).TryGet(out var none));
+        Assert.True(none.IsEmpty);
+    }
+
+    [Fact]
+    public void The_looks_name_a_templates_entry_and_give_an_entrys_template()
+    {
+        using var session = Diggers();
+        var vole = session.Looks.TemplateOf(new EntryKey<BeastEntry>("vole"));
+
+        Assert.Equal(new LookId("beasts", "vole"), session.Looks.Entry(vole));
+        Assert.Equal(ContentLooks.None, session.Looks.TemplateOf(new EntryKey<BeastEntry>("none_such")));
+    }
+
+    [Fact]
+    public void A_made_from_says_its_template_for_the_console() =>
+        Assert.Equal("template 2", new MadeFrom(2).ToString());
 
     [Fact]
     public void A_target_nobody_works_on_has_an_empty_crew()
@@ -455,14 +495,17 @@ public sealed class QueryConsoleTests : IDisposable
     }
 
     [Fact]
-    public void Loums_catalogue_lists_crew_of_and_its_target()
+    public void Loums_catalogue_lists_crew_of_and_entry_of_with_their_fields()
     {
         var queries = Loum.LoumCommands.Catalogue.Queries;
 
-        Assert.Equal(1, queries.Length);
+        Assert.Equal(2, queries.Length);
         Assert.Equal("crew_of", queries[0].Name);
         Assert.Equal("target", queries[0].Fields[0].Name);
         Assert.StartsWith("Who works on Target", queries[0].Summary, StringComparison.Ordinal);
+        Assert.Equal("entry_of", queries[1].Name); // #382
+        Assert.Equal("entity", queries[1].Fields[0].Name);
+        Assert.StartsWith("Which entry of the data Entity", queries[1].Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -614,6 +657,9 @@ public sealed class QueryAllocationTests
                     var crew = session.CrewOf(default);
                     if (crew.TryGet(out var members))
                         read += members.Length;
+                    var entry = session.EntryOf(default); // #382: no entity, so none; Messy's tests ask real ones
+                    if (entry.TryGet(out var made))
+                        read += made.Length;
                 }
                 session.Step(1);
             },

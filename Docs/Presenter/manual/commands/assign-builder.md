@@ -50,7 +50,9 @@ sequenceDiagram
   which do, `Traits.Has(slot, Traits.Of(Traits.Builder))`.
 - **The site** is a building that holds a [Construction](xref:Messy.Game.Construction): ask the snapshot for its
   channel once, [Component&lt;Construction&gt;()](xref:Loum.Presentation.Snapshot.Component*), and a slot that has one
-  is a site still to build. The one under a click is found as [RemoveBuilding](remove-building.md) finds a building.
+  is a site still to build. The one under the pointer is found by asking the sim what stands on that tile,
+  [At](../queries/at.md): its answer names the building by its id, and says whether it's a site still to build,
+  [Site](xref:Messy.Game.Commands.OnTile.Site).
 
 [!code-csharp[](../../Snippets/Commands/AssignBuilder.cs#Make)]
 
@@ -103,4 +105,5 @@ The console answers `ran` once its tick has run, or `rejected:` and the reason's
 - Who builds, and how a site is built: [#282](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/282); a site's
   start and its builders' rates, decision 502; its construction, decision 510.
 - The build job, replacing the unit's task and waiting under a need: decisions 512 and 513.
-- The page: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).
+- The page: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374); the site under the pointer asked with
+  `At`, [#382](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/382).

@@ -81,7 +81,8 @@ internal sealed class ConsoleSession : IDisposable
     {
         (_session, _console) = (session, console);
         console.Context.Parsers.Add(new TilesParser()); // move_unit's Position
-        _commands = new SimCommands(LoumCommands.Catalogue, session, console);
+        // Loum's own beside the game's: crew_of, entry_of and unassign too.
+        _commands = new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue], session, console);
         console.Add(_commands);
     }
 

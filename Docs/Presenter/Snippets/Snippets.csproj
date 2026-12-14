@@ -20,7 +20,7 @@
     <ProjectReference Include="../../../Loum/Loum.csproj" />
     <ProjectReference Include="../../../Messy/Game/Messy.Game.csproj" />
     <ProjectReference Include="../../../Messy/Content/Messy.Content.csproj" />
-    <!-- [ConsoleCommand]'s classes, as in the presenter. -->
+    <!-- [ConsoleCommand]'s classes and the game's query methods, as in the presenter. -->
     <ProjectReference Include="../../../Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

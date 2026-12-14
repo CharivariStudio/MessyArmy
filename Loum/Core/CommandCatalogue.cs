@@ -109,7 +109,13 @@ public sealed class CommandCatalogue
     /// system registers a job (decision 512), its <c>crew_of</c> (decision 517).
     /// </summary>
     /// <exception cref="ArgumentException">Two commands or queries share a name: each is typed by its own.</exception>
-    public static CommandCatalogue Combine(params CommandCatalogue[] parts)
+    public static CommandCatalogue Combine(params CommandCatalogue[] parts) => Combine(parts, nameof(parts));
+
+    /// <summary>
+    /// As <see cref="Combine(CommandCatalogue[])"/>, a refusal naming <paramref name="parameter"/>: the argument its caller
+    /// was given them as (#382, <c>SimCommands</c>).
+    /// </summary>
+    internal static CommandCatalogue Combine(CommandCatalogue[] parts, string parameter)
     {
         ArgumentNullException.ThrowIfNull(parts);
         var commands = new List<CommandInfo>();
@@ -117,14 +123,14 @@ public sealed class CommandCatalogue
         var names = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var part in parts)
         {
-            ArgumentNullException.ThrowIfNull(part, nameof(parts));
+            ArgumentNullException.ThrowIfNull(part, parameter);
             foreach (var command in part.Commands)
             {
                 if (!names.Add(command.Name))
                 {
                     throw new ArgumentException(
                         $"Two catalogues have a command `{command.Name}`: a console types each by its own name.",
-                        nameof(parts)
+                        parameter
                     );
                 }
                 commands.Add(command);
@@ -135,7 +141,7 @@ public sealed class CommandCatalogue
                 {
                     throw new ArgumentException(
                         $"Two catalogues have a query or a command `{query.Name}`: a console types each by its own name.",
-                        nameof(parts)
+                        parameter
                     );
                 }
                 queries.Add(query);

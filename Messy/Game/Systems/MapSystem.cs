@@ -1,4 +1,6 @@
 using Loum.Core;
+using Messy.Game.Commands;
+using Messy.Game.Queries;
 
 namespace Messy.Game.Systems;
 
@@ -12,9 +14,11 @@ namespace Messy.Game.Systems;
 /// standing on it as three tables (decision 449, #280, <see cref="MessyMapSave"/>), so a load makes the map the save
 /// holds, read before the system is made, edits in play among it, with no unit yet to place, builds its routes from that
 /// map, then writes the save over the rest; a save holding no grid, one of format 4, gets the generator's map from its
-/// seed. It does nothing in a tick.
+/// seed. It answers <see cref="At"/> (#382, decision 517), what stands on a tile, read-only: to find a tile's building it
+/// reads, among the entities without <c>mobile</c>'s <see cref="Mobile"/>, their <c>placed</c> <see cref="Position"/>
+/// and <c>constructible</c>'s <see cref="Construction"/>. It does nothing in a tick.
 /// </summary>
-internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
+internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>, IQueryHandler<At, OnTile>
 {
     /// <summary>
     /// About the most bytes of costs an edit hands the routes at once: a rectangle of more goes row band by row
@@ -24,6 +28,8 @@ internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
     internal const int PatchBytes = 1 << 20;
 
     private readonly CommandRejections _rejections;
+    private readonly SpawnSystem _spawning; // which building an entity is, for At
+    private readonly StandingSiteQuery _standing; // the buildings standing, for At
     private readonly int _patchBytes; // about what an edit hands the routes at once: `PatchBytes`, but in a test
 
     [NotSimState(
@@ -109,7 +115,10 @@ internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
         for (var kind = 0; kind < kinds; kind++)
             _crossable[kind] = map.Crossable(kind);
         _opened = new bool[kinds];
+        _spawning = setup.SpawnSystem();
+        _standing = StandingSiteQuery.Build(setup.World);
         setup.Handle<SetTerrain>(this);
+        setup.Answer<At, OnTile>(this);
     }
 
     /// <summary>The map, which a presenter's session sees through its door (decision 506).</summary>
@@ -326,6 +335,42 @@ internal sealed class MapSystem : ISystem, ICommandHandler<SetTerrain>
             top = end;
         }
     }
+
+    /// <summary>
+    /// What stands on the tile <paramref name="query"/> names (#382, decision 517), from the map as the last tick left
+    /// it: its terrain, the first tree or boulder in the map's order whose shapes cut it, and the building whose
+    /// footprint cuts it, found among the standing entities at its point and of its key, as
+    /// <see cref="ConstructionSystem"/> finds the one a removal names, a site when it holds its construction. Nothing for
+    /// a tile off the map.
+    /// </summary>
+    public void Answer(in At query, Answer<OnTile> answer)
+    {
+        var (x, y) = (query.X, query.Y);
+        if (!Map.Holds(x, y, 1, 1))
+            return;
+        var (kind, standsAt) = Map.Covering(x, y, building: false) is { } placed
+            ? (placed.Entry, placed.At)
+            : (-1, default(Position));
+        var (building, site) = (default(SimId), false);
+        if (Map.Covering(x, y, building: true) is { } covering)
+        {
+            var number = Map.Objects.BuildingNumber(covering.Entry);
+            foreach (var standing in _standing)
+            {
+                // Two buildings may share a point, one on the other's free centre tile (decision 500), never of one key.
+                if (standing.Position == covering.At && NumberOf(standing.SimId) == number)
+                {
+                    (building, site) = (standing.SimId, standing.HasConstruction);
+                    break;
+                }
+            }
+        }
+        answer.Add(new OnTile(Map.At(x, y), kind, standsAt, building, site));
+    }
+
+    // The number of the building the entity `id` was spawned from; -1 when it's no building's.
+    private int NumberOf(SimId id) =>
+        _spawning.EntryOf<BuildingEntry>(id) is { } entry ? Map.Objects.Buildings.Index.NumberOf(entry.AsRef) : -1;
 
     /// <inheritdoc/>
     public void Run(in Tick tick) { }

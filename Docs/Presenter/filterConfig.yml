@@ -69,6 +69,11 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.Commands\.BuilderRefusal$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Position$, type: Type }
 
+  # --- Messy.Game: its queries and their answers (decision 517, #382), each asked by a method the presenter's own
+  # project writes (Loum.Presentation.Generators), internal to it, so the Manual's page says how to ask it.
+  - include: { uidRegex: ^Messy\.Game\.Commands\.At$, type: Type }
+  - include: { uidRegex: ^Messy\.Game\.Commands\.OnTile$, type: Type }
+
   # --- Messy.Game: what else decision 506 lets a presenter use. A game started (MessyGame, for New; its Map is
   # banned, so left out above), the map's data rules an editor tool needs, a building's placement checked on the
   # client from the session's map, the entries the commands name, and the components a channel reads: Mobile

@@ -92,10 +92,11 @@ public sealed partial class MessySimHost : SimHost
         {
             _positions = session.Snapshot.Component<Position>();
             _mobiles = session.Snapshot.Component<Mobile>();
-            // The sim's commands in the console (#227): Position's parser and the data's entries first, so they read.
+            // The sim's commands in the console (#227), Loum's beside Messy's (#382): Position's parser and the data's
+            // entries first, so they read.
             Console.Context.Parsers.Add(new PositionParser());
             Console.Context.Data = BakedContent.Data;
-            Commands = new SimCommands(LoumCommands.Catalogue, session, Console);
+            Commands = new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue], session, Console);
             // can_place (#280): the placement rule over this session's copy of the map and its data's rules, a new one
             // with each session.
             GameCommands = new BuildingPlacement(session.Map, PlacementRules.Of(BakedContent.Data));

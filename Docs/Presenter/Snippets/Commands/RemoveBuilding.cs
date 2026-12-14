@@ -10,32 +10,20 @@ namespace Messy.Snippets;
 internal sealed class RemoveBuildingSnippets(SimSession session)
 {
     #region Make
-    // Asked once, the session made: the same channels every frame after.
-    private readonly Channel<Position> _positions = session.Snapshot.Component<Position>();
-    private readonly Channel<Mobile> _mobiles = session.Snapshot.Component<Mobile>();
+    private QueryHandle<OnTile> _clicked; // what stands on the clicked tile, asked: kept while its answer waits
 
-    // The building whose footprint covers tile (x, y): its slot, or -1. A building stands on the map's objects at its
-    // point, and its entity at that same point, the centre of its centre tile; a tree or a boulder has no slot, and a
-    // unit walks. Two buildings share a point only when one stands on the other's free centre tile, which none of
-    // Messy's buildings has: the first found is taken.
-    public int BuildingAt(int x, int y)
+    // A click on tile (x, y): what stands there asked of the sim, answered at once or by the next frame.
+    public void Click(int x, int y) => _clicked = session.At(x, y);
+
+    // In the frame the answer is ready, read once: the order for the building on the tile, its id the answer's. Null
+    // while the answer waits, and for a tile with no building, a tree's or a bare one.
+    public RemoveBuilding? Remove()
     {
-        foreach (var placed in session.Map.Placed)
-        {
-            if (session.Map.Footprint(placed) is not { } footprint || !footprint.Cuts(x, y))
-                continue;
-            var point = new Position(placed.X, placed.Y);
-            for (var slot = 0; slot < session.Snapshot.Count; slot++)
-            {
-                if (_positions.Has(slot) && _positions.Current(slot) == point && !_mobiles.Has(slot))
-                    return slot;
-            }
-        }
-        return -1;
+        if (!_clicked.Ready || !_clicked.TryGet(out var answer))
+            return null; // not yet: the next frame has it
+        _clicked = default;
+        return !answer.IsEmpty && answer[0].HasBuilding ? new RemoveBuilding(answer[0].Building) : null;
     }
-
-    // The order, the building by its id.
-    public RemoveBuilding Remove(int slot) => new(session.Snapshot.IdOf(slot));
     #endregion
 
     #region Answer

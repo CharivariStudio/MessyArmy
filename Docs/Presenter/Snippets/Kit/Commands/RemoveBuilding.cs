@@ -16,8 +16,7 @@ internal sealed partial class DemolishTool : Node2D
 {
     private SimHost _host = null!; // !: found in _Ready
     private MapView _map = null!; // !: found in _Ready
-    private Channel<Position>? _positions; // asked on first use, the session running: the same channels after
-    private Channel<Mobile>? _mobiles;
+    private QueryHandle<OnTile> _clicked; // what stands on the clicked tile, asked: kept while its answer waits
     private long _order; // the removal sent, as Send returned it: 0 for none
     private long _runsOn; // the tick it runs on
 
@@ -42,44 +41,37 @@ internal sealed partial class DemolishTool : Node2D
             return;
         var click = (InputEventMouseButton)MakeInputLocal(@event); // in the map's pixels, through the camera
         var (x, y) = _map.Projection.ScreenToTiles(click.Position.X, click.Position.Y);
-        var building = BuildingAt((int)Math.Floor(x), (int)Math.Floor(y));
-        if (building < 0)
-            return; // no building there: the click is someone else's
-        var session = _host.Session;
-        (_order, _runsOn) = (session.Send(new RemoveBuilding(session.Snapshot.IdOf(building))), session.Tick + 1);
-        GetViewport().SetInputAsHandled();
+        _clicked = _host.Session.At((int)Math.Floor(x), (int)Math.Floor(y)); // what stands there
+        // Answered at once, the click is ours when it's on a building; one whose answer is still to come is kept.
+        if (!_clicked.Ready || Remove())
+            GetViewport().SetInputAsHandled();
     }
 
-    // After the host's _Process, which stepped the session: once its tick has run, refused now, or gone.
+    // After the host's _Process, which stepped the session: a click's answer that came with the step, then the
+    // removal's, once its tick has run, refused now, or gone.
     public override void _Process(double delta)
     {
-        if (_order == 0 || !_host.Running || _host.Session.Tick < _runsOn)
+        if (!_host.Running)
+            return;
+        _ = Remove();
+        if (_order == 0 || _host.Session.Tick < _runsOn)
             return;
         if (_host.Session.Snapshot.Rejected(_order, out RemoveRefusal why) && Message is { } message)
             message.Text = RemoveMessages.Of(why);
         _order = 0; // answered: refused, or gone from the session's map, which the map view draws again
     }
 
-    // The building whose footprint covers tile (x, y), by its slot; -1 for none. It stands among the map's objects at
-    // its point, and its entity at that same point; a tree or a boulder has no slot, and a unit walks. Two buildings
-    // share a point only when one stands on the other's free centre tile, which none of Messy's has: the first is taken.
-    private int BuildingAt(int x, int y)
+    // The clicked tile's building removed once the answer has come, the answer read once: true when there was one.
+    private bool Remove()
     {
+        if (!_clicked.Ready || !_clicked.TryGet(out var answer))
+            return false; // nothing asked, or not yet: the next frame has it
+        _clicked = default;
+        if (answer.IsEmpty || !answer[0].HasBuilding)
+            return false; // off the map, or no building there: a tree or a unit isn't demolished
         var session = _host.Session;
-        var positions = _positions ??= session.Snapshot.Component<Position>();
-        var mobiles = _mobiles ??= session.Snapshot.Component<Mobile>();
-        foreach (var placed in session.Map.Placed)
-        {
-            if (session.Map.Footprint(placed) is not { } footprint || !footprint.Cuts(x, y))
-                continue;
-            var point = new Position(placed.X, placed.Y);
-            for (var slot = 0; slot < session.Snapshot.Count; slot++)
-            {
-                if (positions.Has(slot) && positions.Current(slot) == point && !mobiles.Has(slot))
-                    return slot;
-            }
-        }
-        return -1;
+        (_order, _runsOn) = (session.Send(new RemoveBuilding(answer[0].Building)), session.Tick + 1);
+        return true;
     }
 }
 #endregion

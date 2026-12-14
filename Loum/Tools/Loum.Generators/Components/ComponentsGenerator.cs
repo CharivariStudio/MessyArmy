@@ -1027,7 +1027,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             "LoumComponents.g.cs",
             SourceText.From(
                 Write(
-                    Namespace(target.AssemblyName),
+                    AssemblyNamespace.Of(target.AssemblyName),
                     target.IsEngine ? "internal" : "public",
                     registered,
                     events,
@@ -1320,20 +1320,4 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         field.Kind == "Struct"
             ? $"new(\"{field.Name}\", global::Loum.Ecs.FieldKind.Struct, 1, \"{field.TypeName}\", {Fields(field.Fields)})"
             : $"new(\"{field.Name}\", global::Loum.Ecs.FieldKind.{field.Kind})";
-
-    // The assembly's name as a namespace: Messy.Game gives Messy.Game.LoumComponents.
-    internal static string Namespace(string assemblyName)
-    {
-        var parts = assemblyName
-            .Split(['.'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(part =>
-            {
-                var name = new string(part.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
-                if (char.IsDigit(name[0]))
-                    return "_" + name;
-                return SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(name)) ? "@" + name : name; // my.class
-            })
-            .ToArray();
-        return parts.Length == 0 ? "Loum.Generated" : string.Join(".", parts);
-    }
 }

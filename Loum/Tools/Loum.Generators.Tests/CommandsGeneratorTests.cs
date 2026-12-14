@@ -231,9 +231,29 @@ public class CommandsGeneratorTests
         internal sealed class All : AnswersBase<Everything>;
         """;
 
+    // Loum's own case: the assembly declares the session, as Loum does, so its queries get their methods here.
+    private const string Session = """
+        namespace Loum.Presentation;
+
+        public sealed class SimSession;
+        """;
+
     [Fact]
     public Task The_catalogue_names_each_answered_query_and_a_session_asks_each_by_its_own_method() =>
-        Verify(Generate.Run(new CommandsGenerator(), Queries));
+        Verify(Generate.Run(new CommandsGenerator(), Queries, Session));
+
+    // #382: a game's sim assembly sees Loum's session and never names it (CSharpRules A1): its queries' methods are its
+    // presenter's, written by Loum.Presentation.Generators.
+    [Fact]
+    public void A_sim_assembly_that_only_sees_the_session_gets_its_catalogue_and_no_methods()
+    {
+        var run = Generate.Run(new CommandsGenerator(), Queries).GetRunResult();
+
+        var written = Assert.Single(run.GeneratedTrees).GetText().ToString();
+        Assert.Contains("class LoumCommands", written, StringComparison.Ordinal);
+        Assert.Contains("\"at\"", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("LoumQueries", written, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("a release build's")]

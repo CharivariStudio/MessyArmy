@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The presenter's generators, engine-agnostic (#225): the console commands of a class with [ConsoleCommand]
-       methods. Apart from Loum.Generators, which writes LoumComponents and LoumGame into every assembly referencing it,
+       methods, and a method on the session for each game query the presenter sees (#382). Apart from Loum.Generators, which writes LoumComponents and LoumGame into every assembly referencing it,
        and Loum.Godot.Generators, Godot's: a presenter's project references this one. A compiler plugin, so
        netstandard2.0. -->
 
@@ -17,12 +17,13 @@
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
-  <!-- Shared with Loum.Generators: what netstandard2.0 lacks, the array incremental steps compare by value, and the
-       doc comments read as a console's help. -->
+  <!-- Shared with Loum.Generators: what netstandard2.0 lacks, the array incremental steps compare by value, the doc
+       comments read as a console's help, and an assembly's namespace, where its queries' methods are written. -->
   <ItemGroup>
     <Compile Include="../Loum.Generators/Polyfills.cs" Link="Polyfills.cs" />
     <Compile Include="../Loum.Generators/EquatableArray.cs" Link="EquatableArray.cs" />
     <Compile Include="../Loum.Generators/DocComments.cs" Link="DocComments.cs" />
+    <Compile Include="../Loum.Generators/AssemblyNamespace.cs" Link="AssemblyNamespace.cs" />
     <Compile Include="../../Presentation/Console/ConsoleOwnNames.cs" Link="ConsoleOwnNames.cs" />
   </ItemGroup>
 

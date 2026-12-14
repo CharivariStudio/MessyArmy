@@ -25,7 +25,8 @@
     <PackageReference Include="Pure.DI" PrivateAssets="all" />
     <ProjectReference Include="Loum/Tools/Loum.Godot.Generators/Loum.Godot.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- The console commands of the kit's and the presenter's classes, [ConsoleCommand] (#225, #227). -->
+    <!-- The console commands of the kit's and the presenter's classes, [ConsoleCommand] (#225, #227), and a method on
+         the session for each of the game's queries, session.At(x, y) (#382). -->
     <ProjectReference Include="Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

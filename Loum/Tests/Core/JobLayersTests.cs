@@ -570,7 +570,8 @@ public sealed class JobLayersTests
         public void Watch(in Tick tick) => into.AddRange(_rejected.Read().ToArray());
     }
 
-    private readonly record struct AskBit(SimId Unit);
+    [ConsoleHidden]
+    internal readonly record struct AskBit(SimId Unit);
 
     // Asks SpawnSystem to set and to clear a layer's bit itself, which Assigning alone does; keeps the refusals.
     private sealed class BitAsker : ISystem, ICommandHandler<AskBit>

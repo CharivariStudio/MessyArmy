@@ -427,6 +427,7 @@ public sealed class SimCommandsAllocationTests
             NudgeWay.Left,
             SimCommandsTests.Loaded.Find<UnitEntry>("walker").AsRef
         );
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         AllocationGuard.AssertNone(
             () =>

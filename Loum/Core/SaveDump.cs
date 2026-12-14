@@ -90,7 +90,60 @@ internal static class SaveDump
             if (refusal is not null)
                 return refusal;
             Groups();
-            return Columns() ?? Events() ?? Tables();
+            return Columns() ?? Events() ?? Tables() ?? Log();
+        }
+
+        // Decision 414 (#304): the start, each kind's field list, then each command, ran and waiting, a line each: its
+        // tick, player, sequence number and kind, then its fields by name, a Ref by its key.
+        private SaveRefusal? Log()
+        {
+            if (_h.Format < SaveFormat.FirstWithLog)
+            {
+                Line($"command log: none, format {_h.Format} holding none");
+                return null;
+            }
+            var log = _h.Log;
+            Line($"history from tick {log.From}");
+            Line($"start {log.Start.Count}");
+            foreach (var (section, entry, count) in log.Start)
+                Line($"  {section}.{entry}: {count}");
+            foreach (var kind in log.Kinds)
+                Layout("command", kind.Layout);
+            Line($"commands {log.Commands - log.Pending}, {log.Pending} waiting");
+            var stamps = new byte[log.Commands * LoggedCommand.Size];
+            if (_file.ReadRows(log.Stamps, stamps) is { } unread)
+                return unread;
+            var rows = new byte[log.Kinds.Count][];
+            for (var k = 0; k < rows.Length; k++)
+            {
+                rows[k] = new byte[log.Kinds[k].Rows * log.Kinds[k].Layout.Size];
+                if (_file.ReadRows(log.Kinds[k].Blocks, rows[k]) is { } refusal)
+                    return refusal;
+            }
+            var next = new long[rows.Length];
+            for (var c = 0L; c < log.Commands; c++)
+            {
+                var command = CommandQueue.Stamp(stamps.AsSpan((int)(c * LoggedCommand.Size), LoggedCommand.Size));
+                if (
+                    command.Kind < 0
+                    || command.Kind >= rows.Length
+                    || next[command.Kind] >= log.Kinds[command.Kind].Rows
+                )
+                {
+                    return SaveRefusal.BlockCorrupt; // a kind the header doesn't list, or more of it than it says
+                }
+                var layout = log.Kinds[command.Kind].Layout;
+                var waiting = c >= log.Commands - log.Pending ? ", waiting" : "";
+                Row(
+                    FormattableString.Invariant(
+                        $"tick {command.Tick}, player {command.Player}, #{command.Sequence}, {layout.Name}{waiting}"
+                    ),
+                    layout,
+                    rows[command.Kind].AsSpan((int)(next[command.Kind]++ * layout.Size), layout.Size),
+                    0
+                );
+            }
+            return _broken;
         }
 
         private void Stamp()
@@ -599,6 +652,21 @@ public static class SaveCommand
                 .Select(static hash => hash.ToString("x16", CultureInfo.InvariantCulture))
                 .JoinToString(" ");
 
+    // Decision 414 (#304): the command log's length, its first and last tick, what waits, and where its history starts.
+    private static string CommandLog(SaveInfo info)
+    {
+        if (info.Format < SaveFormat.FirstWithLog)
+            return FormattableString.Invariant($"command log: none, format {info.Format}");
+        var ticks =
+            info.Commands == 0
+                ? ""
+                : FormattableString.Invariant($", ticks {info.FirstCommandTick} to {info.LastCommandTick}");
+        var from = info.HistoryFrom == 0 ? "" : FormattableString.Invariant($", history from tick {info.HistoryFrom}");
+        return FormattableString.Invariant(
+            $"command log: {info.Commands} commands{ticks}, {info.Pending} waiting{from}"
+        );
+    }
+
     private static int Info(SaveInfo info, TextWriter output)
     {
         if (info.Refusal is { } refusal)
@@ -624,6 +692,7 @@ public static class SaveCommand
                     : FormattableString.Invariant($"{table.Width} x {table.Rows / table.Width}");
             output.WriteLine(FormattableString.Invariant($"table {table.Name}: {shape}, hash {table.Hash:x16}"));
         }
+        output.WriteLine(CommandLog(info));
         if (!info.LoadChecked)
             return 0;
         // Decision 383: what a load checks before it spawns a unit; the rest needs the game's systems and the units.

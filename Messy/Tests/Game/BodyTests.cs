@@ -667,6 +667,7 @@ public sealed class BodyAllocationTests
         // Decision 49 for bodies: the lines a walk asks of the routes, the closed cells read, the wraps held off every
         // corner given, as a walk of points does nothing more on the managed heap nor natively.
         using var sim = BodyTests.New(threads: threads);
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 100_000); // decision 414: the log grows by doubling, all logging allocates
         var look = MovementTests.Look.On(sim);
         var ids = MovementTests.Ids(sim);
         var turn = 0;
@@ -708,6 +709,7 @@ public sealed class BodyAllocationTests
         (long, long, long) Cycled(bool near)
         {
             using var sim = BodyTests.New(BodyTests.Map(64, static (_, _) => "grass"), threads: threads);
+            Loum.TestSupport.CommandLogKit.Reserve(sim, 100_000); // decision 414: the log grows by doubling, all logging allocates
             var look = MovementTests.Look.On(sim);
             var ids = MovementTests.Ids(sim);
             Assert.InRange(ids.Count, 2, 10); // the standers, at 31.5 + i, all beside the rock's 11 tiles

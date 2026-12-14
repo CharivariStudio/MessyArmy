@@ -102,11 +102,9 @@ public sealed class CommandsGenerator : IIncrementalGenerator
             var query = definition == QueryHandler;
             if (
                 (definition == Handler || query)
-                && handled.TypeArguments[0] is INamedTypeSymbol command
-                && command.TypeKind == TypeKind.Struct
-                && !Has(command, Hidden)
-                && compilation.IsSymbolAccessibleWithin(command, compilation.Assembly)
-                && !FileLocal(command) // accessible to the compilation, yet no other file can name it
+                && handled.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Struct } command
+                && !Hides(command)
+                && Nameable(command, compilation)
             )
             {
                 found.Add(Describe(command, query ? handled.TypeArguments[1] : null, token));
@@ -115,6 +113,40 @@ public sealed class CommandsGenerator : IIncrementalGenerator
 
         return new EquatableArray<Command>(found.ToImmutable());
     }
+
+    /// <summary>
+    /// The command kinds <paramref name="type"/> handles: each struct <c>T</c> of an <c>ICommandHandler&lt;T&gt;</c> it
+    /// implements, a generic base's among them. What the command log writes (#304); a query, asked and never sent, is
+    /// none.
+    /// </summary>
+    internal static IEnumerable<INamedTypeSymbol> KindsHandledBy(INamedTypeSymbol type)
+    {
+        foreach (var handled in type.AllInterfaces) // a system may inherit its handling from a generic base
+        {
+            if (
+                handled.OriginalDefinition.ToDisplayString() == Handler
+                && handled.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Struct } command
+            )
+            {
+                yield return command;
+            }
+        }
+    }
+
+    /// <summary>Whether code generated in <paramref name="compilation"/> can name <paramref name="command"/>: accessible to it, and in no file-local type.</summary>
+    internal static bool Nameable(INamedTypeSymbol command, Compilation compilation) =>
+        compilation.IsSymbolAccessibleWithin(command, compilation.Assembly) && !FileLocal(command); // accessible to the compilation, yet no other file can name it
+
+    /// <summary>Whether <paramref name="command"/> is left out of consoles, <c>[ConsoleHidden]</c>.</summary>
+    internal static bool Hides(INamedTypeSymbol command) => Has(command, Hidden);
+
+    /// <summary>A command kind's name (#226): its <c>[ConsoleName]</c>'s, else its type's in snake_case.</summary>
+    internal static string NameOf(INamedTypeSymbol command) =>
+        Mark(command, NameMark)?.ConstructorArguments.FirstOrDefault().Value as string
+        ?? DataGenerator.Snake(command.Name);
+
+    /// <summary>Whether <paramref name="name"/> is a command's name: lowercase words of letters, digits and <c>_</c>, joined by dots.</summary>
+    internal static bool IsName(string name) => ConsoleName.IsMatch(name);
 
     // Whether the type, or one it's nested in, is file-local.
     private static bool FileLocal(INamedTypeSymbol? type)
@@ -134,10 +166,8 @@ public sealed class CommandsGenerator : IIncrementalGenerator
         token.ThrowIfCancellationRequested();
         var place = Place.Of(command);
         var problems = new List<Problem>();
-        var name =
-            Mark(command, NameMark)?.ConstructorArguments.FirstOrDefault().Value as string
-            ?? DataGenerator.Snake(command.Name);
-        if (!ConsoleName.IsMatch(name))
+        var name = NameOf(command);
+        if (!IsName(name))
             problems.Add(new Problem(Diagnostics.BadName, place, command.Name, name));
         else if (Loum.Presentation.Console.ConsoleOwnNames.Contains(name))
             problems.Add(new Problem(Diagnostics.ConsolesOwn, place, command.Name, name));

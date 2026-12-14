@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (13,71)-(13,74),
+      Message: Bad's console name 'Bad Name' isn't one: lowercase words of letters, digits and _, each starting with a letter, joined by dots (move_unit, camera.goto); say it with [ConsoleName],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1602,
+        Title: A command's or a query's console name is lowercase words joined by dots,
+        MessageFormat: {0}'s console name '{1}' isn't one: lowercase words of letters, digits and _, each starting with a letter, joined by dots (move_unit, camera.goto); say it with [ConsoleName],
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (28,35)-(28,42),
+      Message: Private is a command kind, which the save's command log writes through generated code (decision 414): make it, and every type it's nested in, internal or public, and declare it outside a file-local type,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1607,
+        Title: A command kind is one generated code can name,
+        MessageFormat: {0} is a command kind, which the save's command log writes through generated code (decision 414): make it, and every type it's nested in, internal or public, and declare it outside a file-local type,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,46)-(11,51),
+      Message: Point can't be written in the save's command log (decision 414): `Who`, an Entity; a command holds numbers, enums, bools, Refs and plain structs of them, a unit by its SimId,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1608,
+        Title: A command holds numbers, enums, bools and Refs,
+        MessageFormat: {0} can't be written in the save's command log (decision 414): {1}; a command holds numbers, enums, bools, Refs and plain structs of them, a unit by its SimId,
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (12,67)-(12,72),
+      Message: Move and Shove are both 'move' in the save's command log (decision 414), which names each kind once: rename one with [ConsoleName],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1609,
+        Title: Each command kind has a name of its own in a save,
+        MessageFormat: {0} and {1} are both '{2}' in the save's command log (decision 414), which names each kind once: rename one with [ConsoleName],
+        Category: Loum.Commands,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

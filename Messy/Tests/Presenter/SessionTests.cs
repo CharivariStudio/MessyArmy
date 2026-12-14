@@ -18,6 +18,7 @@ public sealed class SessionTests
     private static (SimSession Session, Channel<Position> Positions, MessyMap Map) New()
     {
         var game = MessyGame.New(BakedContent.Data, 1, Factions.Goblin, Factions.Orc);
+        CommandLogKit.Reserve(game.Sim, 1_000); // decision 414: the log grows by doubling, all logging allocates
         var session = new SimSession(game.Sim);
         return (session, session.Snapshot.Component<Position>(), game.Map);
     }

@@ -558,7 +558,7 @@ public sealed class TraitComponentsTests
         capture.WriteAsync(path).GetAwaiter().GetResult();
     }
 
-    private enum How
+    internal enum How
     {
         GiveJob, // a [State] granting busy
         TakeJob,
@@ -570,7 +570,8 @@ public sealed class TraitComponentsTests
         RemoveBuilder, // refused too
     }
 
-    private readonly record struct Change(long Id, How How);
+    [ConsoleHidden, ConsoleName("change_trait")]
+    internal readonly record struct Change(long Id, How How);
 
     // Asks the SpawnSystem what its commands say, and keeps each refusal.
     private sealed class Changer : ISystem, ICommandHandler<Change>

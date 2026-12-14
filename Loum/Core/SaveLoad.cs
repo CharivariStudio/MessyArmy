@@ -69,7 +69,8 @@ public sealed class SimLoad
     /// <summary>
     /// What a refusal is about, as a key: an <see cref="SaveRefusal.UnmatchedSystem"/>'s system, by its type's name; a
     /// <see cref="SaveRefusal.TemplateRemoved"/>'s template; a <see cref="SaveRefusal.ComponentChanged"/>'s component or
-    /// event kind; what an <see cref="SaveRefusal.OtherData"/> of a matching load couldn't match; null otherwise.
+    /// event kind; what an <see cref="SaveRefusal.OtherData"/> of a matching load couldn't match; an
+    /// <see cref="SaveRefusal.UnknownCommand"/>'s command kind, by its name in the log; null otherwise.
     /// </summary>
     public string? Subject { get; }
 
@@ -488,6 +489,7 @@ public sealed partial class Sim
             var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
             {
                 Builds = builds,
+                Handles = name => _commands.Named(name) is not null, // decision 414's amendment: the systems are made
 #if LOUM_NAMES
                 DropsTemplates = check == SaveCheck.Dev,
 #endif
@@ -495,7 +497,7 @@ public sealed partial class Sim
 #if !LOUM_NAMES
             _ = check; // a release build has no Dev: Load read all of it
 #endif
-            if (loader.Load() is { } refusal)
+            if ((loader.Load() ?? loader.ReadLog()) is { } refusal)
             {
                 return loader.Detail is { } detail
                     ? new SimLoad(refusal, detail)
@@ -533,6 +535,10 @@ public sealed partial class Sim
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
             _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
+            // Decision 414 (#304): the history kept, appended to from here, and what was waiting run on its tick; a matching
+            // load's history starting again here, what waited of a kind no system handles any more dropped as it was read.
+            if (_commands.RestoreLog(loader.Log) is { } unhandled)
+                return new SimLoad(SaveRefusal.UnknownCommand, unhandled);
             if (builds is not null)
             {
                 // Decision 386: what `while`s hold may have changed, so the first evaluation visits every unit. A stat

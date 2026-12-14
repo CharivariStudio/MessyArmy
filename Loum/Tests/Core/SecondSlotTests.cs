@@ -21,12 +21,12 @@ public sealed class SecondSlotTests
         GameData
             .Load(
                 [("beasts.yaml", Beasts.Text)],
-                Loum.TestGame.LoumGame.Definition,
+                TestSims.TestGame, // with this assembly's command kinds, which a save logs (decision 414)
                 Path.Combine(Path.GetTempPath(), "loum-no-assets")
             )
             .Data!; // !: the game's data has no error
 
-    private enum How
+    internal enum How
     {
         AddPace, // a [State] none of the beasts' templates gives, with its value
         AddAsleep, // a [Tag] none of them gives
@@ -38,7 +38,8 @@ public sealed class SecondSlotTests
     }
 
     // An ask of the SpawnSystem for `Id`, `Value` a Pace's.
-    private readonly record struct Ask(long Id, How How, int Value = 0);
+    [ConsoleHidden]
+    internal readonly record struct Ask(long Id, How How, int Value = 0);
 
     // What `Ask` says, asked of `spawning`; a refusal kept in `refused`, a spawn's id in `spawned`, DespawnAsked's answer
     // in `asked`.
@@ -334,7 +335,8 @@ public sealed class SecondSlotTests
         }
     }
 
-    private readonly record struct Hire(long Id);
+    [ConsoleHidden]
+    internal readonly record struct Hire(long Id);
 
     [Fact]
     public void A_grant_given_in_a_pass_holds_its_trait_and_modifiers_on_that_tick_as_one_a_handler_gives()

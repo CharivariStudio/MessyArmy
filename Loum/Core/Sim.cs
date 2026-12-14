@@ -167,6 +167,7 @@ public sealed partial class Sim : IDisposable
                     Spawned = _world.Spawned,
                 }
             );
+            _commands.Log.Start = start.Saved(data); // decision 77: what a replay makes its sim from (#304)
             _spawning = new SpawnSystem(_world, _content, _simState, bySimId);
             _assigning = new Assigning(_world, _content, _spawning, _commands, _events, _simState);
             _spawning.Assigning = _assigning;
@@ -300,6 +301,12 @@ public sealed partial class Sim : IDisposable
     /// <summary>The tables the systems declared (decision 449), by their rows' names: what a save holds of them.</summary>
     internal IReadOnlyList<SimTable> Tables => _tables;
 
+    /// <summary>Each command kind the sim's systems handle, by its field list in the command log (decision 414), by name.</summary>
+    internal IReadOnlyList<SavedLayout> CommandLayouts => _commands.Layouts();
+
+    /// <summary>The command log (decision 414): for the tests' doors.</summary>
+    internal CommandLog CommandLog => _commands.Log;
+
     /// <summary>The fewest rows a worker gets unless a constructor says otherwise (decision 187).</summary>
     public const int DefaultRowsPerWorker = Workers.DefaultRowsPerWorker;
 
@@ -389,7 +396,8 @@ public sealed partial class Sim : IDisposable
     /// The sim is stepping, faulted, or on another thread; the last capture was neither written nor
     /// disposed; a row or a value holds a live entity with no <see cref="SimId"/> and no name, or an id no
     /// entity of ours has; a table mixes kinds of row; or a table holds a tag's pair, or a pair of a
-    /// relationship made with no name.
+    /// relationship made with no name; or the command log holds a command of a kind with no field list, its assembly's
+    /// components not the game's (decision 414).
     /// </exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
     public SaveData Capture() => Capture(SaveBlock.MaxSize);
@@ -408,7 +416,9 @@ public sealed partial class Sim : IDisposable
             {
                 walk.Emit(sink);
                 var tables = EmitTables(sink);
-                var capture = new SaveData(Draft(walk, sink.All, tables));
+                var hashed = sink.All.Count; // decision 402: the checksum covers none of the log's blocks, written last
+                var log = _commands.EmitLog(sink, _simState.Read().Tick);
+                var capture = new SaveData(Draft(walk, sink.All, tables, hashed, log));
                 _lastCapture = capture;
                 return capture;
             }
@@ -534,7 +544,13 @@ public sealed partial class Sim : IDisposable
         [.. tables.AsValueEnumerable().Select(static t => (t.Layout.Name, t.Rows, t.Width))];
 
     // All a capture says besides its values, taken on the sim's thread: it outlives the tick.
-    private SaveDraft Draft(SaveWalk walk, List<SaveRawBlock> blocks, SaveTableDraft[] tableDrafts)
+    private SaveDraft Draft(
+        SaveWalk walk,
+        List<SaveRawBlock> blocks,
+        SaveTableDraft[] tableDrafts,
+        int hashed,
+        SaveLogDraft log
+    )
     {
         var state = _simState.Read();
         var save = walk.Save;
@@ -579,7 +595,11 @@ public sealed partial class Sim : IDisposable
             blocks,
             SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()),
             SaveFormat.Places(streams, readers, sequences, events, tables, Shapes(tableDrafts))
-        );
+        )
+        {
+            Hashed = hashed,
+            Log = log,
+        };
     }
 
     /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>. Read from the world (decision 386), so on the sim's thread.</summary>
@@ -742,8 +762,8 @@ public sealed partial class Sim : IDisposable
     /// sequence number, it runs first in that tick, in (tick, player, sequence) order, by the system that handles its kind.
     /// That system checks it again then, and what no longer holds is a <see cref="CommandRejected"/> naming the stamp
     /// this returns. Between two ticks, on the sim's thread: a presenter's call after a click. A save holds each player's
-    /// next sequence number (#108), so a load stamps on from where the save left off; it holds no command waiting yet
-    /// (decision 414).
+    /// next sequence number (#108), so a load stamps on from where the save left off, and every command that ran and
+    /// those still waiting, which a load runs on their tick (decision 414).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">No system handles the kind; or the sim is stepping, faulted, or on another thread.</exception>

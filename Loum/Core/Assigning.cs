@@ -190,7 +190,7 @@ public sealed class Assigning : ICommandHandler<Unassign>
             _events.Has<CommandRejected>() ? _events.Of<CommandRejected>() : _events.Add<CommandRejected>()
         );
         if (!_commands.Handles<Unassign>())
-            _commands.Add(this);
+            _commands.Add(this, _world.SavedCommandOf(typeof(Unassign)));
     }
 
     /// <summary>

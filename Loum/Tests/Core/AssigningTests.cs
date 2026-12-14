@@ -779,14 +779,15 @@ public sealed class AssigningTests
         }
     }
 
-    private enum Asking
+    internal enum Asking
     {
         Remove, // the unit removed
         RemoveThenCancel, // removed, then its job cancelled: the job goes with it
         Cancel, // its job cancelled, from code
     }
 
-    private readonly record struct AskOf(SimId Unit, Asking How);
+    [ConsoleHidden]
+    internal readonly record struct AskOf(SimId Unit, Asking How);
 
     // Asks SpawnSystem and Assigning what its commands say, in one handler.
     private sealed class Asker : ISystem, ICommandHandler<AskOf>
@@ -813,7 +814,8 @@ public sealed class AssigningTests
         public void Run(in Tick tick) { }
     }
 
-    private readonly record struct BypassAsk(SimId Unit, bool Assign = false);
+    [ConsoleHidden]
+    internal readonly record struct BypassAsk(SimId Unit, bool Assign = false);
 
     // Asks SpawnSystem for a job's component itself, or assigns a job no system registered; keeps the refusals.
     private sealed class Bypass : ISystem, ICommandHandler<BypassAsk>

@@ -2172,6 +2172,7 @@ public sealed class MovementAllocationTests
     {
         // The generated map: terrain changes tile by tile, so a walker asks for a waypoint at nearly every tile.
         using var sim = MovementTests.New(out var map, threads: threads);
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 100_000); // decision 414: the log grows by doubling, all logging allocates
         var look = MovementTests.Look.On(sim);
         var units = look.Units();
         // Two far points a route leads to, for each unit: sent to one, then the other, and back.
@@ -2229,6 +2230,7 @@ public sealed class MovementAllocationTests
         // Decision 513: each unassigned move stops its unit, its mark taken off, then a new order marks it again; once
         // the walk's scratch and the units' tables exist, nothing more.
         using var sim = MovementTests.New(map: MovementTests.Grid(64), threads: 1, workers: 0);
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 100_000); // decision 414: the log grows by doubling, all logging allocates
         var look = MovementTests.Look.On(sim);
         var units = look.Units();
         var turn = 0;

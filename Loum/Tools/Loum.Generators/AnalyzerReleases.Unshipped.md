@@ -75,3 +75,6 @@ LOUM1603 | Loum.Commands | Error | A command's refusals are an enum of int codes
 LOUM1604 | Loum.Commands | Error | Each command and query has a console name of its own
 LOUM1605 | Loum.Commands | Error | A command or a query isn't named as one of the console's own
 LOUM1606 | Loum.Commands | Error | A query names no refusals
+LOUM1607 | Loum.Commands | Error | A command kind is one generated code can name
+LOUM1608 | Loum.Commands | Error | A command holds numbers, enums, bools and Refs
+LOUM1609 | Loum.Commands | Error | Each command kind has a name of its own in a save

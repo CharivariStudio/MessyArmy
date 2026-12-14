@@ -20,19 +20,22 @@ public sealed class SpawnSystemTests
         GameData
             .Load(
                 [("beasts.yaml", Beasts.Text)],
-                Loum.TestGame.LoumGame.Definition,
+                TestSims.TestGame, // with this assembly's command kinds, which a save logs (decision 414)
                 Path.Combine(Path.GetTempPath(), "loum-no-assets")
             )
             .Data!; // !: the game's data has no error
 
     // A cub asked for, its nest starting with Eggs, or its prefab's nest when Eggs is negative; or a pup.
-    private readonly record struct SpawnBeast(int Eggs, bool Pup = false);
+    [ConsoleHidden]
+    internal readonly record struct SpawnBeast(int Eggs, bool Pup = false);
 
     // The removal of a beast, by its SimId.
-    private readonly record struct DespawnBeast(long Id);
+    [ConsoleHidden]
+    internal readonly record struct DespawnBeast(long Id);
 
     // A spawn asked with what's refused: 0 a SimId, 1 a shared banner, 2 a nest on a pup, 3 an entry of another load.
-    private readonly record struct SpawnWrong(int How);
+    [ConsoleHidden]
+    internal readonly record struct SpawnWrong(int How);
 
     // Asks the SpawnSystem what its commands say; when told to keep, keeps what it gave or refused, and the nests
     // of what it was given as its pass, the first after the slot, reads them.

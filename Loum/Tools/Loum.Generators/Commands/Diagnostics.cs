@@ -3,8 +3,8 @@ using Microsoft.CodeAnalysis;
 namespace Loum.Generators.Commands;
 
 /// <summary>
-/// The command catalogue's errors (#226 and decision 517, LOUM1601 and up): each says what's wrong and what to do. Listed in
-/// AnalyzerReleases.Unshipped.md.
+/// The command catalogue's errors (#226, decision 517 and #304, LOUM1601 and up): each says what's wrong and what to do.
+/// Listed in AnalyzerReleases.Unshipped.md.
 /// </summary>
 internal static class Diagnostics
 {
@@ -59,6 +59,33 @@ internal static class Diagnostics
         "LOUM1606",
         "A query names no refusals",
         "{0} is a query, which is answered, never refused (decision 517): take its [Refusals] off, and say \"nothing there\" by an answer with no item",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor NotNameable = new(
+        "LOUM1607",
+        "A command kind is one generated code can name",
+        "{0} is a command kind, which the save's command log writes through generated code (decision 414): make it, and every type it's nested in, internal or public, and declare it outside a file-local type",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor Unwritable = new(
+        "LOUM1608",
+        "A command holds numbers, enums, bools and Refs",
+        "{0} can't be written in the save's command log (decision 414): {1}; a command holds numbers, enums, bools, Refs and plain structs of them, a unit by its SimId",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor SameLogName = new(
+        "LOUM1609",
+        "Each command kind has a name of its own in a save",
+        "{0} and {1} are both '{2}' in the save's command log (decision 414), which names each kind once: rename one with [ConsoleName]",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

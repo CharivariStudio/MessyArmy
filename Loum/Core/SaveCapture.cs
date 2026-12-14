@@ -951,6 +951,12 @@ internal sealed record SaveDraft(
     byte[] Places
 )
 {
+    /// <summary>How many of <see cref="Blocks"/>, the first, the checksum covers: all but the command log's (decision 402).</summary>
+    public int Hashed { get; init; } = int.MaxValue;
+
+    /// <summary>The command log (decision 414, #304), its blocks last; null for none, as a test's draft has.</summary>
+    public SaveLogDraft? Log { get; init; }
+
     private static SaveBlockEntry[] Entries(IReadOnlyList<SaveRawBlock> blocks)
     {
         var entries = new SaveBlockEntry[blocks.Count];
@@ -985,6 +991,22 @@ internal sealed record SaveDraft(
             var t = Tables[i];
             tables[i] = new SaveTableEntry(t.Layout, t.Rows, t.Width, t.Hash, Entries(t.Blocks));
         }
+        var log = Log is { } l
+            ? new SaveLogEntry(
+                l.From,
+                l.Start,
+                l.Commands,
+                l.Pending,
+                l.FirstTick,
+                l.LastTick,
+                Entries(l.Stamps),
+                [
+                    .. l
+                        .Kinds.AsValueEnumerable()
+                        .Select(static k => new SaveCommandKindEntry(k.Layout, k.Rows, Entries(k.Blocks))),
+                ]
+            )
+            : Header.Log;
         return Header with
         {
             ValuesChecksum = checksum,
@@ -992,6 +1014,7 @@ internal sealed record SaveDraft(
             Columns = columns,
             Events = events,
             Tables = tables,
+            Log = log,
         };
     }
 }
@@ -1150,7 +1173,7 @@ public sealed class SaveData : IDisposable
                 cancel.ThrowIfCancellationRequested();
                 var block = blocks[_compressed];
                 var raw = block.Raw!; // !: a block is raw until this loop passes it
-                if (_hashed == _compressed)
+                if (_hashed == _compressed && _compressed < _draft.Hashed) // decision 402: never the log's
                 {
                     _values.Add(raw, block.RawSize);
                     _hashed++;

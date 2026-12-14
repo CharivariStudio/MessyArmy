@@ -178,6 +178,27 @@ table Messy::Game::SentWalk v1 of Messy.Game.Systems.MovementSystem 16 bytes
   To.Y I32 @12 4
 table Messy::Game::TerrainTile v1 of Messy.Game.Systems.MapSystem 4 bytes
   Terrain Ref Messy.Game.TerrainEntry @0 4
+command assign_builder 16 bytes
+  Unit.Value I64 @0 8
+  Site.Value I64 @8 8
+command move_unit 16 bytes
+  Unit.Value I64 @0 8
+  To.X I32 @8 4
+  To.Y I32 @12 4
+command place_building 12 bytes
+  Building Ref Messy.Game.BuildingEntry @0 4
+  X I32 @4 4
+  Y I32 @8 4
+command remove_building 8 bytes
+  Building.Value I64 @0 8
+command set_terrain 20 bytes
+  X I32 @0 4
+  Y I32 @4 4
+  Width I32 @8 4
+  Height I32 @12 4
+  Terrain Ref Messy.Game.TerrainEntry @16 4
+command unassign 8 bytes
+  Unit.Value I64 @0 8
 stream Messy.Game.Systems.MapSystem
 stream Messy.Game.Systems.MovementSystem
 stream Messy.Game.Systems.ConstructionSystem

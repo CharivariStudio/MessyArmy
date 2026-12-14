@@ -5679,6 +5679,36 @@ back into C# everywhere.
   through such a load (a replay that runs it under the new data parts from it, saying so wrongly), and keeping it with
   the load's tick recorded so a replay refuses (`save dump` would still show the earlier commands, but every kind they
   name must still be read).
+  Built in #304 (`Loum/Core/CommandLog.cs`, `CommandLogSave.cs`, `SaveLoadLog.cs`, `SaveReplay.cs`; the plan's open points
+  answered: a rejected command is logged, a rejection being part of the game; a mod's command kinds left open until the
+  first mod). Each command joins the `CommandQueue`'s log as it runs, before its handler: a stamp (tick, sequence,
+  player, kind), 24 bytes, and its value as a row of its kind's field list, what no field covers zeroed; each kind's rows
+  apart, so a tick with no command touches nothing, and logging allocates only when an array doubles (`AllocationTests`
+  and `CommandTests`: a test makes room first, `CommandLogKit.Reserve`). Measured, 28 bytes a command of a 4-byte kind
+  in memory and raw (40 for `move_unit`), 1.1 to 3.7 bytes in the file, compressed. A kind's field list is
+  generated as a saved table's row is: Loum.Generators' `LoumComponents.Register` writes `RegisterCommand<T>(world,
+  name, size, fields)` for each kind a system of its assembly handles, by the catalogue's name (#226, `[ConsoleHidden]`
+  ones too), its fields flat, a `Ref` by its key and a `SimId` or a `Position` as numbers; LOUM1607, a kind generated
+  code can't name (private, file-local), LOUM1608, a field an entity, a gauge, a zone or an effect, LOUM1609, two
+  kinds of one name. A kind whose assembly's components the game doesn't register has no field list: it runs and is
+  logged, and `Capture` refuses a sim whose log holds one. Save format 6 (format 5 and 4 still read): after the tables,
+  the start the sim was made from, by keys (decision 77's list, which no save held until now), the tick its history
+  starts after, the counts and ticks `save info` says, then the stamps' and each kind's blocks, the file's last, outside
+  the checksum (decision 402), the commands waiting after those that ran, stamped for the next tick. A load reads them
+  after the units and checks the stamps against the header (kinds, players' sequence numbers rising, (tick, player,
+  sequence) order, ticks). A plain load reads them all, each kind by name, keeps the history from tick 0 and appends to
+  it, a hot reload on the same data too; it refuses a kind with no field list or no handler,
+  `SaveRefusal.UnknownCommand`, which only a forged file holds. A matching load, as amended, reads only the waiting
+  commands, each kind by field names and `Ref` keys as a table's (a key gone refused but on a `Dev` load,
+  `LoadItem.CommandRows`), drops those of a kind no system handles any more, `LoadItem.Command` with how many, and starts
+  the history at its tick, its start unknown, as a save of format 5 or before does; its next save says
+  `history from tick N`. Either way the waiting are put back in the queue and run on their tick (`SaveKit.Continuation`,
+  on Messy's data).
+  `Sim.Replay(path, data, addSystems, threads, rowsPerWorker, pathWorkers)` refuses another build or other data, saying
+  which, and a history not from tick 0 (`SaveRefusal.NoHistory`); makes a sim from the seed and the start, sends each
+  command for its tick in the log's order, the waiting ones after the save's tick, and compares the checksum:
+  `SimReplay.Matches`, else `PartedAt` (a command the sim stamps otherwise than logged) or the end's checksum, with where
+  the maps' route tables part when they do (another search). Messy's CLI: `save replay <file> <data folder>`.
 - <a id="decision-415"></a>**A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
   decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
   whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes

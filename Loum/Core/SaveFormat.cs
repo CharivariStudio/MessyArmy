@@ -100,6 +100,20 @@ public enum SaveRefusal
     /// and both hashes.
     /// </summary>
     MapTablesMismatch,
+
+    /// <summary>
+    /// A plain load's (the same build and data) or a replay's (decision 414, #304): the save's command log holds a command
+    /// of a kind no system of this build handles, which only a forged file does; a matching load drops what waited of one
+    /// (<see cref="LoadItem.Command"/>). <see cref="SimLoad.Subject"/> names the kind, as the command catalogue does.
+    /// </summary>
+    UnknownCommand,
+
+    /// <summary>
+    /// A replay's (decision 414, #304): the save's history doesn't start at tick 0, a load across another build or other
+    /// data, or of a save from before the command log, having begun it, so its earlier commands are lost and its start
+    /// unknown.
+    /// </summary>
+    NoHistory,
 }
 
 /// <summary>What a save's group of rows is (decisions 392 and 394).</summary>
@@ -215,9 +229,49 @@ internal readonly record struct SaveReaderEntry(string System, string Kind, long
 /// <summary>
 /// A player who sent a command, and the sequence number its next one gets (decision 414's note, #108): sim state, so a
 /// load stamps on from where the save left off, and a <see cref="CommandRejected"/> after it names what the run that
-/// never saved would. The commands waiting aren't saved.
+/// never saved would. The commands waiting are the command log's (<see cref="SaveLogEntry"/>, #304).
 /// </summary>
 internal readonly record struct SaveSequenceEntry(int Player, long Next);
+
+/// <summary>One spawn of the start a sim was made from (decision 77), as a save records it: by keys, so a replay holds even if the data's <c>recruits</c> change.</summary>
+/// <param name="Section">Its section's key: <c>units</c>.</param>
+/// <param name="Entry">Its entry's key: <c>grunt</c>.</param>
+/// <param name="Count">How many, 1 or more.</param>
+internal readonly record struct SaveStartEntry(string Section, string Entry, long Count);
+
+/// <summary>A command kind of a save's command log (decision 414, #304): its field list, by its name, and its rows.</summary>
+/// <param name="Layout">Its field list, its name the catalogue's: <c>move_unit</c>.</param>
+/// <param name="Rows">Its commands, ran and waiting, in the log's order.</param>
+/// <param name="Blocks">Their blocks.</param>
+internal sealed record SaveCommandKindEntry(SavedLayout Layout, long Rows, IReadOnlyList<SaveBlockEntry> Blocks);
+
+/// <summary>
+/// A save's command log (decision 414, #304), format 6: the start, then every command that ran since tick
+/// <see cref="From"/>, then those waiting for the tick after the save's, each a stamp (<see cref="LoggedCommand"/>) and
+/// a row of its kind. The checksum skips it all (decision 402).
+/// </summary>
+/// <param name="From">The tick its history starts after: 0 from the start; a load's tick, for a save of a sim loaded from one with no log or across another build or other data.</param>
+/// <param name="Start">What the sim was made from, by keys; none when its history starts at a load.</param>
+/// <param name="Commands">Its commands, ran and waiting.</param>
+/// <param name="Pending">Of them, the last, waiting for the tick after the save's.</param>
+/// <param name="FirstTick">The first ran's tick, 0 for none: what <c>save info</c> says from the header alone.</param>
+/// <param name="LastTick">The last ran's tick, 0 for none.</param>
+/// <param name="Stamps">Each command's stamp, <see cref="LoggedCommand.Size"/> bytes a row.</param>
+/// <param name="Kinds">Each kind it names, by name.</param>
+internal sealed record SaveLogEntry(
+    long From,
+    IReadOnlyList<SaveStartEntry> Start,
+    long Commands,
+    long Pending,
+    long FirstTick,
+    long LastTick,
+    IReadOnlyList<SaveBlockEntry> Stamps,
+    IReadOnlyList<SaveCommandKindEntry> Kinds
+)
+{
+    /// <summary>A log holding nothing, from tick 0: what a save of format 5 or before is read as, its own history unknown.</summary>
+    public static SaveLogEntry None { get; } = new(0, [], 0, 0, 0, 0, [], []);
+}
 
 /// <summary>A table a save holds (decision 449), as <c>save info</c> says it from the header alone.</summary>
 /// <param name="Name">Its row's name in a save: <c>Messy::Game::TerrainTile</c>.</param>
@@ -327,6 +381,9 @@ internal sealed record SaveHeader
 
     /// <summary>The tables the game's systems saved (decision 449), by their rows' names: none before format 5.</summary>
     public IReadOnlyList<SaveTableEntry> Tables { get; init; } = [];
+
+    /// <summary>The command log (decision 414, #304): <see cref="SaveLogEntry.None"/> before format 6.</summary>
+    public SaveLogEntry Log { get; init; } = SaveLogEntry.None;
 }
 
 /// <summary>XXH64 over a stream of bytes, chained through fixed pieces, so how the bytes were handed over can't change the result.</summary>
@@ -418,18 +475,23 @@ internal static class SaveFormat
     /// <summary>
     /// The file format this build writes. Before a first release (decision 390) a file of another is simply refused:
     /// 2 added what each template gave (decision 423); 3 the players' sequence numbers (decision 414's note, #108); 4 the
-    /// maps' tables' hashes (decision 428); 5 the tables a game's systems save (decision 449), a map's grid.
+    /// maps' tables' hashes (decision 428); 5 the tables a game's systems save (decision 449), a map's grid; 6 the command
+    /// log and the start (decision 414, #304).
     /// </summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     /// <summary>
     /// The oldest format this build reads: 4, which holds no table, so its sim's systems make theirs as a new sim's do,
-    /// a map's from the seed (#142's plan). Anything older is refused (decision 390).
+    /// a map's from the seed (#142's plan). Anything older is refused (decision 390). A save before 6 holds no command
+    /// log: its history starts at its load.
     /// </summary>
     public const int Oldest = 4;
 
     // The first format that holds tables (decision 449), whatever the version goes on to.
     private const int FirstWithTables = 5;
+
+    /// <summary>The first format that holds the command log and the start (decision 414, #304), whatever the version goes on to.</summary>
+    public const int FirstWithLog = 6;
 
     /// <summary>What Blosc2 was told, as <c>loum_save.h</c> fixes it, named so it can change (decision 385).</summary>
     public const string Compression = "blosc2 zstd 1 bitshuffle";
@@ -470,15 +532,20 @@ internal static class SaveFormat
 
     /// <summary>
     /// The prefix, the header and its hash: every byte before the blocks. In the header's <see cref="SaveHeader.Format"/>,
-    /// this build's but for a test writing a file of format 4, which holds no table.
+    /// this build's but for a test writing a file of an older format it reads: 4, which holds no table, or 5, which holds
+    /// no command log.
     /// </summary>
-    /// <exception cref="ArgumentException">The header's format is one this build doesn't write, or format 4 with tables.</exception>
+    /// <exception cref="ArgumentException">The header's format is one this build doesn't write, or holds what its format can't.</exception>
     public static byte[] Head(SaveHeader header)
     {
-        if (header.Format is not (Version or Oldest) || (header.Format < FirstWithTables && header.Tables.Count > 0))
+        if (
+            header.Format is < Oldest or > Version
+            || (header.Format < FirstWithTables && header.Tables.Count > 0)
+            || (header.Format < FirstWithLog && !ReferenceEquals(header.Log, SaveLogEntry.None))
+        )
         {
             throw new ArgumentException(
-                $"A header of format {header.Format} with {header.Tables.Count} tables: a header is written at format {Version}, or at {Oldest} with no table, a test's file from before tables.",
+                $"A header of format {header.Format} with {header.Tables.Count} tables: a header is written at format {Version}, at {FirstWithTables} with no command log, or at {Oldest} with no table either, a test's file from before them.",
                 nameof(header)
             );
         }
@@ -720,6 +787,33 @@ internal static class SaveFormat
                 w.I32(t.Width);
                 w.U64(t.Hash);
                 WriteBlocks(w, t.Blocks);
+            }
+        );
+        if (header.Format < FirstWithLog)
+            return; // decision 414: format 5 holds no command log
+        var log = header.Log;
+        w.I64(log.From);
+        w.List(
+            log.Start,
+            s =>
+            {
+                w.String(s.Section);
+                w.String(s.Entry);
+                w.I64(s.Count);
+            }
+        );
+        w.I64(log.Commands);
+        w.I64(log.Pending);
+        w.I64(log.FirstTick);
+        w.I64(log.LastTick);
+        WriteBlocks(w, log.Stamps);
+        w.List(
+            log.Kinds,
+            k =>
+            {
+                WriteLayout(w, k.Layout, places);
+                w.I64(k.Rows);
+                WriteBlocks(w, k.Blocks);
             }
         );
     }
@@ -994,6 +1088,7 @@ internal static class SaveFormat
                 throw new SaveCorruptException($"Table {layout.Name} of {rows} rows at {width} a line.");
             tables[i] = new SaveTableEntry(layout, rows, width, r.U64(), r.Blocks());
         }
+        var log = format < FirstWithLog ? SaveLogEntry.None : ReadLog(ref r, lists, reads, tick);
         if (!r.AtEnd)
             throw new SaveCorruptException("Bytes after the header's last list.");
 
@@ -1028,7 +1123,68 @@ internal static class SaveFormat
             Templates = templates,
             Columns = columns,
             Tables = tables,
+            Log = log,
         };
+    }
+
+    // Decision 414 (#304): the command log's start, counts and lists. What its stamps hold a load checks, as it reads them.
+    private static SaveLogEntry ReadLog(ref Reader r, SavedText[][] lists, long[] keys, long tick)
+    {
+        var from = r.I64();
+        if (from < 0 || from > tick)
+            throw new SaveCorruptException($"A command log from tick {from}, in a save of tick {tick}.");
+        var start = new SaveStartEntry[r.Count((2 * sizeof(int)) + sizeof(long))];
+        for (var i = 0; i < start.Length; i++)
+        {
+            start[i] = new SaveStartEntry(r.String(), r.String(), r.I64());
+            if (start[i].Count is < 1 or > int.MaxValue)
+                throw new SaveCorruptException($"A start of {start[i].Count} {start[i].Entry}.");
+        }
+        var commands = r.I64();
+        var pending = r.I64();
+        var first = r.I64();
+        var last = r.I64();
+        var ran = commands - pending;
+        if (commands < 0 || commands > int.MaxValue || pending < 0 || pending > commands)
+            throw new SaveCorruptException($"A command log of {commands} commands, {pending} waiting.");
+        if (ran == 0 ? first != 0 || last != 0 : first <= from || first > last || last > tick)
+        {
+            throw new SaveCorruptException(
+                $"A command log from tick {first} to {last}, from {from} in a save of tick {tick}."
+            );
+        }
+        var stamps = r.Blocks();
+        var kinds = new SaveCommandKindEntry[r.Count(LayoutBytes + sizeof(long) + sizeof(int))];
+        var names = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
+        var rows = 0L;
+        for (var i = 0; i < kinds.Length; i++)
+        {
+            var layout = ReadLayout(ref r, lists, keys);
+            if (layout.Kind is not null || !names.Add(layout.Name))
+                throw new SaveCorruptException($"Command {layout.Name} marked {layout.Kind}, or twice.");
+            foreach (var field in layout.Fields)
+            {
+                if (
+                    field.Kind
+                    is SavedKind.Entity
+                        or SavedKind.Gauge
+                        or SavedKind.Zone
+                        or SavedKind.Effect
+                        or SavedKind.Bits
+                )
+                {
+                    throw new SaveCorruptException($"Command {layout.Name}'s {field.Name} is {field.Kind}.");
+                }
+            }
+            var count = r.I64();
+            if (count < 1 || count > commands - rows)
+                throw new SaveCorruptException($"Command {layout.Name} of {count} rows, of {commands}.");
+            rows += count;
+            kinds[i] = new SaveCommandKindEntry(layout, count, r.Blocks());
+        }
+        if (rows != commands)
+            throw new SaveCorruptException($"Command kinds of {rows} rows, of {commands}.");
+        return new SaveLogEntry(from, start, commands, pending, first, last, stamps, kinds);
     }
 
     // The least a field list's bytes take: its name's length, its mark, version, size, width and its fields' count.
@@ -1219,6 +1375,10 @@ internal static class SaveFormat
         }
         foreach (var table in h.Tables)
             at = CheckBlocks(table.Blocks, table.Rows, table.Layout.Size, at);
+        // Decision 414 (#304): the command log last, the stamps then each kind's rows, outside the checksum's blocks.
+        at = CheckBlocks(h.Log.Stamps, h.Log.Commands, LoggedCommand.Size, at);
+        foreach (var kind in h.Log.Kinds)
+            at = CheckBlocks(kind.Blocks, kind.Rows, kind.Layout.Size, at);
         return at;
     }
 
@@ -1503,6 +1663,12 @@ public sealed class SaveInfo
     {
         LoadChecked = loadChecked;
         LoadRefusal = loadRefusal;
+        Format = header.Format;
+        HistoryFrom = header.Format < SaveFormat.FirstWithLog ? header.Tick : header.Log.From;
+        Commands = header.Log.Commands - header.Log.Pending;
+        Pending = header.Log.Pending;
+        FirstCommandTick = header.Log.FirstTick;
+        LastCommandTick = header.Log.LastTick;
         Tick = header.Tick;
         Seed = header.Seed;
         Builds = header.Builds;
@@ -1522,6 +1688,28 @@ public sealed class SaveInfo
 
     /// <summary>Why it can't be read, null when it can: everything below is then what it says.</summary>
     public SaveRefusal? Refusal { get; }
+
+    /// <summary>The file's format (decision 376): 6 and up hold the command log.</summary>
+    public int Format { get; }
+
+    /// <summary>
+    /// The tick its command log's history starts after (decision 414): 0 when it holds every command since the game
+    /// began, so a replay reproduces it; a later tick when a load of a save from before the log, or across another build
+    /// or other data, began it, a save from before the log's own tick.
+    /// </summary>
+    public long HistoryFrom { get; }
+
+    /// <summary>How many commands its log holds that ran (decision 414), rejected ones among them.</summary>
+    public long Commands { get; }
+
+    /// <summary>How many commands it holds sent and waiting for the tick after its own, which a load runs on that tick.</summary>
+    public long Pending { get; }
+
+    /// <summary>The tick the log's first command ran on, 0 for none.</summary>
+    public long FirstCommandTick { get; }
+
+    /// <summary>The tick the log's last command ran on, 0 for none.</summary>
+    public long LastCommandTick { get; }
 
     /// <summary>The tick it was taken after.</summary>
     public long Tick { get; }
@@ -1774,6 +1962,13 @@ internal sealed class SaveFile : IDisposable
         foreach (var table in header.Tables)
         {
             foreach (var block in table.Blocks)
+                bytes += block.RawSize;
+        }
+        foreach (var block in header.Log.Stamps)
+            bytes += block.RawSize;
+        foreach (var kind in header.Log.Kinds)
+        {
+            foreach (var block in kind.Blocks)
                 bytes += block.RawSize;
         }
         return bytes;

@@ -1637,7 +1637,8 @@ public partial class AllocationTests
     }
 
     // Each tick a mason gains a job and a rush, granting busy, and a tag held as bits, and the one before loses them.
-    private readonly record struct Grant(long Give, long Take);
+    [Loum.Core.ConsoleHidden]
+    internal readonly record struct Grant(long Give, long Take);
 
     private sealed class Granting : Loum.Core.ISystem, Loum.Core.ICommandHandler<Grant>
     {
@@ -1684,6 +1685,8 @@ public partial class AllocationTests
             next++;
             sim.Step();
         }
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
@@ -1798,7 +1801,8 @@ public partial class AllocationTests
     }
 
     // A walker spawned each tick its command comes, and a unit removed with it (decision 507).
-    private readonly record struct Hatch(long Remove);
+    [Loum.Core.ConsoleHidden]
+    internal readonly record struct Hatch(long Remove);
 
     private sealed class Hatching : Loum.Core.ISystem, Loum.Core.ICommandHandler<Hatch>
     {
@@ -1850,6 +1854,7 @@ public partial class AllocationTests
         // Each tick a walker spawned and the oldest unit removed: the system's buffers hold them from the start.
         // Flecs' tables are the world's, not the system's: only the managed bytes are its.
         var oldest = 1L;
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
             {
@@ -1887,7 +1892,8 @@ public partial class AllocationTests
     }
 
     // A unit given a Facing and Asleep each tick its command comes, and another's taken off (decision 510).
-    private readonly record struct Turn(long Give, long Take);
+    [Loum.Core.ConsoleHidden]
+    internal readonly record struct Turn(long Give, long Take);
 
     private sealed class Turning : Loum.Core.ISystem, Loum.Core.ICommandHandler<Turn>
     {
@@ -1924,6 +1930,8 @@ public partial class AllocationTests
             next++;
             sim.Step();
         }
+
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
 
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
@@ -2011,6 +2019,7 @@ public partial class AllocationTests
         using var sim = Walkers();
 
         var oldest = 1L;
+        Loum.TestSupport.CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
         var (managedBytes, _, _) = Loum.TestSupport.Allocated.By(
             () =>
             {

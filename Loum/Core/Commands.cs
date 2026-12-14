@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -59,19 +61,31 @@ public sealed class CommandRejections
 /// <summary>One command kind's handler and the values of its commands waiting.</summary>
 internal interface ICommandKind
 {
-    /// <summary>Runs the waiting command at <paramref name="index"/>, sent as <paramref name="stamp"/>.</summary>
+    /// <summary>Its kind in the command log (decision 414).</summary>
+    LogKind Log { get; }
+
+    /// <summary>Logs, then runs, the waiting command at <paramref name="index"/>, sent as <paramref name="stamp"/>.</summary>
     void Run(int index, in Tick tick, in CommandStamp stamp);
+
+    /// <summary>Writes the waiting command at <paramref name="index"/> as the log's row into <paramref name="row"/>: a capture's pending command.</summary>
+    void Write(int index, Span<byte> row);
+
+    /// <summary>Keeps the command <paramref name="row"/> holds, a row of its kind's layout, until its tick: its place, for the queue's entry.</summary>
+    int Add(ReadOnlySpan<byte> row);
 
     /// <summary>Forgets the commands waiting: they ran.</summary>
     void Clear();
 }
 
 /// <summary>A command kind's handler, and its waiting commands' values, grown once, as a stream's (decision 374).</summary>
-internal sealed class CommandKind<T>(ICommandHandler<T> handler) : ICommandKind
+internal sealed class CommandKind<T>(ICommandHandler<T> handler, CommandLog log, LogKind logged) : ICommandKind
     where T : unmanaged
 {
     private T[] _values = new T[16];
     private int _count;
+
+    /// <inheritdoc/>
+    public LogKind Log => logged;
 
     /// <summary>Keeps <paramref name="value"/> until its tick: its place, for the queue's entry.</summary>
     public int Add(in T value)
@@ -83,8 +97,22 @@ internal sealed class CommandKind<T>(ICommandHandler<T> handler) : ICommandKind
     }
 
     /// <inheritdoc/>
-    public void Run(int index, in Tick tick, in CommandStamp stamp) =>
+    public int Add(ReadOnlySpan<byte> row)
+    {
+        T value = default;
+        row.CopyTo(MemoryMarshal.AsBytes(new Span<T>(ref value))); // the row is the value's own bytes, padding zeroed
+        return Add(value);
+    }
+
+    /// <inheritdoc/>
+    public void Run(int index, in Tick tick, in CommandStamp stamp)
+    {
+        log.Add(logged, stamp, _values[index]); // decision 414: as it runs, a rejection being part of the game
         handler.Handle(tick, new Command<T>(stamp, _values[index]));
+    }
+
+    /// <inheritdoc/>
+    public void Write(int index, Span<byte> row) => logged.Write(_values[index], row);
 
     /// <inheritdoc/>
     public void Clear() => _count = 0;
@@ -95,12 +123,13 @@ internal sealed class CommandKind<T>(ICommandHandler<T> handler) : ICommandKind
 /// it in (tick, player, sequence) order, each by its kind's handler. It's the one thing that allocates when used: it grows
 /// once, as a stream does, and a tick with no command touches nothing. Each player's next sequence number is sim state,
 /// which a save holds (<see cref="SaveSequenceEntry"/>, #108), so a loaded sim stamps on from where the save left off and
-/// a <see cref="CommandRejected"/> after it names what the run that never saved would; a command sent and not yet run
-/// isn't saved (decision 414's log comes later).
+/// a <see cref="CommandRejected"/> after it names what the run that never saved would. Each command that runs joins the
+/// command log as it runs (decision 414, #304), and a save holds the commands still waiting, which a load puts back.
 /// </summary>
-internal sealed class CommandQueue
+internal sealed partial class CommandQueue
 {
     private readonly Dictionary<Type, ICommandKind> _kinds = []; // looked up only (D2)
+    private readonly Dictionary<string, ICommandKind> _named = new(StringComparer.Ordinal); // by its name in the log, looked up only (D2)
     private readonly List<(Type Type, ICommandKind Kind)> _all = []; // the same, in the order their handlers came
     private (int Player, long Next)[] _next = new (int, long)[4]; // each player's next sequence number, by player
     private int _players;
@@ -109,22 +138,32 @@ internal sealed class CommandQueue
     ];
     private int _count;
 
+    /// <summary>Every command that ran, as it ran (decision 414).</summary>
+    public CommandLog Log { get; } = new();
+
     /// <summary>True when kind <typeparamref name="T"/> has a handler.</summary>
     public bool Handles<T>()
         where T : unmanaged => _kinds.ContainsKey(typeof(T));
 
-    /// <summary>Makes <paramref name="handler"/> the one that runs kind <typeparamref name="T"/>.</summary>
+    /// <summary>
+    /// Makes <paramref name="handler"/> the one that runs kind <typeparamref name="T"/>, which the log writes by
+    /// <paramref name="layout"/>, the field list generated code noted for it: null when none did, so no save can hold
+    /// one of its commands (<see cref="Sim.Capture()"/> refuses).
+    /// </summary>
     /// <exception cref="InvalidOperationException">The kind has a handler already.</exception>
-    public void Add<T>(ICommandHandler<T> handler)
+    public void Add<T>(ICommandHandler<T> handler, SavedLayout? layout)
         where T : unmanaged
     {
-        var kind = new CommandKind<T>(handler);
-        if (!_kinds.TryAdd(typeof(T), kind))
+        if (_kinds.ContainsKey(typeof(T)))
         {
             throw new InvalidOperationException(
                 $"{typeof(T).Name} has a handler already: each command kind is run by one system."
             );
         }
+        var logged = Log.KindNamed(layout?.Name ?? SavedLayout.NameOf(typeof(T)), layout, Unsafe.SizeOf<T>());
+        var kind = new CommandKind<T>(handler, Log, logged);
+        _kinds.Add(typeof(T), kind);
+        _named.Add(logged.Name, kind);
         _all.Add((typeof(T), kind));
     }
 
@@ -135,8 +174,53 @@ internal sealed class CommandQueue
     public void Forget(int count)
     {
         for (var i = count; i < _all.Count; i++)
+        {
             _kinds.Remove(_all[i].Type);
+            _named.Remove(_all[i].Kind.Log.Name);
+        }
         _all.RemoveRange(count, _all.Count - count);
+    }
+
+    /// <summary>Each handled kind's field list, by name (D5), what the command log writes it by; a kind generated code noted none for left out.</summary>
+    public SavedLayout[] Layouts() =>
+        [
+            .. _all.AsValueEnumerable()
+                .Select(static k => k.Kind.Log.Layout)
+                .OfType<SavedLayout>()
+                .OrderBy(static l => l.Name, StringComparer.Ordinal),
+        ];
+
+    /// <summary>The handled kind the log names <paramref name="name"/>; null when no system handles it.</summary>
+    public ICommandKind? Named(string name) => _named.GetValueOrDefault(name);
+
+    /// <summary>
+    /// Stamps a command of <paramref name="kind"/>, the one <paramref name="row"/> holds in its log's layout, for tick
+    /// <paramref name="tick"/>, by <paramref name="player"/>, with its next sequence number: a replay's send (#304).
+    /// </summary>
+    public CommandStamp Send(long tick, int player, ICommandKind kind, ReadOnlySpan<byte> row)
+    {
+        var sequence = Take(player);
+        Wait(player, sequence, kind, kind.Add(row));
+        return new CommandStamp(tick, player, sequence);
+    }
+
+    /// <summary>The commands waiting, in (player, sequence) order: what a capture saves of them, by its kinds.</summary>
+    public (int Player, long Sequence, ICommandKind Kind, int Index)[] Waiting()
+    {
+        var waiting = _waiting.AsSpan(0, _count).ToArray();
+        // D5: a player's sequence numbers are its own and never repeat, so (player, sequence) breaks every tie.
+        Array.Sort(
+            waiting,
+            static (a, b) => a.Player != b.Player ? a.Player.CompareTo(b.Player) : a.Sequence.CompareTo(b.Sequence)
+        );
+        return waiting;
+    }
+
+    private void Wait(int player, long sequence, ICommandKind kind, int index)
+    {
+        if (_count == _waiting.Length)
+            Array.Resize(ref _waiting, _waiting.Length * 2);
+        _waiting[_count++] = (player, sequence, kind, index);
     }
 
     /// <summary>Stamps <paramref name="command"/> for tick <paramref name="tick"/>, by <paramref name="player"/>, with its next sequence number.</summary>
@@ -151,10 +235,7 @@ internal sealed class CommandQueue
             );
         }
         var sequence = Take(player);
-        var index = ((CommandKind<T>)kind).Add(command);
-        if (_count == _waiting.Length)
-            Array.Resize(ref _waiting, _waiting.Length * 2);
-        _waiting[_count++] = (player, sequence, kind, index);
+        Wait(player, sequence, kind, ((CommandKind<T>)kind).Add(command));
         return new CommandStamp(tick, player, sequence);
     }
 

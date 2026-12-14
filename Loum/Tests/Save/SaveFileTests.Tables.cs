@@ -26,7 +26,7 @@ public sealed partial class SaveFileTests
     public void A_file_of_format_4_holds_no_table_and_still_reads_dumps_and_loads()
     {
         SavedAt(2);
-        var path = Forged(InFolder("a.sav"), "older.sav", static h => h with { Format = 4 });
+        var path = Forged(InFolder("a.sav"), "older.sav", static h => h with { Format = 4, Log = SaveLogEntry.None });
 
         Assert.Equal(4, BitConverter.ToInt32(File.ReadAllBytes(path), 8));
         using var text = new StringWriter();

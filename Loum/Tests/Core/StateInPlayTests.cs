@@ -21,12 +21,12 @@ public sealed class StateInPlayTests
         GameData
             .Load(
                 [("beasts.yaml", Beasts.Text)],
-                Loum.TestGame.LoumGame.Definition,
+                TestSims.TestGame, // with this assembly's command kinds, which a save logs (decision 414)
                 Path.Combine(Path.GetTempPath(), "loum-no-assets")
             )
             .Data!; // !: the game's data has no error
 
-    private enum How
+    internal enum How
     {
         AddPace, // a [State] none of the beasts' templates gives, with its value
         AddAsleep, // a [Tag] none of them gives
@@ -43,7 +43,8 @@ public sealed class StateInPlayTests
     }
 
     // What a handler asks of the SpawnSystem for `Id`, `Value` a Pace's.
-    private readonly record struct Change(long Id, How How, int Value = 0);
+    [ConsoleHidden]
+    internal readonly record struct Change(long Id, How How, int Value = 0);
 
     // Asks the SpawnSystem what its commands say, and keeps each refusal and each spawn's id.
     private sealed class Changer : ISystem, ICommandHandler<Change>

@@ -83,7 +83,7 @@ internal static class SaveReversal
             }
             next += count;
         }
-        blocks.AddRange(compressed[next..]); // the events', then the tables' (decision 449), in no group's order
+        blocks.AddRange(compressed[next..]); // the events', the tables' (decision 449), then the log's (decision 414), in no group's order
         Put(to, header with { Groups = groups, Columns = columns }, blocks);
     }
 
@@ -170,6 +170,9 @@ internal static class SaveReversal
             all.AddRange(kind.Blocks);
         foreach (var table in header.Tables)
             all.AddRange(table.Blocks);
+        all.AddRange(header.Log.Stamps);
+        foreach (var kind in header.Log.Kinds)
+            all.AddRange(kind.Blocks);
         var bytes = File.ReadAllBytes(path);
         var start = bytes.Length - SaveFormat.HashSize - all.AsValueEnumerable().Sum(static b => b.Size);
         return [.. all.AsValueEnumerable().Select(b => bytes.AsSpan((int)(start + b.Offset), (int)b.Size).ToArray())];
@@ -252,7 +255,14 @@ internal static class SaveReversal
         [
             .. header.Tables.AsValueEnumerable().Select(t => t with { Blocks = Move(t.Blocks) }),
         ];
-        var placed = header with { Columns = columns, Events = events, Tables = tables };
+        var stamps = Move(header.Log.Stamps); // decision 414: the command log's blocks last, the stamps then each kind's
+        SaveCommandKindEntry[] kinds =
+        [
+            .. header.Log.Kinds.AsValueEnumerable().Select(k => k with { Blocks = Move(k.Blocks) }),
+        ];
+        var log =
+            header.Format < SaveFormat.FirstWithLog ? header.Log : header.Log with { Stamps = stamps, Kinds = kinds };
+        var placed = header with { Columns = columns, Events = events, Tables = tables, Log = log };
         placed = placed with { FileLength = SaveFormat.Head(placed).Length + at + SaveFormat.HashSize };
         using var file = File.Create(path);
         var chain = new ChainHash();

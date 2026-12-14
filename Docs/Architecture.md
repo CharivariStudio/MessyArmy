@@ -5825,6 +5825,25 @@ back into C# everywhere.
   decision's "searches again at each one". Set aside: keeping the wait and counting it in the tests' expectation (a
   visible stall, often in woods); searching ahead from the pulled waypoint on the path workers (every waypoint
   searched fresh, but the pull moved onto the worker or each such leg asked twice, a larger change for the same walk).
+  Built in #311 (2026-12-14): `MovementSystem.Hold`, when an answer is taken. Where the leg from the waypoint the
+  answer was asked from to the point the walk would ask from next (its new waypoint, or a cut's or a wrap's last
+  point) is no more than k ticks at the unit's speed, the unit holds the point that answer pulls on to from there:
+  `PullOn` over the answer's turns past that point, from its first turn where the waypoint is none of them (a cell's
+  centre, or one aside, decision 463); where the waypoint's turn is cut or wrapped, the turn that cut or wrap leads
+  on toward, the line from its last point open. The leg is counted from the waypoint alone, not from where the unit
+  stands on a step it took the answer on, so the walk holds what the debug view's route traces
+  (`MovementSystem.Given`), and holding more never makes a unit wait. The point goes in the walk's cut slots (`Cut1`
+  to `Cut3`, `CutsLeft`), walked through with no search and asked from as decision 469 has it, so a save holds it
+  and `Walk` keeps its layout and version 5. Chained: while the leg to the last point held is still within k ticks,
+  the point pulled on to from that one is held too, until the goal, the answer's last turn or three points held. A
+  held point's own turn is left sharp: its cut or wrap comes with the answer asked from it. A waypoint still waits
+  when the three slots fill within k ticks (a delay of 200 ticks in the serpentine's walls), when the answer's turns
+  run out, when no line is open on from it, or when an order's answer is still to come. JPSW and the Mosaic both go
+  through it.
+  #311's pair now arrives on the tick its lines' effort says, both ways (10 and 10 ticks, where the way back took 12).
+  Its way back's 188-effort first leg ends beside a rock tile's corner, and is now walked with the goal held after it.
+  No pin moved. CI's checksum line is the same under both searches, with the hold and without it: no leg on it is
+  under k ticks. Seed 1's pinned route, the footprint walks and the pairs are unchanged too.
   An order is looked at once its unit's tick is walked. The unit walks out the step it's on, as #112 has it, and asks
   from its end, or from where it stands; the answer comes k ticks after the order ran, and the unit waits there if it
   gets there first. So a unit standing sets off k ticks after its order. An order to where the unit is going already

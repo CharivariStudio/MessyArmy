@@ -6,10 +6,11 @@ namespace Messy.Game;
 /// Where a unit walks (decision 416): its goal, and its next waypoint, the furthest turn of the cheapest route there
 /// it can walk straight to at no more effort (string pulling, decision 420's note), which it asks for again as it
 /// comes to each one, a few ticks ahead (decision 415); and the step it's on, a stretch of that line within one
-/// tile, with the effort it costs (decision 425); and, where its walk cuts a turn's corner (decision 468), the cut's
-/// points after its waypoint. A unit standing still has every point where it stands, no effort and nothing asked. One
-/// plain value with no route to go stale: 80 bytes, the 16 decision 416 counts, the step's two ends, its effort and
-/// what's left of it, the tick its next answer is due, and the cut's points left with how many (decision 469).
+/// tile, with the effort it costs (decision 425); and, where its walk cuts a turn's corner (decision 468) or its leg is
+/// shorter than the delay (#311), the points it holds after its waypoint. A unit standing still has every point where
+/// it stands, no effort and nothing asked. One plain value with no route to go stale: 80 bytes, the 16 decision 416
+/// counts, the step's two ends, its effort and what's left of it, the tick its next answer is due, and the points it
+/// holds left with how many (decision 469).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,11 +28,12 @@ namespace Messy.Game;
 /// load asks again and takes the same answer on the same tick, of the map the save holds (decision 449): one asked
 /// before an edit of the map (<see cref="SetTerrain"/>) and due after it is the edited map's, the edit asking it again
 /// (decision 450). Where a turn is cut (decision 468), or wrapped round the obstacle corners it bends at (decisions 470
-/// and 471), the way on is asked from the cut's or the wrap's last point instead, the points before it being walked
-/// through with no search (decision 469).
+/// and 471), or its leg is shorter than the delay and the point the answer pulls on to is held after it (#311), the
+/// way on is asked from the last point it holds instead, the points before it being walked through with no search
+/// (decision 469).
 /// </para>
 /// </remarks>
-[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114); decision 469 adds the cut's points and `CutsLeft`, fields added with no meaning changed, so still 5, a save from before loading with no cut
+[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114); decision 469 adds the cut's points and `CutsLeft`, fields added with no meaning changed, so still 5, a save from before loading with no cut; #311 holds a short leg's points in them too, walked and asked from as a cut's, so still 5
 public struct Walk
 {
     /// <summary>Where it's sent, in milli-tiles.</summary>
@@ -75,7 +77,7 @@ public struct Walk
     public int Effort;
 
     /// <summary>
-    /// The tick the waypoint after <see cref="Next"/>, or after the cut's last point when a cut is left, on the way to
+    /// The tick the waypoint after <see cref="Next"/>, or after the last point it holds when one is left, on the way to
     /// <see cref="Goal"/>, is due (decision 415): the tick it was asked on and the walk's delay more. 0 when nothing is
     /// asked: standing on its goal, on its last leg, or still further from where it asks than that many ticks.
     /// </summary>
@@ -83,8 +85,9 @@ public struct Walk
 
     /// <summary>
     /// The point it walks to after <see cref="Next"/>, when <see cref="CutsLeft"/> is 1 or more: a cut's (decisions 468
-    /// and 469), or a wrap's, its next bend or arc's point (decisions 470 and 471); (0, 0) otherwise, as a save from
-    /// before holds it.
+    /// and 469), a wrap's, its next bend or arc's point (decisions 470 and 471), or, where the leg to
+    /// <see cref="Next"/> is shorter than the walk's delay, the point the answer that gave it pulls on to from there
+    /// (decision 416 as amended, #311); (0, 0) otherwise, as a save from before holds it.
     /// </summary>
     public Position Cut1;
 
@@ -96,9 +99,9 @@ public struct Walk
 
     /// <summary>
     /// How many points it walks through after <see cref="Next"/>, <see cref="Cut1"/> first, 0 to 3 (decision 469): a
-    /// cut's, or a wrap's bends and arcs, as many corners whole as fit (decision 471); 0 where its turn is sharp, none is
-    /// left, or a save from before held none. It asks the way on from the last of them, and walks to each in turn with
-    /// no search.
+    /// cut's, a wrap's bends and arcs, as many corners whole as fit (decision 471), and a short leg's points held after
+    /// them (#311); 0 where its turn is sharp and its leg no shorter than the delay, none is left, or a save from
+    /// before held none. It asks the way on from the last of them, and walks to each in turn with no search.
     /// </summary>
     public int CutsLeft;
 }

@@ -23,15 +23,17 @@ public sealed class BodyWayOutTests(ITestOutputHelper output)
     /// </summary>
     internal const double MostDepth = 16;
 
-    /// <summary>The review's seeds, and 52, the one that sends a body back (`ReachedBack`).</summary>
+    /// <summary>The review's seeds, and 167, the one that sends a body back (`ReachedBack`).</summary>
     public static TheoryData<ulong> Seeds => [.. ReviewSeeds, ReachedBack];
 
     // The review's seeds: the probe's, and those a walk hugging trees is looked for on.
     private static readonly ulong[] ReviewSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
     // The seed whose probe has a body's step end where it has no room, so the probe asks what it means to: seed 1's
-    // until Messy's systems moved to Messy.Game.Systems, which reseeded their streams; of seeds 1 to 64, 52's alone since.
-    private const ulong ReachedBack = 52;
+    // until Messy's systems moved to Messy.Game.Systems, which reseeded their streams; of seeds 1 to 64, 52's alone
+    // then; since they were renamed to <Responsibility>System (#354), reseeding them again, of seeds 1 to 700, 167's
+    // and 635's alone: the first.
+    private const ulong ReachedBack = 167;
 
     [Theory]
     [MemberData(nameof(Seeds))]

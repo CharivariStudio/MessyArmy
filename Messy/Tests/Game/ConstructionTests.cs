@@ -357,7 +357,9 @@ public sealed class ConstructionTests
     }
 
     // Three sheds, the first removed, so the third's row comes before the second's; the two built on one tick are told
-    // in id order, not the rows'.
+    // in id order, not the rows'. Each builder 10 tiles from its spot, so they get there on one tick and neither
+    // builds its shed before the other is there: the first goblin, on row 32, and the third, on row 30, 8 tiles west
+    // and 6 north of its spot (#354: the start's units drawn anew).
     [Fact]
     public void Sites_built_on_one_tick_are_told_in_id_order()
     {
@@ -365,13 +367,13 @@ public sealed class ConstructionTests
         using var _ = sim;
         var goblins = Units(sim, "goblin");
         var first = Place(sim, Shed, East, 26);
-        var second = Place(sim, Shed, East, 30);
-        var third = Place(sim, Shed, East, 34);
+        var second = Place(sim, Shed, East, 31);
+        var third = Place(sim, Shed, East, 35);
         sim.Send(0, new RemoveBuilding(first));
         sim.Send(0, new AssignBuilder(goblins[0], second));
-        sim.Send(0, new AssignBuilder(goblins[1], third));
+        sim.Send(0, new AssignBuilder(goblins[2], third));
         Assert.True(
-            StepUntil(sim, () => At(look, goblins[0]) == SpotOf(East, 30) && At(look, goblins[1]) == SpotOf(East, 34))
+            StepUntil(sim, () => At(look, goblins[0]) == SpotOf(East, 31) && At(look, goblins[2]) == SpotOf(East, 35))
         );
         Assert.Empty(sites.Built);
 

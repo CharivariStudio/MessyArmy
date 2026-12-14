@@ -35,6 +35,14 @@ public sealed partial class MovementTests
     /// </summary>
     internal const int Delay = MovementSystem.SearchDelay;
 
+    /// <summary>
+    /// A seed whose start puts unit 1 on the start's easternmost tile, (34, 32), on an open 64-tile grid, every other
+    /// unit west of it: a test map that changes tiles east of unit 1 changes none of the start's tiles, so unit 1
+    /// starts there on that map too and no other unit stands in the way (#354, after the systems' rename reseeded the
+    /// start: seed 1's unit 1 starts on the westernmost).
+    /// </summary>
+    internal const ulong EastSeed = 5;
+
     /// <summary><paramref name="ticks"/> ticks of <paramref name="sim"/>.</summary>
     internal static void Steps(Sim sim, int ticks)
     {
@@ -128,6 +136,16 @@ public sealed partial class MovementTests
             ? MessySystems.Add(sim, Data, delay, search)
             : MessySystems.Add(sim, map, delay, search, cuts: cuts, wraps: wraps, radius: radius);
         return sim;
+    }
+
+    [Fact]
+    public void The_east_seed_starts_unit_1_east_of_every_other_unit_on_open_grass()
+    {
+        using var sim = New(seed: EastSeed, map: Grid(64));
+        var units = Look.On(sim).Units();
+
+        Assert.Equal(MessyMap.Centre(34, 32), units[0].At);
+        Assert.All(units[1..], static unit => Assert.True(unit.At.X < 34_000, $"Unit {unit.Id} at {unit.At}."));
     }
 
     // The effort the walk prices the straight line from `from` to `to` at, for a walker on `map`: -1 when it isn't
@@ -1097,29 +1115,31 @@ public sealed partial class MovementTests
     {
         // Each walk, there and back, arrives on the tick the lines it walks say, each priced stretch by stretch at
         // its tile's cost (the user's B, #114), at 500 a tick, and never moves faster than its stretch's pace.
-        var pinned = false;
         Pairs(
             (sim, look, map, _, from, to) =>
             {
                 Watched(sim, look, map, from);
                 var there = Watched(sim, look, map, to);
                 var back = Watched(sim, look, map, from);
-                // #311, a known failure: this pair's walk back, 0.6 tiles over a tile corner, arrives 2 ticks after its
-                // lines say. Pinned as it is, so fixing #311 fails here until this case is removed.
-                if (from == new Position(35_773, 32_444) && to == new Position(36_018, 33_016))
-                {
-                    Assert.Equal((10, 10, 10, 12), (there.Expected, there.Ticks, back.Expected, back.Ticks));
-                    pinned = true;
-                    return;
-                }
+                if ((from, to) == Late311)
+                    return; // pinned below, should a later start draw it again
                 Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
             }
         );
-        Assert.True(
-            pinned,
-            "#311's pair is drawn no more: find its late walk again, or remove its case if #311 is fixed."
-        );
+        // #311, a known failure: this pair's walk back, 0.6 tiles over a tile corner, arrives 2 ticks after its lines
+        // say. Pinned as it is, so fixing #311 fails here until this case is removed. Walked on its own since the
+        // systems' rename (#354) moved the start the pairs are drawn round, which drew it no more.
+        var mixed = Map(64, Mixed);
+        using var late = New(map: mixed);
+        var lateLook = Look.On(late);
+        Watched(late, lateLook, mixed, Late311.From);
+        var lateThere = Watched(late, lateLook, mixed, Late311.To);
+        var lateBack = Watched(late, lateLook, mixed, Late311.From);
+        Assert.Equal((10, 10, 10, 12), (lateThere.Expected, lateThere.Ticks, lateBack.Expected, lateBack.Ticks));
     }
+
+    // #311's pair: from one off-centre point to another across a tile corner, its walk back 2 ticks late.
+    private static readonly (Position From, Position To) Late311 = (new(35_773, 32_444), new(36_018, 33_016));
 
     [Theory]
     [InlineData(Search.Jpsw)]
@@ -1958,8 +1978,8 @@ public sealed partial class MovementTests
     // 419 before decision 468: its turns cut, and each pulled on from its cut's last point, it arrived 27 ticks sooner,
     // 392; each turn wrapped round the corners it bends at where it can be, a few corners a search (decisions 470 and
     // 471), 3 sooner again, 389. On seed 1's map drawn anew when Messy's systems moved to Messy.Game.Systems, their
-    // streams reseeded, its own route, 353.
-    private const int ExpectedTicks = 353;
+    // streams reseeded, its own route, 353; and again when they were renamed to <Responsibility>System (#354), 349.
+    private const int ExpectedTicks = 349;
 
     // The tiles of the points the walk took as its next one after the other, across terrain changing tile by tile: a
     // route's turn pulled straight to where a line replaces a turn or two at no more effort, its bend a milli-tile off
@@ -1967,23 +1987,21 @@ public sealed partial class MovementTests
     // holds after it, as it does a wrap's next bends (decision 471): those seen as its next at a tick's end.
     private static readonly (int X, int Y)[] ExpectedWaypoints =
     [
-        (29, 32),
-        (28, 31),
-        (27, 30),
-        (24, 27),
-        (20, 27),
-        (19, 20),
-        (18, 19),
-        (16, 19),
-        (15, 18),
-        (13, 15),
-        (13, 13),
-        (12, 12),
+        (28, 30),
+        (26, 28),
+        (24, 25),
+        (19, 23),
+        (16, 22),
+        (16, 20),
+        (14, 17),
+        (14, 12),
+        (13, 10),
+        (11, 10),
         (10, 11),
-        (10, 10),
-        (9, 5),
-        (8, 4),
-        (5, 4),
+        (8, 11),
+        (6, 10),
+        (5, 9),
+        (4, 7),
         (4, 5),
     ];
 
@@ -1993,24 +2011,22 @@ public sealed partial class MovementTests
     // than the 376 it took before its turns were cut (decision 468), 367; its turns wrapped round the corners they bend
     // at, a few corners a search (decisions 470 and 471), 5 sooner again, 362; and its wraps whose bends stood a
     // milli-tile into dirt cut instead (#263), 14 sooner again, 348. On seed 1's map drawn anew when Messy's systems
-    // moved to Messy.Game.Systems, their streams reseeded, its own route, 339.
-    private const int MosaicTicks = 339;
+    // moved to Messy.Game.Systems, their streams reseeded, its own route, 339; and again when they were renamed to
+    // <Responsibility>System (#354), 344.
+    private const int MosaicTicks = 344;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
-        (29, 32),
-        (26, 30),
-        (25, 26),
-        (22, 23),
-        (20, 23),
+        (28, 30),
+        (26, 28),
+        (24, 25),
         (19, 22),
-        (19, 20),
-        (16, 19),
-        (15, 18),
-        (13, 15),
-        (12, 12),
-        (8, 11),
-        (5, 6),
+        (16, 22),
+        (14, 17),
+        (14, 12),
+        (12, 11),
+        (7, 10),
+        (4, 7),
         (4, 5),
     ];
 

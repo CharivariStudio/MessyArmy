@@ -727,7 +727,7 @@ public sealed class MovementSaveTests
         // waypoint its goal. Saved there and loaded with the second shape grown 60 milli-tiles north, across the row:
         // still no sub-tile's centre covered, so the same masks and tables, but the held line now crosses a shape, so
         // the repair pulls it afresh, round the post, and it gets to its goal. Onto the post as it was, it keeps it.
-        using var bare = MovementTests.New(map: MovementTests.Grid(64));
+        using var bare = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(bare).Units()[0].At;
         var post = start with { X = start.X + 3_000 };
         (int, int)[] blocking = [(-50, 150), (50, 150), (50, 250), (-50, 250)];
@@ -739,7 +739,7 @@ public sealed class MovementSaveTests
                 ],
             ]);
         var map = WithPost(post, Post(30));
-        using var played = MovementTests.New(map: map);
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: map);
         var look = MovementTests.Look.On(played);
         var goal = start with { X = start.X + 8_000 };
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
@@ -1344,11 +1344,11 @@ public sealed class MovementSaveTests
     {
         // Grass but one tile of dirt, east of unit 1's start, where it's sent and stands; then dirt made a terrain
         // nothing crosses. Saved and loaded across that edit onto the same ground.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var dirt = (X: (start.X / 1000) + 3, Y: start.Y / 1000);
         string Ground(int x, int y) => (x, y) == dirt ? "dirt" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var onDirt = new Position((dirt.X * 1000) + 700, (dirt.Y * 1000) + 400);
         played.Send(0, new MoveUnit(look.Units()[0].Id, onDirt));
@@ -1679,12 +1679,12 @@ public sealed class MovementSaveTests
         // the dirt's edge, and loaded with dirt made a terrain nothing crosses: that end is on the closed tile, so the
         // stretch is let go and it asks its way again from where it stands, goes round to its goal, stands on no
         // dirt, and is moved by no repair.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         int sx = start.X / 1000,
             sy = start.Y / 1000;
         string Ground(int x, int y) => x >= sx + 3 && x <= sx + 5 && Math.Abs(y - sy) <= 4 ? "dirt" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var goal = start with { X = start.X + 8_000 };
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
@@ -1843,11 +1843,11 @@ public sealed class MovementSaveTests
         // on its first leg, the way on asked a tick or so before it gets to where it asked from, due the tick it gets
         // there. The repair keeps the way it holds, which still holds (decision 475), and what it asked from its last
         // point is asked again on its tick: no tick lost at the turn.
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var rock = ((start.X / 1000) + 1, start.Y / 1000);
         string Ground(int x, int y) => (x, y) == rock ? "rock" : "grass";
-        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        using var played = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Map(64, Ground));
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         Assert.Equal(start, origin);

@@ -102,13 +102,14 @@ public sealed class MovementCutTests
     private static double Turn(double ux, double uy, double vx, double vy) =>
         Math.Abs(Math.Atan2((ux * vy) - (uy * vx), (ux * vx) + (uy * vy))) * 180 / Math.PI;
 
-    // A grass map with a wall of rock east of where unit 1 starts, (x, y), down column x + 1 from row y - 6 to row
-    // y + depth - 1: a unit sent from there to the tile 6 east and `depth` south walks down column x, then along row
-    // y + depth, the line between cut by the wall, so its route turns once, a right angle at the centre of tile
-    // (x, y + depth), the wall's last tile inside its corner.
+    // A grass map with a wall of rock east of where unit 1 starts under `MovementTests.EastSeed`, (x, y), down column
+    // x + 1 from row y - 6 to row y + depth - 1: a unit sent from there to the tile 6 east and `depth` south walks down
+    // column x, then along row y + depth, the line between cut by the wall, so its route turns once, a right angle at
+    // the centre of tile (x, y + depth), the wall's last tile inside its corner. The wall leaves the start's tiles as
+    // they are, so unit 1 starts there on it too.
     private static MessyMap Wall(int depth, out Position origin, out Position turn, out Position goal)
     {
-        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        using var probe = MovementTests.New(seed: MovementTests.EastSeed, map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         int x = start.X / 1000,
             y = start.Y / 1000;
@@ -130,8 +131,14 @@ public sealed class MovementCutTests
         // no tick lost there.
         var sharpMap = Wall(3, out var origin, out var turn, out var goal);
         var map = Wall(3, out _, out _, out _);
-        using var sharp = MovementTests.New(map: sharpMap, search: search, cuts: TurnCuts.None, wraps: false);
-        using var cut = MovementTests.New(map: map, search: search, wraps: false);
+        using var sharp = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: sharpMap,
+            search: search,
+            cuts: TurnCuts.None,
+            wraps: false
+        );
+        using var cut = MovementTests.New(seed: MovementTests.EastSeed, map: map, search: search, wraps: false);
 
         var straight = Walk(sharp, sharpMap, goal);
         var walked = Walk(cut, map, goal);
@@ -166,14 +173,19 @@ public sealed class MovementCutTests
         // Half the shorter leg at most a tile: 1,000 back along each leg of a right angle with legs of 5 and 6 tiles;
         // and no cut at all. The data's own settings are the default, which every other walk here takes.
         var map = Wall(5, out _, out var turn, out var goal);
-        using var wide = MovementTests.New(map: map, cuts: new TurnCuts(TurnCuts.MostShare, 1_000), wraps: false);
+        using var wide = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: map,
+            cuts: new TurnCuts(TurnCuts.MostShare, 1_000),
+            wraps: false
+        );
 
         var cut = Walk(wide, map, goal).Points;
 
         Assert.Equal(turn with { Y = turn.Y - 1_000 }, cut[0]);
         Assert.Equal(turn with { X = turn.X + 1_000 }, cut[^2]);
         var sharp = Wall(5, out _, out _, out _);
-        using var none = MovementTests.New(map: sharp, cuts: TurnCuts.None, wraps: false);
+        using var none = MovementTests.New(seed: MovementTests.EastSeed, map: sharp, cuts: TurnCuts.None, wraps: false);
         Assert.Equal([turn, goal], Walk(none, sharp, goal).Points);
         Assert.Equal(TurnCuts.Default, GameDataFileTests.Points.Settings<MapSettings>().Cuts);
     }
@@ -233,6 +245,7 @@ public sealed class MovementCutTests
         // wall's last tile: the walk turns on the corner as it would with no cut.
         var map = Wall(5, out _, out var turn, out var goal);
         using var sim = MovementTests.New(
+            seed: MovementTests.EastSeed,
             map: map,
             search: search,
             cuts: new TurnCuts(TurnCuts.MostShare, 2_000),
@@ -353,7 +366,13 @@ public sealed class MovementCutTests
     )
     {
         until ??= static walk => walk.CutsLeft == 1;
-        var sim = MovementTests.New(map: Wall(3, out _, out _, out goal), delay: delay, search: search, wraps: false);
+        var sim = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: Wall(3, out _, out _, out goal),
+            delay: delay,
+            search: search,
+            wraps: false
+        );
         var look = MovementTests.Look.On(sim);
         sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
         for (var tick = 0; tick < 200 && !until(look.Units()[0].Walk); tick++)
@@ -475,6 +494,7 @@ public sealed class MovementCutTests
         // walks round the rock to its goal, on no tick on rock.
         var map = Wall(5, out _, out var turn, out var goal);
         using var sim = MovementTests.New(
+            seed: MovementTests.EastSeed,
             map: map,
             search: search,
             cuts: new TurnCuts(TurnCuts.MostShare, 1_000),
@@ -576,7 +596,13 @@ public sealed class MovementCutTests
         // no tick on rock.
         var cuts = new TurnCuts(TurnCuts.MostShare, 1_000);
         var map = Wall(5, out _, out var turn, out var goal);
-        using var played = MovementTests.New(map: map, search: search, cuts: cuts, wraps: false);
+        using var played = MovementTests.New(
+            seed: MovementTests.EastSeed,
+            map: map,
+            search: search,
+            cuts: cuts,
+            wraps: false
+        );
         var look = MovementTests.Look.On(played);
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
         for (var tick = 0; tick < 200 && look.Units()[0].Walk.CutsLeft != 1; tick++)

@@ -9,17 +9,16 @@ namespace Messy.Game.Commands;
 /// <paramref name="Y"/>), the lower middle one for an even size, and every tile it covers must be on the map,
 /// buildable and free. It runs at the start of the next tick. Walkers whose way it cuts go round it, and units
 /// standing on it are moved off. To show the player beforehand whether it may stand there, and which tile is wrong,
-/// check it on the client with <c>Placement.Check</c>: the same rule the sim runs. A refused placement comes back as a
-/// rejection whose reason is a <see cref="PlaceRefusal"/>, and changes nothing.
+/// ask <c>CanPlace</c>: the same rule, run by the sim. A refused placement comes back as a rejection whose reason is a
+/// <see cref="PlaceRefusal"/>, and changes nothing.
 /// </summary>
 /// <remarks>
-/// Sent through the session: <c>session.Send(PlaceBuilding.Of(data, Buildings.Warehouse, x, y))</c>; checked on the
-/// client with
-/// <see cref="Placement.Check(IPlacementGround, PlacementRules, Ref{BuildingEntry}, int, int, PlaceAnswer)"/>.
-/// Decisions 497, 498 and 503; a building's entity is spawned standing at its point (decision 508), its construction
-/// added when its entry has work to do (decision 510). It edits the map as <see cref="SetTerrain"/> does: the routes,
-/// the walkers and the units on it follow alike. This summary and the parameters are the console's help for
-/// <c>place_building</c>, which is why the summary names <c>Placement.Check</c> as text.
+/// Sent through the session: <c>session.Send(PlaceBuilding.Of(data, Buildings.Warehouse, x, y))</c>; asked beforehand
+/// with <see cref="CanPlace"/>, which runs <c>Placement.Check</c> over the sim's map as this command does
+/// on its tick. Decisions 497, 498 and 503; a building's entity is spawned standing at
+/// its point (decision 508), its construction added when its entry has work to do (decision 510). It edits the map as
+/// <see cref="SetTerrain"/> does: the routes, the walkers and the units on it follow alike. This summary and the
+/// parameters are the console's help for <c>place_building</c>, which is why the summary names <c>CanPlace</c> as text.
 /// </remarks>
 /// <param name="Building">
 /// The building, an entry of the data's <c>buildings:</c>: <c>data.Id(Buildings.Warehouse).AsRef</c>; typed by its key
@@ -50,8 +49,8 @@ public readonly record struct PlaceBuilding(Ref<BuildingEntry> Building, int X, 
 
 /// <summary>
 /// Why a building may not stand where it was asked: the sim's refusal of a <see cref="PlaceBuilding"/>, its
-/// rejection's <see cref="CommandRejected.Reason"/> as an int, and the client's answer
-/// (<see cref="PlaceAnswer.Refusal"/>). When several apply, the first told is <see cref="ReadOnlyMap"/>, then
+/// rejection's <see cref="CommandRejected.Reason"/> as an int, and what an answer to <see cref="CanPlace"/> reads as
+/// (<see cref="CanPlace.RefusalOf"/>). When several apply, the first told is <see cref="ReadOnlyMap"/>, then
 /// <see cref="NoSuchBuilding"/>, then the worst of the tiles': <see cref="OffMap"/>, <see cref="NotBuildable"/>,
 /// <see cref="Blocked"/>.
 /// </summary>

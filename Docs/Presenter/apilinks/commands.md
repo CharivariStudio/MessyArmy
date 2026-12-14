@@ -50,30 +50,6 @@ seealso:
 ---
 
 ---
-uid: Messy.Game.Commands.Placement
-seealso:
-- linkType: HRef
-  linkId: ../manual/commands/place-building.html
-  altText: "The Manual: PlaceBuilding"
----
-
----
-uid: Messy.Game.PlacementRules
-seealso:
-- linkType: HRef
-  linkId: ../manual/commands/place-building.html
-  altText: "The Manual: PlaceBuilding"
----
-
----
-uid: Messy.Game.Commands.PlaceAnswer
-seealso:
-- linkType: HRef
-  linkId: ../manual/commands/place-building.html
-  altText: "The Manual: PlaceBuilding"
----
-
----
 uid: Messy.Game.Commands.RemoveBuilding
 seealso:
 - linkType: HRef

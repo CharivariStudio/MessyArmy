@@ -8,8 +8,9 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's sim in Godot (#104): the baked content (Messy/Data), the first two factions of the data as <c>run</c> picks
-/// them, and Messy's systems; with the session's copy of the map and each unit's position, which the views read. A
-/// client of the sim (decision 506): the map reaches it as data, through its session, never as the sim's object.
+/// them, and Messy's systems; with the map's fixed facts and each unit's position, which the views read. A client of
+/// the sim (decisions 506 and 517): the map reaches it through its session, its facts read once and the rest asked,
+/// never as the sim's object.
 /// </summary>
 public sealed partial class MessySimHost : SimHost
 {
@@ -17,10 +18,10 @@ public sealed partial class MessySimHost : SimHost
     private Channel<Mobile>? _mobiles;
 
     /// <summary>
-    /// The presenter's copy of the map (decision 506), its session's, the map as the last snapshot has it: from
-    /// <c>_Ready</c> on, while <see cref="SimHost.Running"/>.
+    /// What can't change about the map, its session's, read once as it started (decision 517, amended): from
+    /// <c>_Ready</c> on, while <see cref="SimHost.Running"/>. Its tiles and objects are asked.
     /// </summary>
-    public ClientMap Map => Session.Map;
+    public MapFacts Map => Session.Map;
 
     /// <summary>Each unit's position, in milli-tiles, at the last tick and the one before: from <c>_Ready</c> on.</summary>
     public Channel<Position> Positions =>
@@ -92,14 +93,11 @@ public sealed partial class MessySimHost : SimHost
         {
             _positions = session.Snapshot.Component<Position>();
             _mobiles = session.Snapshot.Component<Mobile>();
-            // The sim's commands in the console (#227), Loum's beside Messy's (#382): Position's parser and the data's
-            // entries first, so they read.
+            // The sim's commands and queries in the console (#227), Loum's beside Messy's (#382), can_place among them
+            // (#383): Position's parser and the data's entries first, so they read.
             Console.Context.Parsers.Add(new PositionParser());
             Console.Context.Data = BakedContent.Data;
             Commands = new SimCommands([Loum.LoumCommands.Catalogue, LoumCommands.Catalogue], session, Console);
-            // can_place (#280): the placement rule over this session's copy of the map and its data's rules, a new one
-            // with each session.
-            GameCommands = new BuildingPlacement(session.Map, PlacementRules.Of(BakedContent.Data));
         }
         catch
         {

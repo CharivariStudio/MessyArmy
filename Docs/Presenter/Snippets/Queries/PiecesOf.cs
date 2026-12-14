@@ -12,7 +12,7 @@ internal sealed class PiecesOfSnippets(SimSession session)
     private QueryHandle<MapLeaf> _pieces; // the last asks, made in one frame so they're answered together
     private QueryHandle<MapPortal> _portals;
     private bool _pending; // whether their answers are still to be taken
-    private long _edits = -1; // the map's edits when it asked: -1 asks in the first frame
+    private long _edits = -1; // the map's changes when it asked: -1 asks in the first frame
     private int _kind = -1; // the route kind it asked about
 
     // Once a frame, after the session's step: how route kind `kind`'s searches cut the map.
@@ -20,10 +20,10 @@ internal sealed class PiecesOfSnippets(SimSession session)
     {
         var map = session.Map;
         Take(map); // the answers the step gave first, before an edit asks again
-        if (map.Edits != _edits || kind != _kind || (_pending && !_pieces.Waiting && !_pieces.Ready))
+        if (session.Snapshot.Map.Edits != _edits || kind != _kind || (_pending && !_pieces.Waiting && !_pieces.Ready))
         {
             (_pieces, _portals) = (session.PiecesOf(kind), session.PortalsOf(kind));
-            (_edits, _kind, _pending) = (map.Edits, kind, true);
+            (_edits, _kind, _pending) = (session.Snapshot.Map.Edits, kind, true);
         }
         Take(map); // ready at once, or by the next frame: until then, the structure last answered is drawn
         if (!_structure.Pieced)
@@ -38,7 +38,7 @@ internal sealed class PiecesOfSnippets(SimSession session)
     }
 
     // Both answers kept once both are ready.
-    private void Take(ClientMap map)
+    private void Take(MapFacts map)
     {
         if (!_pending || !_pieces.Ready || !_portals.Ready)
             return;

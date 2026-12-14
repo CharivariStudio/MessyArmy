@@ -17,9 +17,9 @@ namespace Messy.Presenter;
 /// 433), at its open sub-tiles under the Mosaic (m5b, decision 460), its cost then written on it. For a kind with a
 /// body, the cells its radius closes are hatched too, lighter, and every map object's shape is drawn grown by the
 /// radius, the room the unit's centre keeps off; F2 again hides it. The costs are the answer to the <c>CostsOf</c>
-/// query, the footprints and shapes the session's copy of the map's (decision 506), asked and drawn again when an edit
-/// changed the map (decision 432) or the selection its kind, the last costs drawn until the answer comes (decision
-/// 517). Each tile is shaded against the dearest on the map. Nothing here reaches the sim.
+/// query, the objects the answer to <c>PlacedOf</c>, their footprints and shapes worked out from the map's facts, both
+/// asked and drawn again when an edit changed the map (decision 432) or the selection its kind, the last drawn until
+/// the answers come (decision 517). Each tile is shaded against the dearest on the map. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -46,10 +46,14 @@ public sealed partial class CostsView : Node2D
     private UnitsView? _units;
     private Isometric? _projection; // the map view's, read once ready
     private readonly MapCosts _costs = new(); // what each tile costs `_held`'s kind, as last answered (decision 517)
-    private long _edits = -1; // the map's edits when the costs were last asked: -1 asks at the first frame shown
+    private long _edits = -1; // the map's changes when the costs were last asked: -1 asks at the first frame shown
+    private long _objectsAt = -1; // the map's changes when its objects were last asked
     private int _asked = -1; // the route kind they were last asked for
     private int _held = -1; // the route kind `_costs` holds, -1 for none
     private QueryHandle<TileCost> _answer; // the last ask, while its answer waits: default for none
+    private readonly List<MapPlacement> _placed = []; // the objects standing on the map, as last answered
+    private readonly Dictionary<int, ulong> _masks = []; // each tile their footprints cut, by y × width + x; looked up only
+    private QueryHandle<MapPlacement> _objects; // the last ask of the objects, while its answer waits: default for none
 
     /// <summary>The route kind it last drew, by its place: what the smoke run checks; -1 before the first draw.</summary>
     public int Kind { get; private set; } = -1;
@@ -85,18 +89,71 @@ public sealed partial class CostsView : Node2D
     {
         if (!Visible || _host is not { Running: true })
             return;
-        var redraw = Take(); // the answer the step gave, before an edit asks again
+        var redraw = Take() | TakeObjects(); // the answers the step gave, before an edit asks again
         var walk = _host.KindOf(_units?.Selected ?? -1);
-        if (_host.Map.Edits != _edits || walk != _asked)
+        var edits = _host.Session.Snapshot.Map.Edits;
+        if (MapView.AskAgain(_host.Session.Snapshot.Map, ref _objectsAt, objects: true))
+            _objects = _host.Session.PlacedOf(); // their footprints and shapes, when one was placed or taken off
+        if (edits != _edits || walk != _asked)
         {
             // An edit changed what tiles cost, or another kind is selected: the last costs drawn until the answer
             // comes.
-            (_edits, _asked) = (_host.Map.Edits, walk);
+            (_edits, _asked) = (edits, walk);
             Ask();
         }
-        if (Take() || redraw) // the answer given at once
+        if (Take() | TakeObjects() || redraw) // the answers given at once
             QueueRedraw();
     }
+
+    // The objects kept once their answer has come, each tile's mask joined from their footprints, as the sim masks its
+    // map: true when they were. Asked again when a step outside the frame let the ask go unread.
+    private bool TakeObjects()
+    {
+        if (_objects == default || _objects.Waiting)
+            return false;
+        if (!_objects.Ready)
+        {
+            _objects = _host!.Session.PlacedOf(); // !: called once running
+            if (!_objects.Ready)
+                return false;
+        }
+        _ = _objects.TryGet(out var placed); // ready: it has its answer
+        _objects = default;
+        var map = _host!.Map;
+        _placed.Clear();
+        _masks.Clear();
+        foreach (var each in placed)
+        {
+            _placed.Add(each);
+            if (map.Footprint(each) is not { } footprint)
+                continue;
+            // Decisions 444 and 465: the tiles it cuts on the map, a tile cut by its centre alone kept with a mask of 0.
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = footprint.From.X + x,
+                        tileY = footprint.From.Y + y;
+                    if (
+                        !footprint.Cuts(tileX, tileY)
+                        || tileX < 0
+                        || tileY < 0
+                        || tileX >= map.Width
+                        || tileY >= map.Height
+                    )
+                    {
+                        continue;
+                    }
+                    var tile = (tileY * map.Width) + tileX;
+                    _masks[tile] = _masks.GetValueOrDefault(tile) | footprint.Masks[x, y];
+                }
+            }
+        }
+        return true;
+    }
+
+    // The sub-tiles of tile (x, y) the objects' footprints block, as last answered: 0 for none.
+    private ulong Mask(int x, int y) => _masks.GetValueOrDefault((y * _host!.Map.Width) + x); // !: drawn once running
 
     // The costs of the kind last selected asked; none held for a kind the map hasn't, as when no unit walks.
     private void Ask()
@@ -154,7 +211,7 @@ public sealed partial class CostsView : Node2D
                 if (cost == 0)
                 {
                     Hatched(x, y);
-                    Masked(x, y, map.SubTiles, map.Mask(x, y));
+                    Masked(x, y, map.SubTiles, Mask(x, y));
                     Closed(x, y, map.SubTiles, costs.Closed(x, y));
                     continue;
                 }
@@ -163,7 +220,7 @@ public sealed partial class CostsView : Node2D
                     Diamond(x, y),
                     new Color(0, 0, 0, 0.15f + (0.55f * (cost - 1) / Math.Max(1, dearest - 1)))
                 );
-                Masked(x, y, map.SubTiles, map.Mask(x, y)); // a cut tile crossed at its open sub-tiles
+                Masked(x, y, map.SubTiles, Mask(x, y)); // a cut tile crossed at its open sub-tiles
                 Closed(x, y, map.SubTiles, costs.Closed(x, y));
                 var text = cost.ToString(CultureInfo.InvariantCulture);
                 var centre = _projection.TileCentre(x, y).ToVector2();
@@ -175,7 +232,7 @@ public sealed partial class CostsView : Node2D
         var radius = map.Radius(walk) / 1000.0;
         if (radius > 0)
         {
-            foreach (var placed in map.Placed)
+            foreach (var placed in _placed)
             {
                 if (map.Shapes(placed.Kind) is { } shapes)
                     GrownShape(shapes, placed.X / 1000.0, placed.Y / 1000.0, radius);

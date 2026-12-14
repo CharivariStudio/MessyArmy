@@ -5,20 +5,21 @@ namespace Messy.Game;
 
 /// <summary>
 /// The data's rules a building's placement is checked against: which terrains a building may stand on, and the tiles
-/// each building covers. A presenter makes one from the game's data with <see cref="Of"/>, once, and checks its
-/// ghost against it with <see cref="Commands.Placement"/>: the rules the sim checks a <c>PlaceBuilding</c> against.
-/// Read-only once made.
+/// each building covers: the rules the sim checks a <c>PlaceBuilding</c> and answers a <c>CanPlace</c> against, with
+/// <see cref="Commands.Placement"/>. A presenter asks <c>CanPlace</c>; a test checking a map of its own
+/// makes one from the game's data with <see cref="Of"/>, once. Read-only once made.
 /// </summary>
 /// <remarks>
-/// #280, decision 506 amended. The sim's handler makes its own from its map's tables; a presenter's reads the baked
-/// data, as <see cref="MapRules"/> do: the same rules either side. Its terrains are by their place in the table it was
-/// made on: its map's for the sim's, the data's key order for <see cref="Of"/>; each named as a map's state names it,
-/// so a presenter's map matches its own to them (<see cref="TerrainPlace"/>). It holds no object of the sim's.
+/// #280; decision 517, amended, has the sim answer the ghost (#383). The sim's handler makes its own from its map's
+/// tables; <see cref="Of"/> reads the baked data, as <see cref="MapRules"/> do: the same rules either way. Its terrains
+/// are by their place in the table it was made on: its map's for the sim's, the data's key order for <see cref="Of"/>;
+/// each named as a map's facts name it, so another map matches its own to them (<see cref="TerrainPlace"/>). It holds
+/// no object of the sim's.
 /// </remarks>
-public sealed class PlacementRules
+internal sealed class PlacementRules
 {
-    private readonly bool[] _buildable; // by terrain place, copied: a presenter's never holds the sim's terrains
-    private readonly string[] _terrains; // each terrain's name by place, `terrains.grass`, as a map's state names it
+    private readonly bool[] _buildable; // by terrain place, copied: never the sim's terrains held
+    private readonly string[] _terrains; // each terrain's name by place, `terrains.grass`, as a map's facts name it
 
     /// <summary>
     /// The rules of <paramref name="buildings"/> on <paramref name="terrains"/>, its places theirs: the sim's, from its
@@ -37,8 +38,8 @@ public sealed class PlacementRules
     }
 
     /// <summary>
-    /// The rules of <paramref name="data"/>: what a presenter's ghost is checked against, its map's terrains matched
-    /// to them by name (<see cref="TerrainPlace"/>).
+    /// The rules of <paramref name="data"/>: what a test checks a map of its own against, its map's terrains
+    /// matched to them by name (<see cref="TerrainPlace"/>).
     /// </summary>
     /// <remarks>Its terrains are by their place in the data's key order.</remarks>
     /// <param name="data">The game's data: <c>BakedContent.Data</c>.</param>
@@ -57,10 +58,10 @@ public sealed class PlacementRules
     public int MostTiles => Buildings.MostTiles;
 
     /// <summary>
-    /// The place of the terrain named <paramref name="name"/> in these rules: what a presenter's
+    /// The place of the terrain named <paramref name="name"/> in these rules: what a map's
     /// <see cref="Commands.IPlacementGround.Terrain"/> gives for a tile of that terrain.
     /// </summary>
-    /// <param name="name">The terrain's name, as the session's map names it: <c>terrains.grass</c>.</param>
+    /// <param name="name">The terrain's name, as a map's facts name it: <c>terrains.grass</c>.</param>
     /// <returns>Its place; -1 for a terrain these rules don't know, never buildable.</returns>
     public int TerrainPlace(string name) => Array.IndexOf(_terrains, name);
 

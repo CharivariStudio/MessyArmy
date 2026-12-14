@@ -9,9 +9,9 @@ The presenter is a client of the sim, as a game's client is of its server. It ne
 even to read them:
 
 - **State comes as data**, through a [SimSession](xref:Loum.Presentation.SimSession): the
-  [Snapshot](xref:Loum.Presentation.Snapshot) of the units after each frame's ticks, the session's copy of the map,
-  [ClientMap](xref:Loum.Presentation.ClientMap), kept up to date by the snapshot's changes, the looks of the data's
-  entries, and the answers to its queries.
+  [Snapshot](xref:Loum.Presentation.Snapshot) of the units and the map's changes after each frame's ticks, what can't
+  change about the map, [MapFacts](xref:Loum.Presentation.MapFacts), and the looks of the data's entries, both read
+  once, and the answers to its queries, the map's tiles and objects among them.
 - **Changes go as commands**, sent with [SimSession.Send](xref:Loum.Presentation.SimSession.Send*): a
   [MoveUnit](xref:Messy.Game.MoveUnit), a [PlaceBuilding](xref:Messy.Game.Commands.PlaceBuilding). The sim runs each
   at its tick, or rejects it with a reason the presenter shows (a

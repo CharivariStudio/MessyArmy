@@ -62,7 +62,8 @@ public sealed class PresenterBanTests
             session.Step(clock.Advance(System.TimeSpan.Zero));
             using var other = new SimSession(sim);
             using var started = new SimSession(game.Sim);
-            _ = session.Map.Width + session.Map.At(0, 0) + session.Map.Radius(session.Map.Walker);
+            _ = session.Map.Width + session.Map.Terrains.Count + session.Map.Radius(session.Map.Walker);
+            _ = Loum.LoumQueries.TilesOf(session).Ready && Loum.LoumQueries.PlacedOf(session).Ready; // the map, asked
             _ = session.Snapshot.Map.Changes.Length + Messy.Game.MapRules.SubTilesOf();
             foreach (var rejection in session.Snapshot.Rejections)
             {

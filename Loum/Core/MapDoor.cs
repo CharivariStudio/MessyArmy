@@ -3,37 +3,53 @@ using Loum.Values;
 namespace Loum.Core;
 
 /// <summary>
-/// A game's map as a presenter sees it (decision 506, "How the map gets there"): what a session's door asks for the
-/// map's whole state when it's opened, and what records each change of the map into that door from then on. The map
-/// pushes its own data; nothing of the sim's reaches the door but what it pushes. Made known to the sim by its
+/// A game's map as a presenter sees it (decision 506, "How the map gets there", amended by decision 517): what a
+/// session's door asks for the map's fixed facts when it's opened, what records each change of the map into that door
+/// from then on, and what the session's map queries read, the grid and the objects placed. Made known to the sim by its
 /// system's setup (<see cref="SystemSetup.ShowMap"/>).
 /// </summary>
 public interface IShownMap
 {
     /// <summary>
-    /// Pushes the map's whole state, as it is now, into <paramref name="door"/> (<see cref="MapDoor.Whole"/>), then
-    /// records each change of the map into it as it happens, in order (<see cref="MapDoor.Set"/>,
+    /// Pushes the map's fixed facts into <paramref name="door"/> (<see cref="MapDoor.Facts"/>), what can't change while
+    /// the sim runs, then records each change of the map into it as it happens, in order (<see cref="MapDoor.Set"/>,
     /// <see cref="MapDoor.Place"/>, <see cref="MapDoor.Remove"/>), until another door is opened. On the sim's thread,
     /// between two ticks.
     /// </summary>
     void Open(MapDoor door);
+
+    /// <summary>
+    /// Each tile's terrain, by its place among the terrains its facts name, row by row: tile <c>(x, y)</c> at
+    /// <c>y × width + x</c>. Read between two ticks, never kept.
+    /// </summary>
+    ReadOnlySpan<byte> Tiles { get; }
+
+    /// <summary>How many objects stand on the map now.</summary>
+    int PlacedCount { get; }
+
+    /// <summary>
+    /// The object at <paramref name="index"/> among those standing on the map, in the order the map keeps them: its
+    /// point, in milli-tiles, and its kind's place among the kinds its facts name.
+    /// </summary>
+    /// <param name="index">From 0 below <see cref="PlacedCount"/>.</param>
+    MapObject Placed(int index);
 }
 
 /// <summary>
-/// The door a session's snapshot takes the game's map through (decision 506, "How the map gets there"): opened by the
-/// session's first snapshot, the game's map (<see cref="IShownMap"/>) pushes its whole state into it, then records each
-/// change, in order, which the next snapshot takes. It holds no copy of the map and never reads the sim's objects: only
-/// what was pushed and not yet taken. It isn't sim state: the sim never reads it and no save holds it. A map that
-/// isn't opened records nothing, so a run with no session pays nothing; a closed door, its session gone, takes
-/// nothing more. Recording never throws into a tick: a change it can't take breaks it, which its session says. On the
-/// sim's thread.
+/// The door a session's snapshot takes the game's map through (decision 506, "How the map gets there", amended by
+/// decision 517): opened by the session's first snapshot, the game's map (<see cref="IShownMap"/>) pushes its fixed
+/// facts into it, then records each change, in order, which the next snapshot takes as its moments. It holds no copy of
+/// the map and never reads the sim's objects: only what was pushed and not yet taken. It isn't sim state: the sim never
+/// reads it and no save holds it. A map that isn't opened records nothing, so a run with no session pays nothing; a
+/// closed door, its session gone, takes nothing more. Recording never throws into a tick: a change it can't take breaks
+/// it, which its session says. On the sim's thread.
 /// </summary>
 public sealed class MapDoor
 {
     private MapEdit[] _edits = new MapEdit[16];
     private int _count;
-    private MapWhole? _whole; // pushed by the map as it's opened, taken by the snapshot at once
-    private int _width; // the map's, in tiles, as its whole state said: what a change is checked against
+    private DoorFacts? _facts; // pushed by the map as it's opened, taken by the snapshot at once
+    private int _width; // the map's, in tiles, as its facts said: what a change is checked against
     private int _height;
     private int _terrains;
     private int _kinds;
@@ -41,44 +57,41 @@ public sealed class MapDoor
     /// <summary>A door no map was opened on yet: the session's snapshot's.</summary>
     internal MapDoor() { }
 
-    /// <summary>Whether the map pushed its whole state into it.</summary>
+    /// <summary>Whether the map pushed its facts into it.</summary>
     internal bool Opened { get; private set; }
 
     /// <summary>Whether its session is gone: what the map records is dropped.</summary>
     internal bool Closed { get; private set; }
 
     /// <summary>
-    /// The map's whole state, as it is now: once, as the map is opened (<see cref="IShownMap.Open"/>), before any
-    /// change. Copied: the map keeps its own.
+    /// The map's fixed facts, what can't change while the sim runs: once, as the map is opened
+    /// (<see cref="IShownMap.Open"/>), before any change. Never its grid nor its objects, which a session asks for
+    /// (<see cref="IShownMap.Tiles"/>, <see cref="IShownMap.Placed"/>). Copied: the map keeps its own.
     /// </summary>
     /// <param name="width">Tiles along x, 1 to <see cref="Map.MaxSide"/>.</param>
     /// <param name="height">Tiles along y, 1 to <see cref="Map.MaxSide"/>.</param>
     /// <param name="subTiles">The sub-tiles a side a tile is cut into where a footprint stands (decision 445).</param>
     /// <param name="terrains">Each terrain's name, by its place, as the data names it, its section and key (<c>terrains.grass</c>), as a presenter's handle prints: what a tile holds.</param>
-    /// <param name="tiles">Each tile's terrain, by its place in <paramref name="terrains"/>, row by row: tile <c>(x, y)</c> at <c>y × width + x</c>.</param>
     /// <param name="kinds">Each kind of object, by its place: its name as the data names it (<c>map_objects.tree</c>), and its shapes, none for one without a footprint.</param>
-    /// <param name="placed">Each object placed on the map: its point, in milli-tiles, and its kind's place.</param>
     /// <param name="routeKinds">Each route kind the map's routes are searched for, by its place: its name as a designer reads it, and its body's radius in milli-tiles, 0 for a point.</param>
     /// <param name="walker">The place of the route kind a walker with no body takes, what a view shows with no unit picked; -1 for none.</param>
     /// <param name="readOnly">True when the map takes no edit, as one read from a file (decision 490): the game refuses every edit of it.</param>
     /// <exception cref="ArgumentNullException">A list, a key or a name is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Map.MaxSide"/>, the sub-tiles aren't a side of <see cref="TileMasks.Sides"/>, there are more than 256 terrains, the tiles aren't one a tile or one names no terrain, an object stands off the map or is of no kind, a radius is negative, or <paramref name="walker"/> is no route kind's.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Map.MaxSide"/>, the sub-tiles aren't a side of <see cref="TileMasks.Sides"/>, there are more than 256 terrains, a radius is negative, or <paramref name="walker"/> is no route kind's.</exception>
     /// <exception cref="InvalidOperationException">The door was opened already.</exception>
-    public void Whole(
+    public void Facts(
         int width,
         int height,
         int subTiles,
         IReadOnlyList<string> terrains,
-        ReadOnlySpan<byte> tiles,
         IReadOnlyList<(string Name, Shapes? Shapes)> kinds,
-        ReadOnlySpan<MapObject> placed,
         IReadOnlyList<(string Name, int Radius)> routeKinds,
         int walker,
         bool readOnly
     )
     {
         if (Opened)
-            throw new InvalidOperationException("A map pushes its whole state once a door: record its changes since.");
+            throw new InvalidOperationException("A map pushes its facts once a door: record its changes since.");
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(width, Map.MaxSide);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
@@ -86,25 +99,10 @@ public sealed class MapDoor
         TileMasks.ThrowIfNoSide(subTiles, nameof(subTiles));
         ArgumentNullException.ThrowIfNull(terrains);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(terrains.Count, byte.MaxValue + 1, nameof(terrains));
-        ArgumentOutOfRangeException.ThrowIfNotEqual(tiles.Length, (long)width * height, nameof(tiles));
         ArgumentNullException.ThrowIfNull(kinds);
         ArgumentNullException.ThrowIfNull(routeKinds);
         ArgumentOutOfRangeException.ThrowIfLessThan(walker, -1);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(walker, routeKinds.Count);
-        (_width, _height, _terrains, _kinds) = (width, height, terrains.Count, kinds.Count);
-        foreach (var tile in tiles)
-            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile, terrains.Count, nameof(tiles));
-        foreach (var each in placed)
-        {
-            if (!Holds(each))
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(placed),
-                    each,
-                    "An object stands off the map, or is of no kind of its."
-                );
-            }
-        }
         var names = new string[terrains.Count];
         for (var terrain = 0; terrain < names.Length; terrain++)
         {
@@ -125,19 +123,8 @@ public sealed class MapDoor
             ArgumentNullException.ThrowIfNull(named[kind].Name, nameof(routeKinds));
             ArgumentOutOfRangeException.ThrowIfNegative(named[kind].Radius, nameof(routeKinds));
         }
-        _whole = new MapWhole(
-            width,
-            height,
-            subTiles,
-            names,
-            tiles.ToArray(),
-            kindNames,
-            shapes,
-            placed.ToArray(),
-            named,
-            walker,
-            readOnly
-        );
+        (_width, _height, _terrains, _kinds) = (width, height, terrains.Count, kinds.Count);
+        _facts = new DoorFacts(width, height, subTiles, names, kindNames, shapes, named, walker, readOnly);
         Opened = true;
     }
 
@@ -145,8 +132,8 @@ public sealed class MapDoor
     /// Records that every tile of the rectangle <paramref name="width"/> by <paramref name="height"/> whose first tile
     /// is (<paramref name="left"/>, <paramref name="top"/>) was given the terrain at place <paramref name="terrain"/>.
     /// Never throws: it's called in a tick, and the sim runs the same with a presenter or without. A change the map's
-    /// state as pushed can't hold, or one before it was pushed, breaks the door, the change dropped; its session says
-    /// why when it next takes the changes. Nothing once the door is closed.
+    /// facts can't hold, or one before they were pushed, breaks the door, the change dropped; its session says why when
+    /// it next takes the changes. Nothing once the door is closed.
     /// </summary>
     [ChangesSim]
     public void Set(int left, int top, int width, int height, int terrain)
@@ -181,10 +168,19 @@ public sealed class MapDoor
     public void Remove(MapObject removed) => Record(MapEditKind.Removed, removed);
 
     /// <summary>
-    /// Why the door broke: the first change it was given that the map's state as pushed can't hold; null while none
-    /// was. What a session says when it takes the changes.
+    /// Why the door broke: the first change it was given that the map's facts can't hold; null while none was. What a
+    /// session says when it takes the changes.
     /// </summary>
     internal string? Broken { get; private set; }
+
+    /// <summary>How many tiles the map's facts say it has: what an answer of its grid is checked against.</summary>
+    internal long TileCount => (long)_width * _height;
+
+    /// <summary>How many terrains the map's facts name: a tile's terrain is below it.</summary>
+    internal int TerrainCount => _terrains;
+
+    /// <summary>Whether <paramref name="placed"/> stands on the map, of one of its kinds, as its facts say.</summary>
+    internal bool Stands(MapObject placed) => Holds(placed);
 
     private void Record(MapEditKind kind, MapObject placed)
     {
@@ -204,7 +200,7 @@ public sealed class MapDoor
         if (Closed || Broken is not null)
             return false;
         if (!Opened)
-            Break("a change was recorded before the map pushed its whole state (MapDoor.Whole, in IShownMap.Open)");
+            Break("a change was recorded before the map pushed its facts (MapDoor.Facts, in IShownMap.Open)");
         return Opened;
     }
 
@@ -214,7 +210,7 @@ public sealed class MapDoor
         _count = 0;
     }
 
-    // Whether an object stands on the map, of one of its kinds: what the routes and the presenter's map take.
+    // Whether an object stands on the map, of one of its kinds: what the routes and the presenter's views take.
     private bool Holds(MapObject placed) =>
         placed.At.X >= 0
         && placed.At.Y >= 0
@@ -229,12 +225,12 @@ public sealed class MapDoor
         _edits[_count++] = edit;
     }
 
-    /// <summary>The map's whole state as it pushed it on opening, once: null after, and for a door not opened.</summary>
-    internal MapWhole? TakeWhole()
+    /// <summary>The map's facts as it pushed them on opening, once: null after, and for a door not opened.</summary>
+    internal DoorFacts? TakeFacts()
     {
-        var whole = _whole;
-        _whole = null;
-        return whole;
+        var facts = _facts;
+        _facts = null;
+        return facts;
     }
 
     /// <summary>The changes recorded since they were last taken, in order: read, then <see cref="Clear"/>.</summary>
@@ -247,7 +243,7 @@ public sealed class MapDoor
     internal void Close()
     {
         Closed = true;
-        _whole = null;
+        _facts = null;
         _count = 0;
     }
 }
@@ -272,16 +268,14 @@ internal enum MapEditKind
 /// </summary>
 internal readonly record struct MapEdit(MapEditKind Kind, int X, int Y, int Width, int Height, int Value);
 
-/// <summary>A map's whole state as it pushed it into a door, copied: the snapshot's to keep.</summary>
-internal sealed record MapWhole(
+/// <summary>A map's fixed facts as it pushed them into a door, copied: the session's to keep.</summary>
+internal sealed record DoorFacts(
     int Width,
     int Height,
     int SubTiles,
     string[] Terrains,
-    byte[] Tiles,
     string[] Kinds,
     Shapes?[] Shapes,
-    MapObject[] Placed,
     (string Name, int Radius)[] RouteKinds,
     int Walker,
     bool ReadOnly
@@ -298,14 +292,25 @@ public sealed partial class Sim
     internal bool MapOpen => _opened is { Closed: false };
 
     /// <summary>
+    /// The map a system showed presenters (<see cref="SystemSetup.ShowMap"/>), which a session's map queries read
+    /// (decision 517); null when none did.
+    /// </summary>
+    internal IShownMap? ShownMap => _shown;
+
+    /// <summary>
+    /// The door a session opened on that map, its facts what the map's answers are checked against; null while none is
+    /// open.
+    /// </summary>
+    internal MapDoor? OpenedDoor => MapOpen ? _opened : null;
+
+    /// <summary>
     /// Opens <paramref name="door"/> on the map a system showed (decision 506, <see cref="SystemSetup.ShowMap"/>): the
-    /// map pushes its whole state into it, as it is now, and records each change there from then on. A session's first
-    /// snapshot's, between two ticks, on the sim's thread, as <see cref="Send{T}"/> is: never during one. One door at a
-    /// time: the map records into one, so a second open would leave the first's session drawing a map that no longer
-    /// changes.
+    /// map pushes its fixed facts into it, and records each change there from then on. A session's first snapshot's,
+    /// between two ticks, on the sim's thread, as <see cref="Send{T}"/> is: never during one. One door at a time: the
+    /// map records into one, so a second open would leave the first's session drawing a map that no longer changes.
     /// </summary>
     /// <returns>False when no system shows a map: the door stays shut.</returns>
-    /// <exception cref="InvalidOperationException">Another session's door is open on the map; the map pushed no whole state; or the sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="InvalidOperationException">Another session's door is open on the map; the map pushed no facts; or the sim is stepping, faulted, or on another thread.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
     internal bool OpenMap(MapDoor door)
     {
@@ -324,7 +329,7 @@ public sealed partial class Sim
             if (!door.Opened)
             {
                 throw new InvalidOperationException(
-                    $"{_shown.GetType().Name} opened a door without pushing its whole state: call door.Whole(...) in its Open."
+                    $"{_shown.GetType().Name} opened a door without pushing its facts: call door.Facts(...) in its Open."
                 );
             }
             _opened = door;

@@ -6,13 +6,13 @@ using Messy.Game;
 namespace Messy.Snippets;
 
 #region Command
-/// <summary>The map's commands in the console, over a session's copy of the map, for as long as it's held.</summary>
+/// <summary>The map's commands in the console, over a session's map facts, for as long as it's held.</summary>
 internal sealed partial class MapCommands : IDisposable
 {
     private readonly IConsole _console;
-    private readonly ClientMap _map;
+    private readonly MapFacts _map;
 
-    public MapCommands(IConsole console, ClientMap map)
+    public MapCommands(IConsole console, MapFacts map)
     {
         (_console, _map) = (console, map);
         console.Add(this); // its Position parameter needs its parser added first
@@ -20,15 +20,15 @@ internal sealed partial class MapCommands : IDisposable
 
     public void Dispose() => _console.Remove(this); // a command lives as long as its owner
 
-    /// <summary>Says a tile's terrain.</summary>
-    /// <param name="at">A point on the tile, in tiles: <c>40,30.5</c>.</param>
-    [ConsoleCommand("map.terrain")]
-    public ConsoleResult Terrain(Position at)
+    /// <summary>Says the tile a point is on.</summary>
+    /// <param name="at">A point, in tiles: <c>40,30.5</c>.</param>
+    [ConsoleCommand("map.tile")]
+    public ConsoleResult Tile(Position at)
     {
         var (x, y) = (at.X / Space.PerTile, at.Y / Space.PerTile);
         if (at.X < 0 || at.Y < 0 || x >= _map.Width || y >= _map.Height)
             return ConsoleResult.Failed("off the map");
-        return _map.Terrains[_map.At(x, y)]; // "terrains.grass": a string is said as it is
+        return string.Create(CultureInfo.InvariantCulture, $"tile {x},{y}"); // a string is said as it is
     }
 }
 #endregion

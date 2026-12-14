@@ -106,7 +106,10 @@ Each has a page of its own: what it asks, how to ask it and read its answer, and
 
 | Query | What it asks | Its answer, an item per |
 |---|---|---|
+| [TilesOf](queries/tiles-of.md) | each tile's terrain, the whole map's grid | a `byte`: a tile's terrain, row by row |
+| [PlacedOf](queries/placed-of.md) | every object standing on the map: trees, boulders, buildings | [MapPlacement](xref:Loum.Presentation.MapPlacement): an object |
 | [At](queries/at.md) | what stands on a tile: its terrain, a tree, a building | [OnTile](xref:Messy.Game.Commands.OnTile): the tile, once |
+| [CanPlace](queries/can-place.md) | whether a building may stand on a tile, a ghost's question | [PlaceTile](xref:Messy.Game.Commands.PlaceTile): a tile it would cover |
 | [CrewOf](queries/crew-of.md) | who works on a target, a site's builders say | [CrewMember](xref:Loum.Presentation.CrewMember): a unit's job on it |
 | [EntryOf](queries/entry-of.md) | which entry of the data an entity was made from | [MadeFrom](xref:Loum.Presentation.MadeFrom): its template, once |
 
@@ -156,3 +159,5 @@ A console takes Loum's queries when it's given Loum's catalogue beside the game'
   decision 517, built in [#381](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/381).
 - A query's method name refused where it's taken anywhere the presenter sees, rather than written under a qualified
   name, so every method reads as its query: [#390](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/390).
+- The map asked, its tiles and objects, what can't change about it read once, and a building's ghost asked of the sim:
+  decision 517, amended, [#383](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/383).

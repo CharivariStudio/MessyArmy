@@ -93,51 +93,67 @@ public sealed class MessyTerrains
     /// <summary>
     /// The terrains of a map read from a file (decisions 487 and 488): <paramref name="costs"/> holds what crossing each
     /// of <paramref name="tiles"/> tiles costs each kind of movement, a movement's tiles after another's, the first
-    /// <see cref="Moves"/>' count of them this table's kinds of movement in their order. Each distinct set of costs a
-    /// tile has, in the order the tiles first show it, is a terrain keyed as the first of these terrains with exactly
-    /// those costs, else <c>cost_3</c>, its costs joined by <c>_</c>, which no command can name; the kinds of movement
-    /// and the route kinds are these, the units' own. <paramref name="places"/> gives each tile its terrain's place.
-    /// Null when the tiles have more than <see cref="MaxCount"/> sets of costs.
+    /// <see cref="Moves"/>' count of them this table's kinds of movement in their order. These terrains come first, at
+    /// their places, so a terrain is numbered as the data's order numbers it whatever the map (#383); each distinct set
+    /// of costs a tile has that none of them has exactly, in the order the tiles first show it, is a terrain after
+    /// them, keyed <c>cost_3</c>, its costs joined by <c>_</c>, which no command can name. The kinds of movement and
+    /// the route kinds are these, the units' own. <paramref name="places"/> gives each tile its terrain's place: the
+    /// first of these terrains with exactly its costs, else its made-up terrain's. Null when these terrains and the
+    /// made-up ones are more than <see cref="MaxCount"/>.
     /// </summary>
     internal MessyTerrains? OfCosts(ReadOnlySpan<byte> costs, int tiles, out byte[] places)
     {
         var moves = _moves.Length;
         places = new byte[tiles];
         var found = new Dictionary<UInt128, int>(); // looked up only (D2): each set by its costs, packed a byte each
-        var sets = new List<byte[]>();
+        var madeUp = new List<byte[]>(); // the sets none of these terrains has, after them
+        var set = new byte[moves];
         for (var tile = 0; tile < tiles; tile++)
         {
             UInt128 packed = 0;
             for (var move = 0; move < moves; move++)
-                packed = (packed << 8) | costs[(move * tiles) + tile];
+            {
+                set[move] = costs[(move * tiles) + tile];
+                packed = (packed << 8) | set[move];
+            }
             if (!found.TryGetValue(packed, out var place))
             {
-                place = sets.Count;
-                if (place == MaxCount)
-                    return null;
+                place = PlaceOf(set);
+                if (place < 0)
+                {
+                    place = _keys.Length + madeUp.Count;
+                    if (place == MaxCount)
+                        return null;
+                    madeUp.Add([.. set]);
+                }
                 found.Add(packed, place);
-                var set = new byte[moves];
-                for (var move = 0; move < moves; move++)
-                    set[move] = costs[(move * tiles) + tile];
-                sets.Add(set);
             }
             places[tile] = (byte)place;
         }
-        var keys = new string[sets.Count];
-        var table = new byte[moves * sets.Count];
-        for (var place = 0; place < sets.Count; place++)
+        var count = _keys.Length + madeUp.Count;
+        var keys = new string[count];
+        var table = new byte[moves * count];
+        for (var place = 0; place < count; place++)
         {
-            var set = sets[place];
             for (var move = 0; move < moves; move++)
-                table[(move * sets.Count) + place] = set[move];
-            keys[place] = KeyOf(set);
+            {
+                table[(move * count) + place] =
+                    place < _keys.Length ? _costs[(move * _keys.Length) + place] : madeUp[place - _keys.Length][move];
+            }
+            keys[place] =
+                place < _keys.Length
+                    ? _keys[place]
+                    // D7: a key made once as the map is read, before any tick, the same whatever the culture.
+                    : string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"cost_{madeUp[place - _keys.Length].AsValueEnumerable().JoinToString("_")}"
+                    );
         }
         return new MessyTerrains(keys, _moves, table, _kinds);
     }
 
-    // The key of the terrain whose costs are `set`, by kind of movement: the first of these terrains with exactly
-    // those, else `cost_` and them joined by `_` (decision 487).
-    private string KeyOf(byte[] set)
+    // The place of the first of these terrains whose costs are `set`, by kind of movement; -1 for none (decision 487).
+    private int PlaceOf(byte[] set)
     {
         for (var terrain = 0; terrain < _keys.Length; terrain++)
         {
@@ -145,10 +161,9 @@ public sealed class MessyTerrains
             for (var move = 0; move < set.Length && same; move++)
                 same = _costs[(move * _keys.Length) + terrain] == set[move];
             if (same)
-                return _keys[terrain];
+                return terrain;
         }
-        // D7: a key made once as the map is read, before any tick, the same whatever the culture.
-        return string.Create(CultureInfo.InvariantCulture, $"cost_{set.AsValueEnumerable().JoinToString("_")}");
+        return -1;
     }
 
     // The route kinds of `used`, those whose kind of movement is one of `moves`, each once, by its kind of movement's

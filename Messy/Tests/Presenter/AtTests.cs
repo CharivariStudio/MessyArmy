@@ -204,14 +204,16 @@ public sealed class AtTests
     }
 
     [Fact]
-    public void Messys_catalogue_lists_at_and_its_tile()
+    public void Messys_catalogue_lists_at_and_its_tile_and_can_place()
     {
         var queries = Messy.Game.LoumCommands.Catalogue.Queries;
 
-        Assert.Equal(1, queries.Length);
-        Assert.Equal("at", queries[0].Name);
+        Assert.Equal(2, queries.Length);
+        Assert.Equal(("at", "can_place"), (queries[0].Name, queries[1].Name));
         Assert.Equal(2, queries[0].Fields.Length);
         Assert.Equal(("x", "y"), (queries[0].Fields[0].Name, queries[0].Fields[1].Name));
+        Assert.Equal(3, queries[1].Fields.Length);
+        Assert.Equal("building", queries[1].Fields[0].Name);
     }
 }
 

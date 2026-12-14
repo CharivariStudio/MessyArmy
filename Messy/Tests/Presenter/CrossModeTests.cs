@@ -194,6 +194,13 @@ public sealed class CrossModeTests : IDisposable
 #endif
         }
         asked.Add(new Asked<OnTile>(session.At(45, 41)));
+        asked.Add(new Asked<byte>(session.TilesOf())); // the map's grid and objects, and a ghost's question (#383)
+        asked.Add(new Asked<MapPlacement>(session.PlacedOf()));
+        asked.Add(
+            new Asked<PlaceTile>(
+                session.Ask<CanPlace, PlaceTile>(CanPlace.Of(BakedContent.Data, Buildings.Warehouse, 45, 41))
+            )
+        );
 #if LOUM_NAMES
         for (var kind = 0; kind < session.Map.RouteKinds.Count; kind++)
         {

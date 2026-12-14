@@ -7,14 +7,14 @@ using Loum.Values;
 namespace Loum.Tests.Presentation;
 
 /// <summary>
-/// The map through the session (decision 506, "How the map gets there"): a game's map, shown by its system, pushes its
-/// whole state into the door its session's first snapshot opens, then records each change there; the snapshot holds
-/// the whole map first, then each frame's changes in order; the session's copy, <see cref="ClientMap"/>, is the map as
-/// the last snapshot has it, its masks worked out from its objects' shapes. Nothing is recorded before a door is
-/// opened, nor once it's closed; a frame with no change allocates nothing.
+/// The map through the session (decision 517, amended, #383): a game's map, shown by its system, pushes its fixed facts
+/// into the door its session's first snapshot opens, read once into the session's <see cref="MapFacts"/>, then records
+/// each change there, which each snapshot holds in order as its moments; its grid and its objects are asked,
+/// <see cref="TilesOf"/> and <see cref="PlacedOf"/>, and what an object blocks is worked out from the facts' shapes.
+/// Nothing is recorded before a door is opened, nor once it's closed; a frame with no change allocates nothing.
 /// </summary>
 [Collection(AllocationGuardCollection.Name)]
-public sealed class ClientMapTests
+public sealed class MapFactsTests
 {
     private const int Size = 8;
     private const int Grass = 0,
@@ -44,14 +44,12 @@ public sealed class ClientMapTests
 
         public void Open(MapDoor door)
         {
-            door.Whole(
+            door.Facts(
                 Size,
                 Size,
                 5,
                 ["terrains.grass", "terrains.rock"],
-                Tiles,
                 [("map_objects.trunk", TrunkShapes), ("map_objects.flag", null)],
-                Placed.ToArray(),
                 [("walk", 0), ("walk with large", 400)],
                 0,
                 ReadOnly
@@ -59,6 +57,12 @@ public sealed class ClientMapTests
             _door = door;
             Opened++;
         }
+
+        ReadOnlySpan<byte> IShownMap.Tiles => Tiles;
+
+        int IShownMap.PlacedCount => Placed.Count;
+
+        MapObject IShownMap.Placed(int index) => Placed[index];
 
         public void Set(int left, int top, int width, int height, int terrain)
         {
@@ -120,71 +124,76 @@ public sealed class ClientMapTests
         return (sim, map, editing!); // !: Add ran the factory
     }
 
-    // The session's copy against the game's own map: every tile's terrain, and the objects placed in order.
-    private static void AssertMirrors(ShownMap map, ClientMap copy)
+    // The map's grid and objects, as the session's queries answer them now.
+    private static (byte[] Tiles, MapPlacement[] Placed) Asked(SimSession session)
     {
-        Assert.Equal((Size, Size), (copy.Width, copy.Height));
-        Assert.Equal(map.Tiles, copy.Tiles.ToArray());
+        Assert.True(session.TilesOf().TryGet(out var tiles));
+        Assert.True(session.PlacedOf().TryGet(out var placed));
+        return (tiles.Items.ToArray(), placed.Items.ToArray());
+    }
+
+    // The session's answers against the game's own map: every tile's terrain, and the objects placed in order.
+    private static void AssertAnswers(ShownMap map, SimSession session)
+    {
+        var (tiles, placed) = Asked(session);
+        Assert.Equal((Size, Size), (session.Map.Width, session.Map.Height));
+        Assert.Equal(map.Tiles, tiles);
         Assert.Equal(
             map.Placed.AsValueEnumerable().Select(static o => new MapPlacement(o.At.X, o.At.Y, o.Kind)).ToArray(),
-            copy.Placed.ToArray()
+            placed
         );
     }
 
-    // What the trunks the map holds block, each tile's mask joined, as the sim masks its map.
-    private static ulong MaskOf(ShownMap map, int x, int y)
-    {
-        ulong mask = 0;
-        foreach (var placed in map.Placed)
-        {
-            if (placed.Kind != Trunk || Footprints.Of(5, TrunkShapes, (placed.At.X, placed.At.Y)) is not { } footprint)
-                continue;
-            if (footprint.Cuts(x, y))
-                mask |= footprint.Mask(x, y);
-        }
-        return mask;
-    }
-
     [Fact]
-    public void The_first_snapshot_holds_the_whole_map_and_the_session_s_copy_is_it()
+    public void The_session_reads_the_map_s_fixed_facts_once_and_asks_its_grid_and_objects()
     {
         var (sim, map, _) = New();
         using var session = new SimSession(sim);
 
-        var whole = session.Snapshot.Map;
-        Assert.True(whole.Whole);
-        Assert.Equal((Size, Size, 5), (whole.Width, whole.Height, whole.SubTiles));
-        Assert.Equal(["terrains.grass", "terrains.rock"], whole.Terrains);
-        Assert.Equal(["map_objects.trunk", "map_objects.flag"], whole.Kinds);
-        Assert.Equal(TrunkShapes, whole.Shapes(Trunk));
-        Assert.Null(whole.Shapes(Flag));
-        Assert.Null(whole.Shapes(2));
-        Assert.Equal(map.Tiles, whole.Tiles.ToArray());
-        Assert.Equal([new MapRouteKind("walk", 0), new MapRouteKind("walk with large", 400)], whole.RouteKinds);
-        Assert.Equal(0, whole.Walker);
-        Assert.True(whole.Changes.IsEmpty);
+        var facts = session.Map;
+        Assert.Equal((Size, Size, 5), (facts.Width, facts.Height, facts.SubTiles));
+        Assert.Equal(["terrains.grass", "terrains.rock"], facts.Terrains);
+        Assert.Equal(["map_objects.trunk", "map_objects.flag"], facts.Kinds);
+        Assert.Equal(TrunkShapes, facts.Shapes(Trunk));
+        Assert.Null(facts.Shapes(Flag));
+        Assert.Null(facts.Shapes(2));
+        Assert.Equal([new MapRouteKind("walk", 0), new MapRouteKind("walk with large", 400)], facts.RouteKinds);
+        Assert.Equal((400, 0, 0), (facts.Radius(1), facts.Radius(0), facts.Radius(2)));
+        Assert.Equal(("walk with large", ""), (facts.RouteName(1), facts.RouteName(-1)));
+        Assert.Equal(0, facts.Walker);
+        Assert.True(session.Snapshot.Map.Changes.IsEmpty);
+        Assert.Equal(0L, session.Snapshot.Map.Edits);
 
-        var copy = session.Map;
-        AssertMirrors(map, copy);
-        Assert.Equal(5, copy.SubTiles);
-        Assert.Equal(["terrains.grass", "terrains.rock"], copy.Terrains);
-        Assert.Equal(["map_objects.trunk", "map_objects.flag"], copy.Kinds);
-        Assert.Equal((Rock, Grass), (copy.At(3, 0), copy.At(3, 1)));
-        Assert.Equal((400, 0, 0), (copy.Radius(1), copy.Radius(0), copy.Radius(2)));
-        Assert.Equal(("walk with large", ""), (copy.RouteName(1), copy.RouteName(-1)));
-        Assert.Equal(0, copy.Walker);
-        Assert.Equal(1L, copy.Edits);
-        for (var y = 0; y < Size; y++)
-        {
-            for (var x = 0; x < Size; x++)
-                Assert.Equal(MaskOf(map, x, y), copy.Mask(x, y));
-        }
-        Assert.NotEqual(0UL, copy.Mask(2, 2)); // the trunk's tile
-        Assert.Null(copy.Footprint(copy.Placed[1])); // a flag has no footprint
+        AssertAnswers(map, session);
+        var (tiles, placed) = Asked(session);
+        Assert.Equal((Rock, Grass), (tiles[3], tiles[Size + 3]));
+        // An object's footprint is the sim's rule over the facts' shapes; a flag has none.
+        Assert.Equal(Footprints.Of(5, TrunkShapes, (2500, 2500)), facts.Footprint(placed[0]));
+        Assert.Null(facts.Footprint(placed[1]));
+        Assert.Same(facts, session.Map); // read once, never again
     }
 
     [Fact]
-    public void A_later_snapshot_holds_its_frame_s_changes_in_order_and_the_copy_takes_them()
+    public void The_facts_can_t_be_changed_through_what_they_give()
+    {
+        var (sim, _, _) = New();
+        using var session = new SimSession(sim);
+        var facts = session.Map;
+
+        // Read-only views, not the arrays behind them: a cast back to one finds none to write.
+        Assert.False(facts.Terrains is string[]);
+        Assert.False(facts.Kinds is string[]);
+        Assert.False(facts.RouteKinds is MapRouteKind[]);
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)facts.Terrains)[0] = "terrains.lava");
+        Assert.Throws<NotSupportedException>(() => ((IList<MapRouteKind>)facts.RouteKinds).Clear());
+        Assert.DoesNotContain(
+            typeof(MapFacts).GetProperties(),
+            static property => property.SetMethod is { IsPublic: true }
+        );
+    }
+
+    [Fact]
+    public void A_later_snapshot_holds_its_frame_s_changes_in_order_and_the_queries_answer_the_map_after_them()
     {
         var (sim, map, editing) = New();
         using var session = new SimSession(sim);
@@ -200,11 +209,6 @@ public sealed class ClientMapTests
         session.Step(3);
 
         var changes = session.Snapshot.Map.Changes.ToArray();
-        Assert.False(session.Snapshot.Map.Whole);
-        Assert.Equal(0, session.Snapshot.Map.Width);
-        Assert.True(session.Snapshot.Map.Tiles.IsEmpty);
-        Assert.True(session.Snapshot.Map.Placed.IsEmpty);
-        Assert.Empty(session.Snapshot.Map.RouteKinds);
         Assert.Equal(
             [
                 new MapChange(MapChangeKind.Terrain, 1, 1, 3, 2, Rock),
@@ -215,17 +219,14 @@ public sealed class ClientMapTests
             changes
         );
         Assert.Equal(new MapPlacement(5500, 5500, Trunk), changes[2].Placement);
-        AssertMirrors(map, session.Map);
-        Assert.Equal((Rock, Grass, Rock), (session.Map.At(1, 1), session.Map.At(2, 1), session.Map.At(3, 2)));
-        Assert.Equal(5L, session.Map.Edits);
-        // The removed trunk's masks gone, the placed one's there.
-        Assert.Equal(0UL, session.Map.Mask(2, 2));
-        Assert.Equal(MaskOf(map, 5, 5), session.Map.Mask(5, 5));
-        Assert.NotEqual(0UL, session.Map.Mask(5, 5));
+        Assert.Equal(4L, session.Snapshot.Map.Edits);
+        AssertAnswers(map, session);
+        var (tiles, _) = Asked(session);
+        Assert.Equal((Rock, Grass, Rock), (tiles[Size + 1], tiles[Size + 2], tiles[(2 * Size) + 3]));
     }
 
     [Fact]
-    public void A_frame_with_no_change_or_no_tick_gives_none()
+    public void A_frame_with_no_change_or_no_tick_gives_none_and_the_count_counts_every_change()
     {
         var (sim, map, editing) = New();
         using var session = new SimSession(sim);
@@ -237,12 +238,19 @@ public sealed class ClientMapTests
         Assert.True(session.Snapshot.Map.Changes.IsEmpty);
         session.Step(0);
         Assert.True(session.Snapshot.Map.Changes.IsEmpty);
-        Assert.Equal(2L, session.Map.Edits);
-        AssertMirrors(map, session.Map);
+        Assert.Equal(1L, session.Snapshot.Map.Edits);
+        AssertAnswers(map, session);
+
+        // Two steps before a view reads: the first's changes are gone, but the count says they happened.
+        editing.Edits.Enqueue(m => m.Set(0, 0, 1, 1, Rock));
+        session.Step(1);
+        session.Step(1);
+        Assert.True(session.Snapshot.Map.Changes.IsEmpty);
+        Assert.Equal(2L, session.Snapshot.Map.Edits);
     }
 
     [Fact]
-    public void Nothing_is_recorded_before_a_door_is_opened_and_a_late_session_gets_the_map_as_it_is()
+    public void Nothing_is_recorded_before_a_door_is_opened_and_a_late_session_asks_the_map_as_it_is()
     {
         var (sim, map, editing) = New();
         editing.Edits.Enqueue(m => m.Set(0, 3, Size, 1, Rock));
@@ -254,11 +262,9 @@ public sealed class ClientMapTests
         using var session = new SimSession(sim); // opened late: a spectator, a client after a reconnect
 
         Assert.Equal(1, map.Opened);
-        Assert.True(session.Snapshot.Map.Whole);
         Assert.True(session.Snapshot.Map.Changes.IsEmpty);
-        AssertMirrors(map, session.Map);
-        Assert.Equal(Rock, session.Map.At(5, 3));
-        Assert.Equal(MaskOf(map, 4, 6), session.Map.Mask(4, 6));
+        AssertAnswers(map, session);
+        Assert.Equal(Rock, Asked(session).Tiles[(3 * Size) + 5]);
     }
 
     [Fact]
@@ -284,14 +290,15 @@ public sealed class ClientMapTests
         var (sim, map, editing) = New();
         using var session = new SimSession(sim);
 
-        // A second door would take the map's changes from the first, whose copy would stop following it unawares.
+        // A second door would take the map's changes from the first, whose views would stop following it unawares.
         var refused = Assert.Throws<InvalidOperationException>(() => new SimSession(sim));
         Assert.Throws<InvalidOperationException>(() => sim.OpenMap(new MapDoor()));
 
         Assert.Contains("one session", refused.Message, StringComparison.Ordinal);
         editing.Edits.Enqueue(m => m.Set(0, 0, 2, 2, Rock)); // the sim left to the first, which goes on following it
         session.Step(1);
-        AssertMirrors(map, session.Map);
+        Assert.Equal(1, session.Snapshot.Map.Changes.Length);
+        AssertAnswers(map, session);
     }
 
     [Fact]
@@ -308,48 +315,55 @@ public sealed class ClientMapTests
         Assert.Contains("isn't whole on the map", refused.Message, StringComparison.Ordinal);
     }
 
+    // A game's map whose grid or objects its own facts can't hold: the answer is refused saying what it got wrong, as
+    // a change it can't hold breaks the door, rather than a view drawing nothing.
     [Fact]
-    public void A_read_only_map_reaches_the_session_s_copy_and_stays_so_after_its_snapshot()
+    public void An_answer_the_map_s_facts_can_t_hold_is_refused()
     {
-        var (sim, _, _) = New(readOnly: true);
+        var (sim, map, _) = New();
         using var session = new SimSession(sim);
 
-        Assert.True(session.Snapshot.Map.ReadOnly);
-        Assert.True(session.Map.ReadOnly);
+        map.Tiles[5] = 7; // no such terrain, behind the door's back
+        var terrain = Assert.Throws<InvalidOperationException>(() => session.TilesOf());
+        map.Tiles[5] = Grass;
+        map.Placed.Add(new MapObject(new MapPoint(-1, 500), Trunk)); // off the map
+        var placed = Assert.Throws<InvalidOperationException>(() => session.PlacedOf());
 
-        session.Step(1); // a snapshot that holds no whole map: its flag false, the copy's kept
+        Assert.Contains("terrain 7", terrain.Message, StringComparison.Ordinal);
+        Assert.Contains("off the map", placed.Message, StringComparison.Ordinal);
+    }
 
-        Assert.False(session.Snapshot.Map.ReadOnly);
-        Assert.True(session.Map.ReadOnly);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Whether_the_map_takes_edits_is_a_fact_kept_for_the_session(bool readOnly)
+    {
+        var (sim, _, _) = New(readOnly);
+        using var session = new SimSession(sim);
+
+        Assert.Equal(readOnly, session.Map.ReadOnly);
+        session.Step(1);
+        Assert.Equal(readOnly, session.Map.ReadOnly);
     }
 
     [Fact]
-    public void A_map_that_takes_edits_reaches_the_session_s_copy_so()
-    {
-        var (sim, _, _) = New();
-        using var session = new SimSession(sim);
-
-        Assert.False(session.Snapshot.Map.ReadOnly);
-        Assert.False(session.Map.ReadOnly);
-    }
-
-    [Fact]
-    public void A_sim_showing_no_map_gives_an_empty_one()
+    public void A_sim_showing_no_map_gives_empty_facts_and_empty_answers()
     {
         using var session = new SimSession(new Sim(1, TestSims.Minimal, SimStart.Empty));
 
         session.Step(2);
 
-        Assert.False(session.Snapshot.Map.Whole);
         Assert.True(session.Snapshot.Map.Changes.IsEmpty);
-        Assert.Equal((0, 0, 0L, -1), (session.Map.Width, session.Map.Height, session.Map.Edits, session.Map.Walker));
-        Assert.Equal(-1, session.Snapshot.Map.Walker);
-        Assert.False(session.Map.ReadOnly || session.Snapshot.Map.ReadOnly);
-        Assert.Equal((0, 0), (session.Snapshot.Map.Height, session.Snapshot.Map.SubTiles));
-        Assert.Empty(session.Snapshot.Map.Terrains);
-        Assert.Empty(session.Snapshot.Map.Kinds);
-        Assert.Null(session.Snapshot.Map.Shapes(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => session.Map.At(0, 0));
+        Assert.Equal(0L, session.Snapshot.Map.Edits);
+        Assert.Equal((0, 0, 0, -1), (session.Map.Width, session.Map.Height, session.Map.SubTiles, session.Map.Walker));
+        Assert.False(session.Map.ReadOnly);
+        Assert.Empty(session.Map.Terrains);
+        Assert.Empty(session.Map.Kinds);
+        Assert.Empty(session.Map.RouteKinds);
+        Assert.Null(session.Map.Shapes(0));
+        var (tiles, placed) = Asked(session);
+        Assert.Empty(tiles);
+        Assert.Empty(placed);
     }
 
     [Fact]
@@ -386,7 +400,7 @@ public sealed class ClientMapTests
 
         var refused = Assert.Throws<InvalidOperationException>(() => new SimSession(sim));
 
-        Assert.Contains("door.Whole", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("door.Facts", refused.Message, StringComparison.Ordinal);
     }
 
     // A system whose map opens a door and pushes nothing into it.
@@ -396,6 +410,12 @@ public sealed class ClientMapTests
 
         public void Open(MapDoor door) { }
 
+        public ReadOnlySpan<byte> Tiles => [];
+
+        public int PlacedCount => 0;
+
+        public MapObject Placed(int index) => throw new ArgumentOutOfRangeException(nameof(index));
+
         public void Run(in Tick tick) { }
     }
 
@@ -403,14 +423,12 @@ public sealed class ClientMapTests
     private static MapDoor Opened()
     {
         var door = new MapDoor();
-        door.Whole(
+        door.Facts(
             4,
             2,
             5,
             ["terrains.grass", "terrains.rock"],
-            new byte[8],
             [("map_objects.trunk", TrunkShapes)],
-            [],
             [("walk", 0)],
             -1,
             false
@@ -430,9 +448,7 @@ public sealed class ClientMapTests
 
         Assert.Equal(3, door.Edits.Length);
         Assert.Null(door.Broken);
-        Assert.Throws<InvalidOperationException>(() =>
-            door.Whole(4, 2, 5, ["terrains.grass"], new byte[8], [], [], [], -1, false)
-        );
+        Assert.Throws<InvalidOperationException>(() => door.Facts(4, 2, 5, ["terrains.grass"], [], [], -1, false));
     }
 
     public static TheoryData<string, Action<MapDoor>> Refused =>
@@ -463,13 +479,13 @@ public sealed class ClientMapTests
     }
 
     [Fact]
-    public void A_change_before_the_whole_map_breaks_the_door()
+    public void A_change_before_the_facts_breaks_the_door()
     {
         var door = new MapDoor();
 
         door.Place(new MapObject(new MapPoint(500, 500), Trunk));
 
-        Assert.Contains("before the map pushed its whole state", door.Broken, StringComparison.Ordinal);
+        Assert.Contains("before the map pushed its facts", door.Broken, StringComparison.Ordinal);
         Assert.True(door.Edits.IsEmpty);
     }
 
@@ -485,63 +501,44 @@ public sealed class ClientMapTests
 
         Assert.True(door.Edits.IsEmpty);
         Assert.Null(door.Broken);
-        Assert.Null(door.TakeWhole());
+        Assert.Null(door.TakeFacts());
     }
 
     [Theory]
-    [InlineData(0, 2, 5, 8)] // a side of no tile
-    [InlineData(4, 0, 5, 8)]
-    [InlineData(4, 2, 3, 8)] // no sub-tiles a side of TileMasks.Sides
-    [InlineData(4, 2, 5, 7)] // not a tile each
-    public void A_whole_map_that_isn_t_one_is_refused(int width, int height, int subTiles, int tiles)
+    [InlineData(0, 2, 5)] // a side of no tile
+    [InlineData(4, 0, 5)]
+    [InlineData(4, 2, 3)] // no sub-tiles a side of TileMasks.Sides
+    public void A_map_s_size_that_isn_t_one_is_refused(int width, int height, int subTiles)
     {
         var door = new MapDoor();
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(width, height, subTiles, ["terrains.grass"], new byte[tiles], [], [], [], -1, false)
+            door.Facts(width, height, subTiles, ["terrains.grass"], [], [], -1, false)
         );
         Assert.False(door.Opened);
     }
 
     [Fact]
-    public void A_whole_map_s_parts_are_checked()
+    public void The_facts_parts_are_checked()
     {
         var door = new MapDoor();
-        var tiles = new byte[4];
         (string, Shapes?)[] kinds = [("map_objects.trunk", TrunkShapes)];
 
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], [0, 0, 1, 0], [], [], [], -1, false)
-        );
-        Assert.Throws<ArgumentNullException>(() => door.Whole(2, 2, 5, [null!], tiles, [], [], [], -1, false));
+        Assert.Throws<ArgumentNullException>(() => door.Facts(2, 2, 5, [null!], [], [], -1, false));
         Assert.Throws<ArgumentNullException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, [(null!, null)], [], [], -1, false)
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(
-                2,
-                2,
-                5,
-                ["terrains.grass"],
-                tiles,
-                kinds,
-                [new MapObject(new MapPoint(2000, 0), 0)],
-                [],
-                -1,
-                false
-            )
+            door.Facts(2, 2, 5, ["terrains.grass"], [(null!, null)], [], -1, false)
         );
         Assert.Throws<ArgumentNullException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [(null!, 0)], -1, false)
+            door.Facts(2, 2, 5, ["terrains.grass"], kinds, [(null!, 0)], -1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", -1)], -1, false)
+            door.Facts(2, 2, 5, ["terrains.grass"], kinds, [("walk", -1)], -1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, ["terrains.grass"], tiles, kinds, [], [("walk", 0)], 1, false)
+            door.Facts(2, 2, 5, ["terrains.grass"], kinds, [("walk", 0)], 1, false)
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            door.Whole(2, 2, 5, new string[257], tiles, kinds, [], [("walk", 0)], 0, false)
+            door.Facts(2, 2, 5, new string[257], kinds, [("walk", 0)], 0, false)
         );
         Assert.False(door.Opened);
     }
@@ -573,5 +570,25 @@ public sealed class ClientMapTests
         AllocationGuard.AssertNone(() => session.Step(1), times: 100);
         AllocationGuard.AssertNone(() => session.Step(3), times: 30);
         Assert.Equal(3, session.Snapshot.Map.Changes.Length);
+    }
+
+    [Fact]
+    public void Asking_the_map_s_grid_and_objects_allocates_nothing_once_grown()
+    {
+        var (sim, _, editing) = New();
+        using var session = new SimSession(sim);
+        editing.Edits.Enqueue(m => m.Set(0, 0, 2, 2, Grass));
+        _ = (session.TilesOf(), session.PlacedOf()); // their buffers grown once
+        session.Step(1);
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                session.Step(0);
+                _ = session.TilesOf().TryGet(out _);
+                _ = session.PlacedOf().TryGet(out _);
+            },
+            times: 100
+        );
     }
 }

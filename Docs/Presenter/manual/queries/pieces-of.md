@@ -23,8 +23,8 @@ that: it looks up each tile's and sub-tile's piece.
 ## Asking it
 
 `session.PiecesOf(kind)`, after `using Loum;`, beside `session.PortalsOf(kind)` in the same frame, so both are answered
-together. Ask again when [ClientMap.Edits](xref:Loum.Presentation.ClientMap.Edits) changed, and draw the structure last
-answered while new answers wait:
+together. Ask again when the snapshot's [Map.Edits](xref:Loum.Presentation.SnapshotMap.Edits) changed, and draw the
+structure last answered while new answers wait:
 
 [!code-csharp[](../../Snippets/Queries/PiecesOf.cs#Ask)]
 

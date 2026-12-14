@@ -27,11 +27,11 @@ public readonly record struct At(int X, int Y) : IQuery<OnTile>;
 /// on it if any, and whether that building is a site still to build.
 /// </summary>
 /// <param name="Terrain">
-/// The tile's terrain, by its place among the map's terrains: the session's map gives a terrain's place,
-/// <c>session.Map.TerrainOf(Terrains.Grass)</c>.
+/// The tile's terrain, by its place among the map's terrains, the data's order: the session's map facts give a
+/// terrain's place, <c>session.Map.TerrainOf(Terrains.Grass)</c>, the number <c>TilesOf</c> answers for its tiles.
 /// </param>
 /// <param name="MapObject">
-/// The tree or boulder covering the tile, by its kind's place among the map's kinds,
+/// The tree or boulder covering the tile, by its kind's place among the map's kinds, the data's order,
 /// <c>session.Map.KindOf(MapObjects.Tree)</c>; -1 for none. Never a building: that's <see cref="Building"/>.
 /// </param>
 /// <param name="MapObjectAt">Where that map object stands, in milli-tiles; the default when there's none.</param>

@@ -949,11 +949,22 @@ internal static class RunCommand
         return null;
     }
 
-    // What a run says of the map it read from a file (decision 487): its size, its terrains by key, its objects.
+    // What a run says of the map it read from a file (decision 487): its size, the terrains its tiles hold by key, in the
+    // order the tiles first show them (the map numbers them in the data's order, #383, the data's unused ones among
+    // them), its objects.
     private static string MapLine(string file, MessyMap map)
     {
         var placed = map.MapObjects().Length;
-        return $"Map read from {file}: {map.Size} by {map.Size} tiles, terrains {map.Terrains.Keys.AsValueEnumerable().JoinToString(", ")}; {placed} map object(s); read-only";
+        var shown = new List<string>();
+        var seen = new bool[map.Terrains.Count];
+        foreach (var terrain in map.Tiles)
+        {
+            if (seen[terrain])
+                continue;
+            seen[terrain] = true;
+            shown.Add(map.Terrains.Keys[terrain]);
+        }
+        return $"Map read from {file}: {map.Size} by {map.Size} tiles, terrains {string.Join(", ", shown)}; {placed} map object(s); read-only";
     }
 
     // How closely --load holds the save to the data: a player's load across an edit (decision 396's Tolerant, Strict on

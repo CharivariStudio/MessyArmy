@@ -14,8 +14,8 @@ and the **Scripting API** lists every type and member a presenter may use, and n
   what a presenter may reach.
 - [The session and the snapshot](manual/session-and-snapshot.md): a frame, from the clock's ticks to the views.
 - [Commands and rejections](manual/commands-and-rejections.md): the player's orders, and why one was refused.
-- [The map and the isometric view](manual/map-and-isometric-view.md): the presenter's copy of the map, and the
-  projection between the sim's tiles and the screen.
+- [The map and the isometric view](manual/map-and-isometric-view.md): the map's facts, its tiles and objects
+  asked, and the projection between the sim's tiles and the screen.
 - [Looks](manual/looks.md): what each entry of the data shows, set by the designer and the artist.
 - [Scenes and the loading screen](manual/scenes-and-loading-screen.md): the game's screens, loaded in the background.
 - [Audio](manual/audio.md): sounds and music by their keys.
@@ -31,7 +31,8 @@ and the **Scripting API** lists every type and member a presenter may use, and n
 - **In Godot**: the kit's [SimHost](xref:Loum.GodotKit.SimHost), the node that starts a game's session and steps it
   every frame, and the rest of [Loum.GodotKit](xref:Loum.GodotKit).
 - **The map on screen**: [Isometric](xref:Loum.Presentation.Isometric), the one conversion between the sim's tiles
-  and the screen's pixels, and [ClientMap](xref:Loum.Presentation.ClientMap).
+  and the screen's pixels, [MapFacts](xref:Loum.Presentation.MapFacts), and the map's queries,
+  [TilesOf](xref:Loum.Presentation.TilesOf) and [PlacedOf](xref:Loum.Presentation.PlacedOf).
 - **Orders**: the commands in [Messy.Game](xref:Messy.Game) and [Messy.Game.Commands](xref:Messy.Game.Commands).
 - **The console**: [Loum.Presentation.Console](xref:Loum.Presentation.Console) and the kit's
   [ConsoleView](xref:Loum.GodotKit.Console.ConsoleView).

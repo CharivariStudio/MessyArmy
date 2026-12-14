@@ -9,8 +9,9 @@ namespace Messy.Game;
 /// The map (decisions 412 and 425): a square of tiles, each holding its terrain by its place in the data's
 /// <c>terrains:</c> (<see cref="Terrains"/>), built with the sim, and changed in play by <see cref="SetTerrain"/>
 /// alone (decision 432). Tile <c>(x, y)</c> is Godot's <c>TileMapLayer</c> cell <c>(x, y)</c>, and a point in
-/// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter never reads it: it sees the
-/// map through its session's door, whole once, then each edit (decision 506, <see cref="IShownMap"/>). A save holds
+/// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter never reads it: its session reads
+/// the map's fixed facts once through its door, then each edit, and asks for its grid and objects (decisions 506 and
+/// 517, <see cref="IShownMap"/>). A save holds
 /// it (decision 449, <see cref="MessyMapSave"/>): every tile's terrain by key, so a load, a hot reload and a change of
 /// the generator keep what was edited in play, and the Mosaic's tables hash (decision 428) is checked against tables
 /// built from the saved grid. A save of format 4, from before, holds none: its map comes from its seed, without its

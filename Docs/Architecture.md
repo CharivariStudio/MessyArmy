@@ -9689,6 +9689,35 @@ back into C# everywhere.
       run checks F1 and F3 with `DelayAnswers` on.
     - **Pages:** a Manual page per query, the dev-only ones now under `QueryPagesTests` too, several asked together
       sharing one snippet.
+  - **Built in #383** (the amendment: `ClientMap` retired, the map's facts read once, the rest asked):
+    - **The facts:** `Loum.Presentation.MapFacts`, `SimSession.Map`, read as the session's first snapshot opens the
+      door: size, sub-tiles, read-only, the walker, terrain and kind names with `TerrainOf`/`KindOf`, each kind's
+      `Shapes` and an object's `Footprint` from them (`Footprints.Of`), route kinds with names and radii. No setter;
+      its lists are read-only views (`Array.AsReadOnly`), never the arrays behind them. A session on a loaded or
+      reloaded sim reads them again, the one path, tested.
+    - **The door:** `MapDoor.Whole` became `Facts`, the grid and the objects gone from it; `IShownMap` gives them to
+      be asked (`Tiles`, `PlacedCount`, `Placed(i)`), read between ticks. It records each change as before;
+      `SnapshotMap` keeps only `Changes`, the frame's moments, and `Edits`, every change since the session started,
+      so a view that missed a frame's changes (a step run at once) still asks again.
+    - **Asked:** Loum's `TilesOf()` (a `byte` a tile, row by row) and `PlacedOf()` (`MapPlacement`s, trees, boulders
+      and buildings in the map's order), answered by `MapStateAnswers`, added by the session as `CrewAnswers` is.
+      Messy's `MapView` and `ObjectsView` ask them as they start and again on a change of what each draws (a terrain's,
+      an object's) or when `Edits` moved past the frame's changes, drawing what they had meanwhile (the objects view
+      keeps each scene still answered, its buffers reused); `CostsView` asks `PlacedOf` beside `CostsOf` and joins the
+      masks from the facts' footprints; `RoutesView` and `MosaicView` re-ask on `Edits`. Each answer is checked
+      against the door's facts, a game's map giving a grid or an object they can't hold refused saying so.
+    - **Numbering:** a terrain's place is the data's order whatever the map: `MessyTerrains.OfCosts` (`--map`) keeps
+      the data's terrains at their places and puts the made-up ones (`cost_3`) after them, so `At`'s `OnTile` and
+      `TilesOf` agree with `TerrainOf`.
+    - **`CanPlace(building, x, y)`,** Messy's, answered by `ConstructionSystem` with `Placement.Check` over its map,
+      read-only: a `PlaceTile` per tile, `CanPlace.RefusalOf` the worst status (decision 497's numbers), none for a
+      read-only map or no building, told apart by `MapFacts.ReadOnly`; a point off the map whose tiles are all on it
+      (decision 500) is a tile of its own, off the map. The console's `can_place` is that query; `ClientGround` and
+      `BuildingPlacement` are gone. The answer is the map now: with an input delay the order meets the map as it is
+      on its tick, and its rejection wins.
+    - **Smoke runs:** the copy's check against the sim's map gave way to one of what's drawn against the queries'
+      answers (every cell's tile, every object's scene) and of those answers and the facts' masks against the sim's
+      map, after the band and wall edits too; `CrossModeTests` asks the three new queries.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

@@ -27,13 +27,15 @@ namespace Messy.Game.Systems;
 /// <c>constructible.requires.families</c> (each family's count, then <c>any</c>), and from then on add their
 /// <c>builder.rate</c> each tick to its <see cref="Construction"/>, whoever is there; at its points' worth it's built,
 /// its construction taken off, every builder's job completed (paused ones too), and <see cref="SiteBuilt"/> told, its
-/// <c>on_built</c> hooks firing, the sites built on one tick in id order.
+/// <c>on_built</c> hooks firing, the sites built on one tick in id order. It answers <see cref="CanPlace"/> by the same
+/// check over the map as the last tick left it (#383).
 /// </summary>
 internal sealed class ConstructionSystem
     : ISystem,
         ICommandHandler<PlaceBuilding>,
         ICommandHandler<RemoveBuilding>,
-        ICommandHandler<AssignBuilder>
+        ICommandHandler<AssignBuilder>,
+        IQueryHandler<CanPlace, PlaceTile>
 {
     private readonly MapSystem _mapping;
     private readonly BuildingIndices _buildings;
@@ -66,6 +68,9 @@ internal sealed class ConstructionSystem
     [NotSimState("scratch: a PlaceBuilding's answer, read by nothing once it's judged")]
     private readonly PlaceAnswer _answer;
 
+    [NotSimState("scratch: a CanPlace's check, copied into the asker's answer between two ticks")]
+    private readonly PlaceAnswer _asked;
+
     [NotSimState(
         "scratch: this tick's AssignBuilder orders by unit, the last one's stamp, for a refusal told on their tick; emptied by the pass"
     )]
@@ -85,6 +90,7 @@ internal sealed class ConstructionSystem
         _spawning = setup.SpawnSystem();
         _standing = StandingQuery.Build(setup.World);
         _answer = new PlaceAnswer(_buildings.MostTiles);
+        _asked = new PlaceAnswer(_buildings.MostTiles);
         _assigning = setup.Assigning();
         _assigning.Register<BuildJob>();
         _sites = SiteQuery.Build(setup.World);
@@ -116,6 +122,26 @@ internal sealed class ConstructionSystem
         setup.Handle<PlaceBuilding>(this);
         setup.Handle<RemoveBuilding>(this);
         setup.Handle<AssignBuilder>(this);
+        setup.Answer<CanPlace, PlaceTile>(this);
+    }
+
+    /// <summary>
+    /// Whether the building <paramref name="query"/> names may stand where it asks (#383, decision 517 amended): the
+    /// check <see cref="PlaceBuilding"/> runs, over the map as the last tick left it, its tiles each with its status. A
+    /// point off the map that no tile of the footprint is, its centre tile left free, is told as a tile of its own,
+    /// off the map, so the answer's worst status is always the check's refusal.
+    /// </summary>
+    public void Answer(in CanPlace query, Answer<PlaceTile> answer)
+    {
+        Placement.Check(_mapping.Map, _rules, query.Building, query.X, query.Y, _asked);
+        var off = false;
+        foreach (var tile in _asked.Tiles)
+        {
+            answer.Add(tile);
+            off |= tile.Status == TileStatus.OffMap;
+        }
+        if (_asked.Refusal == PlaceRefusal.OffMap && !off)
+            answer.Add(new PlaceTile(query.X, query.Y, TileStatus.OffMap));
     }
 
     /// <inheritdoc/>

@@ -1,54 +1,69 @@
 # The map and the isometric view
 
-The sim's map is a square grid of tiles; Messy draws it 2:1 isometric. Every view reads the presenter's own copy of
-the map, kept by its session, and converts between the sim's tiles and the screen through one projection.
+The sim's map is a square grid of tiles; Messy draws it 2:1 isometric. A view reads what can't change about the map
+from the session, asks the sim for what can, and converts between the sim's tiles and the screen through one
+projection.
 
-## The presenter's copy of the map
+## What can't change: the map's facts
 
-The session's [Map](xref:Loum.Presentation.SimSession.Map), a [ClientMap](xref:Loum.Presentation.ClientMap), is the
-map as of the last snapshot:
+The session's [Map](xref:Loum.Presentation.SimSession.Map), a [MapFacts](xref:Loum.Presentation.MapFacts), is read
+once as the session starts, like its looks. It holds only what stays the same for the whole session:
 
-- each tile's terrain, [At(x, y)](xref:Loum.Presentation.ClientMap.At*), its place among the map's
-  [Terrains](xref:Loum.Presentation.ClientMap.Terrains), named as the data names them (`terrains.grass`);
-- the objects placed, trees and boulders, [Placed](xref:Loum.Presentation.ClientMap.Placed), each where it stands to
-  the milli-tile, its kind's place among [Kinds](xref:Loum.Presentation.ClientMap.Kinds);
-- the sub-tiles their footprints block, [Mask(x, y)](xref:Loum.Presentation.ClientMap.Mask*), a tile cut into
-  [SubTiles](xref:Loum.Presentation.ClientMap.SubTiles) a side where a footprint stands;
-- the route kinds, a kind of movement with a body or a point, [RouteKinds](xref:Loum.Presentation.ClientMap.RouteKinds).
+- the map's size, [Width](xref:Loum.Presentation.MapFacts.Width) and [Height](xref:Loum.Presentation.MapFacts.Height),
+  and [SubTiles](xref:Loum.Presentation.MapFacts.SubTiles), how many sub-tiles a side a tile is cut into where a
+  footprint stands;
+- the terrains, [Terrains](xref:Loum.Presentation.MapFacts.Terrains), named as the data names them (`terrains.grass`),
+  in the data's order;
+- the kinds of object, [Kinds](xref:Loum.Presentation.MapFacts.Kinds), trees and boulders then buildings, each with its
+  [Shapes](xref:Loum.Presentation.MapFacts.Shapes*), and the [Footprint](xref:Loum.Presentation.MapFacts.Footprint*)
+  an object blocks where it stands, worked out from them by the sim's own rule;
+- the route kinds, a kind of movement with a body or a point,
+  [RouteKinds](xref:Loum.Presentation.MapFacts.RouteKinds), and the one a walker with no body takes,
+  [Walker](xref:Loum.Presentation.MapFacts.Walker);
+- whether the map takes edits at all, [ReadOnly](xref:Loum.Presentation.MapFacts.ReadOnly).
 
-A terrain or a kind of object is named in code by the bake's handle, its place looked up once:
-[TerrainOf](xref:Loum.Presentation.ClientMap.TerrainOf*), [KindOf](xref:Loum.Presentation.ClientMap.KindOf*).
+Nothing in it changes in play, and nothing that changes in play is in it. A terrain or a kind of object is named in
+code by the bake's handle, its place looked up once: [TerrainOf](xref:Loum.Presentation.MapFacts.TerrainOf*),
+[KindOf](xref:Loum.Presentation.MapFacts.KindOf*).
 
 [!code-csharp[](../Snippets/Map.cs#Terrain)]
 
-## From its first state, then its changes
+## What changes: asked, again on each change
 
-The first snapshot holds the whole map, and the session makes its copy from it. Each later snapshot holds only what
-changed in the frame's ticks, which the session applies to the copy right after building the snapshot. The
-snapshot's [Map](xref:Loum.Presentation.Snapshot.Map) keeps those changes for the views, to draw again only what
-changed.
+Each tile's terrain and the objects standing on the map change in play: an edit of the terrain, a building placed or
+removed. A view asks for them:
+
+- [TilesOf](queries/tiles-of.md), a byte a tile, row by row, the terrain's place among the facts' terrains;
+- [PlacedOf](queries/placed-of.md), each object where it stands, trees, boulders and buildings told apart by their
+  kind.
+
+The snapshot's [Map](xref:Loum.Presentation.Snapshot.Map) says when to ask again. Its
+[Changes](xref:Loum.Presentation.SnapshotMap.Changes) are the frame's moments: a rectangle given a terrain, an object
+placed or taken off, in the order the ticks made them. Its [Edits](xref:Loum.Presentation.SnapshotMap.Edits) counts
+every change since the session started, a step's outside a frame too. A view keeps the count it asked at, and asks
+again when it moved. Messy's views ask only for a change of what they draw: the map view when a terrain changed, the
+objects view when an object was placed or taken off, either when the count moved by more than the frame's changes, a
+step it never saw.
 
 ```mermaid
 flowchart TD
-    first["The first snapshot<br/>SnapshotMap.Whole: every tile, object and route kind"]
-    later["Each later snapshot<br/>SnapshotMap.Changes: a rectangle given a terrain,<br/>an object placed or taken off"]
-    copy["ClientMap, the session's copy<br/>Edits: how many changes it has taken"]
-    views["The views<br/>draw it all, then again where it changed"]
+    start["The session starts<br/>MapFacts read once: size, names, shapes, route kinds"]
+    step["Each step<br/>Snapshot.Map: the frame's changes, Edits counting them"]
+    view["A view<br/>keeps the Edits it asked at"]
+    ask["TilesOf, PlacedOf<br/>the map as the last tick left it"]
 
-    first -->|"made anew from it"| copy
-    later -->|"applied in order, after each Build"| copy
-    copy -->|"read every frame"| views
-    later -.->|"what to draw again"| views
+    start -->|"names a tile's terrain, an object's kind"| view
+    step -->|"Edits moved"| view
+    view -->|"asks again"| ask
+    ask -->|"at once, or by the next frame"| view
 ```
 
-A view keeps the [Edits](xref:Loum.Presentation.ClientMap.Edits) it last drew. Nothing changed while the count is the
-same; when it moved by as many as the frame's changes, those are what to draw again; otherwise, on the first frame or
-after changes the view didn't see, it draws the whole map.
+[!code-csharp[](../Snippets/Queries/TilesOf.cs#Ask)]
 
-[!code-csharp[](../Snippets/Map.cs#Changes)]
-
-A `SetTerrain` edits the map in play: Messy's map view draws the changed cells again from the frame's changes, and the
-debug overlays follow by `Edits`.
+Until the answer comes, a view keeps drawing what it had: answers can come a frame late where the sim runs on another
+thread. A `SetTerrain` edits the map in play: Messy's map view asks the tiles again and draws each cell whose terrain
+changed, its objects view keeps each object's scene that's still answered, and the debug overlays ask again by
+`Edits` too. A session started on a loaded or reloaded game reads its facts and asks its map again from the start.
 
 ## The projection, both ways
 
@@ -111,8 +126,10 @@ hasn't come, it draws what it last had.
 
 - The isometric projection, the sim keeping its square grid: [#116](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/116);
   "Space and the map" in [Docs/Architecture.md](https://forgejo.nchomelab.ovh/ncadmin/Messy/src/branch/master/Docs/Architecture.md).
-- The map reaching the presenter whole, then its changes: decision 506,
-  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302); a map edited in play, decision 432.
+- The map reaching the presenter as data, never the sim's object: decision 506,
+  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302); its fixed facts read once and the rest asked, the
+  session's copy retired: decision 517, amended, [#383](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/383); a map
+  edited in play, decision 432.
 - Terrain visuals in the tile set, never the data: decision 425.
 - Map objects placed to the milli-tile, their footprints: decisions 437, 441 and 444; sub-tiles, decision 445; the
   objects drawn, [#131](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/131).

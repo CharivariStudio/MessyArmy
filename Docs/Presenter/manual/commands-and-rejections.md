@@ -117,11 +117,10 @@ number of readers may read the list: the console is one, a building's ghost anot
 reason isn't one of its members. The session knows the commands it sent itself, its last 1024: for one sent before a
 save was loaded, or sent to the sim another way, `Is` is false whatever the enum.
 
-A command the presenter knows will be refused needn't be sent: Messy checks a building's placement on the client,
-from the session's map, with the same rule the sim runs on its tick
-([Placement](xref:Messy.Game.Commands.Placement) and [PlacementRules](xref:Messy.Game.PlacementRules)). The
-console's `can_place` answers so. The sim's answer still wins: a ghost drawn as placed is taken back when its
-`PlaceBuilding` is rejected ([PlaceBuilding](commands/place-building.md)).
+A command the presenter knows will be refused needn't be sent: Messy asks the sim whether a building may stand
+where the pointer is, [CanPlace](queries/can-place.md), the same rule the sim runs on the order's tick, over its own
+map. The console's `can_place` is that query. The sim's answer still wins: a ghost drawn as placed is taken back
+when its `PlaceBuilding` is rejected ([PlaceBuilding](commands/place-building.md)).
 
 In the console, a sim command typed waits for its tick, then says `ran`, or `rejected:` and its reason by name
 ([The console](console.md)).
@@ -141,9 +140,10 @@ In Messy, the player takes a unit off its job by giving it another order: a [Mov
 - The rejections in the snapshot, any number of readers, each refusal typed by its command's enum: decision 515 and
   its amendment, [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349), built in
   [#350](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/350).
-- The placement checked on the client, the command's answer winning: decision 506,
-  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302); `can_place`,
-  [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280).
+- The placement checked before the order, the command's answer winning: decision 506,
+  [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302),
+  [#280](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/280);
+  asked of the sim, decision 517 amended, [#383](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/383).
 - A move's route searched on the path workers, its first waypoint later: decision 415; `Unreachable`, decision 425.
 - Loum's `Unassign`, its own command: decision 512. A way for a presenter to send it, for a "stop working" button, is
   an open point of [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374), for a decision.

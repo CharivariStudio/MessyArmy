@@ -33,8 +33,9 @@ public static class MessyMapFile
     /// <summary>
     /// The map <paramref name="file"/> holds, for the units of <paramref name="data"/> to walk (decisions 487 to 490): a
     /// square of at most <see cref="MessyMap.MaxDataSize"/> tiles a side; the file's movement <c>m</c> the data's kind
-    /// of movement at place <c>m</c>, the file having at least as many, its others and its bodies unused; each distinct
-    /// set of costs a terrain (<see cref="MessyTerrains.OfCosts"/>); object kind <c>k</c> the data's map object at place
+    /// of movement at place <c>m</c>, the file having at least as many, its others and its bodies unused; each set of
+    /// costs the data's terrain of those costs, else one made up after the data's (<see cref="MessyTerrains.OfCosts"/>);
+    /// object kind <c>k</c> the data's map object at place
     /// <c>k</c>, with the file's shapes and none past them; each placed object where the file says; and every tile's mask
     /// what those shapes give there, as <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> makes it, which
     /// the file's masks must be. <see cref="MessyMap.ReadOnly"/>.

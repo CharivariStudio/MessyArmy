@@ -3,8 +3,15 @@ namespace Loum
 {
     public static class LoumQueries
     {
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.MapBox> BoxOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.ChainPoint> ChainOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.TileCost> CostsOf(this Loum.Presentation.SimSession session, int kind) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.CrewMember> CrewOf(this Loum.Presentation.SimSession session, Loum.Core.SimId target) { }
         public static Loum.Presentation.QueryHandle<Loum.Presentation.MadeFrom> EntryOf(this Loum.Presentation.SimSession session, Loum.Core.SimId entity) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.MapLeaf> PiecesOf(this Loum.Presentation.SimSession session, int kind) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.MapPortal> PortalsOf(this Loum.Presentation.SimSession session, int kind) { }
+        public static Loum.Presentation.QueryHandle<bool> ReachOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
+        public static Loum.Presentation.QueryHandle<Loum.Presentation.RoutePoint> RouteOf(this Loum.Presentation.SimSession session, Loum.Core.SimId unit) { }
     }
 }
 namespace Loum.Presentation
@@ -22,6 +29,23 @@ namespace Loum.Presentation
         public Loum.Presentation.ScreenPoint Apply(double x, double y) { }
         public Loum.Presentation.Affine Then(Loum.Presentation.Affine outer) { }
         public static Loum.Presentation.Affine Of(double x, double y, double rotation, double scaleX, double scaleY, double skew = 0) { }
+    }
+    public readonly struct BoxOf : System.IEquatable<Loum.Presentation.BoxOf>
+    {
+        public BoxOf(Loum.Core.SimId Unit) { }
+        public Loum.Core.SimId Unit { get; init; }
+    }
+    public readonly struct ChainOf : System.IEquatable<Loum.Presentation.ChainOf>
+    {
+        public ChainOf(Loum.Core.SimId Unit) { }
+        public Loum.Core.SimId Unit { get; init; }
+    }
+    public readonly struct ChainPoint : System.IEquatable<Loum.Presentation.ChainPoint>
+    {
+        public ChainPoint(int X, int Y, bool Crosses) { }
+        public bool Crosses { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
     }
     public abstract class Channel { }
     public sealed class Channel<T> : Loum.Presentation.Channel
@@ -88,6 +112,11 @@ namespace Loum.Presentation
         public int TemplateOf<T>(Loum.Authoring.EntryKey<T> entry)
             where T :  struct, Loum.Authoring.ISectionData<T> { }
         public bool TryColor(int template, string field, out Loum.Presentation.LookColor color) { }
+    }
+    public readonly struct CostsOf : System.IEquatable<Loum.Presentation.CostsOf>
+    {
+        public CostsOf(int Kind) { }
+        public int Kind { get; init; }
     }
     public readonly struct CrewMember : System.IEquatable<Loum.Presentation.CrewMember>
     {
@@ -224,6 +253,7 @@ namespace Loum.Presentation
         public System.Collections.Generic.List<System.ValueTuple<int, int>> Points { get; }
         public System.Collections.Generic.List<bool> Reached { get; }
         public void Clear() { }
+        public void Read(Loum.Presentation.QueryAnswer<Loum.Presentation.ChainPoint> chain, Loum.Presentation.QueryAnswer<bool> reached, Loum.Presentation.QueryAnswer<Loum.Presentation.MapBox> box) { }
     }
     public readonly struct MapChange : System.IEquatable<Loum.Presentation.MapChange>
     {
@@ -244,12 +274,22 @@ namespace Loum.Presentation
     }
     public sealed class MapCosts
     {
+        public MapCosts() { }
         public int Dearest { get; }
         public int Height { get; }
-        public int Kind { get; }
         public int Width { get; }
         public ulong Closed(int x, int y) { }
         public int Cost(int x, int y) { }
+        public void Read(int width, int height, Loum.Presentation.QueryAnswer<Loum.Presentation.TileCost> tiles) { }
+    }
+    public readonly struct MapLeaf : System.IEquatable<Loum.Presentation.MapLeaf>
+    {
+        public MapLeaf(int X, int Y, int Sub, int Piece, int Cost) { }
+        public int Cost { get; init; }
+        public int Piece { get; init; }
+        public int Sub { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
     }
     public readonly struct MapPlacement : System.IEquatable<Loum.Presentation.MapPlacement>
     {
@@ -274,8 +314,8 @@ namespace Loum.Presentation
     }
     public sealed class MapStructure
     {
+        public MapStructure() { }
         public int Height { get; }
-        public int Kind { get; }
         public int PieceCount { get; }
         public bool Pieced { get; }
         public System.Collections.Generic.IReadOnlyList<Loum.Presentation.MapPortal> Portals { get; }
@@ -289,6 +329,17 @@ namespace Loum.Presentation
         public int Leaves(int x, int y) { }
         public int Piece(int x, int y) { }
         public int PieceAt(int x, int y) { }
+        public void Read(int width, int height, int subTiles, Loum.Presentation.QueryAnswer<Loum.Presentation.MapLeaf> leaves, Loum.Presentation.QueryAnswer<Loum.Presentation.MapPortal> portals) { }
+    }
+    public readonly struct PiecesOf : System.IEquatable<Loum.Presentation.PiecesOf>
+    {
+        public PiecesOf(int Kind) { }
+        public int Kind { get; init; }
+    }
+    public readonly struct PortalsOf : System.IEquatable<Loum.Presentation.PortalsOf>
+    {
+        public PortalsOf(int Kind) { }
+        public int Kind { get; init; }
     }
     [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple=true, Inherited=false)]
     public sealed class ProvideToSceneAttribute : System.Attribute
@@ -318,6 +369,11 @@ namespace Loum.Presentation
         public static bool operator !=(Loum.Presentation.QueryHandle<T> left, Loum.Presentation.QueryHandle<T> right) { }
         public static bool operator ==(Loum.Presentation.QueryHandle<T> left, Loum.Presentation.QueryHandle<T> right) { }
     }
+    public readonly struct ReachOf : System.IEquatable<Loum.Presentation.ReachOf>
+    {
+        public ReachOf(Loum.Core.SimId Unit) { }
+        public Loum.Core.SimId Unit { get; init; }
+    }
     public readonly struct Rejection : System.IEquatable<Loum.Presentation.Rejection>
     {
         public string Name { get; }
@@ -331,6 +387,17 @@ namespace Loum.Presentation
         public override string ToString() { }
         public static bool operator !=(Loum.Presentation.Rejection left, Loum.Presentation.Rejection right) { }
         public static bool operator ==(Loum.Presentation.Rejection left, Loum.Presentation.Rejection right) { }
+    }
+    public readonly struct RouteOf : System.IEquatable<Loum.Presentation.RouteOf>
+    {
+        public RouteOf(Loum.Core.SimId Unit) { }
+        public Loum.Core.SimId Unit { get; init; }
+    }
+    public readonly struct RoutePoint : System.IEquatable<Loum.Presentation.RoutePoint>
+    {
+        public RoutePoint(int X, int Y) { }
+        public int X { get; init; }
+        public int Y { get; init; }
     }
     public enum ScreenDirection
     {
@@ -380,15 +447,10 @@ namespace Loum.Presentation
         public Loum.Presentation.QueryHandle<TAnswer> Ask<TQuery, TAnswer>(in TQuery query)
             where TQuery :  unmanaged, Loum.Core.IQuery<TAnswer>
             where TAnswer :  unmanaged { }
-        public bool Chain(Loum.Core.SimId unit, Loum.Presentation.MapStructure structure, Loum.Presentation.MapChain chain) { }
-        public Loum.Presentation.MapCosts? Costs(int kind) { }
         public void Dispose() { }
-        public bool Route<TPoint>(Loum.Core.SimId unit, System.Collections.Generic.List<TPoint> waypoints)
-            where TPoint :  unmanaged { }
         public long Send<T>(in T command)
             where T :  unmanaged { }
         public void Step(int ticks) { }
-        public Loum.Presentation.MapStructure? Structure(int kind) { }
     }
     public readonly struct SimTime : System.IComparable<Loum.Presentation.SimTime>, System.IEquatable<Loum.Presentation.SimTime>
     {
@@ -461,6 +523,14 @@ namespace Loum.Presentation
         public TickClock(System.TimeSpan tickLength, int most = 5) { }
         public float Alpha { get; }
         public int Advance(System.TimeSpan frame) { }
+    }
+    public readonly struct TileCost : System.IEquatable<Loum.Presentation.TileCost>
+    {
+        public TileCost(int X, int Y, int Cost, ulong Closed) { }
+        public ulong Closed { get; init; }
+        public int Cost { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
     }
     public readonly struct UnitJob : System.IEquatable<Loum.Presentation.UnitJob>
     {

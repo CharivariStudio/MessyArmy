@@ -81,6 +81,18 @@ public sealed class Answer<T>
 
     /// <summary>Drops the items past the first <paramref name="count"/>: what a handler that threw had added.</summary>
     internal void Truncate(int count) => _count = count;
+
+    /// <summary>
+    /// Adds <paramref name="other"/>'s items after its own, growing once if they don't fit: a session joining the
+    /// answers its worker gave in one frame (#402).
+    /// </summary>
+    internal void Append(Answer<T> other)
+    {
+        if (_count + other._count > _items.Length)
+            Array.Resize(ref _items, Math.Max(_count + other._count, _items.Length * 2));
+        Array.Copy(other._items, 0, _items, _count, other._count);
+        _count += other._count;
+    }
 }
 
 /// <summary>

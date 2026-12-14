@@ -16,8 +16,10 @@ namespace Loum.Core;
 /// <c>_count</c> is the wakes given and not yet taken, less the threads asleep or about to sleep on the OS's
 /// semaphore: below 0, that many wait there, and wakes that find it so release as many of them as they are, the rest
 /// staying in the count. The OS's count is only ever what the sleepers are owed, so a wake given before its sleeper
-/// reaches the OS's wait is kept for it there, and none is lost. Makes no thread (rule D4 holds): only
-/// <c>Workers.cs</c> and <c>PathSearches.cs</c> wait on one.
+/// reaches the OS's wait is kept for it there, and none is lost. A timed wait that gives up leaves the sleepers, or,
+/// when a wake was owed to it meanwhile, takes that wake. Makes no thread (rule D4 holds): <c>Workers.cs</c> and
+/// <c>PathSearches.cs</c> wait on one, and so does a session's worker (<c>Loum.Presentation.SimWorker</c>, decision
+/// 517, #402), for its orders or its next tick's time.
 /// </remarks>
 internal sealed class Wakes : IDisposable
 {
@@ -81,6 +83,45 @@ internal sealed class Wakes : IDisposable
         }
         if (Interlocked.Decrement(ref _count) < 0)
             _sleepers.WaitOne(); // a wake given meanwhile is already in the OS's count
+    }
+
+    /// <summary>
+    /// Takes a wake as <see cref="Wait()"/> does, or gives up once <paramref name="milliseconds"/> have passed with none
+    /// given: <see cref="Timeout.Infinite"/> waits as long as it takes.
+    /// </summary>
+    /// <returns>True when it took a wake, false when it gave up.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="milliseconds"/> is below -1.</exception>
+    public bool Wait(int milliseconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(milliseconds, Timeout.Infinite);
+        if (milliseconds == Timeout.Infinite)
+        {
+            Wait();
+            return true;
+        }
+        var spinner = new SpinWait();
+        while (spinner.Count < Spins)
+        {
+            var count = Volatile.Read(ref _count);
+            if (count > 0 && Interlocked.CompareExchange(ref _count, count - 1, count) == count)
+                return true;
+            spinner.SpinOnce(sleep1Threshold: -1);
+        }
+        if (Interlocked.Decrement(ref _count) >= 0 || _sleepers.WaitOne(milliseconds))
+            return true;
+        // Given up: this thread leaves the sleepers not yet owed a wake. When none is left, a wake given meanwhile was
+        // owed to every sleeper, this one among them, its release in the OS's count or about to be: it's taken.
+        while (true)
+        {
+            var count = Volatile.Read(ref _count);
+            if (count >= 0)
+            {
+                _sleepers.WaitOne();
+                return true;
+            }
+            if (Interlocked.CompareExchange(ref _count, count + 1, count) == count)
+                return false;
+        }
     }
 
     /// <summary>Frees the OS's semaphore: once no thread waits, its owner's threads joined.</summary>

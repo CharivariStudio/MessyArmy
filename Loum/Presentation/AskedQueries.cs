@@ -9,10 +9,18 @@ namespace Loum.Presentation;
 internal abstract class AskedQueries
 {
     /// <summary>
-    /// The session's step: the answers given so far let go, then each ask waiting answered, as of the frame
-    /// <paramref name="frame"/> that starts.
+    /// The session's step, the sim on the presenter's thread: the answers given so far let go, then each ask waiting
+    /// answered, as of the frame <paramref name="frame"/> that starts.
     /// </summary>
     public abstract void Step(long frame);
+
+    /// <summary>
+    /// The session's step, the sim on its worker (#402): the answers given so far let go when
+    /// <paramref name="letGo"/> says a frame starts, then, when <paramref name="given"/> says the presenter holds the
+    /// worker's answers, those it gave since taken, as frame <paramref name="frame"/>'s.
+    /// </summary>
+    /// <returns>What the first handler that threw among those taken threw; null when none did.</returns>
+    public abstract ExceptionDispatchInfo? Take(long frame, bool given, bool letGo);
 
     /// <summary>The session is disposed: every handle of it refused from now on.</summary>
     public abstract void Close();
@@ -26,7 +34,7 @@ internal abstract class AskedAnswers<T> : AskedQueries
     /// <summary>True when ask <paramref name="ticket"/> has its answer and it's this frame's.</summary>
     public abstract bool Ready(long ticket);
 
-    /// <summary>True when ask <paramref name="ticket"/> waits for the next step.</summary>
+    /// <summary>True when ask <paramref name="ticket"/> waits for a later step.</summary>
     public abstract bool Waiting(long ticket);
 
     /// <summary>Ask <paramref name="ticket"/>'s answer, when it has one and it's this frame's.</summary>
@@ -37,20 +45,29 @@ internal abstract class AskedAnswers<T> : AskedQueries
 
 /// <summary>
 /// The asks of query kind <typeparamref name="TQuery"/> in a session (decision 517), each by the number it was given in
-/// order (its ticket), answered at once by the sim or, with the dev delay, by the next step. Their answers' items share
-/// one buffer, grown once and emptied by each step, so asking allocates nothing once grown. Two frames' asks at most
-/// are held: those the last step answered and this frame's.
+/// order (its ticket). With the sim on the presenter's thread, answered at once by the sim or, with the dev delay, by
+/// the next step; with the sim on a worker (#402), noted waiting, answered by the worker as it takes the frame's orders,
+/// and taken by the first step after. Their answers' items share one buffer, grown once and emptied by each step, so
+/// asking allocates nothing once grown. Those a step answered are held until the next, and those waiting, the asks of
+/// one frame or, the sim on a worker mid-tick, of a few.
 /// </summary>
 internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAnswer>
     where TQuery : unmanaged, IQuery<TAnswer>
     where TAnswer : unmanaged
 {
-    private readonly Answer<TAnswer> _buffer = new();
+    private Answer<TAnswer> _buffer = new(); // the frame's answers' items
     private Entry[] _entries = new Entry[8]; // the asks held, from ticket _first on
     private int _count;
     private long _first = 1;
     private long _frame;
     private bool _closed;
+
+    // The worker's side (#402): the answers it gave since the presenter last took them, their items in _back, written
+    // only while the worker holds the session's answers and read only while the presenter does.
+    private Answer<TAnswer> _back = new();
+    private Given[] _given = new Given[8];
+    private int _givenCount;
+    private ExceptionDispatchInfo? _givenThrown;
 
     /// <summary>
     /// Asks <paramref name="query"/>: answered now, or, when <paramref name="delay"/> says so, by the next step.
@@ -73,10 +90,49 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             entry.Count = _buffer.Count - entry.Start;
             entry.Answered = true;
         }
-        if (_count == _entries.Length)
-            Array.Resize(ref _entries, _entries.Length * 2);
-        _entries[_count++] = entry;
-        return new QueryHandle<TAnswer>(this, _first + _count - 1);
+        return Hold(entry);
+    }
+
+    /// <summary>
+    /// The sim on a worker (#402): notes <paramref name="query"/> waiting, for the worker to answer
+    /// (<see cref="Give"/>) once the frame's orders carry it there.
+    /// </summary>
+    /// <param name="query">The question.</param>
+    /// <param name="ticket">Its number, which the worker answers it by.</param>
+    /// <exception cref="InvalidOperationException">No system answers the kind.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public QueryHandle<TAnswer> Note(in TQuery query, out long ticket)
+    {
+        ObjectDisposedException.ThrowIf(_closed, typeof(SimSession));
+        if (!sim.Answers<TQuery>()) // its handlers are fixed once the sim has ticked: read from any thread
+            throw QueryBook.NoHandler<TQuery>(); // said now, not by a step a frame later
+        var handle = Hold(new Entry { Query = query, Frame = _frame });
+        ticket = _first + _count - 1;
+        return handle;
+    }
+
+    /// <summary>
+    /// On the sim's worker, holding the session's answers (#402): answers ask <paramref name="ticket"/>,
+    /// <paramref name="query"/>, from the sim as its last tick left it, for the presenter's next step to take. A handler
+    /// that throws fails that ask alone, and the step that takes it says why.
+    /// </summary>
+    public void Give(in TQuery query, long ticket)
+    {
+        if (_givenCount == _given.Length)
+            Array.Resize(ref _given, _given.Length * 2);
+        var start = _back.Count;
+        var given = new Given { Ticket = ticket, Start = start };
+        try
+        {
+            given.Tick = sim.Answer(query, _back);
+        }
+        catch (Exception e)
+        {
+            given.Failed = true;
+            _givenThrown ??= ExceptionDispatchInfo.Capture(e); // the first goes on, at the step that takes it
+        }
+        given.Count = _back.Count - start;
+        _given[_givenCount++] = given;
     }
 
     /// <inheritdoc/>
@@ -120,19 +176,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
     /// <inheritdoc/>
     public override void Step(long frame)
     {
-        _frame = frame;
-        // Every ask answered is let go, its items with it. Those that wait were asked in the frame that ended, after
-        // every ask the step before answered, so they're the last held.
-        var gone = 0;
-        while (gone < _count && _entries[gone].Answered)
-            gone++;
-        if (gone > 0)
-        {
-            Array.Copy(_entries, gone, _entries, 0, _count - gone);
-            _count -= gone;
-            _first += gone;
-        }
-        _buffer.Truncate(0);
+        LetGo(frame);
         ExceptionDispatchInfo? thrown = null;
         for (var at = 0; at < _count; at++)
         {
@@ -157,7 +201,73 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
     }
 
     /// <inheritdoc/>
+    public override ExceptionDispatchInfo? Take(long frame, bool given, bool letGo)
+    {
+        if (letGo)
+            LetGo(frame);
+        if (!given || _givenCount == 0)
+            return null;
+        // A frame that starts: the worker's items become the frame's, and the frame's emptied buffer the worker's next.
+        // Within a frame (a settle after its step): the worker's items after those the frame holds, which stay.
+        var offset = 0;
+        if (letGo)
+        {
+            (_buffer, _back) = (_back, _buffer);
+        }
+        else
+        {
+            offset = _buffer.Count;
+            _buffer.Append(_back);
+            _back.Truncate(0);
+        }
+        for (var i = 0; i < _givenCount; i++)
+        {
+            ref readonly var answer = ref _given[i];
+            var at = At(answer.Ticket);
+            if (at < 0)
+                continue; // never: an ask waits until it's taken
+            ref var entry = ref _entries[at];
+            entry.Answered = true;
+            entry.Failed = answer.Failed;
+            entry.Frame = frame;
+            entry.Start = offset + answer.Start;
+            entry.Count = answer.Count;
+            entry.Tick = answer.Tick;
+        }
+        _givenCount = 0;
+        var thrown = _givenThrown;
+        _givenThrown = null;
+        return thrown;
+    }
+
+    /// <inheritdoc/>
     public override void Close() => _closed = true;
+
+    // Every ask answered is let go, its items with it: those answered come first, the worker answering in the order
+    // asked, and those that wait after them.
+    private void LetGo(long frame)
+    {
+        _frame = frame;
+        var gone = 0;
+        while (gone < _count && _entries[gone].Answered)
+            gone++;
+        if (gone > 0)
+        {
+            Array.Copy(_entries, gone, _entries, 0, _count - gone);
+            _count -= gone;
+            _first += gone;
+        }
+        _buffer.Truncate(0);
+    }
+
+    // Holds `entry` as the next ask, its handle returned.
+    private QueryHandle<TAnswer> Hold(in Entry entry)
+    {
+        if (_count == _entries.Length)
+            Array.Resize(ref _entries, _entries.Length * 2);
+        _entries[_count++] = entry;
+        return new QueryHandle<TAnswer>(this, _first + _count - 1);
+    }
 
     // A ticket's place among the held asks; -1 for one let go.
     private int At(long ticket) => ticket >= _first ? (int)(ticket - _first) : -1;
@@ -173,5 +283,16 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
         public int Start;
         public int Count;
         public long Tick;
+    }
+
+    // An answer the worker gave: its ask's ticket, where its items are in the worker's buffer, the tick it was taken at,
+    // and whether its handler threw.
+    private struct Given
+    {
+        public long Ticket;
+        public int Start;
+        public int Count;
+        public long Tick;
+        public bool Failed;
     }
 }

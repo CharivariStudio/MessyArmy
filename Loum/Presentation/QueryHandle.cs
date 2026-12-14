@@ -8,8 +8,9 @@ namespace Loum.Presentation;
 /// the frame it's ready in.
 /// </summary>
 /// <remarks>
-/// Decision 517: one API for every way the sim may run. On the main thread, as today, an ask is answered at once; on a
-/// worker thread, between its ticks, so by the next frame. Dev builds can delay every answer by a frame,
+/// Decision 517: one API for every way the sim may run. On the main thread an ask is answered at once; on a worker
+/// thread, between its ticks, so by the next frame unless a tick runs longer (#402, decision B2-2). Dev builds can
+/// delay every answer by a frame,
 /// <c>SimSession.DelayAnswers</c>, so the waiting path of every view runs on the main thread too. A default
 /// handle was never asked: neither waiting nor ready.
 /// </remarks>
@@ -38,8 +39,9 @@ public readonly struct QueryHandle<T> : IEquatable<QueryHandle<T>>
     public bool Ready => _answers is not null && _answers.Ready(_ticket);
 
     /// <summary>
-    /// True while its answer hasn't come yet: it will be ready after the session's next <see cref="SimSession.Step"/>.
-    /// Keep the handle meanwhile; asking again would wait as long.
+    /// True while its answer hasn't come yet: it will be ready after a later <see cref="SimSession.Step"/>, the next one
+    /// unless the sim runs on a worker whose tick is longer than a frame. Keep the handle meanwhile; asking again would
+    /// wait as long.
     /// </summary>
     public bool Waiting => _answers is not null && _answers.Waiting(_ticket);
 

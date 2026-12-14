@@ -91,8 +91,21 @@ public sealed class CommandRelay
                 $"No system handles {typeof(T).Name}: a game's system says it does in its constructor, setup.Handle<{typeof(T).Name}>(this)."
             );
         }
+        return Keep(player, command, Take(player));
+    }
+
+    /// <summary>
+    /// Keeps a command numbered <paramref name="sequence"/> already, by its sender's own count, to run on the tick after
+    /// the sim's current one plus <see cref="InputDelay"/>, whatever the delay: a session whose sim runs on a worker
+    /// numbers its commands as they're sent and has the worker keep them here as it takes them (decision 517, #402).
+    /// On the sim's thread. A relay kept this way numbers nothing itself: <see cref="Send{T}"/> isn't called on it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim is on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal CommandStamp Keep<T>(int player, in T command, long sequence)
+        where T : unmanaged
+    {
         var tick = RunsOn;
-        var sequence = Take(player);
         if (!_kinds.TryGetValue(typeof(T), out var kept))
             _kinds.Add(typeof(T), kept = new Kept<T>());
         Keep(tick, player, sequence, kept, ((Kept<T>)kept).Add(command));

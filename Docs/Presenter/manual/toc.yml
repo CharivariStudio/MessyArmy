@@ -18,6 +18,8 @@
     href: commands/remove-building.md
   - name: SetTerrain
     href: commands/set-terrain.md
+- name: Instant feedback without rollback
+  href: instant-feedback.md
 - name: Asking the sim
   href: asking-the-sim.md
   # A page per query a presenter can ask, Loum's and Messy's catalogues': QueryPagesTests fails on one left out.

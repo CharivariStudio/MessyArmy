@@ -29,8 +29,9 @@ answer may come a frame later, so the order is made once it has come.
 ## Sending it and reading its answer
 
 [SimSession.Send](xref:Loum.Presentation.SimSession.Send*) returns the order's number. In the frame whose step ran the
-order's tick, [Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why;
-once that tick has run, an order that wasn't refused ran.
+order's tick, [Snapshot.Ran](xref:Loum.Presentation.Snapshot.Ran) lists that number, whichever way the sim runs and
+whatever the input delay, and [Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was
+refused, and why: an order that ran and wasn't refused took the building off.
 
 [!code-csharp[](../../Snippets/Commands/RemoveBuilding.cs#Answer)]
 

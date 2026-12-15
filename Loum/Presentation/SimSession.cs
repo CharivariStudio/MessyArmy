@@ -8,8 +8,8 @@ namespace Loum.Presentation;
 /// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
 /// player's orders. Each frame, call <see cref="Step"/> once, then read <see cref="Snapshot"/> for the units and the
 /// map's changes, <see cref="Map"/> for what can't change about the map and <see cref="Looks"/> for what each entry of
-/// the data shows, send the player's orders with <see cref="Send{T}"/>, the ones the sim refuses coming back in
-/// <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
+/// the data shows, send the player's orders with <see cref="Send{T}"/>, those still to run in <see cref="Pending{T}"/>
+/// and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
 /// <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
 /// <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the session, each step running the
 /// ticks the frame's clock gives, or on a thread of its own, ticking on its own clock (<see cref="SimThread"/>): the
@@ -33,6 +33,7 @@ namespace Loum.Presentation;
 public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
+    private readonly PendingCommands _pending = new(); // #407: the commands sent and not run yet, the presenter's
     private readonly Dictionary<Type, AskedQueries> _askedByKind = []; // decision 517: by query kind; looked up only
     private readonly List<AskedQueries> _asked = []; // the same, in the order first asked, for each step
     private readonly SimWorker? _worker; // mode B's (#402); null in mode A
@@ -118,7 +119,7 @@ public sealed class SimSession : IDisposable, ICommandSink
             var data = sim.Content.Data;
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
-            snapshot = new Snapshot(sim, Looks, player, _sent);
+            snapshot = new Snapshot(sim, Looks, player, _sent, _pending);
             AddLoumAnswers(sim, Looks);
             snapshot.Build();
             Map = snapshot.Map.Facts; // read once: what can't change about the map (decision 517, amended)
@@ -822,7 +823,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// How many ticks the sim has run as the snapshot shows it: 0 before the first. With the sim on this thread, a
     /// command sent now runs on the next, or <see cref="InputDelay"/> ticks after it; with the sim on a worker, the sim
     /// may have run further, and the tick a command runs on is set as the worker takes it, so find a command's outcome
-    /// by the number <see cref="Send{T}"/> returned, never by a tick worked out as it's sent.
+    /// by the number <see cref="Send{T}"/> returned, in <see cref="Snapshot.Ran"/>, never by a tick worked out as it's
+    /// sent.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     public long Tick
@@ -867,15 +869,16 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <typeparam name="T">One of the game's command types: Messy's <c>MoveUnit</c>, say.</typeparam>
     /// <param name="command">The command, naming what it acts on.</param>
     /// <returns>
-    /// The command's number among the player's: keep it to find the command's rejection, if the sim refuses it, in
-    /// <see cref="Snapshot.Rejections"/> or with <see cref="Snapshot.Rejected{TRefusal}"/>.
+    /// The command's number among the player's: keep it to tell when it ran, in <see cref="Snapshot.Ran"/>, and whether
+    /// the sim refused it, in <see cref="Snapshot.Rejections"/> or with <see cref="Snapshot.Rejected{TRefusal}"/>. Until
+    /// its tick it's in <see cref="Pending{T}"/>.
     /// </returns>
     /// <exception cref="InvalidOperationException">No system of the game handles that kind of command.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <example>
     /// A move order sent for a unit the snapshot holds, by its slot:
     /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Send" lang="csharp"/>
-    /// Its rejection read in the snapshot once its tick has run, by the number it returned, beside every other
+    /// Its rejection read in the snapshot of the frame it ran in, by the number it returned, beside every other
     /// rejection said in one loop:
     /// <code source="Docs/Presenter/Snippets/Commands.cs" region="Rejection" lang="csharp"/>
     /// </example>
@@ -885,9 +888,10 @@ public sealed class SimSession : IDisposable, ICommandSink
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_worker is null)
         {
-            var sent = _relay.Send(Player, command).Sequence;
-            _sent.Add(sent, RefusalNames.Of<T>());
-            return sent;
+            var stamp = _relay.Send(Player, command);
+            _sent.Add(stamp.Sequence, RefusalNames.Of<T>());
+            _pending.Add(stamp.Sequence, stamp.Tick, command, _shown.Number);
+            return stamp.Sequence;
         }
         if (!_shown.Sim.Handles<T>()) // its handlers are fixed once the sim has ticked: read from any thread
         {
@@ -906,7 +910,37 @@ public sealed class SimSession : IDisposable, ICommandSink
         {
             _worker.EndOrders();
         }
+        _pending.Add(sequence, runsOn: 0, command, _shown.Number); // its tick the worker's, said by a later snapshot
         return sequence;
+    }
+
+    /// <summary>
+    /// The orders of kind <typeparamref name="T"/> this session sent that the sim hasn't run yet, in the order sent:
+    /// what a view draws at once, before the sim answers, a flag where a unit was sent or a building's outline where it
+    /// was placed, since an order takes effect only on its tick, a tick or more after the click. Each holds the command
+    /// as sent, so a view reads its target from it, and the tick it runs on. An order leaves the list in the frame its
+    /// tick runs, refused or not: its number is then in <see cref="Snapshot.Ran"/>, and its rejection, when the sim
+    /// refused it, in <see cref="Snapshot.Rejections"/>. The orders sent to a game a restart replaced leave with that
+    /// game. Pending is a promise, not the game: draw it apart from what the snapshot shows, and let the snapshot win.
+    /// Empty for a kind never sent. Valid until the next <see cref="Step"/> or <see cref="Send{T}"/>; reading it
+    /// allocates nothing.
+    /// </summary>
+    /// <remarks>
+    /// #407, decision 517 as amended: lockstep without rollback, the sim unable to run an order before its tick, so the
+    /// screen shows what was sent, as real-time strategy games hide their input delay. Settled by each frame's snapshot,
+    /// by the last command the sim had taken (#402), so it holds the same in every way the sim runs.
+    /// </remarks>
+    /// <typeparam name="T">One of the game's command types: Messy's <c>MoveUnit</c>, say.</typeparam>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <example>
+    /// A flag drawn where each move still to run goes, from the frame it was sent:
+    /// <code source="Docs/Presenter/Snippets/Commands/MoveUnit.cs" region="Pending" lang="csharp"/>
+    /// </example>
+    public ReadOnlySpan<PendingCommand<T>> Pending<T>()
+        where T : unmanaged
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _pending.Of<T>();
     }
 
     /// <summary>

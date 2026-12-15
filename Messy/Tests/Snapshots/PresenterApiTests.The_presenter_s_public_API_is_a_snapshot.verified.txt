@@ -328,6 +328,14 @@ namespace Loum.Presentation
         public int PieceAt(int x, int y) { }
         public void Read(int width, int height, int subTiles, Loum.Presentation.QueryAnswer<Loum.Presentation.MapLeaf> leaves, Loum.Presentation.QueryAnswer<Loum.Presentation.MapPortal> portals) { }
     }
+    public readonly struct PendingCommand<T> : System.IEquatable<Loum.Presentation.PendingCommand<T>>
+        where T :  unmanaged
+    {
+        public PendingCommand(long Sequence, long RunsOn, T Command) { }
+        public T Command { get; init; }
+        public long RunsOn { get; init; }
+        public long Sequence { get; init; }
+    }
     public readonly struct PiecesOf : System.IEquatable<Loum.Presentation.PiecesOf>
     {
         public PiecesOf(int Kind) { }
@@ -451,6 +459,8 @@ namespace Loum.Presentation
             where TQuery :  unmanaged, Loum.Core.IQuery<TAnswer>
             where TAnswer :  unmanaged { }
         public void Dispose() { }
+        public System.ReadOnlySpan<Loum.Presentation.PendingCommand<T>> Pending<T>()
+            where T :  unmanaged { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.Sim?> next) { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.SimLoad> next) { }
         public long Send<T>(in T command)
@@ -487,6 +497,7 @@ namespace Loum.Presentation
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsEnded { get; }
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsStarted { get; }
         public Loum.Presentation.SnapshotMap Map { get; }
+        public System.ReadOnlySpan<long> Ran { get; }
         public System.ReadOnlySpan<Loum.Presentation.Rejection> Rejections { get; }
         public bool Restarted { get; }
         public Loum.Presentation.Channel<int> Templates { get; }

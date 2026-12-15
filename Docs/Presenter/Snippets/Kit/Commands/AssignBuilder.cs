@@ -21,7 +21,6 @@ internal sealed partial class BuildOrders : Node2D
     private int _unit = -1; // the builder B was pressed for, by its slot
     private QueryHandle<OnTile> _pointed; // what stands on the tile under the pointer, asked: kept while it waits
     private long _order; // the order sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
@@ -59,14 +58,14 @@ internal sealed partial class BuildOrders : Node2D
     }
 
     // After the host's _Process, which stepped the session: a pointed tile's answer that came with the step, then the
-    // order's, once its tick has run, refused now, or the job started.
+    // order's, in the frame its tick ran: refused now, or the job started.
     public override void _Process(double delta)
     {
         if (!_host.Running)
             return;
         Build();
-        if (_order == 0 || _host.Session.Tick < _runsOn)
-            return;
+        if (_order == 0 || !_host.Session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (_host.Session.Snapshot.Rejected(_order, out BuilderRefusal why))
             Say(BuilderMessages.Of(why));
         _order = 0; // answered: refused, or the unit is on its way to the site
@@ -84,10 +83,7 @@ internal sealed partial class BuildOrders : Node2D
             return;
         }
         var session = _host.Session;
-        (_order, _runsOn) = (
-            session.Send(new AssignBuilder(session.Snapshot.IdOf(_unit), answer[0].Building)),
-            session.Tick + 1
-        );
+        _order = session.Send(new AssignBuilder(session.Snapshot.IdOf(_unit), answer[0].Building));
     }
 
     private void Say(string text)

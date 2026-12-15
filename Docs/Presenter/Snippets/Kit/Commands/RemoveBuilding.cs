@@ -18,7 +18,6 @@ internal sealed partial class DemolishTool : Node2D
     private MapView _map = null!; // !: found in _Ready
     private QueryHandle<OnTile> _clicked; // what stands on the clicked tile, asked: kept while its answer waits
     private long _order; // the removal sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
@@ -48,14 +47,14 @@ internal sealed partial class DemolishTool : Node2D
     }
 
     // After the host's _Process, which stepped the session: a click's answer that came with the step, then the
-    // removal's, once its tick has run, refused now, or gone.
+    // removal's, in the frame its tick ran: refused now, or gone.
     public override void _Process(double delta)
     {
         if (!_host.Running)
             return;
         _ = Remove();
-        if (_order == 0 || _host.Session.Tick < _runsOn)
-            return;
+        if (_order == 0 || !_host.Session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (_host.Session.Snapshot.Rejected(_order, out RemoveRefusal why) && Message is { } message)
             message.Text = RemoveMessages.Of(why);
         _order = 0; // answered: refused, or gone from the session's map, which the map view draws again
@@ -70,7 +69,7 @@ internal sealed partial class DemolishTool : Node2D
         if (answer.IsEmpty || !answer[0].HasBuilding)
             return false; // off the map, or no building there: a tree or a unit isn't demolished
         var session = _host.Session;
-        (_order, _runsOn) = (session.Send(new RemoveBuilding(answer[0].Building)), session.Tick + 1);
+        _order = session.Send(new RemoveBuilding(answer[0].Building));
         return true;
     }
 }

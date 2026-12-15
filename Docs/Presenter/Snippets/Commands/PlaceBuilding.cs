@@ -19,21 +19,20 @@ internal sealed class PlaceBuildingSnippets(SimSession session, Isometric projec
 
     #region Answer
     private long _order; // the placement sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
     // The building shown at once where the player put it, before the sim has answered.
     public void Place(PlaceBuilding order)
     {
         _order = session.Send(order);
-        _runsOn = session.Tick + 1;
         ShowPlaced(order.X, order.Y);
     }
 
-    // Once a frame, after the session's step: once its tick has run, it was refused in this frame, or it ran.
+    // Once a frame, after the session's step: the frame its tick runs, it's in the snapshot's Ran, and its rejection,
+    // when the sim refused it, in the same snapshot.
     public void Frame()
     {
-        if (_order == 0 || session.Tick < _runsOn)
-            return;
+        if (_order == 0 || !session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (session.Snapshot.Rejected(_order, out PlaceRefusal why))
         {
             TakeBack(); // the sim's answer wins over what was shown

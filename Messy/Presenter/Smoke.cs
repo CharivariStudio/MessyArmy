@@ -26,6 +26,8 @@ namespace Messy.Presenter;
 /// left click on unit 0's disc, pushed to the viewport at one zoom and pan of the camera, selects it; and that a right
 /// click at the centre of a milli-tile, at another zoom and pan, sends it to that milli-tile: the centre of the nearest
 /// tile a walker crosses, at least 4 tiles away, whose straight line from it crosses water and that a route leads to.
+/// Its move flag must be drawn there the frame after the click, before any tick runs the order (#407), and gone once the
+/// order has run, the unit set off or the order refused.
 /// The unit must then stand exactly on that point within a bound of ticks, on no tick on a tile a walker can't cross;
 /// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. In a
 /// dev build too, the debug views must draw under the search the run was started with (decisions 433 and 434,
@@ -125,6 +127,10 @@ public sealed partial class Smoke : Node
     /// <summary>The costs' debug view, which F2 shows.</summary>
     [Export]
     public NodePath Costs { get; set; } = new("../Costs");
+
+    /// <summary>The move flags, drawn from the session's pending orders (#407).</summary>
+    [Export]
+    public NodePath Flags { get; set; } = new("../Flags");
 
     /// <summary>The scenes, through which it loads the console as the Bootstrap does (#227).</summary>
     [Inject]
@@ -227,9 +233,18 @@ public sealed partial class Smoke : Node
             var point = projection
                 .TilesToScreen((to.X + 0.5) / Space.PerTile, (to.Y + 0.5) / Space.PerTile)
                 .ToVector2();
-            if (!View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f) || !Click(units, MouseButton.Right, point))
+            if (
+                !View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f)
+                || !Click(units, MouseButton.Right, point)
+                || !await Flagged(host, to)
+            )
+            {
                 return false;
-            if (!SetsOff(host, from))
+            }
+            var setOff = SetsOff(host, from);
+            if (!await Unflagged(host))
+                return false;
+            if (!setOff)
             {
                 GD.Print("smoke: refused, no route leads there: trying the next");
                 continue;
@@ -2421,6 +2436,46 @@ public sealed partial class Smoke : Node
 
     // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it
     // runs (decision 415), the unit standing until then; refused, it stands on.
+    // The move flag of the order the right click sent (#407): drawn at its point once the frames after the click have
+    // run the views, before any tick runs the order (the host is paused), from the session's pending orders.
+    private async Task<bool> Flagged(MessySimHost host, Position to)
+    {
+        await Frames(2);
+        var flags = GetNode<MoveFlags>(Flags).Flags;
+        var pending = host.Session.Pending<MoveUnit>();
+        if (flags.Count != 1 || flags[0].To != to || pending.Length != 1 || pending[0].Sequence != flags[0].Sequence)
+        {
+            GD.PrintErr($"smoke: {flags.Count} move flags drawn after the click, {pending.Length} moves pending");
+            return false;
+        }
+        var tick = pending[0].RunsOn;
+        GD.Print(
+            $"smoke: the move flag drawn at {to} at once, its order pending{(tick > 0 ? $" for tick {tick}" : ", its tick not said yet")}"
+        );
+        return true;
+    }
+
+    // The move flag gone once its order has run: the unit set off, or the order was refused.
+    private async Task<bool> Unflagged(MessySimHost host)
+    {
+        await Frames(2);
+        var flags = GetNode<MoveFlags>(Flags).Flags;
+        if (flags.Count != 0 || !host.Session.Pending<MoveUnit>().IsEmpty)
+        {
+            GD.PrintErr($"smoke: {flags.Count} move flags still drawn once the order ran");
+            return false;
+        }
+        GD.Print("smoke: the move flag gone once its order ran");
+        return true;
+    }
+
+    // `count` frames on, each running every node's _Process.
+    private async Task Frames(int count)
+    {
+        for (var frame = 0; frame < count; frame++)
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
     private static bool SetsOff(MessySimHost host, Position from)
     {
         for (var tick = 1; tick <= MostTicksToSetOff; tick++)

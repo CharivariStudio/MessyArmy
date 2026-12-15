@@ -46,11 +46,12 @@ internal sealed class OrderFeedback(SimSession session)
                 Flash("no way there"); // a move's own reaction: false for any other command's rejection
         }
 
-        // The answer to one order, by the number Send returned: false while it waits for its tick, or once it ran.
-        if (_placing != 0 && snapshot.Rejected(_placing, out PlaceRefusal refusal))
+        // The answer to one order, by the number Send returned, in the frame it ran: Ran lists it, refused or not.
+        if (_placing != 0 && snapshot.Ran.Contains(_placing))
         {
-            HideGhost();
-            Log($"can't build there: {refusal}");
+            HideGhost(); // the sim's answer wins: the building drawn by the map's views now, or none
+            if (snapshot.Rejected(_placing, out PlaceRefusal refusal))
+                Log($"can't build there: {refusal}");
             _placing = 0;
         }
     }

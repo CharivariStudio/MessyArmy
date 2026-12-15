@@ -13,7 +13,8 @@ namespace Messy.Snippets;
 /// <summary>
 /// A building's ghost under the pointer, each tile it would cover drawn green where it may and red where it may not,
 /// asked of the sim every frame by the rule it runs on the order's tick; a left click places it. The building placed is
-/// drawn at once, before the sim answers, and taken back, saying why, when the sim refuses it.
+/// drawn at once and kept on its tiles until its order runs, a tick or more later: then the map's views draw it, or,
+/// when the sim refused it, it's taken back, saying why.
 /// </summary>
 internal sealed partial class BuildingGhost : Node2D
 {
@@ -30,8 +31,7 @@ internal sealed partial class BuildingGhost : Node2D
     private PlaceRefusal? _refusal; // why it may not stand there, null where it may: the last answer's
     private bool _answered; // whether the ghost holds an answer yet
     private long _order; // the placement sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
-    private PlaceTile[] _placed = []; // the tiles of the placement sent, drawn until the sim answers
+    private PlaceTile[] _placed = []; // the tiles of the placement sent, drawn until its tick runs
 
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
@@ -58,8 +58,8 @@ internal sealed partial class BuildingGhost : Node2D
         if (!_host.Running || _map.Size == 0)
             return;
         var session = _host.Session;
-        // The placement sent, once its tick has run: refused in this frame, or it stands, drawn by the map's views.
-        if (_order != 0 && session.Tick >= _runsOn)
+        // The placement sent, in the frame its tick ran: refused in this frame, or it stands, drawn by the map's views.
+        if (_order != 0 && session.Snapshot.Ran.Contains(_order))
         {
             if (session.Snapshot.Rejected(_order, out PlaceRefusal why) && Message is { } message)
                 message.Text = PlaceMessages.Of(why);
@@ -95,9 +95,9 @@ internal sealed partial class BuildingGhost : Node2D
         if (_refusal is null)
         {
             var session = _host.Session;
-            // It runs on the tick after the next one's input delay: the sim checks it again then, on the map as it is.
-            (_order, _runsOn) = (session.Send(_shown), session.Tick + 1 + session.InputDelay);
-            _placed = [.. _ghost];
+            // It runs a tick or more later, the input delay counted: the sim checks it again then, on the map as it is.
+            // Its tiles are drawn until then, among the session's pending placements.
+            (_order, _placed) = (session.Send(_shown), [.. _ghost]);
         }
         else if (Message is { } message)
         {

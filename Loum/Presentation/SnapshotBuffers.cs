@@ -97,6 +97,12 @@ internal sealed class SnapshotBuffer
     /// <summary>The map's changes since the buffer before, in order.</summary>
     public readonly Moments<MapChange> MapChanges = new();
 
+    /// <summary>
+    /// Mode B: the player's commands the sim's thread took since the buffer before, each with the tick it runs on: what
+    /// the presenter's pending commands learn their tick by (#407).
+    /// </summary>
+    public readonly Moments<CommandStamp> Commands = new();
+
     /// <summary>Mode B: each slot's entity, the first <see cref="IdCount"/> slots, appended as slots are given.</summary>
     public SimId[] Ids = [];
 
@@ -139,6 +145,7 @@ internal sealed class SnapshotBuffer
         Ended.Clear();
         Rejections.Clear();
         MapChanges.Clear();
+        Commands.Clear();
     }
 
     /// <summary>
@@ -153,6 +160,7 @@ internal sealed class SnapshotBuffer
         Ended.DropThrough(tick);
         Rejections.DropThrough(tick);
         MapChanges.DropThrough(tick);
+        Commands.DropThrough(tick);
     }
 }
 

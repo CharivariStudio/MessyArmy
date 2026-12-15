@@ -47,7 +47,7 @@ public sealed class CrossModeTests : IDisposable
     // A way the sim runs: its name, in its runs' files; how it starts a game's session from a seed; how a frame runs
     // one tick of it, the tick run and its snapshot taken when it returns; and whether an ask is answered in the frame
     // it's made, or by the frame after.
-    private sealed record Mode(string Name, Func<ulong, Started> Start, Action<SimSession> Step, bool AtOnce);
+    private sealed record Mode(string Name, Func<ulong, int, Started> Start, Action<SimSession> Step, bool AtOnce);
 
     // A session started by a mode, and how to read its sim's checksum between two steps.
     private sealed record Started(SimSession Session, Func<ulong> Checksum);
@@ -62,10 +62,10 @@ public sealed class CrossModeTests : IDisposable
 
     // Mode A, as the Godot presenter starts it: Messy's game on the data's first two factions, the session on this
     // thread.
-    private static Started StartA(ulong seed)
+    private static Started StartA(ulong seed, int inputDelay)
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
-        return new Started(new SimSession(game.Sim), game.Sim.Checksum);
+        return new Started(new SimSession(game.Sim, inputDelay: inputDelay), game.Sim.Checksum);
     }
 
     // Mode A's frame: the tick run on this thread, the snapshot built after it, the asks waiting answered.
@@ -73,10 +73,10 @@ public sealed class CrossModeTests : IDisposable
 
     // Mode B, as the Godot presenter starts it with `--worker`: the session on a worker, paused so the worker's clock
     // runs no tick but those asked; its checksum read on the worker's thread between two ticks.
-    private static Started StartB(ulong seed)
+    private static Started StartB(ulong seed, int inputDelay)
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
-        var session = new SimSession(game.Sim, thread: SimThread.Worker) { Paused = true };
+        var session = new SimSession(game.Sim, inputDelay: inputDelay, thread: SimThread.Worker) { Paused = true };
         return new Started(session, () => SimWorkerKit.OnSim(session, static sim => sim.Checksum()));
     }
 
@@ -146,7 +146,7 @@ public sealed class CrossModeTests : IDisposable
     // writes them; how many crew members its answers held, all told.
     private static long Replay(Mode mode, Asking asking, RunCommand.Options script, string path)
     {
-        var (session, checksum) = mode.Start(Seed);
+        var (session, checksum) = mode.Start(Seed, 0);
         using var _ = session;
 #if LOUM_NAMES
         session.DelayAnswers = asking == Asking.Delayed;
@@ -158,24 +158,10 @@ public sealed class CrossModeTests : IDisposable
         using var file = new StreamWriter(path) { NewLine = "\n" };
         var waiting = new List<IAsked>();
         var seen = 0L;
-        var placeAt = script.Place?.At ?? 1; // `run`'s own defaults
-        var buildAt = script.Build?.At ?? (script.Place is not null ? placeAt + 1 : 1);
         while (session.Tick < script.Ticks)
         {
-            // Sent between two ticks for the tick `--at` names, as `run` sends them, in its order.
             var next = session.Tick + 1;
-            if (script.Move is { } move && next == (move.At ?? 1))
-                session.Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
-            if (script.Edit is { } edit && next == (edit.At ?? 1))
-                session.Send(edit.Command(data));
-            if (script.Place is { } place && next == placeAt)
-                session.Send(place.Command(data));
-            if (script.Build is { } build && next == buildAt)
-            {
-                var site = SiteAt(snapshot, positions, sites, MessyMap.Centre(build.X, build.Y));
-                foreach (var unit in build.Units)
-                    session.Send(new AssignBuilder(IdOf(snapshot, unit), site));
-            }
+            SendDue(session, script, positions, sites);
 
             if (asking != Asking.None)
             {
@@ -202,6 +188,100 @@ public sealed class CrossModeTests : IDisposable
                 file.WriteLine($"{session.Tick} {checksum():x16}");
         }
         return seen;
+    }
+
+    // The script's commands for the session's next tick, sent between two ticks for the tick `--at` names, as `run`
+    // sends them, in its order.
+    private static void SendDue(
+        SimSession session,
+        RunCommand.Options script,
+        Channel<Position> positions,
+        Channel<Construction> sites
+    )
+    {
+        var (data, snapshot) = (BakedContent.Data, session.Snapshot);
+        var placeAt = script.Place?.At ?? 1; // `run`'s own defaults
+        var buildAt = script.Build?.At ?? (script.Place is not null ? placeAt + 1 : 1);
+        var next = session.Tick + 1;
+        if (script.Move is { } move && next == (move.At ?? 1))
+            session.Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
+        if (script.Edit is { } edit && next == (edit.At ?? 1))
+            session.Send(edit.Command(data));
+        if (script.Place is { } place && next == placeAt)
+            session.Send(place.Command(data));
+        if (script.Build is { } build && next == buildAt)
+        {
+            var site = SiteAt(snapshot, positions, sites, MessyMap.Centre(build.X, build.Y));
+            foreach (var unit in build.Units)
+                session.Send(new AssignBuilder(IdOf(snapshot, unit), site));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Every_mode_gives_the_same_pending_orders_and_the_same_orders_run_frame_by_frame(int delay)
+    {
+        var script = RunCommand.Options.Parse([GameDataFileTests.Folder, .. Script.Split(' ')]);
+        Assert.NotNull(script);
+        string[]? first = null;
+        foreach (var mode in Modes)
+        {
+            var (frames, ran) = Orders(mode, script, delay);
+            Assert.Equal(6, ran); // every order of the script, run once its tick came, refused or not (#407)
+            if (first is null)
+                first = frames;
+            else
+                Assert.Equal(first, frames); // frame by frame: the first that differs, said
+        }
+    }
+
+    // The script's first 300 ticks in `mode` with `delay`: a line a frame with what's pending as the frame's orders
+    // are sent, its number and its order, then once the frame's tick has run what ran, what was refused and what's
+    // still pending, each with the tick it runs on (#407); and how many orders ran, all told. Its builders are sent
+    // before tick 265, a placement sent before tick 255 standing by then with a delay of 3.
+    private static (string[] Frames, int Ran) Orders(Mode mode, RunCommand.Options script, int delay)
+    {
+        using var session = mode.Start(Seed, delay).Session;
+        var snapshot = session.Snapshot;
+        var positions = snapshot.Component<Position>();
+        var sites = snapshot.Component<Construction>();
+        var frames = new List<string>();
+        var count = 0;
+        while (session.Tick < 300)
+        {
+            SendDue(session, script, positions, sites);
+            var sent = Pending(session, withTicks: false);
+            mode.Step(session);
+            var ran = snapshot.Ran.ToArray().AsValueEnumerable().JoinToString(",");
+            count += snapshot.Ran.Length;
+            var refused = snapshot.Rejections.ToArray().AsValueEnumerable().Select(r => r.Sequence).JoinToString(",");
+            var line = $"{session.Tick}: sent {sent}; ran {ran}; refused {refused}; pending {Pending(session, true)}";
+            frames.Add(line);
+        }
+        return ([.. frames], count);
+    }
+
+    // Every kind's pending orders, each by its number and what it orders, with the tick it runs on when asked.
+    private static string Pending(SimSession session, bool withTicks)
+    {
+        var all = new List<string>();
+        Add(session.Pending<MoveUnit>());
+        Add(session.Pending<SetTerrain>());
+        Add(session.Pending<PlaceBuilding>());
+        Add(session.Pending<AssignBuilder>());
+        Add(session.Pending<RemoveBuilding>());
+        return string.Join(' ', all);
+
+        void Add<T>(ReadOnlySpan<PendingCommand<T>> pending)
+            where T : unmanaged
+        {
+            foreach (var order in pending)
+            {
+                var (sequence, runsOn, command) = order;
+                all.Add(withTicks ? $"{sequence}@{runsOn}:{command}" : $"{sequence}:{command}");
+            }
+        }
     }
 
     // Every query asked once a frame, as views ask them: Loum's CrewOf and EntryOf, of every entity the snapshot holds,

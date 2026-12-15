@@ -26,19 +26,15 @@ internal sealed class AssignBuilderSnippets(SimSession session)
 
     #region Answer
     private long _order; // the order sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
-    public void Send(AssignBuilder order)
-    {
-        _order = session.Send(order);
-        _runsOn = session.Tick + 1;
-    }
+    public void Send(AssignBuilder order) => _order = session.Send(order);
 
-    // Once a frame, after the session's step: once its tick has run, it was refused in this frame, or it ran.
+    // Once a frame, after the session's step: the frame its tick runs, it's in the snapshot's Ran, and its rejection,
+    // when the sim refused it, in the same snapshot.
     public void Frame()
     {
-        if (_order == 0 || session.Tick < _runsOn)
-            return;
+        if (_order == 0 || !session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (session.Snapshot.Rejected(_order, out BuilderRefusal why))
             Say(why);
         // Otherwise the unit holds its build job: it walks to the site, then works there.

@@ -32,7 +32,10 @@ in the body, `decision` issues for design questions, and the `status/*` labels (
 takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer
 (after a change to the presenter's surface or `Docs/Presenter/`, build the docs: `dotnet docfx
 Docs/Presenter/docfx.json --warningsAsErrors` from the repo root, after a Debug build),
-pushes its branch and opens a PR with `Closes #N`, as early as it wants CI, which runs on PRs and on
+pushes its branch and opens a PR with `Closes #N` (a commit's title ends with its issue, never starts with it:
+`Godot 4.8: the game moved from 4.7.2 (#441)`, since Forgejo 17 leaves a run whose title starts with a reference
+unclickable in the Actions list, forgejo#14970, and git drops a message's line starting with `#` when it edits one), as
+early as it wants CI, which runs on PRs and on
 master, never on a branch alone (a PR or push that changes only `Docs/**` or Markdown gets no run, except the
 Markdown a build reads, listed beside `paths:` in `.forgejo/workflows/ci.yml`; master requires no status, so such a
 PR is merged on its review alone, decision 473; the presenter's docs are built and published by

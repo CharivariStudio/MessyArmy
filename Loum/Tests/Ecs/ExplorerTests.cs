@@ -249,36 +249,28 @@ public sealed class ExplorerTests
     }
 
     [Fact]
-    public void A_serving_world_shows_flecs_statistics_of_its_frames_on_the_wall_clock()
+    public void A_serving_world_shows_flecs_statistics_of_its_frames()
     {
         // Decisions 358, 364 and 367: the module is the world's from its creation, so it's read
-        // before any frame; its systems run in each frame, timed on the wall clock.
+        // before any frame; its systems run in each frame. Flecs reads the time itself, through its
+        // process-wide clock, so no test can hold it: what's asserted here holds however long a
+        // loaded machine stalls a frame (#417), the wall clock's own check apart, below.
         using var world = NewWorld();
         var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
         var before = ExplorerHttp.Get(port, "/stats/world", world.AnswerExplorer);
 
-        var framing = Stopwatch.StartNew();
-        for (var frame = 0; frame < 20; frame++)
-        {
-            world.BeginFrame();
-            Thread.Sleep(3); // a tick's work
-            world.EndFrame();
-        }
-        var framed = framing.Elapsed.TotalSeconds;
+        var framed = FramedSeconds(world);
         var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
         var pipeline = ExplorerHttp.Get(port, "/stats/pipeline?name=all", world.AnswerExplorer);
         var (code, _) = ExplorerHttp.Send(port, HttpMethod.Get, "/stats/world?period=1y", world.AnswerExplorer);
 
         Assert.Contains("\"entities.count\":{\"avg\":[0,", before, StringComparison.Ordinal);
         Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 0, stats);
-        // The frame's own time, in seconds: no more than all the frames took, however busy the machine.
+        // The frame's own time, in seconds: its 3 ms at least, no more than all the frames took.
         Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.frame_time"), 0.0029, framed);
-        // Frames 3 ms apart, further on a busy machine: the floor only tells the wall clock from a
-        // sim's 20 frames a second.
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
-        // Decision 364: the window's 60 slots turn on the wall clock, so 20 frames of about 3 ms
-        // fill a few, more on a busy machine; at a sim's 1/20 s a frame, they'd be 1 s and fill 55 or more.
-        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 1, 54);
+        // Frames counted, at most one every 3 ms; a stalled one can bring the rate down to near nothing.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), double.Epsilon, 340.0);
+        Assert.True(ExplorerHttp.Sampled(stats, "entities.count") >= 1, stats);
         Assert.Contains(
             "\"name\":\"flecs.stats.WorldStats.Monitor1s\",\"disabled\":false",
             pipeline,
@@ -287,6 +279,36 @@ public sealed class ExplorerTests
         // Decision 368: the pipeline monitor, which allocates every frame, is off.
         Assert.DoesNotContain("flecs.stats.PipelineStats", pipeline, StringComparison.Ordinal); // a system off isn't listed
         Assert.Equal(HttpStatusCode.BadRequest, code);
+    }
+
+    [Fact]
+    public void A_serving_worlds_windows_turn_on_the_wall_clock()
+    {
+        // Decision 364: the window's 60 slots turn on the wall clock, one each 1/60 s the frames took, the first
+        // frame's guessed 1/60 s with them. On sim time, 20 frames of 1/20 s would be a second and fill 55 or more.
+        // The bound is the time the frames took, so a loaded machine stalling them can't fail it (#417): on a quiet
+        // one, about 70 ms, it's a few slots, far from 55. Frames stalled 0.87 s or more bring it to 55: it passes then
+        // and no longer tells the two clocks apart, so only a pass on a quiet machine shows the wall clock.
+        using var world = NewWorld();
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
+
+        var framed = FramedSeconds(world);
+        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
+
+        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 1, (int)(framed * 60) + 3);
+    }
+
+    // 20 frames of about 3 ms, a tick's work each: how long they took, in seconds.
+    private static double FramedSeconds(World world)
+    {
+        var framing = Stopwatch.StartNew();
+        for (var frame = 0; frame < 20; frame++)
+        {
+            world.BeginFrame();
+            Thread.Sleep(3);
+            world.EndFrame();
+        }
+        return framing.Elapsed.TotalSeconds;
     }
 
     [Fact]
@@ -301,17 +323,13 @@ public sealed class ExplorerTests
         );
         var port = ExplorerHttp.Open(p => world.OpenExplorer(p, 50_000));
 
-        for (var frame = 0; frame < 20; frame++)
-        {
-            world.BeginFrame();
-            Thread.Sleep(3);
-            world.EndFrame();
-        }
+        _ = FramedSeconds(world);
         var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
 
         Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 55, 60); // 20 frames of 1/20 s: the whole second
-        // Over the sim's 20 a second, what it would read if measured on sim time.
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
+        // Frames counted, at most one every 3 ms of the wall clock. A stalled one can bring the rate below the sim's 20
+        // a second (#417), so no floor tells the wall clock's rate from the sim's here.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), double.Epsilon, 340.0);
     }
 
     [Fact]

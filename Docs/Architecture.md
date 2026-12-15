@@ -90,6 +90,14 @@ Flecs, with today's `Core/Core/Sim` and the trials as a reference. The old `Core
 in git history. `IAssetRef` and `ILocalizedText` are rewritten in `Loum.Core`, and families
 become plain data instead of the `FamilyType` enum.
 
+**Amended (the user, 2026-12-15, #418): the port done, `Legacy/` and `Samples/` removed.** Messy's words are all
+ported, so the reference is no longer needed: `Legacy/`, the `SoftwareBrewer` submodule only it used, and every trial
+in `Samples/` (BindingTrial, CppTrial, EcsComparison, FlecsTrial, PresenterConstruction, two of which built against
+`Legacy/`) leave the repo before it's shared, so a collaborator meets no old code that doesn't build and no submodule
+on the homelab but `mosaic`. They stay in git history, at the tag `legacy-final`. Set aside: removing only the three
+samples that need `Legacy/` or SoftwareBrewer (CppTrial and EcsComparison still build, but nothing runs them);
+keeping `Samples/` and porting the two onto the new projects (work for code nobody runs).
+
 ```
 Messy/                             the repo, and the Godot project root (res://)
 ├─ project.godot

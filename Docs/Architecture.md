@@ -98,8 +98,9 @@ samples that need `Legacy/` or SoftwareBrewer (CppTrial and EcsComparison still 
 keeping `Samples/` and porting the two onto the new projects (work for code nobody runs).
 
 **Built in #418:** `Legacy/`, `Samples/` and the `Legacy/Core/SoftwareBrewer` submodule removed, the tag
-`legacy-final` on the commit before; `setup.sh` and `setup.ps1` no longer fetch SoftwareBrewer, and every mention of
-the three left the build files, the C# rules' scope, the unsafe-surface test's skipped folders, `README.md` and
+`legacy-final` on the commit before; `setup.sh` and `setup.ps1` no longer fetch SoftwareBrewer, and remove what a pull
+leaves in an existing clone (the folders and the submodule's git folder and config, when HEAD tracks none of them and
+no other worktree has its tree); every mention of the three left the build files, the C# rules' scope, the unsafe-surface test's skipped folders, `README.md` and
 `CLAUDE.md` (its old-code sections gone).
 
 ```

@@ -43,8 +43,9 @@ libsecret` where your distribution packages it, else `store` (a plain-text file,
 it too.
 
 Or over SSH: add your public key in Forgejo's Settings → SSH / GPG keys, then clone
-`ssh://git@forgejo.nchomelab.ovh:30143/ncadmin/Messy.git`. The submodule `mosaic` follows over SSH too. Git LFS still
-moves its files over HTTPS, the forge handing it a key over SSH, so it needs the forge's HTTPS as well.
+`ssh://git@forgejo.nchomelab.ovh:30143/Charivari/Messy.git`. The submodule `mosaic` still comes over HTTPS, from its
+public repo, with no password. Git LFS still moves its files over HTTPS, the forge handing it a key over SSH, so it
+needs the forge's HTTPS as well.
 
 Then open the game's Godot editor with a double-click, at the clone's root:
 

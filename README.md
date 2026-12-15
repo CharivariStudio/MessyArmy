@@ -49,7 +49,9 @@ needs the forge's HTTPS as well.
 
 Then open the game's Godot editor with a double-click, at the clone's root:
 
-- **Windows:** `Godot Editor.cmd`.
+- **Windows:** `Godot Editor.cmd` the first time, then **Messy - Godot editor** from the Start menu, which setup adds
+  for this clone, with Godot's icon: it opens the editor with no console, and opens the launcher's console instead
+  when something is missing, after a pull that changes the pinned Godot for instance.
 - **Linux:** `Godot Editor.desktop`. KDE, XFCE and Cinnamon ask once whether to trust it. GNOME Files runs no
   `.desktop` file outside the desktop folder: run `./Godot Editor.sh` from a terminal the first time, then open
   **Messy: Godot editor** from the app menu, which setup adds for this clone.

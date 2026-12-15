@@ -4,7 +4,8 @@
 #     build);
 #  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet\);
-#  3. installs the Godot that Godot.props pins into .godot-bin\ (#426, not on CI), where godot.ps1 finds it;
+#  3. installs the Godot that Godot.props pins into .godot-bin\ (#426), where godot.ps1 finds it, and a Start menu entry
+#     for this clone, "Messy - Godot editor", which opens Godot's editor with no console (#442; neither on CI);
 #  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
 #  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
@@ -17,7 +18,7 @@
 # matching one, and builds with it: CI builds with the SDK global.json pins, never a runner's own (#292).
 #
 # Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
-# Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
+# Nothing is written outside this repo, except the toolchain cache of Toolchain.props and the Start menu entry. Run it
 # again at any time: each step skips what is already done. Linux, macOS: setup.sh.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -167,6 +168,8 @@ if ($env:CI) {
 } else {
     & $dotnet run --file Messy/Tools/InstallGodot/InstallGodot.cs
     if ($LASTEXITCODE -ne 0) { Fail 'installing Godot failed (see above).' }
+    # The Start menu's entry for this clone (#442), which opens the editor with no console.
+    & (Join-Path $PSScriptRoot 'Messy/Tools/GodotEditor/StartMenuEntry.ps1')
 }
 
 Step 'The pinned .NET tools (dotnet-tools.json)'
@@ -186,4 +189,4 @@ if ($installAlways) {
 } else {
     Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
 }
-Write-Host 'Open Godot''s editor with a double-click on `Godot Editor.cmd`, or `.\godot.ps1 -e --path .`.'
+Write-Host 'Open Godot''s editor from the Start menu''s "Messy - Godot editor", with a double-click on `Godot Editor.cmd`, or with `.\godot.ps1 -e --path .`.'

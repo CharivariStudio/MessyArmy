@@ -505,6 +505,35 @@ public sealed class SimWorkerTests
         Assert.Equal(5, session.Tick);
     }
 
+    // A step whose command's callback throws returns nothing, its ticks asked all the same: its number is LastStep.
+    [Theory]
+    [InlineData(SimThread.Caller)]
+    [InlineData(SimThread.Worker)]
+    public void A_step_whose_callback_throws_leaves_the_number_it_would_have_returned_in_LastStep(SimThread thread)
+    {
+        var (session, _, _) = thread == SimThread.Worker ? Worker() : Caller();
+        using var owned = session;
+        var first = session.Step(2);
+        session.Settle(Patience);
+
+        session.Send(new Knock(1), _ => throw new InvalidOperationException("A callback thrown on purpose."));
+        if (thread == SimThread.Worker)
+        {
+            session.Step(1); // the knock's tick, run by the worker and taken by the next step, whose callback throws
+            UntilCarried(session);
+        }
+        _ = Assert.Throws<CommandCallbackException>(() => session.Step(3));
+        var last = session.LastStep;
+        session.Settle(Patience);
+
+        Assert.Equal(2, first);
+        Assert.Equal(thread == SimThread.Worker ? 6 : 5, last);
+        Assert.True(session.HasRun(last));
+        Assert.Equal(last, session.Step(0));
+        session.Dispose(); // as a callback may: the number still read
+        Assert.Equal(last, session.LastStep);
+    }
+
     // #415: a step asked in the frame that pauses a worker held in its clock's tick 2. Its 3 ticks run after that one,
     // so the snapshot reaches tick 4, the snapshot's tick then plus 3, before they all have: the step has run at 5 alone.
     // The worker is held again in tick 5, so a frame surely reads tick 4.

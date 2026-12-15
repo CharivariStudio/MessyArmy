@@ -200,7 +200,9 @@ What changes for a view:
   `pause` sets it, and the console's `step` asks the worker for its ticks ([The console](console.md)). `Step(ticks)`
   returns the step's number: [HasRun](xref:Loum.Presentation.SimSession.HasRun*) says when the snapshot shows those
   ticks run, whatever the worker's clock ran before the pause reached it. With the sim on the presenter's thread it's
-  true as the step returns, so the same code answers a step in both.
+  true as the step returns, so the same code answers a step in both. A step that throws
+  [CommandCallbackException](xref:Loum.Presentation.CommandCallbackException) has asked its ticks all the same: its
+  number is then [LastStep](xref:Loum.Presentation.SimSession.LastStep).
 
 [!code-csharp[](../Snippets/Session.cs#StepAnswered)]
 

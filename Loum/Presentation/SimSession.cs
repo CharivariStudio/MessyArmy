@@ -576,6 +576,7 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// The step's number: keep it to tell when the ticks it asked for have run, with <see cref="HasRun"/>, as a
     /// command's number tells when the command ran. It counts the ticks the session's steps have asked for, this one's
     /// included, the same in every way the sim runs; a step of 0 ticks returns the number of the step before.
+    /// <see cref="LastStep"/> holds it until the next step that asks a tick.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
@@ -590,8 +591,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <exception cref="CommandCallbackException">
     /// A command's callback threw: a view's bug, the step whole and its other callbacks called all the same, so log it
     /// and step on. Thrown only when nothing else failed; what a callback does itself, an ask answered at once or a
-    /// dispose, counts as that callback's failure. The step's ticks were asked all the same: its number is the step
-    /// before's plus <paramref name="ticks"/>.
+    /// dispose, counts as that callback's failure. The step's ticks were asked all the same: read its number from
+    /// <see cref="LastStep"/>.
     /// </exception>
     public long Step(int ticks)
     {
@@ -690,6 +691,20 @@ public sealed class SimSession : IDisposable, ICommandSink
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Snapshot.StepsRun >= number;
     }
+
+    /// <summary>
+    /// The number of the last <see cref="Step"/>, as it returned it, or would have: a step that throws
+    /// <see cref="CommandCallbackException"/> has asked its ticks all the same, and its number is here. 0 before the
+    /// first step that asks a tick. Give it to <see cref="HasRun"/>, as the number <see cref="Step"/> returns. Read it
+    /// in the <c>catch</c> of a step whose callback threw: it stays readable once the session is disposed, by a
+    /// callback say.
+    /// </summary>
+    /// <remarks>#415: a step's number kept by the session, so a caller never works it out.</remarks>
+    /// <example>
+    /// A paused game's step kept by its number, a callback's failure said:
+    /// <code source="Docs/Presenter/Snippets/Session.cs" region="StepAnswered" lang="csharp"/>
+    /// </example>
+    public long LastStep => _stepsAsked;
 
     // Mode B: the worker, started at the session's first step or settle, the sim leaving this thread for its.
     private SimWorker Start()

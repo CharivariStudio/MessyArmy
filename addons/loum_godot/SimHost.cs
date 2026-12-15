@@ -41,9 +41,6 @@ public abstract partial class SimHost : Node
     private int _asked;
     private readonly List<(TaskCompletionSource<ConsoleResult> Answer, long Number, ContentLooks? Game)> _steps = [];
 
-    // The number the session's last step returned: how many ticks its steps have asked, all told (#415).
-    private long _stepped;
-
     // The console's restart under way (#403), answered once the session has taken how it went; one at a time.
     private (TaskCompletionSource<ConsoleResult> Answer, ulong Seed)? _restart;
 
@@ -340,23 +337,23 @@ public abstract partial class SimHost : Node
     // The step, then the console's answers to its commands whose tick has run. Returns the step's number.
     private long StepAndAnswer(int ticks)
     {
-        StepSession(Session, ticks);
+        var number = StepSession(Session, ticks);
         Commands?.Answer();
-        return _stepped;
+        return number;
     }
 
-    // The session's step, its number kept: when a command's callback threw, the step before's plus its ticks, as the
-    // session counts them.
-    private void StepSession(SimSession session, int ticks)
+    // The session's step, and its number: when a command's callback threw, the session's LastStep, its ticks asked all
+    // the same.
+    private long StepSession(SimSession session, int ticks)
     {
         try
         {
-            _stepped = session.Step(ticks);
+            return session.Step(ticks);
         }
         catch (CommandCallbackException error) // a view's bug, the step whole: said, and the game runs on (#407)
         {
-            _stepped += ticks;
             CallbackFailed(error);
+            return session.LastStep;
         }
     }
 
@@ -424,7 +421,7 @@ public abstract partial class SimHost : Node
         }
 #if LOUM_NAMES
         _settled = false; // until the worker has run them
-        StepSession(session, ticks);
+        _ = StepSession(session, ticks);
         try
         {
             session.Settle();

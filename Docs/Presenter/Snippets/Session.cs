@@ -89,7 +89,16 @@ internal sealed class WorkerSessionSnippets : IDisposable
     public void PausedFrame(int ticks)
     {
         _session.Paused = true;
-        var number = _session.Step(ticks);
+        long number;
+        try
+        {
+            number = _session.Step(ticks);
+        }
+        catch (CommandCallbackException failed) // a view's bug, the step whole: its ticks asked all the same
+        {
+            Say(failed.Message);
+            number = _session.LastStep;
+        }
         if (ticks > 0)
             _stepping = number;
         if (_stepping >= 0 && _session.HasRun(_stepping)) // its own ticks run, whatever the clock ran before the pause

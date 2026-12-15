@@ -61,6 +61,7 @@ public sealed partial class ObjectsView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (_host is not { Running: true })
             return;
         // Decision 517: the answer the step gave first, then asked again when the frame's ticks changed the map; then

@@ -59,6 +59,7 @@ public sealed partial class RoutesView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (_host is not { Running: true } || _units is not { Shown: true })
             return;
         var snapshot = _host.Session.Snapshot;
@@ -164,6 +165,7 @@ public sealed partial class RoutesView : Node2D
     /// <inheritdoc/>
     public override void _Draw()
     {
+        using var zone = FrameProfile.Zone(this);
         Drawn = default;
         if (_host is not { Running: true } || _units is not { Shown: true })
             return;

@@ -172,6 +172,14 @@ namespace Loum.Presentation
                 "Section",
                 "Field"})] System.ValueTuple<string, string> subTiles, System.IO.TextReader input, System.IO.TextWriter output) { }
     }
+    public static class FrameProfile
+    {
+        public static Loum.Presentation.FrameZone Zone(object node, [System.Runtime.CompilerServices.CallerMemberName] string member = "") { }
+    }
+    public readonly ref struct FrameZone
+    {
+        public void Dispose() { }
+    }
     [System.AttributeUsage(System.AttributeTargets.Method | System.AttributeTargets.Property | System.AttributeTargets.Field | System.AttributeTargets.Parameter, Inherited=true)]
     public sealed class InjectAttribute : System.Attribute
     {

@@ -1,57 +1,23 @@
+using System.Diagnostics;
 using Loum;
 using Loum.Core;
 using Loum.Presentation;
 using Loum.TestSupport;
-using Messy.Cli;
 using Messy.Content;
 using Messy.Game;
 using Messy.Game.Commands;
-using Messy.Tests.Data;
+using Messy.Tests.Game;
 
 namespace Messy.Tests.Presenter;
 
 /// <summary>
-/// Messy's game with its sim on a worker (decision 517 as amended, mode B, #402): CI's checksum script played through
-/// a worker session, paused and stepped a tick a frame then settled, gives the headless run's checksums, with every
-/// query asked each frame or none; and a session disposed while its walkers' routes are searched ends cleanly.
-/// <c>CrossModeTests</c> takes mode B among its modes with the host's (#404).
+/// Messy's game with its sim on a worker (decision 517 as amended, mode B, #402): a session disposed while its walkers'
+/// routes are searched ends cleanly. <c>CrossModeTests</c> plays CI's checksum script through a worker among its modes
+/// (#404).
 /// </summary>
-public sealed class SimWorkerTests : IDisposable
+public sealed class SimWorkerTests
 {
     private const ulong Seed = 1; // the run's own when it's given none
-
-    private static readonly string Assets = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
-
-    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("messy-sim-worker-");
-
-    /// <inheritdoc/>
-    public void Dispose() => _folder.Delete(recursive: true);
-
-    private string InFolder(string name) => Path.Combine(_folder.FullName, name);
-
-    [Fact]
-    public void The_checksum_script_on_a_worker_gives_the_headless_run_s_checksums_asking_or_not()
-    {
-        var args = CrossModeTests.Script.Split(' ');
-        var script = RunCommand.Options.Parse([GameDataFileTests.Folder, .. args]);
-        Assert.NotNull(script);
-        var output = new StringWriter();
-        Assert.True(
-            RunCommand.Run(
-                [GameDataFileTests.Folder, .. args, "--checksums", InFolder("0-headless.txt")],
-                Assets,
-                output
-            ) == 0,
-            output.ToString()
-        );
-
-        Replay(script, asking: false, InFolder("b-none.txt"));
-        var seen = Replay(script, asking: true, InFolder("b-asking.txt"));
-
-        Assert.True(seen > 0, "No answer seen.");
-        var compared = new StringWriter();
-        Assert.True(ChecksumsCommand.Run([_folder.FullName], compared) == 0, compared.ToString());
-    }
 
     [Fact]
     public void A_worker_session_disposed_while_its_walkers_routes_are_searched_ends_cleanly()
@@ -70,95 +36,145 @@ public sealed class SimWorkerTests : IDisposable
         Assert.False(thread.IsAlive);
         Assert.Throws<ObjectDisposedException>(() => game.Sim.Checksum());
     }
+}
 
-    // The script's run on a worker, a tick asked and settled each frame, its checksums written every 100 ticks as
-    // `run --checksums` writes them; how many items its answers held, all told, when it asks.
-    private static long Replay(RunCommand.Options script, bool asking, string path)
+/// <summary>
+/// Decision 49 for mode B (#404): a frame as the Godot host runs it with Messy's sim on a worker, its step, the
+/// snapshot read, every query asked and a command sent, allocates nothing on the presenter's thread, nor do the ticks,
+/// orders and answers it gives the worker on the worker's thread.
+/// </summary>
+[Collection(MovementAllocations.Name)]
+public sealed class SimWorkerAllocationTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_Godot_frame_with_Messy_s_sim_on_a_worker_allocates_nothing_on_either_thread(bool paused)
     {
         var data = BakedContent.Data;
-        var game = MessyGame.New(data, Seed, Factions.Goblin, Factions.Orc);
-        using var session = new SimSession(game.Sim, thread: SimThread.Worker) { Paused = true };
+        var game = MessyGame.New(data, 1, Factions.Goblin, Factions.Orc);
+        CommandLogKit.Reserve(game.Sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
+        var (x, y) = ConstructionTests.NearestFreeForWarehouse(game.Map);
+        using var session = new SimSession(game.Sim, thread: SimThread.Worker) { Paused = paused };
         var snapshot = session.Snapshot;
         var positions = snapshot.Component<Position>();
-        var sites = snapshot.Component<Construction>();
-        using var file = new StreamWriter(path) { NewLine = "\n" };
-        var seen = 0L;
-        var placeAt = script.Place?.At ?? 1; // `run`'s own defaults
-        var buildAt = script.Build?.At ?? (script.Place is not null ? placeAt + 1 : 1);
-        while (session.Tick < script.Ticks)
+        var unit = snapshot.IdOf(0);
+        var (back, to) = (positions.Current(0), SessionTests.Away(game.Map, positions.Current(0)));
+        var place = CanPlace.Of(data, Buildings.Warehouse, x, y);
+        var (waited, read, moved) = (0L, 0L, 0L);
+        var asked = new Answers();
+
+        // A frame as the host and the views run it: the host's step first, a tick asked of the paused worker or none
+        // of the running one; then the views reading the snapshot and the answers the step took, a move sent now and
+        // then, and every query asked again.
+        void Frame(int frame)
         {
-            var next = session.Tick + 1; // the worker settled: its next tick is the one a command sent now runs on
-            if (script.Move is { } move && next == (move.At ?? 1))
-                session.Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
-            if (script.Edit is { } edit && next == (edit.At ?? 1))
-                session.Send(edit.Command(data));
-            if (script.Place is { } place && next == placeAt)
-                session.Send(place.Command(data));
-            if (script.Build is { } build && next == buildAt)
-            {
-                var site = SiteAt(snapshot, positions, sites, MessyMap.Centre(build.X, build.Y));
-                foreach (var unit in build.Units)
-                    session.Send(new AssignBuilder(IdOf(snapshot, unit), site));
-            }
-
-            var crews = new List<QueryHandle<CrewMember>>();
-            QueryHandle<OnTile> at = default;
-            QueryHandle<byte> tiles = default;
-            if (asking)
-            {
-                for (var slot = 0; slot < snapshot.Count; slot++)
-                    crews.Add(session.CrewOf(snapshot.IdOf(slot)));
-                at = session.At(45, 41);
-                tiles = session.TilesOf();
-            }
-
-            session.Step(1);
-            SimWorkerKit.Settle(session);
-
-            if (asking)
-            {
-                foreach (var crew in crews)
-                    seen += Read(crew);
-                seen += Read(at) + Read(tiles);
-            }
-            if (session.Tick % RunCommand.ChecksumEvery == 0)
-                file.WriteLine($"{session.Tick} {SimWorkerKit.OnSim(session, sim => sim.Checksum()):x16}");
+            // The test waiting for the worker, which no frame does; running, past a tick's length now and then, the clock
+            // ticking on its own between frames.
+            waited += Carried(
+                session,
+                paused ? 0
+                    : frame % 10 == 0 ? 60
+                    : 2
+            );
+            session.Step(paused ? 1 : 0);
+            read += asked.Read();
+            for (var slot = 0; slot < snapshot.Count; slot++)
+                moved += positions.Has(slot) && positions.Current(slot) != positions.Previous(slot) ? 1 : 0;
+            _ = (snapshot.Rejections.Length, snapshot.Map.Changes.Length, snapshot.Templates.Changed.Length);
+            if (frame % 20 == 0)
+                session.Send(new MoveUnit(unit, frame % 40 == 0 ? to : back));
+            asked.Ask(session, unit, place);
         }
-        return seen;
+
+        for (var frame = 0; frame < 100; frame++)
+            Frame(frame); // every buffer grown, on both threads
+        _ = Carried(session, 0);
+        var worker = SimWorkerKit.WorkerAllocated(session);
+        var (presenter, flecs, own) = Allocated.Now();
+        (waited, read, moved) = (0, 0, 0);
+        for (var frame = 0; frame < 300; frame++)
+            Frame(frame);
+        var (presenterAfter, flecsAfter, ownAfter) = Allocated.Now();
+        presenter = presenterAfter - presenter - waited;
+        _ = Carried(session, 0); // the last frame's orders and tick
+        worker = SimWorkerKit.WorkerAllocated(session) - worker;
+
+        Assert.True(read > 0 && moved > 0, $"{read} answers read, {moved} moves seen");
+        Assert.Equal((0L, 0L, 0L, 0L), (presenter, worker, flecsAfter - flecs, ownAfter - own));
     }
 
-    // An answer's items, which a settled step makes ready.
-    private static int Read<T>(QueryHandle<T> handle)
-        where T : unmanaged
+    // Sleeps `sleep` ms, the clock running meanwhile, then waits until the worker has carried out every order, taking
+    // nothing: what the sleep and the waiting allocated on this thread, a thread's first sleep among it.
+    private static long Carried(SimSession session, int sleep)
     {
-        Assert.True(handle.TryGet(out var answer), "An answer not ready after a settled step.");
-        return answer.Length;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        if (sleep > 0)
+            Thread.Sleep(sleep);
+        var since = Stopwatch.GetTimestamp();
+        var spinner = new SpinWait();
+        while (!SimWorkerKit.CarriedAll(session))
+        {
+            if (Stopwatch.GetElapsedTime(since) > TimeSpan.FromMinutes(1))
+                Assert.Fail("The worker never carried the frame's orders.");
+            spinner.SpinOnce();
+        }
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
-    // The entity whose id is `value`, found by its slot as a presenter finds it.
-    private static SimId IdOf(Snapshot snapshot, long value)
+    // Every query a view may ask, once a frame, and what came of them: the handles of the frame before, whose answers
+    // the step took.
+    private sealed class Answers
     {
-        for (var slot = 0; slot < snapshot.Count; slot++)
-        {
-            if (snapshot.IdOf(slot).Value == value)
-                return snapshot.IdOf(slot);
-        }
-        throw new InvalidOperationException($"No entity {value} in the snapshot.");
-    }
+        private QueryHandle<CrewMember> _crew;
+        private QueryHandle<MadeFrom> _entry;
+        private QueryHandle<OnTile> _at;
+        private QueryHandle<PlaceTile> _place;
+        private QueryHandle<byte> _tiles;
+        private QueryHandle<MapPlacement> _placed;
+#if LOUM_NAMES
+        private QueryHandle<RoutePoint> _route;
+        private QueryHandle<ChainPoint> _chain;
+        private QueryHandle<bool> _reach;
+        private QueryHandle<MapBox> _box;
+        private QueryHandle<TileCost> _costs;
+        private QueryHandle<MapLeaf> _pieces;
+        private QueryHandle<MapPortal> _portals;
+#endif
 
-    // The site under construction standing on `at`, as `--build` finds it.
-    private static SimId SiteAt(
-        Snapshot snapshot,
-        Channel<Position> positions,
-        Channel<Construction> sites,
-        Position at
-    )
-    {
-        for (var slot = 0; slot < snapshot.Count; slot++)
+        // Each query asked again, as a view asks in each frame it needs the answer.
+        public void Ask(SimSession session, SimId unit, CanPlace place)
         {
-            if (sites.Has(slot) && positions.Has(slot) && positions.Current(slot) == at)
-                return snapshot.IdOf(slot);
+            _crew = session.CrewOf(unit);
+            _entry = session.EntryOf(unit);
+            _at = session.At(place.X, place.Y);
+            _place = session.Ask<CanPlace, PlaceTile>(place);
+            _tiles = session.TilesOf();
+            _placed = session.PlacedOf();
+#if LOUM_NAMES
+            _route = session.RouteOf(unit);
+            _chain = session.ChainOf(unit);
+            _reach = session.ReachOf(unit);
+            _box = session.BoxOf(unit);
+            _costs = session.CostsOf(0);
+            _pieces = session.PiecesOf(0);
+            _portals = session.PortalsOf(0);
+#endif
         }
-        throw new InvalidOperationException($"No site under construction at {at}.");
+
+        // The answers ready, by how many, each read: none before the first ask, nor those the worker was still giving as
+        // the step took.
+        public long Read()
+        {
+            var ready = Count(_crew) + Count(_entry) + Count(_at) + Count(_place) + Count(_tiles) + Count(_placed);
+#if LOUM_NAMES
+            ready += Count(_route) + Count(_chain) + Count(_reach) + Count(_box);
+            ready += Count(_costs) + Count(_pieces) + Count(_portals);
+#endif
+            return ready;
+        }
+
+        private static long Count<T>(QueryHandle<T> handle)
+            where T : unmanaged => handle.Ready && handle.TryGet(out _) ? 1 : 0;
     }
 }

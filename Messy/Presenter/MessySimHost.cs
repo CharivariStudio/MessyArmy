@@ -87,7 +87,7 @@ public sealed partial class MessySimHost : SimHost
     protected override SimSession Start(ulong seed)
     {
         var game = NewGame(seed);
-        var session = new SimSession(game.Sim); // owns the sim from here, failing or not
+        var session = new SimSession(game.Sim, thread: Thread); // owns the sim from here, failing or not
         try
         {
             _positions = session.Snapshot.Component<Position>();
@@ -121,11 +121,14 @@ public sealed partial class MessySimHost : SimHost
             return game.Sim;
         });
 
-    // A new game from `seed`, as the command line asks it: Messy's first two factions, its search and its map.
+    // A new game from `seed`, as the command line asks it: Messy's first two factions, its search and its map. With the
+    // sim on a worker, its passes split over the cores but two, the presenter's thread and Godot's render thread
+    // (#404); on Godot's main thread, over the sim's default (decision 187).
     private MessyGame NewGame(ulong seed)
     {
         Search = SearchArgument() ?? Search;
-        return MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), Factions.Goblin, Factions.Orc);
+        var threads = Thread == SimThread.Worker ? Math.Max(1, Environment.ProcessorCount - 2) : 0;
+        return MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), threads, Factions.Goblin, Factions.Orc);
     }
 
     // The game just started, its session made: the smoke runs' own part takes the sim's map there, to check what the

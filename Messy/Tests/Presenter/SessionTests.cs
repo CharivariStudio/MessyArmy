@@ -25,7 +25,7 @@ public sealed class SessionTests
 
     // The centre of a tile at least 4 tiles from `from` each way, that a route leads to from there: by the terrains'
     // costs under walk, a small body's and a large one's alike (decision 474), the data's units each having one.
-    private static Position Away(MessyMap map, Position from)
+    internal static Position Away(MessyMap map, Position from)
     {
         var reference = new PathReference(
             map.Size,

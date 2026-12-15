@@ -1,3 +1,4 @@
+using Loum.GodotKit;
 using Messy.Game;
 
 namespace Messy.Presenter;
@@ -13,9 +14,25 @@ public sealed partial class MessySimHost
 {
     private MessyMap? _simMap;
 
-    /// <summary>The sim's own map, for the smoke runs alone: from <c>_Ready</c> on.</summary>
-    internal MessyMap SimMap =>
-        _simMap ?? throw new InvalidOperationException("The sim's map comes with the session: read it from _Ready on.");
+    /// <summary>
+    /// The sim's own map, for the smoke runs alone: from <c>_Ready</c> on. With the sim on a worker, read only while
+    /// it's idle (<see cref="SimHost.SimIdle"/>): paused and settled by <see cref="SimHost.StepNow"/>, with no tick asked
+    /// since. Read while the worker may tick, it throws rather than give a map a tick is editing (#404).
+    /// </summary>
+    internal MessyMap SimMap
+    {
+        get
+        {
+            if (!SimIdle)
+            {
+                throw new InvalidOperationException(
+                    "The sim's map is read while its worker may tick: pause the host and StepNow before reading it."
+                );
+            }
+            return _simMap
+                ?? throw new InvalidOperationException("The sim's map comes with the session: read it from _Ready on.");
+        }
+    }
 
     /// <inheritdoc/>
     public override void _Ready()

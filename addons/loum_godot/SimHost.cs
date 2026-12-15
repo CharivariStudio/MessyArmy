@@ -7,21 +7,25 @@ using Loum.Presentation.Console;
 namespace Loum.GodotKit;
 
 /// <summary>
-/// The node that runs the game's sim in Godot: it starts the game's session when it's ready, runs the sim's ticks
-/// every frame at the data's tick rate, and ends the session when it leaves the tree. A game derives it once, as a
-/// node of its game scene, and makes its session in <see cref="Start"/>. The game's other nodes read
-/// <see cref="Session"/>'s snapshot and <see cref="Alpha"/> in their own <c>_Process</c>, which runs after this one's,
-/// and send the player's orders through <see cref="Session"/>. It puts its own <c>pause</c>, <c>step</c> and
-/// <c>restart</c> in the in-game console, with the sim's commands (<see cref="Commands"/>) and the game's
-/// (<see cref="GameCommands"/>).
+/// The node that runs the game's sim in Godot: it starts the game's session when it's ready, steps it every frame,
+/// and ends the session when it leaves the tree. A game derives it once, as a node of its game scene, and makes its
+/// session in <see cref="Start"/>. The game's other nodes read <see cref="Session"/>'s snapshot and
+/// <see cref="Alpha"/> in their own <c>_Process</c>, which runs after this one's, and send the player's orders through
+/// <see cref="Session"/>. The sim runs on Godot's main thread, the host running the ticks the frame's time gives, or on
+/// a thread of its own (<see cref="Thread"/>), ticking on its own clock: the views read, send and ask the same way. It
+/// puts its own <c>pause</c>, <c>step</c> and <c>restart</c> in the in-game console, with the sim's commands
+/// (<see cref="Commands"/>) and the game's (<see cref="GameCommands"/>).
 /// </summary>
 /// <remarks>
-/// #104; "Presenter layers" in Docs/Architecture.md. The ticks come from a fixed-step clock (<c>TickClock</c>) in
-/// <see cref="_Process"/>; the snapshot is built once after a frame's steps, its change lists emptied after a frame
-/// with none. It processes before the presenter's nodes through <see cref="Node.ProcessPriority"/>. The sim's commands
-/// in the console are #227's: the host adds them, answers them after each step and abandons them when the game ends.
-/// The console's <c>step</c> runs its ticks in the next <see cref="_Process"/> (#351): run as it's typed, during the
-/// frame's input, its snapshot's changes were emptied by that frame's own step before any view read them.
+/// #104; "Presenter layers" in Docs/Architecture.md. With the sim on this thread the ticks come from a fixed-step clock
+/// (<c>TickClock</c>) in <see cref="_Process"/>; the snapshot is built once after a frame's steps, its change lists
+/// emptied after a frame with none. With the sim on a worker (decision 517, mode B, #404) the worker's own clock runs
+/// them (#402's decision B2-1): the host's clock is gone, a pause and the console's steps are orders to the worker, and
+/// the alpha is the session's. It processes before the presenter's nodes through <see cref="Node.ProcessPriority"/>.
+/// The sim's commands in the console are #227's: the host adds them, answers them after each step and abandons them
+/// when the game ends. The console's <c>step</c> runs its ticks in the next <see cref="_Process"/> (#351): run as it's
+/// typed, during the frame's input, its snapshot's changes were emptied by that frame's own step before any view read
+/// them.
 /// </remarks>
 public abstract partial class SimHost : Node
 {
@@ -29,15 +33,24 @@ public abstract partial class SimHost : Node
     // int. Not a pace: a frame runs all it's asked, however long that takes, as the step run at once did.
     private const int MostAsked = int.MaxValue / 2;
 
-    private TickClock? _clock;
+    // A console step whose tick isn't set yet: the frame that asks its ticks sets it.
+    private const long Unasked = -1;
 
-    // The console's steps since the last frame (#351): their ticks, added to the next frame's, and each one's answer, in
-    // the order typed.
+    private TickClock? _clock; // the sim on this thread's: none with the sim on a worker
+
+    // The console's steps since the last frame (#351): their ticks, added to the next frame's, and each one's answer
+    // with the tick it waits for, in the order typed.
     private int _asked;
-    private readonly List<TaskCompletionSource<ConsoleResult>> _steps = [];
+    private readonly List<(TaskCompletionSource<ConsoleResult> Answer, long Reach)> _steps = [];
 
     // The console's restart under way (#403), answered once the session has taken how it went; one at a time.
     private (TaskCompletionSource<ConsoleResult> Answer, ulong Seed)? _restart;
+
+    private bool _paused;
+
+    // With the sim on a worker: true from a settled StepNow until the worker is given ticks to run, a pause to take or a
+    // restart; the smoke runs read the sim's own state only then (#404).
+    private bool _settled;
 
     /// <summary>
     /// The seed the game starts from: the same seed gives the same game, so a demo is repeatable. Set it in the
@@ -48,12 +61,41 @@ public abstract partial class SimHost : Node
     public ulong Seed { get; set; } = 1;
 
     /// <summary>
-    /// Whether the sim is paused: the clock runs no tick while it's true, and the game draws on, the snapshot keeping its
-    /// values and its change lists empty, but on a frame that runs the console's <c>step</c>. The console's
-    /// <c>pause</c> sets it.
+    /// Where the game's sim runs: <see cref="SimThread.Caller"/>, the default, on Godot's main thread, each frame running
+    /// the ticks its time gives; or <see cref="SimThread.Worker"/>, on a thread of its own, ticking on its own clock, so
+    /// that a tick longer than a frame never makes the game stutter. The views draw the same either way, a frame later
+    /// with the sim on a worker. Set it in the inspector; <c>-- --worker</c> on the command line after Godot's own
+    /// arguments picks the worker over it. Give it to the session <see cref="Start"/> makes,
+    /// <c>new SimSession(game.Sim, thread: Thread)</c>: a start that doesn't stops the game, saying so.
+    /// </summary>
+    /// <remarks>
+    /// Decision 517, mode B (#404, its decision B4-1): off by default until a profile of the game's frames shows the
+    /// worker's better on its maps; the smoke runs check both.
+    /// </remarks>
+    [Export]
+    public SimThread Thread { get; set; }
+
+    /// <summary>
+    /// Whether the sim is paused: no tick runs while it's true but those the console's <c>step</c> asks, and the game
+    /// draws on, the snapshot keeping its values and its change lists empty. With the sim on a worker, setting it is an
+    /// order to the worker, which takes it at once or as the tick it's running ends. The console's <c>pause</c> sets it.
     /// </summary>
     [Export]
-    public bool Paused { get; set; }
+    public bool Paused
+    {
+        get => _paused;
+        set
+        {
+            if (_paused == value)
+                return;
+            _paused = value;
+            if (_session is { Thread: SimThread.Worker } session)
+            {
+                session.Paused = value;
+                _settled = false;
+            }
+        }
+    }
 
     /// <summary>
     /// The game's session: read its snapshot, its map and its looks, and send the player's orders through it. There
@@ -98,15 +140,33 @@ public abstract partial class SimHost : Node
     public bool Running => _session is not null;
 
     /// <summary>
-    /// How far the frame is between the last tick and the next, from 0 to 1: interpolate a channel's previous and
-    /// current values by it, so that what moves on screen moves smoothly between ticks. 0 before the game starts.
+    /// How far the frame is between the snapshot's last two ticks, from 0 to 1: interpolate a channel's previous and
+    /// current values by it, so that what moves on screen moves smoothly between ticks. The same for every view of a
+    /// frame. 0 before the game starts.
     /// </summary>
-    public float Alpha => _clock?.Alpha ?? 0;
+    /// <remarks>
+    /// With the sim on this thread, the host's clock's (<c>TickClock.Alpha</c>); on a worker, the session's
+    /// (<see cref="SimSession.Alpha"/>), from when the worker's clock had each tick due (#402's decision B2-1).
+    /// </remarks>
+    public float Alpha =>
+        _session is { Thread: SimThread.Worker } session ? session.Alpha
+        : _clock is { } clock ? clock.Alpha
+        : 0;
+
+    /// <summary>
+    /// With the sim on a worker, whether it's idle and stays so until the host gives it work: paused, every order and
+    /// asked tick carried out as a <see cref="StepNow"/> last found it, with no step, pause or restart asked since. True
+    /// with the sim on this thread, which only runs inside the host's steps. For a headless check reading the sim's own
+    /// state beside the session, as the smoke runs do: never while the worker may tick.
+    /// </summary>
+    /// <remarks>#404: a read racing a tick would read a half-edited sim.</remarks>
+    internal bool SimIdle => _session is not { Thread: SimThread.Worker } || (_paused && _settled);
 
     /// <summary>
     /// Makes the game's session, once, as the node gets ready: the sim made from the data and <paramref name="seed"/>,
-    /// the game's systems added, handed to a new <see cref="SimSession"/>, which owns it from then on. Set
-    /// <see cref="Commands"/> and <see cref="GameCommands"/> here too, when the game has them.
+    /// the game's systems added, handed to a new <see cref="SimSession"/> on <see cref="Thread"/>,
+    /// <c>new SimSession(game.Sim, thread: Thread)</c>, which owns it from then on. Set <see cref="Commands"/> and
+    /// <see cref="GameCommands"/> here too, when the game has them.
     /// </summary>
     /// <param name="seed">The seed to start from: the command line's, or else <see cref="Seed"/>.</param>
     /// <returns>The game's session.</returns>
@@ -114,15 +174,19 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// Starts the game: makes its session through <see cref="Start"/>, with the command line's <c>--seed</c> or else
-    /// <see cref="Seed"/>, sets its clock at the data's tick rate, and adds the host's commands, the sim's and the
-    /// game's to the console. A start that fails quits Godot with exit code 1, the error in its output. From then on
-    /// the host processes before every other node, so the game's nodes read the frame's snapshot. In a dev build,
-    /// <c>-- --delay-answers</c> on the command line turns on the session's <c>SimSession.DelayAnswers</c>, so
-    /// that every view's "not yet" path runs.
+    /// <see cref="Seed"/>, on the worker when <c>--worker</c> is on the command line or else on <see cref="Thread"/>;
+    /// sets its clock at the data's tick rate with the sim on this thread, or passes <see cref="Paused"/> on to the
+    /// worker; and adds the host's commands, the sim's and the game's to the console. A start that fails, or makes its
+    /// session on another thread than <see cref="Thread"/>, quits Godot with exit code 1, the error in its output. From
+    /// then on the host processes before every other node, so the game's nodes read the frame's snapshot. In a dev
+    /// build, <c>-- --delay-answers</c> on the command line turns on the session's <c>SimSession.DelayAnswers</c>, so
+    /// that every view's "not yet" path runs; with the sim on a worker it changes nothing, the answers coming a frame
+    /// late already.
     /// </summary>
     /// <remarks>
     /// It tells <c>LoumNative</c> where <c>loum_native</c> is first, beside the game's assemblies: Godot loads them
-    /// from memory, and .NET's probing misses it. <c>--delay-answers</c> is decision 517's, #385.
+    /// from memory, and .NET's probing misses it. <c>--delay-answers</c> is decision 517's, #385; its no effect on a
+    /// worker, #404's decision B4-2.
     /// </remarks>
     public override void _Ready()
     {
@@ -130,16 +194,28 @@ public abstract partial class SimHost : Node
         // Godot loads the game's assemblies from memory, and .NET's probing misses loum_native beside them in the game's
         // folder (its AppContext.BaseDirectory): it's said here, before the first world, as LoumNative asks of a host.
         LoumNative.SetDirectory(AppContext.BaseDirectory);
-        var seed = SeedArgument() ?? Seed;
+        var args = OS.GetCmdlineUserArgs();
+        var seed = SeedArgument(args) ?? Seed;
         Seed = seed;
+        if (args.AsSpan().Contains("--worker"))
+            Thread = SimThread.Worker;
         try
         {
             _session = Start(seed); // first, so a failure after it frees it
+            if (_session.Thread != Thread)
+            {
+                throw new InvalidOperationException(
+                    $"The game's Start made its session on {_session.Thread}, where the host's Thread is {Thread}: give it to the session, new SimSession(game.Sim, thread: Thread)."
+                );
+            }
 #if LOUM_NAMES
-            if (OS.GetCmdlineUserArgs().AsSpan().Contains("--delay-answers"))
-                _session.DelayAnswers = true; // before any view asks
+            if (args.AsSpan().Contains("--delay-answers"))
+                _session.DelayAnswers = true; // before any view asks; nothing on a worker, whose answers come late
 #endif
-            _clock = new TickClock(_session.TickLength);
+            if (_session.Thread == SimThread.Caller)
+                _clock = new TickClock(_session.TickLength);
+            else
+                _session.Paused = _paused; // before the first step, which starts the worker
             Console.Add(this);
             if (Commands is not null)
                 Console.Add(Commands);
@@ -153,22 +229,28 @@ public abstract partial class SimHost : Node
     }
 
     /// <summary>
-    /// Runs the ticks the frame's real time gives at the data's tick rate, none while <see cref="Paused"/> and 5 at
-    /// most, a slower frame dropping the rest, plus those the console's <c>step</c> asked since the frame before; then
-    /// builds the snapshot and answers the console's commands whose tick has run, its <c>step</c>s among them. Every
+    /// Steps the session, once a frame, then answers the console's commands whose tick has run, its <c>step</c>s among
+    /// them. With the sim on this thread, it runs the ticks the frame's real time gives at the data's tick rate, none
+    /// while <see cref="Paused"/> and 5 at most, a slower frame dropping the rest, plus those the console's
+    /// <c>step</c> asked since the frame before, then builds the snapshot. With the sim on a worker, which ticks on its
+    /// own clock, it takes the newest snapshot the worker published and asks it for the console's steps' ticks. Every
     /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A tick that
     /// fails quits Godot with exit code 1, the error in its output.
     /// </summary>
     public override void _Process(double delta)
     {
-        if (_session is null || _clock is null)
+        if (_session is null)
             return;
         // Every frame steps, 0 ticks when paused or between two ticks, which empties the snapshot's change lists: a
         // node reading them each frame never sees a frame before's changes again. The console's steps run here, so the
-        // views read their changes this frame. A step typed while this one answers waits for the next frame.
-        var steps = _steps.Count;
-        var ticks = (Paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta))) + _asked;
+        // views read their changes this frame, or with the sim on a worker the frame that takes them. A step typed while
+        // this one answers waits for the next frame.
+        var ticks = (_clock is null || _paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta))) + _asked;
+        if (_asked > 0)
+            AskSteps(_session.Tick + _asked);
         _asked = 0;
+        if (ticks > 0 && _clock is null)
+            _settled = false; // the worker has ticks to run
         try
         {
             StepAndAnswer(ticks);
@@ -180,10 +262,20 @@ public abstract partial class SimHost : Node
         }
 
         // None when an answer's continuation ended the game meanwhile: leaving the console failed them.
-        if (steps > 0 && _session is not null)
-            AnswerSteps(steps);
+        if (_steps.Count > 0 && _session is not null)
+            AnswerSteps();
         if (_restart is not null && _session is { Restarting: false })
             AnswerRestart();
+    }
+
+    // The tick the console's steps typed since the last frame wait for: the snapshot's, and the ticks they asked.
+    private void AskSteps(long reach)
+    {
+        for (var i = 0; i < _steps.Count; i++)
+        {
+            if (_steps[i].Reach == Unasked)
+                _steps[i] = (_steps[i].Answer, reach);
+        }
     }
 
     // The console's restart answered as the session took how it went: the game restarted from its seed, which the host
@@ -202,18 +294,27 @@ public abstract partial class SimHost : Node
         answer.TrySetResult(ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"restarted, seed {seed}")));
     }
 
-    // The console's first `count` steps answered with the tick the sim is at. They're taken off the list first: an
-    // answer may run a continuation that types another step, which waits for the next frame.
-    private void AnswerSteps(int count)
+    // The console's steps answered whose tick the snapshot has reached, with that tick, or failed when the frame took a
+    // new game, whose ticks they never counted. They're taken off the list first: an answer may run a continuation that
+    // types another step, which waits for the next frame.
+    private void AnswerSteps()
     {
-        var answers = _steps.GetRange(0, count);
-        _steps.RemoveRange(0, count);
-        var said = ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"tick {Session.Tick}"));
+        var restarted = Session.Snapshot.Restarted;
+        var tick = Session.Tick;
+        bool Due((TaskCompletionSource<ConsoleResult> Answer, long Reach) step) =>
+            step.Reach != Unasked && (restarted || tick >= step.Reach);
+        if (!_steps.AsValueEnumerable().Any(Due))
+            return; // a worker's ticks still to come: the frames that take them answer
+        var answers = _steps.AsValueEnumerable().Where(Due).Select(static step => step.Answer).ToArray();
+        _ = _steps.RemoveAll(Due);
+        var said = restarted
+            ? ConsoleResult.Failed("the game restarted")
+            : ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"tick {tick}"));
         foreach (var answer in answers)
             answer.TrySetResult(said);
     }
 
-    // The ticks, then the console's answers to its commands whose tick has run.
+    // The step, then the console's answers to its commands whose tick has run.
     private void StepAndAnswer(int ticks)
     {
         Session.Step(ticks);
@@ -239,29 +340,54 @@ public abstract partial class SimHost : Node
     }
 
     /// <summary>
-    /// Runs <paramref name="ticks"/> ticks at once, outside the frame's clock, then builds the snapshot and answers the
-    /// console's commands whose tick has run: for a headless check that drives the sim itself, as the smoke run does.
-    /// The game's views don't see its changes: the next frame's <see cref="_Process"/> steps again before they read,
-    /// which replaces the change lists (empties them on a frame with no tick). Read them yourself before then; for the
-    /// views to read them, pause and ask the ticks of the console's <c>step</c> (<see cref="StepCommand"/>), which the
-    /// next frame runs before the views.
+    /// Runs <paramref name="ticks"/> ticks of the paused game at once, outside the frame's step, then takes the
+    /// snapshot and answers the console's commands whose tick has run: for a headless check that drives the sim
+    /// itself, as the smoke run does. With the sim on a worker, it waits for the worker to run them and to carry out
+    /// every order and question sent before, then takes what it published: a dev build's alone. The game's views don't
+    /// see its changes: the next frame's <see cref="_Process"/> steps again before they read, which replaces the change
+    /// lists (empties them on a frame with no tick). Read them yourself before then; for the views to read them, ask
+    /// the ticks of the console's <c>step</c> (<see cref="StepCommand"/>), which the next frame asks before the views.
     /// </summary>
     /// <remarks>
     /// The console's <c>step</c> no longer calls it (#351): called during the frame's input, the change lists it built
-    /// were gone by the time the views read them.
+    /// were gone by the time the views read them. On a worker (#404) it settles the session (<c>SimSession.Settle</c>,
+    /// dev builds), and leaves the worker idle: the smoke runs then read the sim's own map.
     /// </remarks>
     /// <param name="ticks">How many ticks to run; 0 runs none and only empties the snapshot's change lists.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The node isn't ready yet, or its sim failed: check <see cref="Running"/> first. Or the session refused the
-    /// step, as <see cref="SimSession.Step"/> says. What a tick throws here is the caller's: unlike a frame's tick, it
-    /// doesn't quit the game.
+    /// The node isn't ready yet, or its sim failed: check <see cref="Running"/> first. The game isn't
+    /// <see cref="Paused"/>, so its own clock would run ticks beside these. The sim is on a worker in a release build,
+    /// which can't wait for it. Or the session refused the step, as <see cref="SimSession.Step"/> says. What a tick
+    /// throws here is the caller's: unlike a frame's tick, it doesn't quit the game.
     /// </exception>
-    public void StepNow(int ticks) => StepAndAnswer(ticks);
+    public void StepNow(int ticks)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(ticks);
+        var session = Session;
+        if (!_paused)
+            throw new InvalidOperationException("The game runs on its clock: pause it (Paused) before StepNow.");
+        if (session.Thread == SimThread.Caller)
+        {
+            StepAndAnswer(ticks);
+            return;
+        }
+#if LOUM_NAMES
+        _settled = false; // until the worker has run them
+        session.Step(ticks);
+        session.Settle();
+        Commands?.Answer();
+        _settled = true;
+#else
+        throw new InvalidOperationException(
+            "StepNow waits for the sim's worker, which only a dev build can: run the check in a dev build."
+        );
+#endif
+    }
 
     /// <summary>
     /// Ends the game: takes the host's commands, the sim's and the game's out of the console, those still waiting
-    /// answered as failed, then disposes the session and its sim.
+    /// answered as failed, then disposes the session and its sim, waiting for a worker's tick to end.
     /// </summary>
     public override void _ExitTree()
     {
@@ -281,22 +407,25 @@ public abstract partial class SimHost : Node
         return on ? "paused" : "running";
     }
 
-    /// <summary>Runs ticks while paused, on the next frame, then says the tick it's at.</summary>
+    /// <summary>Runs ticks while paused, from the next frame, then says the tick it's at.</summary>
     /// <remarks>
     /// The console's <c>step</c>: this summary is its help. Its ticks are added to the next <see cref="_Process"/>'s
     /// (#351), so the views read their changes in that frame as they read a clock's tick; several steps typed in one
-    /// frame run in one step of the session, each answered with the same tick.
+    /// frame run in one step of the session, each answered with the same tick. Each is answered once the snapshot's tick
+    /// reaches the frame's own and the ticks asked: that frame with the sim on this thread, a later one on a worker
+    /// (#404), whose snapshot comes a frame later. A worker paused by that frame's input may still run the tick it was
+    /// in, after which the answer may come: the tick it says is the snapshot's.
     /// </remarks>
     /// <param name="ticks">How many, 1 unless said.</param>
     /// <returns>
-    /// <c>tick N</c>, the tick the sim is at once they ran; a failure when the sim isn't paused, when
+    /// <c>tick N</c>, the tick the snapshot is at once they ran; a failure when the sim isn't paused, when
     /// <paramref name="ticks"/> is below 1 or, with the other steps typed in the frame, past a billion, or when the sim
-    /// stops or the game ends first.
+    /// stops, the game ends or a new game starts first.
     /// </returns>
     [ConsoleCommand("step")]
     public ValueTask<ConsoleResult> StepCommand(int ticks = 1)
     {
-        if (!Paused)
+        if (!_paused)
             return new(ConsoleResult.Failed("the sim is running: pause first"));
         if (ticks < 1)
             return new(ConsoleResult.Failed("step runs 1 tick at least"));
@@ -314,7 +443,7 @@ public abstract partial class SimHost : Node
 
         _asked += ticks;
         var answer = new TaskCompletionSource<ConsoleResult>();
-        _steps.Add(answer);
+        _steps.Add((answer, Unasked));
         return new(answer.Task);
     }
 
@@ -323,9 +452,10 @@ public abstract partial class SimHost : Node
     /// </summary>
     /// <remarks>
     /// The console's <c>restart</c>: this summary is its help. #403: the game's <see cref="Restart(ulong)"/> orders it
-    /// of the session, which carries it out at the next frame's step, before its ticks; the line is answered once the
-    /// session has taken how it went, <c>restarted, seed 11</c>, or why it was refused. The views see
-    /// <see cref="SimSession.Restarting"/> meanwhile, then <see cref="Snapshot.Restarted"/> for one frame.
+    /// of the session, which carries it out at the next frame's step, before its ticks, or with the sim on a worker
+    /// between two of its ticks; the line is answered once the session has taken how it went, <c>restarted, seed
+    /// 11</c>, or why it was refused. The views see <see cref="SimSession.Restarting"/> meanwhile, then
+    /// <see cref="Snapshot.Restarted"/> for one frame.
     /// </remarks>
     /// <param name="seed">The new game's seed, 0 or more; below 0, the default, the seed the game started from.</param>
     /// <returns>
@@ -340,6 +470,7 @@ public abstract partial class SimHost : Node
         var from = seed < 0 ? Seed : (ulong)seed;
         try
         {
+            _settled = false; // the worker makes the new game
             Restart(from);
         }
         catch (NotSupportedException)
@@ -356,8 +487,9 @@ public abstract partial class SimHost : Node
     /// <c>Restart</c>, its sim made as <see cref="Start"/> makes it: Messy's,
     /// <c>Session.Restart(_ =&gt; MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc).Sim)</c>. The
     /// console's <c>restart</c> calls it. The session, its snapshot and channels, and the console's commands stay as
-    /// they are: the views see the new game from the frame whose snapshot says <see cref="Snapshot.Restarted"/>. Unless
-    /// a game overrides it, it throws, and the console says the game has no restart.
+    /// they are: the views see the new game from the frame whose snapshot says <see cref="Snapshot.Restarted"/>. With
+    /// the sim on a worker, the new sim is made on the worker's thread. Unless a game overrides it, it throws, and the
+    /// console says the game has no restart.
     /// </summary>
     /// <remarks>#403, decision B3-1: a restart keeps the session.</remarks>
     /// <param name="seed">The new game's seed.</param>
@@ -387,7 +519,7 @@ public abstract partial class SimHost : Node
         var steps = _steps.ToArray();
         _steps.Clear();
         foreach (var step in steps)
-            step.TrySetResult(ConsoleResult.Failed(why));
+            step.Answer.TrySetResult(ConsoleResult.Failed(why));
         if (_restart is { } restart)
         {
             _restart = null;
@@ -396,9 +528,8 @@ public abstract partial class SimHost : Node
     }
 
     // `-- --seed 7` on Godot's command line.
-    private static ulong? SeedArgument()
+    private static ulong? SeedArgument(string[] args)
     {
-        var args = OS.GetCmdlineUserArgs();
         for (var i = 0; i + 1 < args.Length; i++)
         {
             if (

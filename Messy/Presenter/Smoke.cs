@@ -62,7 +62,9 @@ namespace Messy.Presenter;
 /// rejections and its edit of the map; the game ends with it, a step still waiting answered as failed.
 /// With <c>-- --smoke --delay-answers</c>, in a dev build, every answer to a query comes a step late (decision 517): a
 /// query asked as a view asks it must wait for the next step, and every check runs on with the views' answers late.
-/// Without the argument it does nothing.
+/// With <c>-- --smoke --worker</c> the sim runs on a thread of its own (decision 517, mode B, #404): the same checks,
+/// each of the run's steps settled, every answer a step late, the console's lines waited for, and the sim's own map,
+/// read while the worker may tick, refused. Without <c>--smoke</c> it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
 {
@@ -75,6 +77,10 @@ public sealed partial class Smoke : Node
 
     // The most milliseconds two saves' writes in turn take, each bound by the program's 5 s, and more.
     private const ulong MostSavingTime = 15_000;
+
+    // The most milliseconds the run waits for what a later frame brings: an answer, a console's line, a new game made on
+    // the sim's worker. Time, not frames: headless frames run uncapped.
+    private const ulong MostWaiting = 30_000;
 
     /// <summary>
     /// The seed a smoke run starts on when its command line gives none, <c>-- --seed N</c> winning over it: one whose
@@ -169,6 +175,7 @@ public sealed partial class Smoke : Node
         var mapView = GetNode<MapView>(Map);
         var camera = GetNode<Camera2D>(Camera);
         host.Paused = true; // the smoke run steps by itself, not by the clock
+        host.StepNow(0); // a worker's pause taken, and the worker idle: the sim's map read beside it
         if (!Warmed())
             return false;
         var snapshot = host.Session.Snapshot;
@@ -1861,6 +1868,8 @@ public sealed partial class Smoke : Node
         view.Run("can_place warehouse -5 0"); // the sim's answer, a tile a line (#383)
         view.Run("step");
         view.Run("step 1"); // two steps in one frame run in one step of the session (#351)
+        if (!await AllAnswered(view, edit, "can_place warehouse -5 0", "step", "step 1"))
+            return false;
         await Drawn();
         var heard = _heard;
         _heard = null;
@@ -1886,7 +1895,7 @@ public sealed partial class Smoke : Node
             return false;
         }
 
-        if (!await Restarted(view, host))
+        if (!await Raced(view, host) || !await Restarted(view, host))
             return false;
 
         // Last of the game's checks: a step still waiting when the game ends is answered as failed, saying why. The
@@ -1924,6 +1933,37 @@ public sealed partial class Smoke : Node
         return true;
     }
 
+    // With the sim on a worker (#404), the sim's own map, read while the worker may tick, is refused rather than read
+    // half-edited: a step typed in the console, its tick asked by the next frame and run by the worker on its own, then
+    // the map read before a settle; once the step answered and settled, read again. Nothing to check with the sim on
+    // this thread, which ticks only inside the host's steps.
+    private async Task<bool> Raced(ConsoleView view, MessySimHost host)
+    {
+        if (host.Session.Thread != SimThread.Worker)
+            return true;
+        view.Run("step 2");
+        _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); // the host asked the worker for them
+        var refused = false;
+        try
+        {
+            _ = host.SimMap;
+        }
+        catch (InvalidOperationException)
+        {
+            refused = true;
+        }
+        if (!await AllAnswered(view, "step 2"))
+            return false;
+        host.StepNow(0);
+        if (!refused || host.SimMap.Size != host.Map.Width)
+        {
+            GD.PrintErr("smoke: the sim's map read while its worker may tick should be refused, and read once settled");
+            return false;
+        }
+        GD.Print("smoke: the sim's map, read while its worker may tick, refused; read again once settled");
+        return true;
+    }
+
     // The console's `restart 11` (#403): a new game from seed 11 in the same session, carried out by the next frame's
     // step. The line says so; the units of the game before are gone from the channels, their slots kept, the selection
     // dropped; and the map drawn is the new game's, against the queries and the sim's map, as after the edits.
@@ -1932,8 +1972,7 @@ public sealed partial class Smoke : Node
         var snapshot = host.Session.Snapshot;
         var before = snapshot.Count;
         view.Run("restart 11");
-        await Drawn();
-        if (!Answered(view, "restart 11", "restarted, seed 11"))
+        if (!await AllAnswered(view, "restart 11") || !Answered(view, "restart 11", "restarted, seed 11"))
             return false;
         await Settled(); // the map's views asked the new map
         var units = GetNode<UnitsView>(Units);
@@ -2255,8 +2294,8 @@ public sealed partial class Smoke : Node
     }
 
     // Decision 517 (#385): a query asked as a view asks it, its answer ready at once, or with `-- --delay-answers`, in
-    // a dev build, waiting until the session's next step, which answers it; said if not. Every check after it runs the
-    // same way, so a view that asks must draw with its answers late.
+    // a dev build, or with the sim on a worker (`--worker`, #404), waiting until the session's next step, which answers
+    // it; said if not. Every check after it runs the same way, so a view that asks must draw with its answers late.
     private static bool Answers(MessySimHost host)
     {
         var delayed = DelayedAnswers();
@@ -2269,22 +2308,31 @@ public sealed partial class Smoke : Node
             return false;
         }
 #endif
-        var tick = host.Session.Tick;
-        var crew = host.Session.CrewOf(host.Session.Snapshot.IdOf(0));
-        if (crew.Ready == delayed || crew.Waiting != delayed)
+        var worker = OS.GetCmdlineUserArgs().AsSpan().Contains("--worker");
+        if (host.Session.Thread != (worker ? SimThread.Worker : SimThread.Caller))
         {
-            GD.PrintErr($"smoke: CrewOf unit 0 should be {(delayed ? "waiting" : "ready")} as it's asked");
+            GD.PrintErr(
+                $"smoke: started {(worker ? "with" : "without")} `--worker`, but the sim runs on {host.Session.Thread}"
+            );
             return false;
         }
-        if (delayed)
+        var late = delayed || worker; // a worker answers between its ticks, taken by a later step (B4-2)
+        var tick = host.Session.Tick;
+        var crew = host.Session.CrewOf(host.Session.Snapshot.IdOf(0));
+        if (crew.Ready == late || crew.Waiting != late)
+        {
+            GD.PrintErr($"smoke: CrewOf unit 0 should be {(late ? "waiting" : "ready")} as it's asked");
+            return false;
+        }
+        if (late)
             host.StepNow(0); // a step of no tick now, as the next frame's would be, which answers it
         if (!crew.TryGet(out var answer) || answer.Tick != tick)
         {
-            GD.PrintErr($"smoke: CrewOf unit 0 wasn't answered {(delayed ? "by the next step" : "at once")}");
+            GD.PrintErr($"smoke: CrewOf unit 0 wasn't answered {(late ? "by the next step" : "at once")}");
             return false;
         }
         GD.Print(
-            $"smoke: answers {(delayed ? "a step late" : "at once")}: CrewOf unit 0, {answer.Length} at tick {answer.Tick}"
+            $"smoke: answers {(late ? "a step late" : "at once")}{(worker ? ", the sim on a worker" : "")}: CrewOf unit 0, {answer.Length} at tick {answer.Tick}"
         );
         return true;
     }
@@ -2300,21 +2348,75 @@ public sealed partial class Smoke : Node
     }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,
-    // headless too; the second says that's done. The host is paused, so no tick runs meanwhile.
+    // headless too; the second says that's done. Then frames on while a view waits for an answer to what it asked
+    // (decision 517), each frame drawn before the next: none when answers come at once, a frame or two with
+    // `--delay-answers` or the sim on a worker (#404), MostWaiting at most, in time, headless frames running uncapped
+    // while a worker answers. The host is paused, so no tick runs meanwhile.
     private async Task Drawn()
     {
         _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var until = Time.GetTicksMsec() + MostWaiting;
+        while (Asking() && Time.GetTicksMsec() < until)
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    // Whether a view still waits for an answer: the map's and the objects' views, and in a dev build the debug views;
+    // none once the game has ended, no answer coming.
+    private bool Asking()
+    {
+        if (GetNodeOrNull<MessySimHost>(Host) is not { Running: true })
+            return false;
+        var asking = GetNode<MapView>(Map).Asking || GetNode<ObjectsView>(Objects).Asking;
+#if LOUM_NAMES
+        asking |= GetNode<MosaicView>(Mosaic).Asking || GetNode<RoutesView>(Routes).Asking;
+        asking |= GetNode<CostsView>(Costs).Asking;
+#endif
+        return asking;
     }
 
     // Frames on until the map's views have their answers (decision 517, amended: they ask the map again after an
-    // edit), ten at most: a frame or two with `--delay-answers`, none without.
-    private async Task Settled()
+    // edit), drawn: what Drawn waits for, every view's.
+    private Task Settled() => Drawn();
+
+    // Frames on until each line typed has its answer under it, no longer pending: a sim command's or a step's waits
+    // for its tick, which with the sim on a worker a later frame takes (#404). False, said, when one has none within
+    // MostWaiting.
+    private async Task<bool> AllAnswered(ConsoleView view, params string[] lines)
     {
-        var (map, objects) = (GetNode<MapView>(Map), GetNode<ObjectsView>(Objects));
-        for (var frame = 0; frame < 10 && (map.Asking || objects.Asking); frame++)
+        var until = Time.GetTicksMsec() + MostWaiting;
+        while (!lines.AsValueEnumerable().All(line => HasAnswer(view, line)))
+        {
+            if (Time.GetTicksMsec() >= until)
+            {
+                GD.PrintErr($"smoke: the console didn't answer {string.Join(", ", lines)} in {MostWaiting} ms");
+                return false;
+            }
             _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        await Drawn();
+        }
+        return true;
+    }
+
+    // Whether the line typed has an answer under it, the log's next line but Godot's own, no longer pending.
+    private static bool HasAnswer(ConsoleView view, string line)
+    {
+        var entries = new List<Loum.Presentation.Console.ConsoleEntry>();
+        view.Console.Log.CopyTo(entries);
+        for (var i = 0; i + 1 < entries.Count; i++)
+        {
+            if (entries[i].Kind != Loum.Presentation.Console.ConsoleEntryKind.Input || entries[i].Text != line)
+                continue;
+            var next = i + 1;
+            while (
+                next + 1 < entries.Count
+                && entries[next].Text.StartsWith(ConsoleView.GodotLine, StringComparison.Ordinal)
+            )
+            {
+                next++;
+            }
+            return !entries[next].Pending;
+        }
+        return false;
     }
 
     // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it
@@ -2441,8 +2543,8 @@ public sealed partial class Smoke : Node
 
 #if LOUM_NAMES
     // The route of the unit in `slot` as the debug view asks it (#111), the RouteOf query (decision 517): asked with
-    // the delay off, even under `--delay-answers`, so it's answered at once between two of the run's own steps; empty
-    // for a unit standing still.
+    // the delay off, even under `--delay-answers`, so it's answered at once between two of the run's own steps, or with
+    // the sim on a worker by a step of no tick, settled (#404); empty for a unit standing still.
     private static List<Position> Route(MessySimHost host, int slot)
     {
         var session = host.Session;
@@ -2450,7 +2552,10 @@ public sealed partial class Smoke : Node
         session.DelayAnswers = false;
         try
         {
-            if (!session.RouteOf(session.Snapshot.IdOf(slot)).TryGet(out var answer))
+            var asked = session.RouteOf(session.Snapshot.IdOf(slot));
+            if (!asked.Ready && session.Thread == SimThread.Worker)
+                host.StepNow(0); // the worker's answer taken, no tick run
+            if (!asked.TryGet(out var answer))
                 throw new InvalidOperationException("The route's answer waits, though asked with no delay.");
             var route = new List<Position>(answer.Length);
             foreach (var waypoint in answer)

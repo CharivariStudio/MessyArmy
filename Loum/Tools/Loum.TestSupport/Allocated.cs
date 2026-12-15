@@ -63,6 +63,20 @@ public static class Allocated
         return allocated;
     }
 
+    /// <summary>
+    /// The three counters now, after a blocking GC as <see cref="By"/> takes before its first reading: this thread's
+    /// managed bytes, Flecs' and loum_native's allocations. Two readings tell what the work between them allocated, for a
+    /// test whose work runs on several threads, each counted on its own (a session's worker's through
+    /// <see cref="SimWorkerKit.WorkerAllocated"/>).
+    /// </summary>
+    public static (long ManagedBytes, long Flecs, long OwnNative) Now()
+    {
+        _ = (Allocations.Flecs, Allocations.OwnNative); // binding the counters' own native calls, as By
+        Quiesce();
+        var (flecs, own) = (Allocations.Flecs, Allocations.OwnNative);
+        return (Allocations.ManagedBytes, flecs, own); // the managed count last: the native reads allocate nothing
+    }
+
     // A blocking GC between the warm-up and the first reading (#202, decision 485). The end of a background GC's mark
     // phase voids every thread's allocation context without taking its unused part off the thread's count, as a
     // blocking GC does (.NET's own accounting, a runtime report drafted on #202): a thread that took a context while a

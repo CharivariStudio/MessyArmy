@@ -46,6 +46,9 @@ public sealed partial class RoutesView : Node2D
     /// <summary>How many routes it took from answers: the smoke run checks they come with answers delayed.</summary>
     internal int Taken { get; private set; }
 
+    /// <summary>True while it waits for the answer to an ask: what the smoke run waits on.</summary>
+    internal bool Asking => _asked.AsValueEnumerable().Any(static asked => asked != default);
+
     /// <inheritdoc/>
     public override void _Ready()
     {

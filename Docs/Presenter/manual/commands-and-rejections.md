@@ -89,6 +89,21 @@ Messy refuses every command on its own tick: a move no route answers is rejected
 route exists being known when the order runs. Loum lets a game refuse a command some ticks later; that rejection then
 comes in a later frame's list, by the same sequence.
 
+## The sim on a worker thread
+
+With the sim on a thread of its own ([The sim on a worker thread](session-and-snapshot.md#the-sim-on-a-worker-thread)),
+`Send` hands the command to the worker at once, and the worker sets its tick as it takes it: its next tick, or
+[InputDelay](xref:Loum.Presentation.SimSession.InputDelay) ticks after it. The presenter can't work that tick out as
+it sends: the snapshot it draws is a tick or so behind the worker, so the tick after
+[SimSession.Tick](xref:Loum.Presentation.SimSession.Tick) may be one the worker has run already, and the command runs
+later than it says.
+
+Read a command's answer by the number `Send` returned, never by a tick worked out at sending:
+[Rejected](xref:Loum.Presentation.Snapshot.Rejected*) is true in the frame whose snapshot takes the tick it was
+refused on, whichever way the sim runs, and the console says `ran` or `rejected:` by that number too. The examples of
+the command pages wait for a tick worked out at sending, which holds only with the sim on the presenter's thread and
+no input delay.
+
 ## Read the rejections
 
 Each frame, after the frame's last step, [Snapshot.Rejections](xref:Loum.Presentation.Snapshot.Rejections) lists the
@@ -150,3 +165,7 @@ In Messy, the player takes a unit off its job by giving it another order: a [Mov
 - A page per command, kept complete by a test: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).
 - Lockstep, the relay and the input delay: decision 517, [#379](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/379),
   built in [#384](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/384).
+- The sim on a worker, a command numbered as it's sent and given its tick as the worker takes it, the console judging
+  by the number: decision 517 amended, mode B, [#402](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/402), in Godot
+  [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404); its milestone,
+  [#386](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/386).

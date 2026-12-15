@@ -59,51 +59,94 @@ public sealed class SimWorkerAllocationTests
         var snapshot = session.Snapshot;
         var positions = snapshot.Component<Position>();
         var unit = snapshot.IdOf(0);
-        var (back, to) = (positions.Current(0), SessionTests.Away(game.Map, positions.Current(0)));
+        var (back, to) = (positions.Current(0), Near(game.Map, positions.Current(0)));
         var place = CanPlace.Of(data, Buildings.Warehouse, x, y);
-        var (waited, read, moved) = (0L, 0L, 0L);
+        var (waited, read, moved, frames, arrived) = (0L, 0L, 0L, 0, true);
         var asked = new Answers();
 
         // A frame as the host and the views run it: the host's step first, a tick asked of the paused worker or none
-        // of the running one; then the views reading the snapshot and the answers the step took, a move sent now and
-        // then, and every query asked again.
-        void Frame(int frame)
+        // of the running one; then the views reading the snapshot and the answers the step took, a move sent when there
+        // is one, and every query asked again.
+        void Frame(Position? goal)
         {
             // The test waiting for the worker, which no frame does; running, past a tick's length now and then, the clock
             // ticking on its own between frames.
             waited += Carried(
                 session,
                 paused ? 0
-                    : frame % 10 == 0 ? 60
+                    : frames++ % 10 == 0 ? 60
                     : 2
             );
             session.Step(paused ? 1 : 0);
+            if (paused)
+                waited += Carried(session, 0); // the tick run before the views ask: every run's answers read one tick
             read += asked.Read();
             for (var slot = 0; slot < snapshot.Count; slot++)
                 moved += positions.Has(slot) && positions.Current(slot) != positions.Previous(slot) ? 1 : 0;
             _ = (snapshot.Rejections.Length, snapshot.Map.Changes.Length, snapshot.Templates.Changed.Length);
-            if (frame % 20 == 0)
-                session.Send(new MoveUnit(unit, frame % 40 == 0 ? to : back));
+            if (goal is { } sent)
+                session.Send(new MoveUnit(unit, sent));
             asked.Ask(session, unit, place);
         }
 
-        for (var frame = 0; frame < 100; frame++)
-            Frame(frame); // every buffer grown, on both threads
+        // Unit 0 sent to `to` and back, a frame at a time until it stands on each: every state a walk meets, its route
+        // searched, walked and ended, the same each time round.
+        void There()
+        {
+            foreach (var goal in (ReadOnlySpan<Position>)[to, back])
+            {
+                Frame(goal);
+                for (var frame = 0; frame < 4_000 && positions.Current(0) != goal; frame++)
+                    Frame(null);
+                arrived &= positions.Current(0) == goal; // asserted after: an assert allocates
+            }
+        }
+
+        // Every buffer grown, on both threads: three times, a frame apart, so each of an ask's two answer buffers, which
+        // take turns frame by frame, has held the longest answers (a route's, a dev build's), whichever tick the running
+        // worker answered at.
+        for (var round = 0; round < 3; round++)
+        {
+            There();
+            Frame(null);
+        }
         _ = Allocated.Now(); // a blocking GC: none in the background from here, to end in a thread's count (#202)
-        Frame(100);
+        Frame(null);
         _ = Carried(session, 0); // the worker's count written after that GC
         var worker = SimWorkerKit.WorkerAllocated(session);
         var (presenter, flecs, own) = Allocated.Now();
         (waited, read, moved) = (0, 0, 0);
-        for (var frame = 0; frame < 300; frame++)
-            Frame(frame);
+        There();
         var (presenterAfter, flecsAfter, ownAfter) = Allocated.Now();
         presenter = presenterAfter - presenter - waited;
         _ = Carried(session, 0); // the last frame's orders and tick
         worker = SimWorkerKit.WorkerAllocated(session) - worker;
 
-        Assert.True(read > 0 && moved > 0, $"{read} answers read, {moved} moves seen");
+        Assert.True(arrived && read > 0 && moved > 0, $"arrived {arrived}, {read} answers read, {moved} moves seen");
         Assert.Equal((0L, 0L, 0L, 0L), (presenter, worker, flecsAfter - flecs, ownAfter - own));
+    }
+
+    // The centre of the nearest tile 4 tiles from `from` both ways, on a diagonal, that a route leads to by the
+    // terrains' costs under walk, a small body's: a short walk, so a round trip takes a few seconds of the clock.
+    private static Position Near(MessyMap map, Position from)
+    {
+        var reference = new PathReference(
+            map.Size,
+            map.Size,
+            map.Costs(map.Terrains.Kind(MessyTerrains.Walk, "small"))
+        );
+        var (fx, fy) = (from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
+        for (var ring = 4; ring < map.Size; ring++)
+        {
+            foreach (var (dx, dy) in (ReadOnlySpan<(int, int)>)[(1, 1), (-1, 1), (1, -1), (-1, -1)])
+            {
+                var (x, y) = (fx + (dx * ring), fy + (dy * ring));
+                var on = x >= 0 && y >= 0 && x < map.Size && y < map.Size;
+                if (on && reference.Cost(MovementTests.TileOf(map, from), (y * map.Size) + x) > 0)
+                    return MessyMap.Centre(x, y);
+            }
+        }
+        throw new InvalidOperationException("No tile near enough has a route.");
     }
 
     // Sleeps `sleep` ms, the clock running meanwhile, then waits until the worker has carried out every order, taking

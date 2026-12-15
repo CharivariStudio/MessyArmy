@@ -34,6 +34,8 @@ public sealed partial class MessySimHost
                     "The sim's map is read while its worker may tick: pause the host and StepNow before reading it."
                 );
             }
+            // Taken here, on the main thread, the sim idle: the restart's outcome is the session's by now. Of several
+            // restarts carried together only the last made is kept, which the console's one at a time never meets.
             if (!Session.Restarting && Interlocked.Exchange(ref _madeMap, null) is { } made)
                 _simMap = Session.LastRestart is null ? made : _simMap; // refused: its sim was disposed
             return _simMap

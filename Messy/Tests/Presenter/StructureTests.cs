@@ -5,6 +5,7 @@ using Messy.Tests.Data;
 #if LOUM_NAMES
 using Loum;
 using Loum.Core;
+using Loum.TestSupport;
 using Loum.Values;
 using Messy.Tests.Game;
 #endif
@@ -464,14 +465,13 @@ public sealed class StructureTests
         var (unit, _) = SendWest(session, look);
         var (structure, chain, costs) = (new MapStructure(), new MapChain(), new MapCosts());
         session.DelayAnswers = delayed;
-        AskAndRead(session, unit, structure, chain, costs); // warmed: every buffer grown
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        AskAndRead(session, unit, structure, chain, costs);
-        AskAndRead(session, unit, structure, chain, costs);
-        var after = GC.GetAllocatedBytesForCurrentThread();
+        // Warmed by its first run, every buffer grown. Through Allocated, for its blocking GC before the first reading
+        // (#202, #417): a background GC ending in the window would count bytes no ask made. Its native counts are the
+        // process', which the tests running beside this one move: the managed bytes are this test's.
+        var asked = Allocated.By(() => AskAndRead(session, unit, structure, chain, costs), times: 2);
 
-        Assert.Equal(0, after - before);
+        Assert.Equal(0, asked.ManagedBytes);
         Assert.True(structure.Pieced && structure.Leaves(40, 20) == 25, "the structure was read, its cut tile with it");
         Assert.True(chain.Points.Count >= 2 && chain.Reached.Count == structure.PieceCount, "the chain was read");
         Assert.True(costs.Dearest > 0, "the costs were read");

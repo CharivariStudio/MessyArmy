@@ -1471,9 +1471,13 @@ public partial class AllocationTests
         {
             try
             {
-                // The guard's warm-up run is the move, so its first run counted is the sim's first tick here.
+                // The guard's warm-up run is a wait and the move, so its first tick counted is the sim's first. Before
+                // each tick, the worker has taken the search the last one asked (#417): held, it can't end it before
+                // the tick's delivery waits for it, so every delivery waits, however loaded the machine. Without this,
+                // a worker woken late left the search to the tick's own thread, which searched it without waiting.
                 AllocationGuard.AssertNone(
                     20,
+                    ("the worker taking the next search", () => WaitUntilSearching(searches)),
                     (
                         "a tick",
                         () =>
@@ -1500,6 +1504,21 @@ public partial class AllocationTests
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         Assert.True(sim.SplitPasses - split >= 20, $"Only {sim.SplitPasses - split} passes split in 20 ticks.");
         Assert.True(searches.Waits - waits >= 20, $"Only {searches.Waits - waits} deliveries waited in 20 ticks.");
+    }
+
+    // Until a held worker has taken the search asked, failing after a minute. Never sleeping itself: in the guard's
+    // warm-up this step runs before MoveToCurrentThread, and a sleep there would make the thread's wait state the move
+    // must make. That run finds the search taken at once (checked before the ticker starts), its worker held outside
+    // the lock, so its one read of Searching takes the lock uncontended.
+    private static void WaitUntilSearching(Loum.Core.PathSearches searches)
+    {
+        var until = System.Diagnostics.Stopwatch.GetTimestamp() + (60 * System.Diagnostics.Stopwatch.Frequency);
+        while (searches.Searching != 1)
+        {
+            if (System.Diagnostics.Stopwatch.GetTimestamp() > until)
+                Assert.Fail("No worker took the next tick's search.");
+            Thread.SpinWait(20);
+        }
     }
 
     [Fact]

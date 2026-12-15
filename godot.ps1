@@ -3,9 +3,14 @@
 # fail to load the game. Which .NET: $env:LOUM_DOTNET_DIR when set; else .dotnet\, where .\setup.ps1
 # installs it; else, as .\setup.ps1 installs nothing when the system's dotnet already has the pinned
 # SDK (#272), the system's, resolved to its real folder, if it has the pinned major version's
-# runtime. Arguments go to Godot as they are, e.g. .\godot.ps1 --path .   or
-# .\godot.ps1 --headless --path . -- --smoke
-# $env:GODOT, when set, is the Godot executable to run (godot-mono unless said). Linux, macOS: ./godot.
+# runtime. Arguments go to Godot as they are:
+#   .\godot.ps1 -e --path .     the editor
+#   .\godot.ps1 --path .        the game
+#   .\godot.ps1 --headless --path . res://Messy/Presenter/Main.tscn -- --smoke
+# Which Godot (#426): $env:GODOT when set; else the one .\setup.ps1 installs into .godot-bin\, Godot.props' pin; else
+# godot-mono. Of the pinned Godot, the editor (-e or --editor, not --headless) runs its GUI executable, which returns at
+# once and leaves no console behind (Godot Editor.cmd's double-click); every other run its console one, which this
+# script waits for, its output and exit code Godot's. Linux, macOS: ./godot.
 $ErrorActionPreference = 'Stop'
 
 $repoDotnet = Join-Path $PSScriptRoot '.dotnet'
@@ -41,8 +46,35 @@ if ($env:LOUM_DOTNET_DIR) {
     }
 }
 
+# The editor, by Godot's own arguments: those before a `--`, the game's coming after it.
+$own = @()
+foreach ($arg in $args) {
+    if ($arg -eq '--') { break }
+    $own += $arg
+}
+$editor = (($own -contains '-e') -or ($own -contains '--editor')) -and -not ($own -contains '--headless')
+
+$gui = $false
+if ($env:GODOT) {
+    $godot = $env:GODOT
+} else {
+    $pin = ([xml] (Get-Content -Raw (Join-Path $PSScriptRoot 'Godot.props'))).Project.PropertyGroup
+    $name = if ($editor) { $pin.GodotWindowsEditor } else { $pin.GodotWindowsConsole }
+    $pinned = if ($name) { Join-Path (Join-Path $PSScriptRoot '.godot-bin') $name } else { $null }
+    if ($pinned -and (Test-Path -LiteralPath $pinned -PathType Leaf)) {
+        $godot = $pinned
+        $gui = $editor
+    } elseif (Get-Command godot-mono -ErrorAction SilentlyContinue) {
+        $godot = 'godot-mono'
+    } else {
+        Write-Error "godot: no Godot in $(Join-Path $PSScriptRoot '.godot-bin'), nor godot-mono on PATH: run .\setup.ps1, which installs the Godot Godot.props pins, or set GODOT to a Godot .NET executable."
+        exit 1
+    }
+}
+
 $env:DOTNET_ROOT = $dotnetDir
 $env:PATH = "$dotnetDir;$env:PATH"
-$godot = if ($env:GODOT) { $env:GODOT } else { 'godot-mono' }
 & $godot @args
+# A GUI executable isn't waited for and leaves no exit code: started is all it can say.
+if ($gui) { exit 0 }
 exit $LASTEXITCODE

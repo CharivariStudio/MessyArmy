@@ -30,7 +30,26 @@ internal sealed class SessionSnippets : IDisposable
     public void Dispose() => _session.Dispose(); // the snapshot, then the sim
     #endregion
 
+    #region CallbackFailed
+    // The same frame, a command's callback that threw logged and the game run on: a view's bug, the step whole. Any
+    // other exception is the sim's, and goes on: the game can't run on a sim that failed.
+    public void FrameLoggingCallbacks(TimeSpan delta)
+    {
+        try
+        {
+            _session.Step(_clock.Advance(delta));
+        }
+        catch (CommandCallbackException failed)
+        {
+            Log($"{failed.Message}\n{failed.InnerException}"); // its command's number in the message
+        }
+        Draw(_session.Snapshot.Time, _session.Snapshot.Count, _clock.Alpha);
+    }
+    #endregion
+
     private static void Draw(SimTime time, int entities, float alpha) { }
+
+    private static void Log(string line) => _ = line;
 }
 
 /// <summary>A session whose sim runs on a thread of its own: each frame takes what it published, never waiting.</summary>

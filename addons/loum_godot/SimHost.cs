@@ -356,7 +356,7 @@ public abstract partial class SimHost : Node
     private void CallbackFailed(CommandCallbackException error)
     {
         CallbacksFailed += error.Count;
-        GD.PushError($"{error.Message} (command {error.Sequence}): {error.InnerException}");
+        GD.PushError($"{error.Message}\n{error.InnerException}"); // the message names its command
     }
 
     /// <summary>How many commands' callbacks threw and were logged, the game running on: for the smoke run.</summary>
@@ -388,6 +388,7 @@ public abstract partial class SimHost : Node
     /// see its changes: the next frame's <see cref="_Process"/> steps again before they read, which replaces the change
     /// lists (empties them on a frame with no tick). Read them yourself before then; for the views to read them, ask
     /// the ticks of the console's <c>step</c> (<see cref="StepCommand"/>), which the next frame asks before the views.
+    /// A command's callback that throws is logged, as a frame's step logs it, and the step goes on.
     /// </summary>
     /// <remarks>
     /// The console's <c>step</c> no longer calls it (#351): called during the frame's input, the change lists it built
@@ -400,8 +401,7 @@ public abstract partial class SimHost : Node
     /// The node isn't ready yet, or its sim failed: check <see cref="Running"/> first. The game isn't
     /// <see cref="Paused"/>, so its own clock would run ticks beside these. The sim is on a worker in a release build,
     /// which can't wait for it. Or the session refused the step, as <see cref="SimSession.Step"/> says. What a tick
-    /// throws here is the caller's: unlike a frame's tick, it doesn't quit the game. A command's callback that throws
-    /// is logged, as a frame's step logs it.
+    /// throws here is the caller's: unlike a frame's tick, it doesn't quit the game.
     /// </exception>
     public void StepNow(int ticks)
     {

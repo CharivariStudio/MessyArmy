@@ -370,24 +370,57 @@ public sealed class PendingCommandsTests
         Assert.Equal(2, session.Tick);
     }
 
-    [Theory]
-    [MemberData(nameof(Threads))]
-    public void A_fault_of_the_sim_still_throws_as_itself_with_callbacks_waiting(SimThread thread)
+    [Fact]
+    public void A_worker_s_query_fault_in_the_same_step_throws_as_itself_after_the_callbacks_ran()
     {
-        var control = new SimWorkerTests.Control { ThrowAt = 2 };
-        var sim = new Sim(1, Data, SimStart.Empty.Spawn(Data.Find<UnitEntry>("walker"), 3), threads: 1);
-        sim.Add(setup => new SimWorkerTests.Working(setup, control));
-        using var session = new SimSession(sim, thread: thread);
-        if (thread == SimThread.Worker)
-            session.Paused = true;
-        Frame(session, 1);
-        session.Send(new Knock(1), _ => throw new InvalidOperationException("a view")); // run on tick 2
+        using var session = Session(SimThread.Worker);
+        Frame(session);
+        var called = 0;
+        session.Send(
+            new Knock(1),
+            _ =>
+            {
+                called++;
+                throw new InvalidOperationException("a view");
+            }
+        );
+        session.Step(1); // the worker runs the order's tick; no frame takes it yet
+        Assert.True(SpinWait.SpinUntil(session.CarriedAll, Patience), "The worker never ran the tick.");
+        _ = session.Ask<Echo, int>(new Echo(9, -1)); // its handler throws, answered before the next take
+        Assert.True(SpinWait.SpinUntil(session.CarriedAll, Patience), "The worker never answered.");
 
-        var thrown = Record.Exception(() => Frame(session, 1));
+        var thrown = Record.Exception(() => session.Settle(Patience)); // the take holding both
 
-        Assert.IsNotType<CommandCallbackException>(thrown); // the sim's fault, as itself: a host stops on it
-        Assert.Equal("Tick 2 threw.", thrown?.Message);
+        Assert.Equal(1, called); // the callback ran, and threw
+        Assert.IsNotType<CommandCallbackException>(thrown); // the sim's side won: a host stops on it
+        Assert.Equal("Echo threw.", thrown?.Message);
     }
+
+#if LOUM_NAMES
+    [Fact]
+    public void A_query_fault_in_the_same_step_throws_as_itself_after_the_callbacks_ran()
+    {
+        using var session = Session(SimThread.Caller);
+        session.DelayAnswers = true; // the ask answered by the step, beside the callbacks
+        Frame(session);
+        var called = 0;
+        session.Send(
+            new Knock(1),
+            _ =>
+            {
+                called++;
+                throw new InvalidOperationException("a view");
+            }
+        );
+        _ = session.Ask<Echo, int>(new Echo(9, -1));
+
+        var thrown = Record.Exception(() => session.Step(1));
+
+        Assert.Equal(1, called);
+        Assert.IsNotType<CommandCallbackException>(thrown);
+        Assert.Equal("Echo threw.", thrown?.Message);
+    }
+#endif
 
     [Theory]
     [MemberData(nameof(Threads))]

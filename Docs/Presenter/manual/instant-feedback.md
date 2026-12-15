@@ -91,9 +91,17 @@ presenter's thread, the step's callbacks in the orders' order. So the callback r
 - When one throws, the step calls its other callbacks all the same, then throws a
   [CommandCallbackException](xref:Loum.Presentation.CommandCallbackException): the first callback's exception
   inside it, its command's [Sequence](xref:Loum.Presentation.CommandCallbackException.Sequence), and how many threw.
-  It's told apart from the sim's faults, a tick's or the worker's, which keep throwing as themselves: a callback's
-  exception is a view's bug, the step whole, so log it and step on. In Godot, the kit's host does that, with
-  `GD.PushError`, and the game runs on; a fault of the sim still stops it.
+  It's told apart from the sim's faults, a tick's, the worker's or a query handler's answering the step, which
+  keep throwing as themselves, first: a callback's exception is a view's bug, the step whole, so log it and step on.
+  In Godot, the kit's host does that, with `GD.PushError`, and the game runs on; a fault of the sim still stops it.
+  Without a host, catch it around `Step`:
+
+  [!code-csharp[](../Snippets/Session.cs#CallbackFailed)]
+
+  Two things are not said: a step that also has a fault of the sim throws that fault alone, the callbacks'
+  failures dropped, the game stopping on it anyway; and of several callbacks that threw in one step, only the first's
+  exception is kept, the others counted. What a callback does itself is its own: an ask the sim answers at once, or a
+  dispose of the session, throwing inside a callback, is that callback's failure.
 - Messy refuses its orders on their tick. A game that refuses one some ticks after it ran has it called back `Ran`;
   its rejection comes later, in that frame's `Rejections`.
 - A session disposed before an order's outcome calls nothing back, even when a callback disposed it: the step's
@@ -165,5 +173,7 @@ gets its cross even then.
   a worker, comes in the published snapshot after the worker took it.
 - The callback on `Send`, decided by the user on #407: two overloads beside `Send`, one with a state for static
   lambdas; called at the end of the step whose snapshot shows the outcome, the same signal as `Ran`; a throwing
-  callback leaving the others called; the kit's `SendFor` skipping a freed node.
+  callback leaving the others called; the kit's `SendFor` skipping a freed node. Then the user's decision on #407: a
+  throwing callback is a `CommandCallbackException`, logged by the kit's host and the game run on, the sim's faults
+  thrown first and fatal.
 - A goal on a blocked sub-tile moved: decision 454.

@@ -583,7 +583,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// </exception>
     /// <exception cref="CommandCallbackException">
     /// A command's callback threw: a view's bug, the step whole and its other callbacks called all the same, so log it
-    /// and step on. Thrown only when nothing else failed.
+    /// and step on. Thrown only when nothing else failed; what a callback does itself, an ask answered at once or a
+    /// dispose, counts as that callback's failure.
     /// </exception>
     public void Step(int ticks)
     {

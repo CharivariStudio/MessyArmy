@@ -47,6 +47,7 @@ internal sealed class SimWorker : IDisposable
     private const int Idle = 3;
     private const int Failed = 4;
     private const int Stopped = 5;
+    private const int Restarting = 6;
 
     // How the worker's thread ends: running, returned, or given up on by the session, the sim then freed by the worker.
     private const int Running = 0;
@@ -54,8 +55,6 @@ internal sealed class SimWorker : IDisposable
     private const int GivenUp = 2;
 
     private readonly SimSession _session;
-    private readonly Sim _sim;
-    private readonly CommandRelay _relay;
     private readonly SentKinds _sent;
     private readonly int _player;
     private readonly long _tickLength; // in Stopwatch ticks
@@ -83,15 +82,13 @@ internal sealed class SimWorker : IDisposable
     private long _next; // when the clock's next tick is due, in Stopwatch ticks
 
     /// <summary>
-    /// The worker of <paramref name="session"/>'s <paramref name="sim"/>, its commands kept in <paramref name="relay"/>
+    /// The worker of <paramref name="session"/>'s sim, its commands kept in the session's relay
     /// as <paramref name="player"/>'s, their kinds noted in <paramref name="sent"/>; a tick each
     /// <paramref name="tickLength"/>. Not started yet.
     /// </summary>
-    public SimWorker(SimSession session, Sim sim, CommandRelay relay, SentKinds sent, int player, TimeSpan tickLength)
+    public SimWorker(SimSession session, SentKinds sent, int player, TimeSpan tickLength)
     {
         _session = session;
-        _sim = sim;
-        _relay = relay;
         _sent = sent;
         _player = player;
         _tickLength = Math.Max(1, tickLength.Ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
@@ -129,7 +126,11 @@ internal sealed class SimWorker : IDisposable
     /// </summary>
     public void AskTicks(int ticks)
     {
-        BeginOrders().Ticks += ticks;
+        var set = BeginOrders();
+        if (set.Restarts.Count > 0)
+            set.TicksAfterRestart += ticks; // #403: run on the new game, as the presenter's thread runs them
+        else
+            set.Ticks += ticks;
         _stepsAsked += ticks;
         EndOrders();
     }
@@ -252,6 +253,7 @@ internal sealed class SimWorker : IDisposable
             Ticking => $"in tick {Volatile.Read(ref _doingTick) + 1}",
             Idle => $"waiting at tick {Volatile.Read(ref _doingTick)}",
             Failed => "failed",
+            Restarting => $"restarting the game at tick {Volatile.Read(ref _doingTick)}",
             _ => "stopped",
         };
 
@@ -260,7 +262,8 @@ internal sealed class SimWorker : IDisposable
     {
         try
         {
-            _sim.MoveToCurrentThread(); // its first act: this thread prepared, so its first tick allocates nothing
+            // Its first act: this thread prepared, so its first tick allocates nothing.
+            _session.Sim.MoveToCurrentThread();
             _next = Stopwatch.GetTimestamp() + _tickLength; // the first tick due a tick after the start
         }
         catch (Exception e)
@@ -332,7 +335,7 @@ internal sealed class SimWorker : IDisposable
             Tracy.BeginZone(Tracy.Zone.Answers);
             try
             {
-                set.Carry(_relay, _sent, _player);
+                set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player);
             }
             finally
             {
@@ -342,9 +345,44 @@ internal sealed class SimWorker : IDisposable
         }
         else
         {
-            set.Carry(_relay, _sent, _player);
+            set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player);
         }
-        set.Read?.Invoke(_sim);
+        if (set.Restarts.Count > 0)
+            Restart(set.Restarts);
+        _stepsDue += set.TicksAfterRestart;
+        set.Read?.Invoke(_session.Sim);
+    }
+
+    // The restarts ordered (#403), between two ticks, after the set's commands and asks, which go with the old game.
+    // One that ran publishes the new game at once, and the ticks still due go: the asked ones counted run, so a settle
+    // ends, and the clock's next a tick from now. The outcome is said after the publish, so a take that reads it finds
+    // the new game's buffer handed over already.
+    private void Restart(List<Func<Sim, RestartResult>> orders)
+    {
+        var ran = false;
+        string? refusal = null;
+        try
+        {
+            foreach (var order in orders)
+            {
+                Doing(Restarting);
+                if (_session.CarryRestart(order, out refusal))
+                    ran = true;
+            }
+        }
+        finally // a restart that ran is published even when what came after it threw: the old sim's dispose, say
+        {
+            if (ran)
+            {
+                var now = Stopwatch.GetTimestamp();
+                _next = now + _tickLength;
+                _session.PublishRestart(now);
+                Interlocked.Add(ref _stepsRun, _stepsDue); // after the publish: a settle sees it
+                _stepsDue = 0;
+            }
+            _session.Carried(refusal);
+        }
+        _session.ThrowIfFreeing(); // the new game published: the worker faults, as on a tick's failure
     }
 
     // Runs one tick when one is due: one asked first, else the clock's. False when none is.
@@ -391,8 +429,8 @@ internal sealed class SimWorker : IDisposable
         if (!failed)
         {
             Doing(Idle);
-            if (_sim.Serving)
-                _sim.AnswerExplorer(); // decision 357: between two ticks, on each idle turn
+            if (_session.Sim.Serving)
+                _session.Sim.AnswerExplorer(); // decision 357: between two ticks, on each idle turn
             Volatile.Write(ref _allocated, Allocations.ManagedBytes);
         }
         var timeout = Timeout.Infinite;
@@ -403,14 +441,14 @@ internal sealed class SimWorker : IDisposable
                 return;
             timeout = (int)Math.Min(int.MaxValue, (left * 1_000 + Stopwatch.Frequency - 1) / Stopwatch.Frequency);
         }
-        if (!failed && _sim.Serving)
+        if (!failed && _session.Sim.Serving)
             timeout = timeout == Timeout.Infinite ? ExplorerEvery : Math.Min(timeout, ExplorerEvery);
         _wakes.Wait(timeout);
     }
 
     private void Doing(int doing)
     {
-        Volatile.Write(ref _doingTick, _sim.Tick);
+        Volatile.Write(ref _doingTick, _session.Sim.Tick);
         Volatile.Write(ref _doing, doing);
     }
 

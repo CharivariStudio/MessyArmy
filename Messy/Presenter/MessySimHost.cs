@@ -86,8 +86,7 @@ public sealed partial class MessySimHost : SimHost
     /// <inheritdoc/>
     protected override SimSession Start(ulong seed)
     {
-        Search = SearchArgument() ?? Search;
-        var game = MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), Factions.Goblin, Factions.Orc);
+        var game = NewGame(seed);
         var session = new SimSession(game.Sim); // owns the sim from here, failing or not
         try
         {
@@ -106,6 +105,27 @@ public sealed partial class MessySimHost : SimHost
         }
         Started(game);
         return session;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// #403: the session's restart makes the new game as <see cref="Start"/> does, on the command line's search and
+    /// map, on the sim's thread as the next step begins; the channels and the console's commands are the session's,
+    /// kept.
+    /// </remarks>
+    protected override void Restart(ulong seed) =>
+        Session.Restart(_ =>
+        {
+            var game = NewGame(seed);
+            Started(game);
+            return game.Sim;
+        });
+
+    // A new game from `seed`, as the command line asks it: Messy's first two factions, its search and its map.
+    private MessyGame NewGame(ulong seed)
+    {
+        Search = SearchArgument() ?? Search;
+        return MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), Factions.Goblin, Factions.Orc);
     }
 
     // The game just started, its session made: the smoke runs' own part takes the sim's map there, to check what the

@@ -6,8 +6,14 @@ namespace Loum.Presentation;
 /// <summary>
 /// One query kind's asks in a session and their answers (decision 517), whatever its query: what a step goes through.
 /// </summary>
-internal abstract class AskedQueries
+internal abstract class AskedQueries(Sim sim)
 {
+    /// <summary>
+    /// The sim the presenter's thread asks: the game the frame shows, another once it shows a restart's (#403). The
+    /// worker answers from the sim it holds, which it hands its kind's <c>Give</c>.
+    /// </summary>
+    public Sim Sim { get; set; } = sim;
+
     /// <summary>
     /// The session's step, the sim on the presenter's thread: the answers given so far let go, then each ask waiting
     /// answered, as of the frame <paramref name="frame"/> that starts.
@@ -22,13 +28,19 @@ internal abstract class AskedQueries
     /// <returns>What the first handler that threw among those taken threw; null when none did.</returns>
     public abstract ExceptionDispatchInfo? Take(long frame, bool given, bool letGo);
 
+    /// <summary>
+    /// A restart (#403): every ask held let go, answered or waiting, so its handle is neither waiting nor ready and a
+    /// view asks again; an answer the worker gives one later is dropped as the step takes it.
+    /// </summary>
+    public abstract void Drop();
+
     /// <summary>The session is disposed: every handle of it refused from now on.</summary>
     public abstract void Close();
 }
 
 /// <summary>One query kind's asks, as a handle reads them: by its answer's type alone.</summary>
 /// <typeparam name="T">What one item of an answer is.</typeparam>
-internal abstract class AskedAnswers<T> : AskedQueries
+internal abstract class AskedAnswers<T>(Sim sim) : AskedQueries(sim)
     where T : unmanaged
 {
     /// <summary>True when ask <paramref name="ticket"/> has its answer and it's this frame's.</summary>
@@ -51,7 +63,7 @@ internal abstract class AskedAnswers<T> : AskedQueries
 /// asking allocates nothing once grown. Those a step answered are held until the next, and those waiting, the asks of
 /// one frame or, the sim on a worker mid-tick, of a few.
 /// </summary>
-internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAnswer>
+internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAnswer>(sim)
     where TQuery : unmanaged, IQuery<TAnswer>
     where TAnswer : unmanaged
 {
@@ -68,6 +80,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
     private Given[] _given = new Given[8];
     private int _givenCount;
     private ExceptionDispatchInfo? _givenThrown;
+    private long _givenThrownTicket; // its ask's: said only while the ask is held, not dropped by a restart (#403)
 
     /// <summary>
     /// Asks <paramref name="query"/>: answered now, or, when <paramref name="delay"/> says so, by the next step.
@@ -80,13 +93,13 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
         var entry = new Entry { Query = query, Frame = _frame };
         if (delay)
         {
-            if (!sim.Answers<TQuery>())
+            if (!Sim.Answers<TQuery>())
                 throw QueryBook.NoHandler<TQuery>(); // said now, not by a step a frame later
         }
         else
         {
             entry.Start = _buffer.Count;
-            entry.Tick = sim.Answer(query, _buffer);
+            entry.Tick = Sim.Answer(query, _buffer);
             entry.Count = _buffer.Count - entry.Start;
             entry.Answered = true;
         }
@@ -104,7 +117,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
     public QueryHandle<TAnswer> Note(in TQuery query, out long ticket)
     {
         ObjectDisposedException.ThrowIf(_closed, typeof(SimSession));
-        if (!sim.Answers<TQuery>()) // its handlers are fixed once the sim has ticked: read from any thread
+        if (!Sim.Answers<TQuery>()) // its handlers are fixed once the sim has ticked: read from any thread
             throw QueryBook.NoHandler<TQuery>(); // said now, not by a step a frame later
         var handle = Hold(new Entry { Query = query, Frame = _frame });
         ticket = _first + _count - 1;
@@ -116,7 +129,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
     /// <paramref name="query"/>, from the sim as its last tick left it, for the presenter's next step to take. A handler
     /// that throws fails that ask alone, and the step that takes it says why.
     /// </summary>
-    public void Give(in TQuery query, long ticket)
+    public void Give(Sim sim, in TQuery query, long ticket)
     {
         if (_givenCount == _given.Length)
             Array.Resize(ref _given, _given.Length * 2);
@@ -129,7 +142,11 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
         catch (Exception e)
         {
             given.Failed = true;
-            _givenThrown ??= ExceptionDispatchInfo.Capture(e); // the first goes on, at the step that takes it
+            if (_givenThrown is null)
+            {
+                _givenThrown = ExceptionDispatchInfo.Capture(e); // the first goes on, at the step that takes it
+                _givenThrownTicket = ticket;
+            }
         }
         given.Count = _back.Count - start;
         _given[_givenCount++] = given;
@@ -188,7 +205,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             entry.Start = _buffer.Count;
             try
             {
-                entry.Tick = sim.Answer(entry.Query, _buffer);
+                entry.Tick = Sim.Answer(entry.Query, _buffer);
             }
             catch (Exception e)
             {
@@ -225,7 +242,7 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             ref readonly var answer = ref _given[i];
             var at = At(answer.Ticket);
             if (at < 0)
-                continue; // never: an ask waits until it's taken
+                continue; // dropped by a restart (#403): an ask otherwise waits until it's taken
             ref var entry = ref _entries[at];
             entry.Answered = true;
             entry.Failed = answer.Failed;
@@ -235,9 +252,17 @@ internal sealed class AskedAnswers<TQuery, TAnswer>(Sim sim) : AskedAnswers<TAns
             entry.Tick = answer.Tick;
         }
         _givenCount = 0;
-        var thrown = _givenThrown;
+        var thrown = _givenThrown is not null && At(_givenThrownTicket) >= 0 ? _givenThrown : null;
         _givenThrown = null;
         return thrown;
+    }
+
+    /// <inheritdoc/>
+    public override void Drop()
+    {
+        _first += _count;
+        _count = 0;
+        _buffer.Truncate(0);
     }
 
     /// <inheritdoc/>

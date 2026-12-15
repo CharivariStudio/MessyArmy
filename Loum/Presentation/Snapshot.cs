@@ -37,16 +37,18 @@ namespace Loum.Presentation;
 /// </example>
 public sealed class Snapshot
 {
-    private readonly Sim _sim; // its content read here, from any thread; its world by the writer, on the sim's
-    private readonly int _perSecond;
     private readonly SnapshotWriter _writer; // what reads the sim, on its thread (decision 517, amended, #401)
     private readonly List<Channel> _channels = []; // by place, each its writer's
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
-    private readonly Channel<UnitJob>[] _jobs; // decision 513: each layer's, top first
+    private SimContent _content; // the shown game's, read here from any thread: another after a restart (#403)
+    private int _perSecond;
+    private Channel<UnitJob>[] _jobs; // decision 513: each layer's, top first; those a restart's data dropped kept
+    private int _jobLayers; // the shown game's data's layers
     private SnapshotTraits? _traits; // decision 512: made when first asked, a pass over every unit a snapshot
     private SnapshotBuffer _shown; // what the frame reads: mode A's built buffer, or mode B's front
     private SnapshotSlots _slots; // the slots the frame reads: the writer's in mode A, the presenter's own in mode B
-    private long _taken; // mode B: the tick of the last buffer taken, whose changes and moments a later one may carry
+    private RunningGame? _game; // the game the frame shows, once the first snapshot is built (#403)
+    private long _taken; // mode B: the stamp of the last buffer taken, whose changes and moments a later one may carry
     private bool _previousTaken;
 
     /// <summary>
@@ -55,21 +57,17 @@ public sealed class Snapshot
     /// </summary>
     internal Snapshot(Sim sim, ContentLooks looks, int player, SentKinds sent)
     {
-        _sim = sim;
+        _content = sim.Content;
         _perSecond = sim.Content.Data.TicksPerSecond;
         _writer = new SnapshotWriter(sim, player, sent);
         _shown = _writer.Built;
         _slots = _writer.Slots;
         Map = new SnapshotMap(_shown, _writer.Map);
         Templates = Add(new TemplateSource(looks.Templates));
-        var layers = new Channel<UnitJob>[sim.Assigning.Layers];
-        for (var layer = 0; layer < layers.Length; layer++)
-        {
-            var on = layer;
-            JobKind[] kinds = [.. sim.Assigning.Kinds.AsValueEnumerable().Where(kind => kind.Layer == on)];
-            layers[layer] = Add(new JobSource(kinds, _writer.Slots));
-        }
-        _jobs = layers;
+        _jobLayers = sim.Assigning.Layers;
+        _jobs = new Channel<UnitJob>[_jobLayers];
+        for (var layer = 0; layer < _jobs.Length; layer++)
+            _jobs[layer] = Add(new JobSource(layer, JobSource.KindsOf(sim, layer), _writer.Slots));
     }
 
     /// <summary>
@@ -78,8 +76,8 @@ public sealed class Snapshot
     public SimTime Time => new(_shown.Tick, _perSecond);
 
     /// <summary>
-    /// How many entities the snapshot has seen since the session started, the removed ones included: every slot is a
-    /// number from 0 below it. A view sizes its arrays by it.
+    /// How many entities the snapshot has seen since the session started, the removed ones included, and those of the
+    /// games before a restart: every slot is a number from 0 below it. A view sizes its arrays by it.
     /// </summary>
     public int Count => _slots.Count;
 
@@ -95,8 +93,11 @@ public sealed class Snapshot
     /// How many job layers the game's data declares: a unit holds one job at most on each, and <see cref="Jobs"/> takes
     /// a layer from 0 below this.
     /// </summary>
-    /// <remarks>Decision 513.</remarks>
-    public int JobLayers => _jobs.Length;
+    /// <remarks>
+    /// Decision 513. A restart reads the new game's data (#403): a dev build's reload may change it, a layer it dropped
+    /// left with no value.
+    /// </remarks>
+    public int JobLayers => _jobLayers;
 
     /// <summary>
     /// Each unit's job on one layer: what kind of job it is and what it works on, its target's slot. A unit with no job
@@ -110,7 +111,7 @@ public sealed class Snapshot
     public Channel<UnitJob> Jobs(int layer)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _jobs.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _jobLayers);
         return _jobs[layer];
     }
 
@@ -121,7 +122,7 @@ public sealed class Snapshot
     /// <remarks>Decision 513.</remarks>
     public int ActiveLayer(int slot)
     {
-        for (var layer = 0; layer < _jobs.Length; layer++)
+        for (var layer = 0; layer < _jobLayers; layer++)
         {
             if (_jobs[layer].Has(slot))
                 return layer;
@@ -143,8 +144,8 @@ public sealed class Snapshot
         {
             if (_traits is not null)
                 return _traits;
-            var writer = new TraitsWriter(_sim.Content);
-            var traits = new SnapshotTraits(_sim.Content, writer.Columns);
+            var writer = new TraitsWriter(_content);
+            var traits = new SnapshotTraits(_content, writer.Columns);
             Add(traits, writer, new TraitColumns(writer.Columns.Words));
             return _traits = traits;
         }
@@ -256,10 +257,28 @@ public sealed class Snapshot
 
     /// <summary>
     /// The id of the entity in <paramref name="slot"/>, its <see cref="SimId"/>: what a command sent with
-    /// <see cref="SimSession.Send{T}"/> names it by.
+    /// <see cref="SimSession.Send{T}"/> names it by. <c>default</c>, no entity, for a slot of a game before a restart:
+    /// a command naming it is refused, never run on the new game's entity of the same id.
     /// </summary>
+    /// <remarks>#403: the slots of the game before a restart are never given again.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>
     public SimId IdOf(int slot) => _slots.IdOf(slot);
+
+    /// <summary>
+    /// True for the frame whose step took the first snapshot of a new game, after a restart
+    /// (<see cref="SimSession.Restart(Func{Sim, Sim})"/>): drop what the view keeps of the game before, a selection, an
+    /// order under way, a ghost. The channels need nothing: every entity of the game before is in their change lists,
+    /// with no value from then on, and the new game's entities take new slots. Ask the map again, its facts
+    /// (<see cref="SimSession.Map"/>) and the looks (<see cref="SimSession.Looks"/>) being the new game's from this
+    /// frame on. False on every other frame, and after a second step in the same frame, as the change lists are: code
+    /// that may miss a step, or steps twice in a frame, tells a new game by <see cref="SimSession.Looks"/> being
+    /// another object.
+    /// </summary>
+    /// <remarks>
+    /// #403, decisions B3-1 and B3-2: the session, the snapshot and its channels stay the same objects, each reading
+    /// the new game, and a slot is never given twice, so a view's arrays by slot stay right.
+    /// </remarks>
+    public bool Restarted { get; private set; }
 
     /// <summary>
     /// The slot of the entity whose id is <paramref name="id"/>, <see cref="IdOf"/>'s other way: where a query's answer
@@ -299,6 +318,11 @@ public sealed class Snapshot
 
     /// <summary>The sim's side, for the tests: its hook between a buffer filled and handed over among them.</summary>
     internal SnapshotWriter Writer => _writer;
+
+    /// <summary>
+    /// The game the frame shows: the session's first, or the last a restart started that a step took (#403).
+    /// </summary>
+    internal RunningGame? Game => _game;
 
     /// <summary>A channel of one stat's value, by its key's entity, in sim units (#104's tests).</summary>
     internal Channel<int> Stat(Entity key) => Add(new StatSource(key));
@@ -360,6 +384,62 @@ public sealed class Snapshot
     }
 
     /// <summary>
+    /// The game its first build found, given once that build has run: the session's first (#403). The writer's buffers
+    /// carry it from then on.
+    /// </summary>
+    internal void Begin(RunningGame game)
+    {
+        _writer.Game = game;
+        _game = game;
+    }
+
+    /// <summary>
+    /// A step of the presenter's that starts a frame, the sim on its thread: the frame before's restart said.
+    /// </summary>
+    internal void StartFrame() => Restarted = false;
+
+    /// <summary>
+    /// A restart's first half, on the sim's thread (#403): what reads the game that goes freed, its map's door closed,
+    /// before its sim is disposed.
+    /// </summary>
+    internal void Leave() => _writer.Leave();
+
+    /// <summary>
+    /// A restart's second half, on the sim's thread (#403): every channel reads <paramref name="game"/>, the map's
+    /// changes come through <paramref name="door"/>. The sim on the presenter's thread, the frame shows the new game at
+    /// once, its next build listing every entity of the game before gone; on a worker, the next publish carries it to
+    /// the presenter's take. Its events come through <paramref name="watchers"/>, added to the new sim already.
+    /// </summary>
+    internal void Enter(RunningGame game, MapDoor door, SnapshotWatchers watchers)
+    {
+        _writer.Enter(game, door, watchers);
+        if (!Buffered)
+            Seen(game);
+    }
+
+    // The presenter's side of a restart (#403), as the frame takes the new game: what it reads of the game's data, the
+    // job layers its data declares, and the frame's flag.
+    private void Seen(RunningGame game)
+    {
+        _game = game;
+        Map.Facts = game.Map;
+        _content = game.Sim.Content;
+        _perSecond = _content.Data.TicksPerSecond;
+        _traits?.Read(_content);
+        var layers = game.Sim.Assigning.Layers;
+        if (layers > _jobs.Length)
+        {
+            var jobs = new Channel<UnitJob>[layers];
+            Array.Copy(_jobs, jobs, _jobs.Length);
+            for (var layer = _jobs.Length; layer < layers; layer++)
+                jobs[layer] = Add(new JobSource(layer, JobSource.KindsOf(game.Sim, layer), _writer.Slots));
+            _jobs = jobs;
+        }
+        _jobLayers = layers;
+        Restarted = true;
+    }
+
+    /// <summary>
     /// Starts mode B (decision 517, amended, #401), between two ticks on the sim's thread, once the snapshot was built
     /// and before the worker runs: from then on the sim's thread publishes after each tick (<see cref="Publish"/>) and
     /// the presenter's takes the newest at each frame (<see cref="Take()"/>). The frame reads a copy of what it read.
@@ -369,10 +449,11 @@ public sealed class Snapshot
     {
         var front = _writer.StartBuffers();
         var slots = new SnapshotSlots();
-        for (var slot = 0; slot < front.IdCount; slot++)
+        slots.Restart(_slots.First); // the slots of the games before a restart run on this thread: none of their ids
+        for (var slot = slots.Count; slot < front.IdCount; slot++)
             slots.SlotOf(front.Ids[slot]);
         _slots = slots;
-        _taken = front.Tick;
+        _taken = front.Stamp;
         Show(front);
     }
 
@@ -406,11 +487,18 @@ public sealed class Snapshot
         var taken = buffers.TryTake();
         if (taken || emptyWhenNone)
             Frame++;
+        if (emptyWhenNone)
+            Restarted = false; // a frame starts
         if (taken)
         {
             var front = buffers.Front;
             front.DropThrough(_taken); // carried by the sim's thread, which couldn't know the last buffer was taken
-            _taken = front.Tick;
+            _taken = front.Stamp;
+            if (front.Game is { } game && !ReferenceEquals(game, _game))
+            {
+                _slots.Restart(game.FirstSlot); // #403: the old game's ids forgotten, their slots never given again
+                Seen(game);
+            }
             for (var slot = _slots.Count; slot < front.IdCount; slot++)
                 _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
             Show(front);

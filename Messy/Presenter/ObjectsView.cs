@@ -8,11 +8,12 @@ namespace Messy.Presenter;
 /// <summary>
 /// The objects standing on the map (#131, decisions 437 and 444), trunks, boulders and buildings: each its scene, from
 /// the one table of a map object's key to its scene (<see cref="ObjectScenes"/>), placed where it stands, to the
-/// milli-tile, and its placeholder drawn on what it blocks there, its footprint worked out from its kind's shapes in the
-/// map's facts. Read from the answer to <c>PlacedOf</c> (decision 517, amended), asked as it starts and again when the
-/// snapshot's map changes say an object was placed or taken off: an object new to the answer gets its scene, one gone
-/// from it loses its own, the others kept. A child of the units' node, Y-sorted with them, so a unit walking behind a
-/// boulder is drawn behind it. Nothing here reaches the sim.
+/// milli-tile, and its placeholder drawn on what it blocks there, its footprint worked out from its kind's shapes in
+/// the map's facts. Read from the answer to <c>PlacedOf</c> (decision 517, amended), asked as it starts and again when
+/// the snapshot's map changes say an object was placed or taken off: an object new to the answer gets its scene, one
+/// gone from it loses its own, the others kept. A child of the units' node, Y-sorted with them, so a unit walking
+/// behind a boulder is drawn behind it. A restart's new game (#403) brings new facts: every marker goes, the objects
+/// asked anew. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class ObjectsView : Node2D
 {
@@ -22,6 +23,7 @@ public sealed partial class ObjectsView : Node2D
     private readonly List<(MapPlacement At, MapObjectMarker? Marker)> _markers = []; // the map's placed, as answered
     private long _edits = -1; // the map's changes when its objects were last asked: -1 asks at once
     private QueryHandle<MapPlacement> _asked; // the last ask, while its answer is still to be taken: default for none
+    private MapFacts? _facts; // the facts its scenes were read from: a restart's new game has others (#403)
 
     // What Follow matches an answer against, kept and reused: the markers before it, the first of each point and kind
     // among them, and for each the next of the same point and kind, -1 for none.
@@ -52,7 +54,7 @@ public sealed partial class ObjectsView : Node2D
         if (view.Size == 0)
             return; // its sim or its tile set failed, and says so
         (_host, _view) = (host, view);
-        _scenes = Scenes(host.Map);
+        Read(host.Map);
         _Process(0); // the objects asked at once, placed now when the answer comes in the same frame
     }
 
@@ -62,11 +64,26 @@ public sealed partial class ObjectsView : Node2D
         if (_host is not { Running: true })
             return;
         // Decision 517: the answer the step gave first, then asked again when the frame's ticks changed the map; then
-        // the answer given at once.
+        // the answer given at once. A restart's new game (#403) has new facts: every marker freed, its objects asked.
+        if (!ReferenceEquals(_host.Map, _facts))
+            Read(_host.Map);
         Take();
         if (MapView.AskAgain(_host.Session.Snapshot.Map, ref _edits, objects: true))
             _asked = _host.Session.PlacedOf();
         Take();
+    }
+
+    // The map's facts read: each kind's scene. A restart's new map (#403) may number its kinds and shape them
+    // otherwise: every marker of the map before freed, and its objects asked anew.
+    private void Read(MapFacts map)
+    {
+        _facts = map;
+        _scenes = Scenes(map);
+        foreach (var (_, marker) in _markers)
+            marker?.QueueFree();
+        _markers.Clear();
+        Placed = 0;
+        (_edits, _asked) = (-1, default);
     }
 
     // The objects kept once their answer has come; asked again when a step outside the frame let the ask go unread.

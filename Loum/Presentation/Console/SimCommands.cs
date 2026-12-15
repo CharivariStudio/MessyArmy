@@ -35,6 +35,10 @@ public sealed class SimCommands : IConsoleCommands
     /// </summary>
     public const int Remembered = 64;
 
+    // What a command or a query still waiting says when the session restarts the game (#403): no tick of the game it
+    // was typed for will answer it.
+    private const string GameRestarted = "the game restarted";
+
     private readonly CommandCatalogue _catalogue;
     private readonly SimSession _session;
     private readonly IConsole _console;
@@ -55,6 +59,9 @@ public sealed class SimCommands : IConsoleCommands
 
     // The snapshot's frame whose rejections were read last: a second answer for one step reads none again.
     private long _answered = -1;
+
+    // The game whose commands it waits for: another once a step took a restart's new game (#403).
+    private RunningGame? _game;
 
     /// <summary>
     /// The commands and queries of several catalogues for <paramref name="console"/>, in one list, sent and asked
@@ -103,6 +110,7 @@ public sealed class SimCommands : IConsoleCommands
             );
         }
         _asker = new Asker(this);
+        _game = session.Snapshot.Game;
 
         ConsoleParameter[] Described(ReadOnlySpan<CommandField> fields)
         {
@@ -144,12 +152,21 @@ public sealed class SimCommands : IConsoleCommands
     /// 0 ticks included: it reads the rejections of the snapshot the last step built, so a step it didn't follow
     /// leaves its rejections unread, and their commands said to have run. Calling it twice after one step answers
     /// once. It also answers the typed queries whose answer the step brought; one whose answer a later step let go
-    /// unread fails.
+    /// unread fails. Once a step has taken a restarted game's first snapshot (<see cref="Snapshot.Restarted"/>), every
+    /// command and query still waiting fails, saying <c>the game restarted</c>.
     /// </summary>
-    /// <remarks>Decision 515: the snapshot's list is rebuilt by each step, as every change list is.</remarks>
+    /// <remarks>
+    /// Decision 515: the snapshot's list is rebuilt by each step, as every change list is. #403: what was typed for the
+    /// game before a restart goes with it.
+    /// </remarks>
     public void Answer()
     {
         var snapshot = _session.Snapshot;
+        if (!ReferenceEquals(snapshot.Game, _game)) // #403: a new game, whichever step took it
+        {
+            _game = snapshot.Game;
+            Restarted();
+        }
         if (snapshot.Frame != _answered)
         {
             _answered = snapshot.Frame;
@@ -228,6 +245,19 @@ public sealed class SimCommands : IConsoleCommands
             _due.Add((asked.Answer, ConsoleResult.Failed(why)));
         _asking.Clear();
         Give();
+    }
+
+    // A restart (#403): every command and query waiting was of the game before, so none will be answered; and the new
+    // game's commands are numbered on from its own, so those that ran before name none of them.
+    private void Restarted()
+    {
+        foreach (var sent in _waiting)
+            _due.Add((sent.Answer, ConsoleResult.Failed(GameRestarted)));
+        _waiting.Clear();
+        foreach (var asked in _asking)
+            _due.Add((asked.Answer, ConsoleResult.Failed(GameRestarted)));
+        _asking.Clear();
+        _ran.Clear();
     }
 
     // Gives the answers due, from a copy: a continuation run by one may answer again, onto the emptied list.

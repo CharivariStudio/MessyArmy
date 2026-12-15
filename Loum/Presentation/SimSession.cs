@@ -13,9 +13,10 @@ namespace Loum.Presentation;
 /// <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
 /// <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the session, each step running the
 /// ticks the frame's clock gives, or on a thread of its own, ticking on its own clock (<see cref="SimThread"/>): the
-/// views read, send and ask the same way. The session owns the sim it's given: dispose the session, never the sim. Use
-/// it from the thread that made it. In Godot, the kit's <c>SimHost</c> holds the game's session and steps it every
-/// frame.
+/// views read, send and ask the same way. The session owns the sim it's given: dispose the session, never the sim. A
+/// new game, a load or a reload runs in the same session, the views keeping what they took
+/// (<see cref="Restart(Func{Sim, Sim})"/>). Use it from the thread that made it. In Godot, the kit's <c>SimHost</c>
+/// holds the game's session and steps it every frame.
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md; decision 517's run modes, A on the caller's thread and B on a
@@ -31,12 +32,25 @@ namespace Loum.Presentation;
 /// </example>
 public sealed class SimSession : IDisposable, ICommandSink
 {
-    private readonly Sim _sim;
     private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
-    private readonly CommandRelay _relay; // decision 517: the loopback, with the session's input delay
     private readonly Dictionary<Type, AskedQueries> _askedByKind = []; // decision 517: by query kind; looked up only
     private readonly List<AskedQueries> _asked = []; // the same, in the order first asked, for each step
     private readonly SimWorker? _worker; // mode B's (#402); null in mode A
+    private readonly List<Func<Sim, RestartResult>> _restarts = []; // mode A: ordered, carried out by the next step
+    private readonly int _inputDelay; // the relay's, the same for every game's
+
+    // The sim's side, on its thread alone: another game's after a restart (#403).
+    private Sim _sim;
+    private CommandRelay _relay; // decision 517: the loopback, with the session's input delay
+    private long _carried; // the restart orders carried out, ran or refused
+    private long _ran; // the restarts that ran
+    private RestartOutcome? _outcome; // mode B: the last orders' outcome, written by the worker after its publish
+    private ExceptionDispatchInfo? _freeing; // what an old sim's dispose threw, said once the new game runs
+
+    // The presenter's side.
+    private RunningGame _shown; // the game the frame shows
+    private long _restartsAsked; // the restart orders made
+    private long _restartsTaken; // the orders whose outcome a step took
     private long _nextSequence; // mode B: the player's next command's number, given as it's sent
     private bool _paused;
     private float _alpha = 1;
@@ -100,25 +114,21 @@ public sealed class SimSession : IDisposable, ICommandSink
             Player = player;
             Thread = thread;
             _relay = new CommandRelay(sim, inputDelay);
+            _inputDelay = inputDelay;
             var data = sim.Content.Data;
             TickLength = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / data.TicksPerSecond);
             Looks = new ContentLooks(data, sim.Content.Prefabs());
             snapshot = new Snapshot(sim, Looks, player, _sent);
-            if (!sim.Answers<CrewOf>())
-                sim.AddAnswer(new CrewAnswers(sim.Assigning)); // decision 517: Loum's own question, of its jobs
-            if (!sim.Answers<EntryOf>())
-                sim.AddAnswer(new EntryAnswers(sim.SpawnSystem, sim.World, Looks)); // and of its templates (#382)
-            MapStateAnswers.AddTo(sim); // the map's grid and objects, what changes of it (#383)
-#if LOUM_NAMES
-            MapAnswers.AddTo(sim); // the debug views' questions of the map and its walkers (#381)
-#endif
+            AddLoumAnswers(sim, Looks);
             snapshot.Build();
             Map = snapshot.Map.Facts; // read once: what can't change about the map (decision 517, amended)
+            _shown = new RunningGame(sim, Looks, Map, 0, 0, sim.NextSequence(player), 0);
+            snapshot.Begin(_shown);
             Snapshot = snapshot;
             if (thread == SimThread.Worker)
             {
-                _nextSequence = sim.NextSequence(player); // numbered here from now on, as the sim would (#402)
-                _worker = new SimWorker(this, sim, _relay, _sent, player, TickLength);
+                _nextSequence = _shown.NextSequence; // numbered here from now on, as the sim would (#402)
+                _worker = new SimWorker(this, _sent, player, TickLength);
             }
         }
         catch
@@ -140,11 +150,13 @@ public sealed class SimSession : IDisposable, ICommandSink
     public SimThread Thread { get; }
 
     /// <summary>
-    /// What the data's entries show, read once as the session starts: each template, an entry a unit or a building is
-    /// made from or one above it (a unit type, its faction), with the entry above it and its look's colors; and the
-    /// jobs, each one's kind and look. An entity's template is its value in <see cref="Snapshot.Templates"/>.
+    /// What the data's entries show, read as the session starts and again for each game a restart starts: each
+    /// template, an entry a unit or a building is made from or one above it (a unit type, its faction), with the entry
+    /// above it and its look's colors; and the jobs, each one's kind and look. An entity's template is its value in
+    /// <see cref="Snapshot.Templates"/>. A new object from the frame whose snapshot says <see
+    /// cref="Snapshot.Restarted"/>, never mid-frame: a view keeping what it read compares the object.
     /// </summary>
-    public ContentLooks Looks { get; }
+    public ContentLooks Looks { get; private set; }
 
     /// <summary>
     /// What there is to draw: the sim as the last <see cref="Step"/> left it, or as the session found it before the
@@ -155,16 +167,301 @@ public sealed class SimSession : IDisposable, ICommandSink
 
     /// <summary>
     /// What can't change about the game's map while the session runs: its size, its terrains' and kinds' names with
-    /// each kind's shapes, its route kinds, whether it takes edits. Read once as the session starts, like
-    /// <see cref="Looks"/>. What changes in play is asked: each tile's terrain with <see cref="TilesOf"/>, the objects
-    /// standing on it with <see cref="PlacedOf"/>, again when the snapshot's <see cref="Snapshot.Map"/> says the map
-    /// changed. Empty while the game shows no map.
+    /// each kind's shapes, its route kinds, whether it takes edits. Read as the session starts and again for each game
+    /// a restart starts, like <see cref="Looks"/>: a new object from the frame whose snapshot says
+    /// <see cref="Snapshot.Restarted"/>, never mid-frame. What changes in play is asked: each tile's terrain with
+    /// <see cref="TilesOf"/>, the objects standing on it with <see cref="PlacedOf"/>, again when the snapshot's
+    /// <see cref="Snapshot.Map"/> says the map changed. Empty while the game shows no map.
     /// </summary>
     /// <remarks>
     /// Decision 517, amended (#383): the game's map pushes these facts when the session's first snapshot opens its
-    /// door, never its grid nor its objects. A session made on a loaded or reloaded sim reads them again.
+    /// door, never its grid nor its objects; a restart opens the new game's map's door and reads them again (#403).
     /// </remarks>
-    public MapFacts Map { get; } = MapFacts.None;
+    public MapFacts Map { get; private set; } = MapFacts.None;
+
+    /// <summary>
+    /// True from a <see cref="Restart(Func{Sim, Sim})"/> until the step that takes how it went: the new game's first
+    /// snapshot, which says <see cref="Snapshot.Restarted"/>, or a refusal, which <see cref="LastRestart"/> says. With
+    /// the sim on this thread that is the next <see cref="Step"/>; with the sim on a worker, the step after the worker
+    /// has built the new game, a load at a million units taking a second or so, while the frames draw the game before.
+    /// Show that a game is coming meanwhile. An order sent now names the game before and goes with it: dropped when the
+    /// restart runs, run when it's refused.
+    /// </summary>
+    /// <remarks>#403, decision B3-3: a restart is an order, its outcome a moment.</remarks>
+    public bool Restarting => _restartsAsked > _restartsTaken;
+
+    /// <summary>
+    /// How the last restart a step took went: null when it ran, or before any, and otherwise why it was refused, a
+    /// load's or a reload's reason as the command line says it (<c>refused, Corrupt</c>), or what <c>next</c> threw. A
+    /// refused restart changes nothing: the game before runs on.
+    /// </summary>
+    /// <remarks>#403.</remarks>
+    public string? LastRestart { get; private set; }
+
+    /// <summary>
+    /// Orders a new game in this session's place of the one running: <paramref name="next"/> makes its sim, given the
+    /// running one, which a new game ignores. Carried out between two ticks, on the sim's thread: with the sim on this
+    /// thread by the next <see cref="Step"/>, before its ticks; with the sim on a worker, as the worker takes the
+    /// frame's orders, the frames drawing the game before until it's built. Then the old sim is disposed, and the
+    /// snapshot that follows says <see cref="Snapshot.Restarted"/>: the session, the snapshot and every channel stay
+    /// the same objects, each now reading the new game, while <see cref="Map"/> and <see cref="Looks"/> are the new
+    /// game's. What goes with the old game: the commands sent before the new game's first snapshot, the answers still
+    /// to come (their handles neither waiting nor ready), and the ticks the clock still owed. <see cref="Restarting"/>
+    /// is true until then. A null from <paramref name="next"/>, or what it throws, is a refusal, which
+    /// <see cref="LastRestart"/> says, the game before running on with the commands sent meanwhile. Several restarts
+    /// ordered before they're carried out run in order.
+    /// </summary>
+    /// <remarks>
+    /// #403, decisions B3-1 to B3-3. Two sims are in memory while <paramref name="next"/> runs, as a reload reads the
+    /// old one.
+    /// </remarks>
+    /// <param name="next">
+    /// Makes the new game's sim, with the game's systems added, on the thread it's called on: Messy's
+    /// <c>_ =&gt; MessyGame.New(...).Sim</c>. It owns the sim it returns no longer: the session does. It must not
+    /// dispose the running sim it's given.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="next"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <example>
+    /// A new game from a seed, its first snapshot told apart by the views:
+    /// <code source="Docs/Presenter/Snippets/Session.cs" region="Restart" lang="csharp"/>
+    /// </example>
+    public void Restart(Func<Sim, Sim?> next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        Order(old => next(old) is { } sim ? new RestartResult(sim, null) : new RestartResult(null, "no game was made"));
+    }
+
+    /// <summary>
+    /// Orders a saved game, or a reload of the data, in this session's place of the one running:
+    /// <paramref name="next"/> loads its sim, given the running one, which a reload reads
+    /// (<c>old.Reload(data, addSystems)</c>) and a load ignores. Carried out as a new game's restart is
+    /// (<see cref="Restart(Func{Sim, Sim})"/>); a load refused, a broken file or one of another build, restarts
+    /// nothing, and <see cref="LastRestart"/> says why.
+    /// </summary>
+    /// <remarks>#403, decisions B3-1 to B3-3.</remarks>
+    /// <param name="next">
+    /// Loads the game's sim, its systems added by the load, on the thread it's called on: the game's own load of a save
+    /// or reload of its data, over Loum's <c>Sim.Load</c> and <c>old.Reload</c>. The session owns the sim it gives. It
+    /// must not dispose the running sim it's given.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="next"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public void Restart(Func<Sim, SimLoad> next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        Order(old =>
+        {
+            var load = next(old);
+            return load.Sim is { } sim ? new RestartResult(sim, null) : new RestartResult(null, Refused(load));
+        });
+    }
+
+    // A refused load, as the command line says it (#403): the refusal, then what it's about.
+    private static string Refused(SimLoad load)
+    {
+        var about =
+            load.Subject is null ? ""
+            : load.Field is null ? $" ({load.Subject})"
+            : $" ({load.Subject}: {load.Field})";
+        return $"refused, {load.Refusal}{about}";
+    }
+
+    // A restart ordered: kept for the next step, or handed to the worker as it's made.
+    private void Order(Func<Sim, RestartResult> restart)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _restartsAsked++;
+        if (_worker is null)
+        {
+            _restarts.Add(restart);
+            return;
+        }
+        var orders = _worker.BeginOrders();
+        try
+        {
+            orders.Restarts.Add(restart);
+        }
+        finally
+        {
+            _worker.EndOrders();
+        }
+    }
+
+    /// <summary>The relay commands go through, on the sim's thread: another game's after a restart (#403).</summary>
+    internal CommandRelay Relay => _relay;
+
+    /// <summary>
+    /// On the sim's thread: the number of the game running, as <see cref="RunningGame.Number"/> counts them: a command
+    /// numbered for another goes with it (#403).
+    /// </summary>
+    internal long Running => _ran;
+
+    /// <summary>
+    /// On the sim's thread, once a restart's outcome is said (#403): throws what disposing the old sim threw, once.
+    /// </summary>
+    internal void ThrowIfFreeing() => Interlocked.Exchange(ref _freeing, null)?.Throw();
+
+    /// <summary>
+    /// On the sim's thread, between two ticks (#403): carries out one restart order. <c>next</c> makes the new sim;
+    /// then what the presenter shows of it is made, its map's door opened, Loum's answers and the snapshot's watchers
+    /// added, before anything of the old game is touched, so a refusal leaves it running whole. Then what reads the old
+    /// game is freed, every channel reads the new one, the relay is the new sim's, and the old sim is disposed. With
+    /// the sim on this thread, the frame shows the new game at once; on a worker, its next publish carries it.
+    /// </summary>
+    /// <param name="order">The order, as <see cref="Order"/> kept it.</param>
+    /// <param name="refusal">Why it was refused; null when it ran.</param>
+    /// <returns>True when the new game runs.</returns>
+    internal bool CarryRestart(Func<Sim, RestartResult> order, out string? refusal)
+    {
+        _carried++;
+        var old = _sim;
+        RestartResult made;
+        try
+        {
+            made = order(old);
+        }
+        catch (Exception e) // what `next` threw is a refusal: the game before runs on, as a refused reload's
+        {
+            refusal = e.Message;
+            return false;
+        }
+        if (made.Sim is not { } fresh)
+        {
+            refusal = made.Refusal;
+            return false;
+        }
+        if (ReferenceEquals(fresh, old))
+        {
+            refusal = "next gave back the running sim: a restart runs a new one";
+            return false;
+        }
+        if (fresh.MapOpen)
+        {
+            refusal = "another session sees the new sim's map: one session sees it at a time (decision 506)";
+            return false; // left to that session, as the constructor leaves it
+        }
+        RunningGame game;
+        MapDoor door;
+        SnapshotWatchers watchers;
+        try
+        {
+            fresh.MoveToCurrentThread(); // a sim loaded on another thread is this one's now
+            var looks = new ContentLooks(fresh.Content.Data, fresh.Content.Prefabs());
+            AddLoumAnswers(fresh, looks);
+            (door, var facts) = MapChanges.OpenOn(fresh);
+            watchers = Snapshot.Writer.WatchOn(fresh);
+            game = new RunningGame(
+                fresh,
+                looks,
+                facts,
+                _ran + 1,
+                _carried,
+                fresh.NextSequence(Player),
+                Snapshot.Writer.Slots.Count
+            );
+        }
+        catch (Exception e) // its map gave no facts, say: the new sim goes, the game before runs on
+        {
+            fresh.Dispose();
+            refusal = e.Message;
+            return false;
+        }
+        // From here nothing of the swap throws: a channel the new world can't read is left empty and said by the next
+        // step, and the old sim's dispose failing is said once the new game runs.
+        Snapshot.Leave(); // what reads the old game freed while its world is whole
+        _sim = fresh;
+        _relay = new CommandRelay(fresh, _inputDelay); // the commands it kept go with the old game
+        _ran++;
+        Snapshot.Enter(game, door, watchers);
+        try
+        {
+            old.Dispose();
+        }
+        catch (Exception e) // a loop it left running, say: the new game runs, and the step after says it
+        {
+            _freeing ??= ExceptionDispatchInfo.Capture(e);
+        }
+        refusal = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Mode B, on the worker once a restart ran (#403): the new game published at once, stamped with
+    /// <paramref name="due"/>.
+    /// </summary>
+    internal void PublishRestart(long due) => Snapshot.Writer.PublishRestart(due);
+
+    /// <summary>
+    /// Mode B, on the worker once a set's restart orders were carried out (#403): their outcome for the presenter's
+    /// next take, <paramref name="refusal"/> the last one's. Written after the new game's publish, if one ran.
+    /// </summary>
+    internal void Carried(string? refusal) => Volatile.Write(ref _outcome, new RestartOutcome(_carried, refusal));
+
+    // Mode A, at a step's start: the restarts ordered since the last carried out in order. True when one ran.
+    private bool CarryRestarts()
+    {
+        if (_restarts.Count == 0)
+            return false;
+        Func<Sim, RestartResult>[] orders = [.. _restarts]; // a restart's: once a game
+        _restarts.Clear();
+        var ran = false;
+        string? refusal = null;
+        foreach (var order in orders)
+        {
+            if (CarryRestart(order, out refusal))
+                ran = true;
+        }
+        if (ran)
+            Swap(Snapshot.Game!); // !: given by the first build
+        _restartsTaken = _restartsAsked;
+        LastRestart = refusal;
+        return ran;
+    }
+
+    // Mode B, at a take: the outcome the worker said before the take, and the game the buffer taken shows. A buffer of
+    // a new game carries the orders carried out as it started, which the outcome may not count yet.
+    private void TakeRestarts(RestartOutcome? outcome)
+    {
+        var game = Snapshot.Game!; // !: given by the first build
+        var swapped = !ReferenceEquals(game, _shown);
+        if (swapped)
+            Swap(game);
+        var carried = Math.Max(outcome?.Carried ?? 0, game.Carried);
+        if (carried <= _restartsTaken)
+            return;
+        _restartsTaken = carried;
+        LastRestart = outcome is { } said && said.Carried >= game.Carried ? said.Refusal : null;
+    }
+
+    // The presenter's side of a restart that ran (#403), as the frame takes the new game: its facts and looks, the
+    // numbers its commands take, and every ask let go, those answered and those waiting, which were of the game before.
+    private void Swap(RunningGame game)
+    {
+        _shown = game;
+        Looks = game.Looks;
+        Map = game.Map;
+        _nextSequence = game.NextSequence;
+        foreach (var asked in _asked)
+        {
+            asked.Drop();
+            asked.Sim = game.Sim;
+        }
+    }
+
+    // Loum's own answers, added to a sim as a session takes it (decision 517): its jobs' crews, its entries, and its
+    // map's grid and objects; the debug views' questions too in a dev build.
+    private static void AddLoumAnswers(Sim sim, ContentLooks looks)
+    {
+        if (!sim.Answers<CrewOf>())
+            sim.AddAnswer(new CrewAnswers(sim.Assigning)); // decision 517: Loum's own question, of its jobs
+        if (!sim.Answers<EntryOf>())
+            sim.AddAnswer(new EntryAnswers(sim.SpawnSystem, sim.World, looks)); // and of its templates (#382)
+        MapStateAnswers.AddTo(sim); // the map's grid and objects, what changes of it (#383)
+#if LOUM_NAMES
+        MapAnswers.AddTo(sim); // the debug views' questions of the map and its walkers (#381)
+#endif
+    }
 
     /// <summary>
     /// With the sim on a worker, how far the frame is between the snapshot's last two ticks, from 0 to 1, by the time
@@ -293,7 +590,9 @@ public sealed class SimSession : IDisposable, ICommandSink
                 "The snapshot is published tick by tick (mode B): the sim's thread runs the ticks, not Step."
             );
         }
-        if (ticks == 0)
+        Snapshot.StartFrame();
+        var restarted = CarryRestarts(); // #403: before the ticks, which run the new game
+        if (ticks == 0 && !restarted)
         {
             Snapshot.ClearChanges();
             AnswerWaiting();
@@ -303,9 +602,25 @@ public sealed class SimSession : IDisposable, ICommandSink
             StepSim();
         if (ticks > 1)
             Snapshot.TakePrevious();
-        StepSim();
-        Snapshot.Build();
-        AnswerWaiting();
+        if (ticks > 0)
+            StepSim();
+        Snapshot.Build(); // after a restart with no tick, the new game as it starts
+        ExceptionDispatchInfo? thrown = null;
+        try
+        {
+            AnswerWaiting();
+        }
+        catch (Exception e) // said after the restart's faults are taken, so none is said by a later restart
+        {
+            thrown = ExceptionDispatchInfo.Capture(e);
+        }
+        if (restarted) // a channel the new world can't read, left empty; the old sim's dispose failing: both taken
+        {
+            var refused = Snapshot.Writer.TakeRefused();
+            var freeing = Interlocked.Exchange(ref _freeing, null);
+            thrown ??= refused ?? freeing;
+        }
+        thrown?.Throw();
     }
 
     // Mode B's step (#402): the worker started at the first, its fault thrown; the newest snapshot and answers taken;
@@ -342,6 +657,8 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (letGo)
             _frame++;
         ExceptionDispatchInfo? thrown = null;
+        ExceptionDispatchInfo? answering = null; // an ask's handler's: of the game before when a restart is taken
+        var outcome = Volatile.Read(ref _outcome); // before the take: the buffer of a game it says ran is published
         Tracy.BeginZone(Tracy.Zone.Take);
         try
         {
@@ -349,7 +666,7 @@ public sealed class SimSession : IDisposable, ICommandSink
             try
             {
                 foreach (var asked in _asked)
-                    thrown ??= asked.Take(_frame, given, letGo);
+                    answering ??= asked.Take(_frame, given, letGo);
             }
             finally
             {
@@ -364,6 +681,10 @@ public sealed class SimSession : IDisposable, ICommandSink
             {
                 thrown ??= ExceptionDispatchInfo.Capture(e);
             }
+            var shown = _shown;
+            TakeRestarts(outcome);
+            if (ReferenceEquals(shown, _shown))
+                thrown = answering ?? thrown;
         }
         finally
         {
@@ -526,7 +847,7 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// commands for every peer; the session's is the loopback (<see cref="CommandRelay"/>), and its input delay is what
     /// a relay over the network will need to hide the latency.
     /// </remarks>
-    public int InputDelay => _relay.InputDelay;
+    public int InputDelay => _inputDelay;
 
     /// <summary>
     /// Sends one of the game's commands, a player's order such as moving a unit, as <see cref="Player"/>. It runs first
@@ -568,17 +889,18 @@ public sealed class SimSession : IDisposable, ICommandSink
             _sent.Add(sent, RefusalNames.Of<T>());
             return sent;
         }
-        if (!_sim.Handles<T>()) // its handlers are fixed once the sim has ticked: read from any thread
+        if (!_shown.Sim.Handles<T>()) // its handlers are fixed once the sim has ticked: read from any thread
         {
             throw new InvalidOperationException(
                 $"No system handles {typeof(T).Name}: a game's system says it does in its constructor, setup.Handle<{typeof(T).Name}>(this)."
             );
         }
         var sequence = _nextSequence++;
+
         var orders = _worker.BeginOrders();
         try
         {
-            orders.Command(command, sequence);
+            orders.Command(command, sequence, _shown.Number); // #403: dropped once a restart replaced that game
         }
         finally
         {
@@ -626,7 +948,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         }
         else
         {
-            asked = new AskedAnswers<TQuery, TAnswer>(_sim);
+            asked = new AskedAnswers<TQuery, TAnswer>(_shown.Sim);
             if (_worker is null)
                 asked.Step(_frame);
             else

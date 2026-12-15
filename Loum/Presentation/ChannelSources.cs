@@ -5,7 +5,8 @@ namespace Loum.Presentation;
 
 /// <summary>
 /// One stat's value, in sim units (hundredths, decision 284), of every unit holding it: a channel the sim has today,
-/// for the snapshot's own tests until m2b generates <c>Channels.*</c> for presenters.
+/// for the snapshot's own tests until m2b generates <c>Channels.*</c> for presenters. A restart keeps its stat's
+/// entity, the one of the world it was made on (#403): the tests restart on the same data.
 /// </summary>
 internal sealed class StatSource(Entity stat) : IChannelSource<int>
 {
@@ -32,6 +33,9 @@ internal sealed class TemplateSource(IReadOnlyDictionary<Entity, int> templates)
                 ? template
                 : ContentLooks.None
         );
+
+    /// <inheritdoc/>
+    public IChannelSource<int> For(RunningGame game, SnapshotSlots slots) => new TemplateSource(game.Looks.Templates);
 }
 
 /// <summary>

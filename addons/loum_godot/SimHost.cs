@@ -11,8 +11,9 @@ namespace Loum.GodotKit;
 /// every frame at the data's tick rate, and ends the session when it leaves the tree. A game derives it once, as a
 /// node of its game scene, and makes its session in <see cref="Start"/>. The game's other nodes read
 /// <see cref="Session"/>'s snapshot and <see cref="Alpha"/> in their own <c>_Process</c>, which runs after this one's,
-/// and send the player's orders through <see cref="Session"/>. It puts its own <c>pause</c> and <c>step</c> in the
-/// in-game console, with the sim's commands (<see cref="Commands"/>) and the game's (<see cref="GameCommands"/>).
+/// and send the player's orders through <see cref="Session"/>. It puts its own <c>pause</c>, <c>step</c> and
+/// <c>restart</c> in the in-game console, with the sim's commands (<see cref="Commands"/>) and the game's
+/// (<see cref="GameCommands"/>).
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md. The ticks come from a fixed-step clock (<c>TickClock</c>) in
@@ -34,6 +35,9 @@ public abstract partial class SimHost : Node
     // the order typed.
     private int _asked;
     private readonly List<TaskCompletionSource<ConsoleResult>> _steps = [];
+
+    // The console's restart under way (#403), answered once the session has taken how it went; one at a time.
+    private (TaskCompletionSource<ConsoleResult> Answer, ulong Seed)? _restart;
 
     /// <summary>
     /// The seed the game starts from: the same seed gives the same game, so a demo is repeatable. Set it in the
@@ -178,6 +182,24 @@ public abstract partial class SimHost : Node
         // None when an answer's continuation ended the game meanwhile: leaving the console failed them.
         if (steps > 0 && _session is not null)
             AnswerSteps(steps);
+        if (_restart is not null && _session is { Restarting: false })
+            AnswerRestart();
+    }
+
+    // The console's restart answered as the session took how it went: the game restarted from its seed, which the host
+    // then holds, or why not. Taken off first, as the steps are: an answer's continuation may type another.
+    private void AnswerRestart()
+    {
+        if (_restart is not (var answer, var seed))
+            return;
+        _restart = null;
+        if (Session.LastRestart is { } refusal)
+        {
+            answer.TrySetResult(ConsoleResult.Failed(refusal));
+            return;
+        }
+        Seed = seed;
+        answer.TrySetResult(ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"restarted, seed {seed}")));
     }
 
     // The console's first `count` steps answered with the tick the sim is at. They're taken off the list first: an
@@ -296,6 +318,53 @@ public abstract partial class SimHost : Node
         return new(answer.Task);
     }
 
+    /// <summary>
+    /// Starts a new game in this one's place, from a seed, the same one unless said; then says the seed.
+    /// </summary>
+    /// <remarks>
+    /// The console's <c>restart</c>: this summary is its help. #403: the game's <see cref="Restart(ulong)"/> orders it
+    /// of the session, which carries it out at the next frame's step, before its ticks; the line is answered once the
+    /// session has taken how it went, <c>restarted, seed 11</c>, or why it was refused. The views see
+    /// <see cref="SimSession.Restarting"/> meanwhile, then <see cref="Snapshot.Restarted"/> for one frame.
+    /// </remarks>
+    /// <param name="seed">The new game's seed, 0 or more; below 0, the default, the seed the game started from.</param>
+    /// <returns>
+    /// <c>restarted, seed N</c>; or a failure when the game has no restart, when another restart is under way, when the
+    /// session refused it, saying why, or when the game ends first.
+    /// </returns>
+    [ConsoleCommand("restart")]
+    public ValueTask<ConsoleResult> RestartCommand(long seed = -1)
+    {
+        if (_restart is not null || Session.Restarting)
+            return new(ConsoleResult.Failed("a restart is under way"));
+        var from = seed < 0 ? Seed : (ulong)seed;
+        try
+        {
+            Restart(from);
+        }
+        catch (NotSupportedException)
+        {
+            return new(ConsoleResult.Failed("this game has no restart"));
+        }
+        var answer = new TaskCompletionSource<ConsoleResult>();
+        _restart = (answer, from);
+        return new(answer.Task);
+    }
+
+    /// <summary>
+    /// Orders a new game from <paramref name="seed"/> in the running one's place, with the session's
+    /// <c>Restart</c>, its sim made as <see cref="Start"/> makes it: Messy's,
+    /// <c>Session.Restart(_ =&gt; MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc).Sim)</c>. The
+    /// console's <c>restart</c> calls it. The session, its snapshot and channels, and the console's commands stay as
+    /// they are: the views see the new game from the frame whose snapshot says <see cref="Snapshot.Restarted"/>. Unless
+    /// a game overrides it, it throws, and the console says the game has no restart.
+    /// </summary>
+    /// <remarks>#403, decision B3-1: a restart keeps the session.</remarks>
+    /// <param name="seed">The new game's seed.</param>
+    /// <exception cref="NotSupportedException">The game has no restart: it doesn't override this.</exception>
+    protected virtual void Restart(ulong seed) =>
+        throw new NotSupportedException("This game has no restart: its host doesn't override SimHost.Restart.");
+
     // The host's commands and the sim's out of the console, those still waiting failed: no tick will answer them. The
     // steps waiting are failed last, the host out of the console: an answer's continuation can't type another.
     private void LeaveConsole(string why)
@@ -319,6 +388,11 @@ public abstract partial class SimHost : Node
         _steps.Clear();
         foreach (var step in steps)
             step.TrySetResult(ConsoleResult.Failed(why));
+        if (_restart is { } restart)
+        {
+            _restart = null;
+            restart.Answer.TrySetResult(ConsoleResult.Failed(why));
+        }
     }
 
     // `-- --seed 7` on Godot's command line.

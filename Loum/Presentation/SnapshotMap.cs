@@ -139,9 +139,12 @@ public sealed class SnapshotMap
 /// </summary>
 internal sealed class MapChanges
 {
-    private readonly MapDoor _door = new();
+    private MapDoor _door = new(); // a new one for each game a restart starts (#403)
 
-    /// <summary>How many changes the map has taken since the door was opened.</summary>
+    /// <summary>
+    /// How many changes the map has taken since the session started, the maps of the games before a restart's
+    /// included, and one more for each restart: a view comparing it sees the map changed by more than a frame's list.
+    /// </summary>
     public long Edits { get; private set; }
 
     /// <summary>
@@ -153,6 +156,29 @@ internal sealed class MapChanges
         if (!sim.OpenMap(_door))
             return MapFacts.None;
         return new MapFacts(_door.TakeFacts()!); // !: OpenMap checked the map pushed them
+    }
+
+    /// <summary>
+    /// A restart (#403): opens a new door on <paramref name="sim"/>'s map, as <see cref="Open"/>, and reads its facts.
+    /// The door before stays open until <see cref="Close"/>, so a refusal here leaves the game running untouched.
+    /// </summary>
+    /// <returns>The new door, to give <see cref="Restart"/> once the restart goes on; and the map's facts.</returns>
+    public static (MapDoor Door, MapFacts Facts) OpenOn(Sim sim)
+    {
+        var door = new MapDoor();
+        if (!sim.OpenMap(door))
+            return (door, MapFacts.None);
+        return (door, new MapFacts(door.TakeFacts()!)); // !: OpenMap checked the map pushed them
+    }
+
+    /// <summary>
+    /// A restart (#403), the door before closed: changes taken through <paramref name="door"/> from now on, the count
+    /// moved by one, a change no frame's list holds, so every view asks the new map.
+    /// </summary>
+    public void Restart(MapDoor door)
+    {
+        _door = door;
+        Edits++;
     }
 
     /// <summary>

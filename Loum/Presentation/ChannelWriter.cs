@@ -43,6 +43,26 @@ internal abstract class ChannelColumns
         Changes = kept;
     }
 
+    /// <summary>
+    /// A channel a restart's new world can't read (#403): every slot that had a value has none, each listed changed.
+    /// </summary>
+    public void Empty()
+    {
+        var has = HasColumn;
+        GrowChanges(has.Length);
+        Changes = 0;
+        for (var slot = 0; slot < has.Length; slot++)
+        {
+            if (!has[slot])
+                continue;
+            has[slot] = false;
+            Changed[Changes++] = slot;
+        }
+    }
+
+    /// <summary>Whether each slot has a value, by slot.</summary>
+    protected abstract bool[] HasColumn { get; }
+
     /// <summary>Makes the change list room for <paramref name="count"/> slots, its stamps too.</summary>
     public void GrowChanges(int count)
     {
@@ -57,6 +77,9 @@ internal abstract class ChannelColumns
 internal sealed class ChannelColumns<T> : ChannelColumns
     where T : unmanaged
 {
+    /// <inheritdoc/>
+    protected override bool[] HasColumn => Has;
+
     /// <summary>Each slot's value at the tick before the last.</summary>
     public T[] Previous = [];
 
@@ -119,8 +142,30 @@ internal abstract class ChannelWriter
     /// <summary>Copies its own values of the first <paramref name="count"/> slots into <paramref name="into"/>.</summary>
     public abstract void CopyValues(ChannelColumns into, int count);
 
-    /// <summary>Frees its query, if it built one.</summary>
+    /// <summary>Frees its query, if it built one, on its world's thread: <see cref="Open"/> builds another.</summary>
     public abstract void Free();
+
+    /// <summary>
+    /// The number of the game its source reads, as <see cref="RunningGame.Number"/> counts them: 0 for the session's
+    /// first, one more each restart (#403).
+    /// </summary>
+    public long Game { get; private set; }
+
+    /// <summary>
+    /// A restart (#403), its query freed: its source now reads <paramref name="game"/>, whose slots
+    /// <paramref name="slots"/> gives, before <see cref="Open"/> builds its query on that game's world. Its columns are
+    /// kept, so the next copy finds every entity of the game before gone, its slot listed as changed.
+    /// </summary>
+    public void Restart(RunningGame game, SnapshotSlots slots)
+    {
+        Resource(game, slots);
+        Game = game.Number;
+    }
+
+    /// <summary>
+    /// Its source made to read <paramref name="game"/>: nothing for a source that reads nothing of a game's own.
+    /// </summary>
+    protected virtual void Resource(RunningGame game, SnapshotSlots slots) { }
 
     /// <summary>
     /// Mode B, after <see cref="Copy"/>: keeps the slots that changed in <paramref name="tick"/>, each stamped with it,
@@ -189,8 +234,8 @@ internal abstract class ChannelWriter
 internal sealed class ChannelWriter<T> : ChannelWriter
     where T : unmanaged, IEquatable<T>
 {
-    private readonly IChannelSource<T> _source;
     private readonly ChannelColumns<T> _own = new();
+    private IChannelSource<T> _source; // another after a restart (#403)
     private Query? _query; // built by Open, on the sim's thread
     private int[] _seenAt = []; // the copy that last saw each slot's entity hold the value
     private int[] _takenAt = []; // the copy whose previous value TakePrevious read for each slot
@@ -288,7 +333,14 @@ internal sealed class ChannelWriter<T> : ChannelWriter
         ((ChannelColumns<T>)into).CopyValues(_own, count);
 
     /// <inheritdoc/>
-    public override void Free() => _query?.Dispose();
+    public override void Free()
+    {
+        _query?.Dispose();
+        _query = null;
+    }
+
+    /// <inheritdoc/>
+    protected override void Resource(RunningGame game, SnapshotSlots slots) => _source = _source.For(game, slots);
 
     private Query Opened() =>
         _query ?? throw new InvalidOperationException("A channel's writer copies once its query is built (Open).");
@@ -317,12 +369,15 @@ internal sealed class ChannelWriter<T> : ChannelWriter
 }
 
 /// <summary>
-/// Mode B: in place of a channel asked for whose query the sim's thread couldn't build (a type that isn't a component,
-/// say), so every channel after it keeps its place among the buffers' columns. It copies nothing: the channel stays
-/// empty, and the presenter's next take throws why.
+/// In place of a channel whose query the sim's thread couldn't build (a type that isn't a component, say): one asked
+/// for in mode B, or one a restart's new world can't read (#403). Every channel after it keeps its place among the
+/// buffers' columns. It copies nothing: the channel stays empty, and the next take or step throws why. After a restart,
+/// <paramref name="emptied"/>: the first copy carries the slots its emptying listed gone, every later one none.
 /// </summary>
-internal sealed class RefusedWriter(ChannelWriter refused) : ChannelWriter
+internal sealed class RefusedWriter(ChannelWriter refused, bool emptied = false) : ChannelWriter
 {
+    private bool _listed = emptied; // the gone slots its emptying listed, for the next copy alone
+
     /// <inheritdoc/>
     public override ChannelColumns Own => refused.Own;
 
@@ -333,7 +388,13 @@ internal sealed class RefusedWriter(ChannelWriter refused) : ChannelWriter
     public override void TakePrevious(SnapshotSlots slots) { }
 
     /// <inheritdoc/>
-    public override void Copy(SnapshotSlots slots, bool previousTaken) { }
+    public override void Copy(SnapshotSlots slots, bool previousTaken)
+    {
+        if (_listed)
+            _listed = false;
+        else
+            refused.Own.Changes = 0;
+    }
 
     /// <inheritdoc/>
     public override ChannelColumns NewColumns() => refused.NewColumns();

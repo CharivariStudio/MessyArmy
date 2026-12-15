@@ -13,25 +13,32 @@ namespace Loum.Presentation;
 /// </summary>
 /// <remarks>
 /// Decision 512. Copying allocates nothing, but for its columns growing past the most units seen so far. It reads the
-/// columns its writer fills on the sim's thread, or a published buffer's copy of them (decision 517, amended, #401).
+/// columns its writer fills on the sim's thread, or a published buffer's copy of them (decision 517, amended, #401). A
+/// restart reads the new game's data's traits (#403): a dev build's reload may have added or removed some.
 /// </remarks>
 public sealed class SnapshotTraits : Channel
 {
-    private readonly Dictionary<string, int> _byKey; // looked up only
-    private readonly int _named;
-    private readonly int _words; // a unit's named traits, its own words in the columns' Current
+    private readonly Dictionary<string, int> _byKey = []; // looked up only
+    private int _named;
     private TraitColumns _columns;
 
     /// <summary>The traits named in <paramref name="content"/>'s data, read from <paramref name="columns"/>.</summary>
     internal SnapshotTraits(SimContent content, TraitColumns columns)
     {
+        Read(content);
+        _columns = columns;
+    }
+
+    /// <summary>
+    /// The traits named in <paramref name="content"/>'s data from now on: the game a restart started's (#403).
+    /// </summary>
+    internal void Read(SimContent content)
+    {
         _named = content.Bits.NamedCount;
-        _words = TraitBits.WordsFor(_named);
-        _byKey = [];
+        _byKey.Clear();
         var traits = content.Data.Ids<TraitEntry>();
         for (var t = 0; t < traits.Length; t++)
             _byKey.Add(content.Data.Key(traits[t]), t);
-        _columns = columns;
     }
 
     /// <summary>
@@ -59,7 +66,7 @@ public sealed class SnapshotTraits : Channel
         return (uint)slot < (uint)columns.Has.Length
             && columns.Has[slot]
             && (uint)trait < (uint)_named
-            && TraitBits.Test(columns.Current.AsSpan(slot * _words, _words), trait);
+            && TraitBits.Test(columns.Current.AsSpan(slot * columns.Words, columns.Words), trait);
     }
 
     /// <summary>
@@ -75,8 +82,14 @@ public sealed class SnapshotTraits : Channel
 /// <summary>A <see cref="SnapshotTraits"/>' columns: each slot's named traits as bits, a few words a slot, and whether it has them.</summary>
 internal sealed class TraitColumns(int words) : ChannelColumns
 {
-    /// <summary>How many words a slot's traits take in <see cref="Current"/>.</summary>
-    public int Words { get; } = words;
+    /// <inheritdoc/>
+    protected override bool[] HasColumn => Has;
+
+    /// <summary>
+    /// How many words a slot's traits take in <see cref="Current"/>: those of the game's data, another after a restart
+    /// whose data names more or fewer traits (#403).
+    /// </summary>
+    public int Words { get; private set; } = words;
 
     /// <summary>Each slot's named traits at the last tick, <see cref="Words"/> words a slot.</summary>
     public ulong[] Current = [];
@@ -90,6 +103,8 @@ internal sealed class TraitColumns(int words) : ChannelColumns
     /// </summary>
     public void CopyValues(TraitColumns from, int count)
     {
+        if (Words != from.Words)
+            Relay(from.Words); // a restart's new data
         if (Has.Length < count)
         {
             var length = Math.Max(count, Math.Max(16, Has.Length * 2));
@@ -101,6 +116,17 @@ internal sealed class TraitColumns(int words) : ChannelColumns
         Array.Copy(from.Has, Has, held);
         Array.Clear(Has, held, count - held);
     }
+
+    /// <summary>
+    /// Lays the columns out <paramref name="words"/> words a slot, after a restart whose data names more or fewer
+    /// traits (#403): every slot's traits dropped, whether it has them kept, so the next copy still finds the units
+    /// gone.
+    /// </summary>
+    public void Relay(int words)
+    {
+        Words = words;
+        Current = new ulong[Has.Length * words];
+    }
 }
 
 /// <summary>
@@ -109,12 +135,12 @@ internal sealed class TraitColumns(int words) : ChannelColumns
 /// </summary>
 internal sealed class TraitsWriter : ChannelWriter
 {
-    private readonly SimContent _content;
-    private readonly TraitBits _bits;
-    private readonly WordsComponent _passed;
-    private readonly int _named;
-    private readonly int _words;
     private readonly TraitColumns _own;
+    private SimContent _content; // the game's: another after a restart (#403)
+    private TraitBits _bits;
+    private WordsComponent _passed;
+    private int _named;
+    private int _words;
     private Query? _query; // built by Open, on the sim's thread
     private int[] _seenAt = [];
     private int _copy;
@@ -123,12 +149,26 @@ internal sealed class TraitsWriter : ChannelWriter
     /// <summary>The traits of <paramref name="content"/>'s units, its query built by <see cref="Open"/>.</summary>
     public TraitsWriter(SimContent content)
     {
-        _content = content;
-        _bits = content.Bits;
-        _passed = content.Companions.Passed;
-        _named = _bits.NamedCount;
-        _words = TraitBits.WordsFor(_named);
+        (_content, _bits, _passed, _named, _words) = Read(content);
         _own = new TraitColumns(_words);
+    }
+
+    // What the writer reads of a game's content.
+    private static (SimContent, TraitBits, WordsComponent, int Named, int Words) Read(SimContent content) =>
+        (
+            content,
+            content.Bits,
+            content.Companions.Passed,
+            content.Bits.NamedCount,
+            TraitBits.WordsFor(content.Bits.NamedCount)
+        );
+
+    /// <inheritdoc/>
+    protected override void Resource(RunningGame game, SnapshotSlots slots)
+    {
+        (_content, _bits, _passed, _named, _words) = Read(game.Sim.Content);
+        if (_own.Words != _words)
+            _own.Relay(_words);
     }
 
     /// <inheritdoc/>
@@ -205,7 +245,11 @@ internal sealed class TraitsWriter : ChannelWriter
     public override void CopyValues(ChannelColumns into, int count) => ((TraitColumns)into).CopyValues(_own, count);
 
     /// <inheritdoc/>
-    public override void Free() => _query?.Dispose();
+    public override void Free()
+    {
+        _query?.Dispose();
+        _query = null;
+    }
 
     private Span<ulong> Row()
     {

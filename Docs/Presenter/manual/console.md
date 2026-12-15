@@ -122,11 +122,18 @@ rather than sent to the sim, a tool reading the game's views say, goes in `GameC
 beside them, which the host adds after them and removes when the game ends or the sim fails, so it never
 outlives its session.
 
-The host's own commands are `pause [on|off]` and `step [ticks]`, which runs ticks while paused. A `step` is run by the
-next frame, before the game's nodes, so the views read its changes, its rejections among them, as they read a clock's
-tick; it answers `tick N` once its ticks have run. Several typed in one frame run together, each answered with the
-tick they reach; one still waiting when the sim stops or the game ends fails, saying why. Messy's menu adds `play`,
-while it's shown.
+The host's own commands are `pause [on|off]`, `step [ticks]`, which runs ticks while paused, and `restart [seed]`. A
+`step` is run by the next frame, before the game's nodes, so the views read its changes, its rejections among them,
+as they read a clock's tick; it answers `tick N` once its ticks have run. Several typed in one frame run together,
+each answered with the tick they reach; one still waiting when the sim stops or the game ends fails, saying why.
+Messy's menu adds `play`, while it's shown.
+
+`restart [seed]` starts a new game in the running one's place, from that seed or the one the game started from
+([A restart](session-and-snapshot.md#a-restart)): the host's [Restart](xref:Loum.GodotKit.SimHost.Restart*), which
+the game overrides to make its sim, orders it of the session, and the next frame carries it out before its ticks. It
+answers `restarted, seed 11`, or why the session refused it, or `this game has no restart` for a game whose host
+doesn't override it. The session stays the same, so the sim's commands stay in the console; those still waiting fail,
+saying `the game restarted`.
 
 ## Design notes
 
@@ -140,3 +147,5 @@ while it's shown.
   [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349).
 - `step` run by the next frame rather than as it's typed, whose changes that frame's own step emptied before the
   views read them: [#351](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/351).
+- `restart`, a restart of the session's, which keeps the session:
+  [#403](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/403).

@@ -69,14 +69,25 @@ public readonly record struct JobMoment(int Unit, int Kind, int Target, JobHow H
 /// <summary>
 /// Each unit's job on one layer (decisions 512 and 513), read from the job components: the query has one optional term
 /// per job of that layer, and a chunk holding none is skipped, so a unit without a job there has no value. A unit holds
-/// one job a layer, so a chunk one term. Its target turned into a slot.
+/// one job a layer, so a chunk one term. Its target turned into a slot. A restart reads the new game's jobs of the same
+/// layer, none when its data has no such layer (#403).
 /// </summary>
-internal sealed class JobSource(IReadOnlyList<JobKind> kinds, SnapshotSlots slots) : IChannelSource<UnitJob>
+internal sealed class JobSource(int layer, IReadOnlyList<JobKind> kinds, SnapshotSlots slots) : IChannelSource<UnitJob>
 {
     private SimId[] _targets = [];
 
     /// <summary>The most jobs the channel reads: a query's terms, the SimId's first (decision 511's wall).</summary>
     public const int MostKinds = 15;
+
+    /// <summary>
+    /// The jobs of <paramref name="sim"/>'s data held on <paramref name="layer"/>, in the data's order.
+    /// </summary>
+    public static JobKind[] KindsOf(Sim sim, int layer) =>
+        [.. sim.Assigning.Kinds.AsValueEnumerable().Where(kind => kind.Layer == layer)];
+
+    /// <inheritdoc/>
+    public IChannelSource<UnitJob> For(RunningGame game, SnapshotSlots slots) =>
+        new JobSource(layer, KindsOf(game.Sim, layer), slots);
 
     /// <inheritdoc/>
     public QueryBuilder Terms(QueryBuilder query)

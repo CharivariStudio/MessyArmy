@@ -5,6 +5,18 @@ the speed-critical parts as C++ kernels, and a Godot kit for the presenter. Loum
 an RTS next. Every game on it is lockstep (decision 517): every machine runs the whole simulation, and only commands
 cross the network.
 
+## Reaching the forge
+
+The team's Forgejo and the docs site live on a home server, reached from outside its network through a VPN of their
+own. Before anything else:
+
+- **The guest VPN profile**, a WireGuard file (or QR code) of your own: ask the project owner. Install WireGuard
+  (`wireguard.com/install`), import the profile, and turn it on whenever you work with the forge. It opens the forge
+  and the docs site, nothing else, and the rest of your traffic doesn't go through it.
+- **A Forgejo account**: with the VPN on, sign up at `https://forgejo.nchomelab.ovh/`. The account stays inactive
+  until the project owner activates it and gives it the repos below; tell them once you've signed up. Then turn on
+  two-factor authentication (Settings → Security).
+
 ## What you need
 
 - **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to `Charivari/Messy`. Its submodule `mosaic` is public
@@ -17,9 +29,22 @@ install Godot 4.7.2 .NET yourself and set `GODOT` to its executable.
 
 ## Getting started
 
+With the VPN on:
+
 ```sh
 git clone --recurse-submodules https://forgejo.nchomelab.ovh/Charivari/Messy.git
 ```
+
+Git asks for your Forgejo user name and a password: the password is an **access token**, not your account's (with
+two-factor authentication on, Forgejo refuses the account's own over Git). Make one in Forgejo's Settings →
+Applications → Generate new token, with the `repository` permission set to read and write, and let Git remember it:
+Git for Windows and macOS keep it in the system's keychain already; on Linux, `git config --global credential.helper
+libsecret` where your distribution packages it, else `store` (a plain-text file, `~/.git-credentials`). The same token sends your branches back, and Git LFS uses
+it too.
+
+Or over SSH: add your public key in Forgejo's Settings → SSH / GPG keys, then clone
+`ssh://git@forgejo.nchomelab.ovh:30143/ncadmin/Messy.git`. The submodule `mosaic` follows over SSH too. Git LFS still
+moves its files over HTTPS, the forge handing it a key over SSH, so it needs the forge's HTTPS as well.
 
 Then open the game's Godot editor with a double-click, at the clone's root:
 
@@ -71,9 +96,10 @@ paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/I
 
 ## Documentation
 
-- **The presenter's docs**, a Manual and an API reference: build the game once (`dotnet build Messy.csproj`), then
-  `dotnet docfx Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`. Every master
-  CI run also keeps the built site as its `presenter-docs` artifact.
+- **The presenter's docs**, a Manual and an API reference: master's at `https://messy-docs.nchomelab.ovh/` (with
+  the VPN on), published by CI whenever master changes them, each run also keeping the site as its `presenter-docs`
+  artifact. To read your own branch's: build the game once (`dotnet build Messy.csproj`), then `dotnet docfx
+  Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`.
 - **`Docs/Architecture.md`:** how the sim and the engine fit together, and every design decision, numbered.
 - **`Docs/CSharpRules.md`** and **`Loum/Native/CppRules.md`:** the coding rules, most of them enforced by the build.
 - **`Docs/DesignerGuide.md`:** writing the game's data.

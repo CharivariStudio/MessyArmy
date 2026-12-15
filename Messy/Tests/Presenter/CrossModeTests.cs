@@ -71,13 +71,11 @@ public sealed class CrossModeTests : IDisposable
     // Mode A's frame: the tick run on this thread, the snapshot built after it, the asks waiting answered.
     private static void StepA(SimSession session) => session.Step(1);
 
-    // Mode B, as the Godot presenter starts it with `--worker`: the session on a worker, its passes split over the
-    // cores but two, paused so the worker's clock runs no tick but those asked; its checksum read on the worker's thread
-    // between two ticks.
+    // Mode B, as the Godot presenter starts it with `--worker`: the session on a worker, paused so the worker's clock
+    // runs no tick but those asked; its checksum read on the worker's thread between two ticks.
     private static Started StartB(ulong seed)
     {
-        var threads = Math.Max(1, Environment.ProcessorCount - 2);
-        var game = MessyGame.New(BakedContent.Data, seed, "mosaic", null, threads, Factions.Goblin, Factions.Orc);
+        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
         var session = new SimSession(game.Sim, thread: SimThread.Worker) { Paused = true };
         return new Started(session, () => SimWorkerKit.OnSim(session, static sim => sim.Checksum()));
     }

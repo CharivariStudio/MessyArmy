@@ -308,6 +308,6 @@ Ask them sparingly: most are a search.
   when each tick was due, [#402](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/402)'s decision B2-1; in Godot
   behind the host's `Thread`, off by default, and `--worker`, `--delay-answers` changing nothing there,
   [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404)'s decisions B4-1 and B4-2. The sim's passes split over
-  the cores less two on a worker, the presenter's thread and Godot's render thread left free.
+  the same threads in either mode, half the cores, 2 to 4, the rest left to rendering and the system: decision 187.
 - The debug views' questions: [#111](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/111); the map's pieces,
   decision 434.

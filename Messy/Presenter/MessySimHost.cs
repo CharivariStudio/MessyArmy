@@ -17,9 +17,8 @@ public sealed partial class MessySimHost : SimHost
     private Channel<Position>? _positions;
     private Channel<Mobile>? _mobiles;
 
-    // The start's map file and pass threads, which a restart's game takes too, with its search.
+    // The start's map file, which a restart's game takes too, with its search.
     private string? _map;
-    private int _threads;
 
     /// <summary>
     /// What can't change about the map, its session's, read once as it started (decision 517, amended): from
@@ -92,10 +91,7 @@ public sealed partial class MessySimHost : SimHost
     {
         Search = SearchArgument() ?? Search;
         _map = MapArgument();
-        // With the sim on a worker, its passes split over the cores but two, the presenter's thread and Godot's render
-        // thread (#404); on Godot's main thread, over the sim's default (decision 187).
-        _threads = Thread == SimThread.Worker ? Math.Max(1, Environment.ProcessorCount - 2) : 0;
-        var game = NewGame(seed, Search, _map, _threads);
+        var game = NewGame(seed, Search, _map);
         var session = new SimSession(game.Sim, thread: Thread); // owns the sim from here, failing or not
         try
         {
@@ -118,26 +114,26 @@ public sealed partial class MessySimHost : SimHost
 
     /// <inheritdoc/>
     /// <remarks>
-    /// #403: the session's restart makes the new game as <see cref="Start"/> does, on the search, map and threads the
-    /// start read, on the sim's thread as the next step begins; the channels and the console's commands are the
-    /// session's, kept. With the sim on a worker that's the worker's thread (#404): the lambda reads nothing of the
-    /// host but what it captured here.
+    /// #403: the session's restart makes the new game as <see cref="Start"/> does, on the search and map the start
+    /// read, on the sim's thread as the next step begins; the channels and the console's commands are the session's,
+    /// kept. With the sim on a worker that's the worker's thread (#404): the lambda reads nothing of the host but what
+    /// it captured here.
     /// </remarks>
     protected override void Restart(ulong seed)
     {
-        var (search, map, threads) = (Search, _map, _threads);
+        var (search, map) = (Search, _map);
         Session.Restart(_ =>
         {
-            var game = NewGame(seed, search, map, threads);
+            var game = NewGame(seed, search, map);
             Made(game);
             return game.Sim;
         });
     }
 
-    // A new game from `seed`, as the command line asked it: Messy's first two factions, its search, its map and its
-    // pass threads.
-    private static MessyGame NewGame(ulong seed, string search, string? map, int threads) =>
-        MessyGame.New(BakedContent.Data, seed, search, map, threads, Factions.Goblin, Factions.Orc);
+    // A new game from `seed`, as the command line asked it: Messy's first two factions, its search and its map. Its
+    // passes split over the sim's default threads, half the cores, 2 to 4, wherever it runs (decision 187).
+    private static MessyGame NewGame(ulong seed, string search, string? map) =>
+        MessyGame.New(BakedContent.Data, seed, search, map, Factions.Goblin, Factions.Orc);
 
     // The game just started, its session made: the smoke runs' own part takes the sim's map there, to check what the
     // views draw against it (MessySimHost.Smoke.cs, decision 506). Nothing else of the host sees it.

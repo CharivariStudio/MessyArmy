@@ -9795,8 +9795,8 @@ back into C# everywhere.
     - **In Godot (#404):** the kit's `SimHost.Thread`, `Caller` unless set, and `-- --worker` (B4-1); on a worker the
       host's clock is gone, its pause an order to the worker, the console's `step` answered once the snapshot reaches
       its tick, `Alpha` the session's, `StepNow` stepping and settling (refused unless paused, a dev build's on a
-      worker), and `--delay-answers` changing nothing (B4-2). Messy's host gives a worker sim the cores less two for
-      its passes (`MessyGame.New`'s `threads`). `CrossModeTests` runs mode B, stepped a tick and settled, its
+      worker), and `--delay-answers` changing nothing (B4-2). A worker sim's passes split over decision 187's default,
+      as on the main thread (the user, on #414). `CrossModeTests` runs mode B, stepped a tick and settled, its
       checksums read on the worker; a Godot-shaped frame on a worker allocates nothing on either thread
       (`SimWorkerAllocationTests`); every smoke run passes with `--worker` too, the smoke run's own reads of the sim's
       map refused while the worker may tick (`SimHost.SimIdle`), and the scenes' run checking the worker's thread is

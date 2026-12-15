@@ -121,54 +121,16 @@ public sealed class MessyGame
         string search,
         string? map,
         params ReadOnlySpan<EntryKey<FactionEntry>> factions
-    ) => New(data, seed, search, map, 0, factions);
-
-    /// <summary>
-    /// A new game as <see cref="New(GameData, ulong, string, string, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes
-    /// it, its sim's work each tick split over <paramref name="threads"/> threads: more for a sim running on a thread
-    /// of its own, which shares the cores with fewer of the engine's. The game is the same whatever the number.
-    /// </summary>
-    /// <remarks>
-    /// Decisions 182 and 187: 0 is the sim's default, half the cores, 2 to 4. #404: the Godot host gives the cores less
-    /// two with its sim on a worker.
-    /// </remarks>
-    /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
-    /// <param name="seed">Every random stream comes from it: the same seed, the same game.</param>
-    /// <param name="search">The search, by its word: <c>mosaic</c> or <c>jpsw</c>.</param>
-    /// <param name="map">The map file's path, or null for the seed's map.</param>
-    /// <param name="threads">
-    /// The threads its work splits over, the sim's own among them: 0 for the sim's default, 1 for none but its own.
-    /// </param>
-    /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
-    /// <returns>The new game, its <see cref="Sim"/> at tick 0.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative.</exception>
-    /// <exception cref="ArgumentException">
-    /// As <see cref="New(GameData, ulong, string, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.
-    /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// As <see cref="New(GameData, ulong, string, string, ReadOnlySpan{EntryKey{FactionEntry}})"/>.
-    /// </exception>
-    /// <exception cref="Loum.Core.MapFileException">The file isn't a map this data can play: its line and why.</exception>
-    /// <exception cref="IOException">The file can't be read.</exception>
-    /// <exception cref="UnauthorizedAccessException">The file can't be read.</exception>
-    public static MessyGame New(
-        GameData data,
-        ulong seed,
-        string search,
-        string? map,
-        int threads,
-        params ReadOnlySpan<EntryKey<FactionEntry>> factions
     )
     {
         ArgumentNullException.ThrowIfNull(data);
-        ArgumentOutOfRangeException.ThrowIfNegative(threads);
-        var searched = SearchOf(search); // the word first: a bad one is said before a file is read
         if (map is null)
-            return New(data, seed, searched, factions, null, threads);
+            return New(data, seed, search, factions);
+        var searched = SearchOf(search); // the word first: a bad one is said before a file is read
         if (map.Length == 0)
             throw new ArgumentException("`--map` names no file: write `-- --map <file>`.", nameof(map));
         var read = MessyMapFile.Read(data, map); // before the sim: a file refused leaves nothing to free
-        return New(data, seed, searched, factions, read, threads);
+        return New(data, seed, searched, factions, read);
     }
 
     /// <summary>
@@ -193,17 +155,15 @@ public sealed class MessyGame
         ulong seed,
         Search search,
         params ReadOnlySpan<EntryKey<FactionEntry>> factions
-    ) => New(data, seed, search, factions, null, 0);
+    ) => New(data, seed, search, factions, null);
 
-    // A new game on `map`, a map a file held, or the seed's generator's when it's null, its passes split over
-    // `threads`.
+    // A new game on `map`, a map a file held, or the seed's generator's when it's null.
     private static MessyGame New(
         GameData data,
         ulong seed,
         Search search,
         ReadOnlySpan<EntryKey<FactionEntry>> factions,
-        MessyMap? map,
-        int threads
+        MessyMap? map
     )
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -213,7 +173,7 @@ public sealed class MessyGame
             if (!picks.Add(data.Id(faction)))
                 throw new ArgumentException($"`{faction.Key}` is picked twice.", nameof(factions));
         }
-        var sim = new Sim(seed, data, MessyStart.Of(data, picks), threads);
+        var sim = new Sim(seed, data, MessyStart.Of(data, picks));
         try
         {
             return new MessyGame(

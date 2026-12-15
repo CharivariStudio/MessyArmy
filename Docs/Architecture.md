@@ -7171,6 +7171,8 @@ back into C# everywhere.
   ends run under the lock again, a write that throws said and the rest run); the smoke run's saves in turn (neither written when the saves return, the lock held from the first
   until the last write and its file gone then, the second's shape kept), a program that hangs stopped at its limit
   leaving no file beside the generated one, and the menu tool's minute and a save's 5 s.
+  Built in #441 (Godot 4.8): Play still saves, then builds the C# in the same call (`EditorRunBar::_run_scene`'s
+  `try_autosave` then `call_build`, as in 4.7.2), so the lock stays the way.
 - <a id="decision-449"></a>**The map's grid is a table Loum saves, read before the systems are set up** (decided 2026-11-14, decision 449;
   it carries out decision 438, from #142's worker). A game system declares a typed saved table: one terrain key per
   tile, and one `{position in milli-tiles, map object key}` per placed object (decision 444). Loum writes it in the
@@ -7745,6 +7747,9 @@ back into C# everywhere.
   its first `WaitOne(0)`, `Sleep(0)` or blocking wait, none on .NET 10. Benchmarks against .NET 10, out of process on
   a busy machine: level but for `Tick.Needs` at 1,000,000 units, ×1.30 in both rounds (1.10 ms against 1.44 and
   1.47), to measure on a quiet machine (#203).
+  Built in #441 (Godot 4.8): Godot.NET.Sdk 4.8.0's generators still reference Roslyn 3.11
+  (`Microsoft.CodeAnalysis.CSharp.Workspaces` 3.11.0, as 4.7.2's), so our generators' Roslyn stays at 4.14.0.
+  GodotSharp 4.8.0 targets `net10.0` (4.7.2: `net8.0`), which the game's `net11.0` builds on.
 - <a id="decision-473"></a>**CI skips documentation-only pushes and runs as parallel jobs, a fast gate first** (decided 2026-11-19, decision 473;
   #179 and #180). A push or PR that changes only `Docs/**` or Markdown runs no build, except where a build reads the
   file (`THIRD_PARTY_NOTICES.md`, the data, any Markdown the bake, a generator or a test reads), with a small job reporting
@@ -8370,6 +8375,12 @@ back into C# everywhere.
     building's look and its prefab, checks the inspector's sources and the external editor's arguments, and runs the
     published program as the tool does on a copy of the looks; the editor headless, `./godot --headless -e --path .
     -- --inspect-looks`, checks the inspector shows a look's slots as the data owns them.
+  - Built in #441 (Godot 4.8): a `.tres` is 4.8's own text too: each of Messy's 75 looks, loaded and saved in place by
+    4.8's `ResourceSaver`, came back byte for byte, and 4.8's text saver differs from 4.7.2's only by a pretty-print
+    argument it passes as the old default. The members a slot may not hide are the same in GodotSharp 4.8.0 as in
+    4.7.2 (`Resource` and its bases, read from both assemblies). Godot 4.8 still gives a plugin no way to open a text
+    file at a line (its `ScriptEditor` adds no method, its `EditorInterface` none for it), so Edit in YAML is
+    unchanged; `--inspect-looks` passes on 4.8.
 - <a id="decision-505"></a>**`check` says the artist's to-do from what the game's program gives it** (decided 2026-12-08, decision 505; #299,
   found building #296). Decision 504 had the artist's to-do said by the tool and by `check`; `check` is
   Loum.Authoring's, which may not call Loum.Presentation, where Godot's `.tres` reader is (CSharpRules A1), and
@@ -11418,6 +11429,8 @@ set aside: Pure.DI doesn't see what another generator writes, so it never called
   script of the game once, on the main thread, before any background load (`ScriptWarmup`), so the loader threads only
   read the cache; the smoke run checks, through that private field, that every script's base is in it (a Godot that
   renames it fails the check, which says to look at #240 again).
+  Built in #441 (Godot 4.8): GodotSharp 4.8's `GodotObject.base.cs` is 4.7.2's, byte for byte, `_nativeNames` still a
+  plain static `Dictionary` written with no lock, so the warm-up stays; the smoke run's check passes on 4.8.
 - <a id="decision-483"></a>**The scenes are a set, each loaded and unloaded by its key** (decided 2026-11-24, amended 2026-11-25, decision 483;
   #244, superseding decision 480's main scene and its replacing). `ISceneService` holds the scenes loaded: `Preload`
   (in the background, not shown; a later `Load` or `Switch` takes it over, finished or not), `Load(scene, layer,

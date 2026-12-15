@@ -4,7 +4,7 @@ using System.Text;
 namespace Loum.Presentation.Looks;
 
 /// <summary>
-/// A Godot text resource (<c>.tres</c>, format 3) as Godot 4.7 writes it, read as far as the look command needs
+/// A Godot text resource (<c>.tres</c>, format 3) as Godot 4.8 writes it, read as far as the look command needs
 /// (decision 504): its header's attributes, its external resources, its sub-resources kept whole, and the main
 /// resource's properties, each value kept as its text, however many lines it spans. Godot's own grammar, read so that an
 /// artist's slots, set in the editor and saved there, survive a rewrite. Values are never interpreted but for the

@@ -9,7 +9,7 @@ namespace Loum.GodotKit.Editor;
 /// What the inspector shows of a look's slot the data owns (decision 100): its source, from the resource's metadata
 /// (<see cref="LookSources"/>), and how Edit in YAML opens that file at that line. Godot's external editor when it's set
 /// (Editor Settings &gt; Text Editor &gt; External), its arguments made as Godot makes them for a script; else the file
-/// selected in the FileSystem dock and its line said in the Output panel: Godot 4.7 opens a text file in its own editor
+/// selected in the FileSystem dock and its line said in the Output panel: Godot 4.8 opens a text file in its own editor
 /// from there, but gives a plugin no way to open one at a line. Kept apart from <see cref="LooksInspector"/>'s controls,
 /// so the smoke run checks it.
 /// </summary>

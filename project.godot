@@ -16,7 +16,7 @@ Banks/Import/bank_directory="res://banks/Desktop"
 
 config/name="Messy"
 run/main_scene="res://Messy/Presenter/Bootstrap.tscn"
-config/features=PackedStringArray("4.7", "C#")
+config/features=PackedStringArray("4.8", "C#")
 
 [dotnet]
 

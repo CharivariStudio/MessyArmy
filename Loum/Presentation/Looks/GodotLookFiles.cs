@@ -37,7 +37,7 @@ internal sealed record GodotClass(string Name, string? Base, IReadOnlyList<Godot
 /// and per entry adding fields, the game's service, and each entry's <c>.tres</c>, merged with the one there so that the
 /// artist's slots survive. Godot names a script class by its file, so a class's file is <c>BuildingLook.cs</c>: a
 /// <c>.g.cs</c> would be no script, and Godot would register no class. Every text is the same on every machine: LF, no
-/// time, in the data's order, as Godot 4.7 itself writes a resource, so an artist's save in the editor and a rewrite
+/// time, in the data's order, as Godot 4.8 itself writes a resource, so an artist's save in the editor and a rewrite
 /// here give the same bytes.
 /// </summary>
 internal static class GodotLookFiles
@@ -49,7 +49,7 @@ internal static class GodotLookFiles
     private const string Suffix = "Look";
 
     // Every member a slot's property would hide in a class deriving Godot's Resource (CS0108, and a script Godot then
-    // reads wrongly): Resource's own and its bases' in GodotSharp 4.7, read from its assembly, what Godot's generators
+    // reads wrongly): Resource's own and its bases' in GodotSharp 4.8, read from its assembly, what Godot's generators
     // add to every script class, `Script`, which stands for the object's script in GDScript, and object's own.
     private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
     {
@@ -653,7 +653,7 @@ internal static class GodotLookFiles
         : null;
 
     /// <summary>
-    /// An entry's <c>.tres</c>, as Godot 4.7 writes it: its class's script, each value the data writes set and listed
+    /// An entry's <c>.tres</c>, as Godot 4.8 writes it: its class's script, each value the data writes set and listed
     /// as the data's with its source (<see cref="LookSources"/>), and from <paramref name="existing"/>, the file there
     /// (null for none), each asset slot the data leaves out as the artist set it, with what it names, and the
     /// resource's own properties and other metadata, as they were; the ids and uids it had kept. A slot left unset in

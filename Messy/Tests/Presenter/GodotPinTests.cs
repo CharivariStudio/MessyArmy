@@ -15,12 +15,17 @@ public sealed partial class GodotPinTests
 
     private static string Version => Pinned("GodotVersion");
 
+    /// <summary>
+    /// Godot names a release with no patch number by its first two (4.8, its archives <c>Godot_v4.8-stable_...</c>),
+    /// NuGet its SDK by three (4.8.0): the SDK's version is the pinned one, a missing patch being 0.
+    /// </summary>
     [Fact]
     public void The_pinned_godot_is_the_version_of_the_godot_sdk()
     {
         var project = XDocument.Load(Path.Combine(GameDataFileTests.Root, "Messy.csproj"));
+        var sdkVersion = Version.Split('.').Length == 2 ? $"{Version}.0" : Version;
 
-        Assert.Equal($"Godot.NET.Sdk/{Version}", project.Root?.Attribute("Sdk")?.Value);
+        Assert.Equal($"Godot.NET.Sdk/{sdkVersion}", project.Root?.Attribute("Sdk")?.Value);
     }
 
     [Fact]

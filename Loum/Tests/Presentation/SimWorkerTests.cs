@@ -744,8 +744,9 @@ public sealed class SimWorkerAllocationTests
         worker = session.WorkerAllocated - worker;
 
         Assert.Equal(3 * 300, read); // every answer read the frame after its ask
-        // Paused, each frame takes the tick the one before asked, which ran its knock or, sent after it, the next does.
-        Assert.True(paused ? ran is 299 or 300 : ran > 0, $"{ran} orders ran");
+        // Paused, each frame takes the tick the one before asked, which ran its knock or, sent after it, the next does:
+        // the window's first tick may run the warm-up's last two knocks, and its last leave one for the frame after.
+        Assert.True(paused ? ran is >= 299 and <= 301 : ran > 0, $"{ran} orders ran");
         Assert.Equal((long)ran, outcomes[0]); // each order that ran called back in the step that showed it
         // Paused, a frame takes the tick the one before asked; running, the clock ticked on its own through 3 s.
         Assert.True(paused ? session.Tick == 399 : session.Tick > 20, $"tick {session.Tick}");

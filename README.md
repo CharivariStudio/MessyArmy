@@ -7,8 +7,8 @@ cross the network.
 
 ## What you need
 
-- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to two repos: `ncadmin/Messy`, and its submodule
-  hosted there, `ncadmin/mosaic`. The other submodules are public, on GitHub.
+- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to `Charivari/Messy`. Its submodule `mosaic` is public
+  there, at `ncadmin/mosaic`; the other submodules are public, on GitHub.
 - **Git LFS**, installed once: `git lfs install`. FMOD's libraries and the sound banks are in LFS.
 - **Godot 4.7.2 .NET**, for the game and its editor tools.
 - **FMOD Studio 2.03**, only to edit the sound banks, from the FMOD project at `github.com/Algost/FMODMessyArmy`.

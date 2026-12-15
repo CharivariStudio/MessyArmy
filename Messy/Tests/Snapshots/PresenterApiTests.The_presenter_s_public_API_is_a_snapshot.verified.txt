@@ -58,6 +58,14 @@ namespace Loum.Presentation
         public bool Has(int slot) { }
         public T Previous(int slot) { }
     }
+    public sealed class CommandCallbackException : System.Exception
+    {
+        public CommandCallbackException() { }
+        public CommandCallbackException(string message) { }
+        public CommandCallbackException(string message, System.Exception inner) { }
+        public int Count { get; }
+        public long Sequence { get; }
+    }
     public enum CommandHow
     {
         Ran = 0,

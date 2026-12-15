@@ -32,3 +32,11 @@ seealso:
   linkId: ../manual/instant-feedback.html
   altText: "The Manual: Instant feedback without rollback"
 ---
+
+---
+uid: Loum.Presentation.CommandCallbackException
+seealso:
+- linkType: HRef
+  linkId: ../manual/instant-feedback.html
+  altText: "The Manual: Instant feedback without rollback"
+---

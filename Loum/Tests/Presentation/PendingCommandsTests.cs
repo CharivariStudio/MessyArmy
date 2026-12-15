@@ -321,7 +321,7 @@ public sealed class PendingCommandsTests
         var called = new List<CommandOutcome>();
         Exception? stepped = null;
 
-        session.Send(
+        var throwing = session.Send(
             new Knock(1),
             outcome =>
             {
@@ -331,11 +331,12 @@ public sealed class PendingCommandsTests
             }
         );
         session.Send(new Knock(2), called.Add);
-        var thrown = Assert.Throws<InvalidOperationException>(() => Frame(session, 1));
+        var thrown = Assert.Throws<CommandCallbackException>(() => Frame(session, 1));
         var afterThrow = called.Count;
         Frame(session, 1);
 
-        Assert.Equal("the view failed", thrown.Message);
+        Assert.Equal("the view failed", thrown.InnerException?.Message);
+        Assert.Equal((1, throwing), (thrown.Count, thrown.Sequence)); // one threw: that order's
         Assert.Contains(
             "can't step",
             Assert.IsType<InvalidOperationException>(stepped).Message,
@@ -343,6 +344,49 @@ public sealed class PendingCommandsTests
         );
         Assert.Equal(1, afterThrow); // the one after the throwing one, called all the same
         Assert.Equal([CommandHow.Ran, CommandHow.Ran], called.ConvertAll(outcome => outcome.How));
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void Callbacks_that_throw_come_as_one_exception_after_every_callback_and_the_session_steps_on(
+        SimThread thread
+    )
+    {
+        using var session = Session(thread);
+        Frame(session);
+        var called = 0;
+
+        var first = session.Send(new Knock(1), _ => throw new InvalidOperationException("first view"));
+        session.Send(new Knock(2), _ => called++);
+        session.Send(new Knock(3), _ => throw new ArgumentException("second view"));
+        var thrown = Assert.Throws<CommandCallbackException>(() => Frame(session, 1));
+        session.Send(new Knock(4), _ => called++);
+        Frame(session, 1); // the session steps on
+
+        Assert.Equal((first, 2), (thrown.Sequence, thrown.Count));
+        Assert.Equal("first view", Assert.IsType<InvalidOperationException>(thrown.InnerException).Message);
+        Assert.Contains($"command {first}", thrown.Message, StringComparison.Ordinal);
+        Assert.Equal(2, called);
+        Assert.Equal(2, session.Tick);
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_fault_of_the_sim_still_throws_as_itself_with_callbacks_waiting(SimThread thread)
+    {
+        var control = new SimWorkerTests.Control { ThrowAt = 2 };
+        var sim = new Sim(1, Data, SimStart.Empty.Spawn(Data.Find<UnitEntry>("walker"), 3), threads: 1);
+        sim.Add(setup => new SimWorkerTests.Working(setup, control));
+        using var session = new SimSession(sim, thread: thread);
+        if (thread == SimThread.Worker)
+            session.Paused = true;
+        Frame(session, 1);
+        session.Send(new Knock(1), _ => throw new InvalidOperationException("a view")); // run on tick 2
+
+        var thrown = Record.Exception(() => Frame(session, 1));
+
+        Assert.IsNotType<CommandCallbackException>(thrown); // the sim's fault, as itself: a host stops on it
+        Assert.Equal("Tick 2 threw.", thrown?.Message);
     }
 
     [Theory]

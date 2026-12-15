@@ -1,5 +1,3 @@
-using System.Runtime.ExceptionServices;
-
 namespace Loum.Presentation;
 
 /// <summary>
@@ -41,8 +39,8 @@ internal sealed class CommandCallbacks
     /// numbered up to the snapshot's last command taken, each by its number, refused when its rejections hold it. Each
     /// is let go before it's called, so a callback may send again. Every one is called whatever an earlier one threw.
     /// </summary>
-    /// <returns>The first exception a callback threw; null when none did.</returns>
-    public ExceptionDispatchInfo? Answer(Snapshot snapshot, long game, PendingCommands pending)
+    /// <returns>What the callbacks threw, the first and how many; null when none did.</returns>
+    public CommandCallbackException? Answer(Snapshot snapshot, long game, PendingCommands pending)
     {
         var count = 0;
         var taken = snapshot.Sequence;
@@ -51,7 +49,8 @@ internal sealed class CommandCallbacks
         if (count == 0)
             return null;
         _due.AsSpan(0, count).Sort();
-        ExceptionDispatchInfo? thrown = null;
+        Exception? first = null;
+        var (firstSequence, threw) = (0L, 0);
         for (var i = 0; i < count && !_ended; i++) // a callback that disposed the session ends the calls
         {
             var (_, dropped, sequence, store, slot) = _due[i];
@@ -66,10 +65,12 @@ internal sealed class CommandCallbacks
             }
             catch (Exception e) // the others still called: none is lost
             {
-                thrown ??= ExceptionDispatchInfo.Capture(e);
+                if (first is null)
+                    (first, firstSequence) = (e, sequence);
+                threw++;
             }
         }
-        return thrown;
+        return first is null ? null : new CommandCallbackException(first, firstSequence, threw);
     }
 
     /// <summary>

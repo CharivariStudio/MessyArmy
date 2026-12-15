@@ -238,10 +238,10 @@ public abstract partial class SimHost : Node
     /// while <see cref="Paused"/> and 5 at most, a slower frame dropping the rest, plus those the console's
     /// <c>step</c> asked since the frame before, then builds the snapshot. With the sim on a worker, which ticks on its
     /// own clock, it takes the newest snapshot the worker published and asks it for the console's steps' ticks. Every
-    /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A step that
-    /// fails quits Godot with exit code 1, the error in its output: a tick that failed, or a command's callback that
-    /// threw (<c>SimSession.Send</c> with one, <see cref="NodeSends.SendFor{T, TNode}"/>), a view's bug stopping the
-    /// game as loudly.
+    /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A
+    /// command's callback that throws (<c>SimSession.Send</c> with one, <see cref="NodeSends.SendFor{T, TNode}"/>) is a
+    /// view's bug: it's logged as an error, with its command's number, and the game runs on. Any other failure of the
+    /// step, a tick that failed, quits Godot with exit code 1, the error in its output.
     /// </summary>
     public override void _Process(double delta)
     {
@@ -261,7 +261,7 @@ public abstract partial class SimHost : Node
         {
             StepAndAnswer(ticks);
         }
-        catch (Exception error) // a faulted sim refuses every step after; a throwing callback, a view's bug: both stop
+        catch (Exception error) // a faulted sim refuses every step after: the game stops saying so
         {
             Fail("stopped", error);
             return;
@@ -341,9 +341,26 @@ public abstract partial class SimHost : Node
     // The step, then the console's answers to its commands whose tick has run.
     private void StepAndAnswer(int ticks)
     {
-        Session.Step(ticks);
+        try
+        {
+            Session.Step(ticks);
+        }
+        catch (CommandCallbackException error) // a view's bug, the step whole: said, and the game runs on (#407)
+        {
+            CallbackFailed(error);
+        }
         Commands?.Answer();
     }
+
+    // A command's callback that threw, logged with its command's number and what it threw.
+    private void CallbackFailed(CommandCallbackException error)
+    {
+        CallbacksFailed += error.Count;
+        GD.PushError($"{error.Message} (command {error.Sequence}): {error.InnerException}");
+    }
+
+    /// <summary>How many commands' callbacks threw and were logged, the game running on: for the smoke run.</summary>
+    internal int CallbacksFailed { get; private set; }
 
     // Says what failed and quits with 1: Godot would log it and run on, the sim gone or faulted.
     private void Fail(string what, Exception error)
@@ -383,7 +400,8 @@ public abstract partial class SimHost : Node
     /// The node isn't ready yet, or its sim failed: check <see cref="Running"/> first. The game isn't
     /// <see cref="Paused"/>, so its own clock would run ticks beside these. The sim is on a worker in a release build,
     /// which can't wait for it. Or the session refused the step, as <see cref="SimSession.Step"/> says. What a tick
-    /// throws here is the caller's: unlike a frame's tick, it doesn't quit the game.
+    /// throws here is the caller's: unlike a frame's tick, it doesn't quit the game. A command's callback that throws
+    /// is logged, as a frame's step logs it.
     /// </exception>
     public void StepNow(int ticks)
     {
@@ -398,8 +416,22 @@ public abstract partial class SimHost : Node
         }
 #if LOUM_NAMES
         _settled = false; // until the worker has run them
-        session.Step(ticks);
-        session.Settle();
+        try
+        {
+            session.Step(ticks);
+        }
+        catch (CommandCallbackException error) // a view's bug, the step whole: said, as a frame's step says it
+        {
+            CallbackFailed(error);
+        }
+        try
+        {
+            session.Settle();
+        }
+        catch (CommandCallbackException error) // the callbacks the settle's snapshot shows: as the step's
+        {
+            CallbackFailed(error);
+        }
         Commands?.Answer();
         _settled = true;
 #else

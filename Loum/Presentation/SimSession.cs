@@ -580,7 +580,10 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// </exception>
     /// <exception cref="Exception">
     /// What a tick or a query's handler threw, on this thread or the worker's: a tick that failed fails every step after.
-    /// Or what a command's callback threw, the step's other callbacks called all the same: the first one thrown.
+    /// </exception>
+    /// <exception cref="CommandCallbackException">
+    /// A command's callback threw: a view's bug, the step whole and its other callbacks called all the same, so log it
+    /// and step on. Thrown only when nothing else failed.
     /// </exception>
     public void Step(int ticks)
     {
@@ -629,7 +632,9 @@ public sealed class SimSession : IDisposable, ICommandSink
             thrown ??= refused ?? freeing;
         }
         var called = CallBack(); // last, the snapshot fully taken: the callbacks see the frame that shows them
-        (thrown ?? called)?.Throw();
+        thrown?.Throw(); // a fault of the sim, or of a query's handler, before a view's
+        if (called is not null)
+            throw called; // the callbacks', told apart: the session steps on (#407)
     }
 
     // Mode B's step (#402): the worker started at the first, its fault thrown; the newest snapshot and answers taken;
@@ -642,7 +647,9 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (ticks > 0)
             worker.AskTicks(ticks);
         var called = CallBack(); // last, the snapshot fully taken: the callbacks see the frame that shows them
-        (thrown ?? called)?.Throw();
+        thrown?.Throw(); // a fault of the sim, or of a query's handler, before a view's
+        if (called is not null)
+            throw called; // the callbacks', told apart: the session steps on (#407)
     }
 
     // Mode B: the worker, started at the session's first step or settle, the sim leaving this thread for its.
@@ -719,7 +726,10 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// Called from a command's callback, with the sim on a worker.
     /// </exception>
     /// <exception cref="Exception">
-    /// What failed on the worker, or what a command's callback threw, as <see cref="Step"/> throws it.
+    /// What failed on the worker, as <see cref="Step"/> throws it.
+    /// </exception>
+    /// <exception cref="CommandCallbackException">
+    /// A command's callback threw, as <see cref="Step"/> throws it.
     /// </exception>
     internal void Settle(TimeSpan bound)
     {
@@ -730,7 +740,9 @@ public sealed class SimSession : IDisposable, ICommandSink
         Start().Settle(bound);
         var thrown = TakeFromWorker(letGo: false); // the frame its step began: its answers kept
         var called = CallBack(); // the commands the newer snapshot shows, called back with it
-        (thrown ?? called)?.Throw();
+        thrown?.Throw(); // a fault of the sim, or of a query's handler, before a view's
+        if (called is not null)
+            throw called; // the callbacks', told apart: the session steps on (#407)
     }
 
 #if LOUM_NAMES
@@ -750,7 +762,10 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// Called from a command's callback, with the sim on a worker.
     /// </exception>
     /// <exception cref="Exception">
-    /// What failed on the worker, or what a command's callback threw, as <see cref="Step"/> throws it.
+    /// What failed on the worker, as <see cref="Step"/> throws it.
+    /// </exception>
+    /// <exception cref="CommandCallbackException">
+    /// A command's callback threw, as <see cref="Step"/> throws it.
     /// </exception>
     public void Settle() => Settle(TimeSpan.FromMinutes(1));
 #endif
@@ -976,8 +991,9 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// restart dropped first. With the sim on a worker, that's the step that takes the snapshot showing it.</item>
     /// <item>What it may do: send, ask, read the snapshot. It may not step the session: <see cref="Step"/> from a
     /// callback throws.</item>
-    /// <item>When it throws: the step calls the step's other callbacks all the same, then throws the first exception,
-    /// as it throws any other.</item>
+    /// <item>When it throws: the step calls its other callbacks all the same, then throws a
+    /// <see cref="CommandCallbackException"/>, the first callback's exception inside it: a view's bug, told apart from
+    /// the sim's faults, so log it and step on. The Godot kit's host does.</item>
     /// <item>A game that refuses a command some ticks after it ran has it called back as run; its rejection comes in a
     /// later frame's <see cref="Snapshot.Rejections"/>. Messy refuses its commands on their tick.</item>
     /// <item>A session disposed before the outcome calls nothing back.</item>
@@ -1011,9 +1027,9 @@ public sealed class SimSession : IDisposable, ICommandSink
         return sequence;
     }
 
-    // At a step's end, the snapshot whole: the commands it shows the outcome of called back. Returns the first exception
-    // a callback threw, every one called all the same.
-    private ExceptionDispatchInfo? CallBack()
+    // At a step's end, the snapshot whole: the commands it shows the outcome of called back. Returns what the callbacks
+    // threw, every one called all the same.
+    private CommandCallbackException? CallBack()
     {
         if (!_callbacks.Waiting)
             return null;

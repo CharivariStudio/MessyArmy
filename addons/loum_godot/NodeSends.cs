@@ -20,7 +20,7 @@ public static class NodeSends
     /// <paramref name="onDone"/> with <paramref name="node"/> and the command's outcome at the end of the step whose
     /// snapshot shows it, unless the node has been freed by then. Give a static lambda, <c>static (ghost, outcome)
     /// =&gt; ghost.Placed(outcome)</c>: sending then allocates nothing once the session's lists have grown. A callback
-    /// that throws fails the step that called it, which <see cref="SimHost"/> stops the game on, as on a failed tick.
+    /// that throws is a view's bug: <see cref="SimHost"/> logs it, with its command's number, and the game runs on.
     /// </summary>
     /// <typeparam name="T">One of the game's command types: Messy's <c>PlaceBuilding</c>, say.</typeparam>
     /// <typeparam name="TNode">The node the callback is for.</typeparam>

@@ -88,9 +88,12 @@ It's the same signal as `Ran` and the rejections, read from the same place: the 
 presenter's thread, the step's callbacks in the orders' order. So the callback reads the frame it's about.
 
 - A callback may send and ask; it may not step the session: `Step` from a callback throws.
-- When one throws, the step calls its other callbacks all the same, then throws the first exception, as it throws
-  any other: no callback is lost. In Godot, the kit's host then stops the game, as it does when a tick fails:
-  a callback's bug is as loud as the sim's.
+- When one throws, the step calls its other callbacks all the same, then throws a
+  [CommandCallbackException](xref:Loum.Presentation.CommandCallbackException): the first callback's exception
+  inside it, its command's [Sequence](xref:Loum.Presentation.CommandCallbackException.Sequence), and how many threw.
+  It's told apart from the sim's faults, a tick's or the worker's, which keep throwing as themselves: a callback's
+  exception is a view's bug, the step whole, so log it and step on. In Godot, the kit's host does that, with
+  `GD.PushError`, and the game runs on; a fault of the sim still stops it.
 - Messy refuses its orders on their tick. A game that refuses one some ticks after it ran has it called back `Ran`;
   its rejection comes later, in that frame's `Rejections`.
 - A session disposed before an order's outcome calls nothing back, even when a callback disposed it: the step's

@@ -2494,7 +2494,7 @@ public sealed partial class Smoke : Node
     }
 
     // The kit's SendFor (#407): a node's callback is given the outcome of its order in the step that shows it, and
-    // one whose node was freed before then is skipped.
+    // one whose node was freed before then is skipped; one that throws is logged by the host, the run going on.
     private static bool SentFor(MessySimHost host, MoveFlags flags)
     {
         var session = host.Session;
@@ -2504,14 +2504,27 @@ public sealed partial class Smoke : Node
         var freed = new Node();
         var sent = session.SendFor(flags, off, (_, outcome) => heard = outcome);
         session.SendFor(freed, off, (_, _) => freedCalled = true);
+        var failed = host.CallbacksFailed;
+        session.SendFor(flags, off, (_, _) => throw new InvalidOperationException("a callback thrown on purpose"));
         freed.Free();
-        host.StepNow(1);
-        if (heard is not { How: CommandHow.Refused } outcome || outcome.Sequence != sent || freedCalled)
+        host.StepNow(1); // the throwing callback logged by the host, the game running on
+        if (
+            heard is not { How: CommandHow.Refused } outcome
+            || outcome.Sequence != sent
+            || freedCalled
+            || host.CallbacksFailed != failed + 1
+        )
         {
-            GD.PrintErr($"smoke: SendFor's callbacks: its node's heard {heard}, the freed node's called {freedCalled}");
+            GD.PrintErr(
+                $"smoke: SendFor's callbacks: its node's heard {heard}, the freed node's called {freedCalled}, "
+                    + $"{host.CallbacksFailed - failed} thrown logged"
+            );
             return false;
         }
-        GD.Print($"smoke: SendFor called its node back, {outcome}, and skipped the node freed meanwhile");
+        GD.Print(
+            $"smoke: SendFor called its node back, {outcome}, skipped the node freed meanwhile, and the host logged the "
+                + "callback thrown on purpose, the game running on"
+        );
         return true;
     }
 

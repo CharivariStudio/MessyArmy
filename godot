@@ -4,9 +4,12 @@
 # fail to load the game. Which .NET: LOUM_DOTNET_DIR when set; else .dotnet/, where ./setup.sh
 # installs it; else, as ./setup.sh installs nothing when the system's dotnet already has the pinned
 # SDK (#272), the system's, resolved to its real folder (Nix and distribution packages link it from
-# elsewhere), if it has the pinned major version's runtime. Arguments go to Godot as they are, e.g.
-# ./godot --path .   or   ./godot --headless --path . -- --smoke
-# GODOT, when set, is the Godot executable to run (godot-mono unless said). Windows: godot.ps1.
+# elsewhere), if it has the pinned major version's runtime. Arguments go to Godot as they are:
+#   ./godot -e --path .     the editor
+#   ./godot --path .        the game
+#   ./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke
+# Which Godot (#426): GODOT when set; else, on Linux, the one ./setup.sh installs into .godot-bin/, Godot.props' pin;
+# else godot-mono on PATH. Windows: godot.ps1.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +43,24 @@ else
     fi
 fi
 
+if [[ -n "${GODOT:-}" ]]; then
+    godot="$GODOT"
+else
+    pinned=""
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        pinned="$(sed -n 's:.*<GodotLinuxEditor>\(.*\)</GodotLinuxEditor>.*:\1:p' "$root/Godot.props")"
+    fi
+    if [[ -n "$pinned" && -x "$root/.godot-bin/$pinned" ]]; then
+        godot="$root/.godot-bin/$pinned"
+    elif command -v godot-mono > /dev/null; then
+        godot="godot-mono"
+    else
+        echo "godot: no Godot in $root/.godot-bin, nor godot-mono on PATH: run ./setup.sh, which installs the" \
+             "Godot Godot.props pins, or set GODOT to a Godot .NET executable." >&2
+        exit 1
+    fi
+fi
+
 export DOTNET_ROOT="$dotnet_dir"
 export PATH="$dotnet_dir:$PATH"
-exec "${GODOT:-godot-mono}" "$@"
+exec "$godot" "$@"

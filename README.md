@@ -10,30 +10,43 @@ cross the network.
 - **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to `Charivari/Messy`. Its submodule `mosaic` is public
   there, at `ncadmin/mosaic`; the other submodules are public, on GitHub.
 - **Git LFS**, installed once: `git lfs install`. FMOD's libraries and the sound banks are in LFS.
-- **Godot 4.7.2 .NET**, for the game and its editor tools.
 - **FMOD Studio 2.03**, only to edit the sound banks, from the FMOD project at `github.com/Algost/FMODMessyArmy`.
+
+Nothing else: the .NET SDK and Godot 4.7.2 .NET are pinned, and the clone's setup installs them into it. On macOS,
+install Godot 4.7.2 .NET yourself and set `GODOT` to its executable.
 
 ## Getting started
 
 ```sh
-git clone --recurse-submodules https://forgejo.nchomelab.ovh/ncadmin/Messy.git
-cd Messy
-./setup.sh            # Linux and macOS; on Windows: ./setup.ps1
+git clone --recurse-submodules https://forgejo.nchomelab.ovh/Charivari/Messy.git
 ```
 
-`setup` fetches the submodules, installs the pinned .NET SDK into `.dotnet/` (every `dotnet` in the repo finds it),
-checks the system libraries on Linux, and runs the first build, which also fetches the pinned C++ toolchain. Running
-it again is cheap.
+Then open the game's Godot editor with a double-click, at the clone's root:
 
-Then the game:
+- **Windows:** `Godot Editor.cmd`.
+- **Linux:** `Godot Editor.desktop`. KDE, XFCE and Cinnamon ask once whether to trust it. GNOME Files runs no
+  `.desktop` file outside the desktop folder: run `./Godot Editor.sh` from a terminal the first time, then open
+  **Messy: Godot editor** from the app menu, which setup adds for this clone.
+
+The first double-click sets up what's missing, in a console that shows its progress, for a few minutes: the
+submodules, the .NET SDK and Godot (into `.dotnet/` and `.godot-bin/`), the first build and Godot's first import. Then
+it opens the editor; later double-clicks only open it. F5 plays from the Bootstrap. A launcher never pulls nor switches
+branches: it opens what's checked out. If a step fails, its console stays open on the error.
+
+The same by hand:
 
 ```sh
-./godot --headless --path . --import    # once, after a fresh clone or new art
-./godot --path .                        # the editor; F5 plays from the Bootstrap
+./setup.sh                              # Linux, macOS; Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
+./godot --headless --path . --import    # after new art; twice after a fresh clone, FMOD's importer loading late
+./godot -e --path .                     # the editor; F5 plays from the Bootstrap
+./godot --path .                        # the game alone, without the editor
 ```
 
-`./godot` (`godot.ps1` on Windows) starts Godot on the repo's .NET. To build the sound banks from the editor, set
-your FMOD paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/Import/fmod_studio_path` and
+`setup` fetches the submodules, installs the pinned .NET SDK into `.dotnet/` (every `dotnet` in the repo finds it) and
+the pinned Godot into `.godot-bin/` (`Godot.props`), checks the system libraries on Linux, and runs the first build,
+which also fetches the pinned C++ toolchain. Running it again is cheap. `./godot` (`godot.ps1` on Windows) starts that
+Godot on the repo's .NET; `GODOT`, when set, names another. To build the sound banks from the editor, set your FMOD
+paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/Import/fmod_studio_path` and
 `fmod_project_path`.
 
 ## Everyday commands
@@ -68,7 +81,7 @@ your FMOD paths in an `override.cfg` at the root, which isn't committed: `[Fmod]
 
 ## How work is tracked
 
-On Forgejo, in `ncadmin/Messy`:
+On Forgejo, in `Charivari/Messy`:
 
 - **A milestone per slice of work,** and an issue per step, with its plan written in the issue.
 - **Design questions are `decision` issues.** Once answered, they're recorded in `Docs/Architecture.md`.
@@ -80,7 +93,15 @@ On Forgejo, in `ncadmin/Messy`:
 
 ## IDEs
 
-- **Rider** for the C#, opened on `Messy.slnx`. Its inspections follow `.editorconfig`.
+- **Rider** for the C#, opened on `Messy.slnx`. Its inspections follow `.editorconfig`. Rider doesn't follow
+  `global.json` to the repo's `.dotnet`: on Windows, install the .NET SDK 11 system-wide (`winget install
+  Microsoft.DotNet.SDK.11`), or point Settings → Build, Execution, Deployment → Toolset and Build at
+  `<repo>\.dotnet\dotnet.exe`.
+- **Rider's Godot support:** point it at the Godot setup installed, in `.godot-bin/`:
+  `Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe` on Windows,
+  `Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64` on Linux. A Godot that Rider starts
+  finds .NET as Godot always does, by `DOTNET_ROOT` or the `dotnet` on `PATH`, never by `global.json`: with only the
+  repo's `.dotnet`, open the editor with the launcher, which starts it on the repo's .NET.
 - **CLion** for the native C++, opened on `Loum/Native`. Its settings are shared in the repo; `CLAUDE.md` lists the two
   you set once yourself.
 - **The game data's language server,** for VS Code or Rider: `Loum/Tools/Editors/`.

@@ -23,6 +23,8 @@ Loum/Native/cmake-build-*/
 
 # The repo's own .NET SDK, installed by setup.sh / setup.ps1
 /.dotnet/
+# The pinned Godot (Godot.props), installed by setup.sh / setup.ps1; its leading dot hides it from Godot's file system
+/.godot-bin/
 
 # Build outputs of the new layout, and Godot's cache
 artifacts/

@@ -4,8 +4,12 @@
 #     build);
 #  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet\);
-#  3. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
-#  4. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#  3. installs the Godot that Godot.props pins into .godot-bin\ (#426, not on CI), where godot.ps1 finds it;
+#  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#
+# With the default execution policy, run it as `powershell -ExecutionPolicy Bypass -File setup.ps1`; a double-click
+# on `Godot Editor.cmd` runs it so when anything is missing.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet\ (CI keeps it outside the
 # work folder, so later runs find it and the runner can clean up), under a lock beside it.
@@ -155,6 +159,16 @@ if ($dotnet) {
 }
 if ($gate) { $gate.Dispose() }
 
+Step 'Godot (Godot.props)'
+# Downloaded once per pin, checked against its SHA-512, never fetched from anywhere else. Not on CI (CI=true, set by
+# its runner): no runner starts Godot, and a normal run downloads next to nothing. `fast` builds the tool instead.
+if ($env:CI) {
+    Write-Host 'On CI: skipped.'
+} else {
+    & $dotnet run --file Messy/Tools/InstallGodot/InstallGodot.cs
+    if ($LASTEXITCODE -ne 0) { Fail 'installing Godot failed (see above).' }
+}
+
 Step 'The pinned .NET tools (dotnet-tools.json)'
 & $dotnet tool restore
 if ($LASTEXITCODE -ne 0) { Fail 'restoring the .NET tools failed (see above).' }
@@ -172,3 +186,4 @@ if ($installAlways) {
 } else {
     Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
 }
+Write-Host 'Open Godot''s editor with a double-click on `Godot Editor.cmd`, or `.\godot.ps1 -e --path .`.'

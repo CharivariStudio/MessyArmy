@@ -52,8 +52,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 
 - From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the
   submodules, installs the pinned .NET
-  SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`), checks the Linux
-  system libraries and runs the first build. Rerunning it is cheap.
+  SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`) and the pinned Godot into
+  `.godot-bin/` (`Godot.props`), checks the Linux system libraries and runs the first build. Rerunning it is cheap.
 - C#: follow `Docs/CSharpRules.md`. The build enforces its
   style through `.editorconfig` and .NET's recommended analyzers, as errors (decisions 121, 133
   and 134); a rule turned off says why beside it. LINQ is ZLinq written out,
@@ -368,10 +368,18 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ template in `Loum/Tools/Editors/rider`) and the team demo: `Loum/Tools/Editors/`.
-- The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
-  `dotnet build Messy.csproj` once, then `./godot --path .` and F5, or straight into the game,
-  `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts `godot-mono` (or
-  `$GODOT`) on the repo's .NET, `.dotnet/`, or, where setup installed none there, the system's if it has the pinned
+- The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `Godot.props`, `project.godot` and `Messy.csproj`,
+  which `GodotPinTests` keeps in step): setup installs it into `.godot-bin/` (#426,
+  `Messy/Tools/InstallGodot/InstallGodot.cs`: the archive checked against its pinned SHA-512, downloaded again only
+  when the pin changes, never from another source; skipped on CI, whose runners never start Godot, `fast` building the
+  tool so it can't rot). The editor by a double-click on
+  the root's launchers, `Godot Editor.cmd` on Windows, `Godot Editor.desktop` on Linux (`Godot Editor.sh` from a
+  terminal, and setup.sh's app menu entry "Messy: Godot editor"): the first click runs setup, the Godot project's
+  build and Godot's import where missing, then opens the editor; never a pull nor a branch switch. By hand:
+  `dotnet build Messy.csproj` once, then `./godot -e --path .` and F5 (without `-e`, Godot runs the game), or straight
+  into the game, `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts
+  `$GODOT`, else `.godot-bin/`'s Godot (on Windows its GUI executable for the editor, its console one for every other
+  run), else `godot-mono`, on the repo's .NET, `.dotnet/`, or, where setup installed none there, the system's if it has the pinned
   major version's runtime (#272; `LOUM_DOTNET_DIR` above both), through `DOTNET_ROOT`: Godot finds .NET that way or by the `dotnet` on
   `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
   System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is

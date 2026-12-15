@@ -5,17 +5,19 @@
 #     build);
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet/);
-#  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
+#  3. installs the Godot that Godot.props pins into .godot-bin/ (#426), where ./godot finds it, and, on Linux, an app
+#     menu entry for this clone, "Messy: Godot editor", which runs `Godot Editor.sh` (neither on CI);
+#  4. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
 #     and, as a warning only, what Tracy's viewer needs (its GUI development libraries);
-#  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
-#  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#  5. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  6. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet/ (for CI).
 # LOUM_SDK_INSTALL=always, set by CI only, installs the pinned SDK there even when a system `dotnet` finds a
 # matching one, and builds with it: CI builds with the SDK global.json pins, never a runner's own, and its jobs
 # cache that folder for the jobs that build nothing (#292).
 #
-# Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
+# Nothing is written outside this repo, except the toolchain cache of Toolchain.props and the app menu entry. Run it
 # again at any time: each step skips what is already done. Windows: setup.ps1.
 set -euo pipefail
 
@@ -142,6 +144,38 @@ else
     fi
 fi
 
+step "Godot (Godot.props)"
+# Downloaded once per pin, checked against its SHA-512, never fetched from anywhere else. Not on CI (CI=true, set by
+# its runner): no runner starts Godot, and a normal run downloads next to nothing. `fast` builds the tool instead.
+if [[ -n "${CI:-}" ]]; then
+    echo "On CI: skipped."
+else
+    "$dotnet" run --file Messy/Tools/InstallGodot/InstallGodot.cs || fail "installing Godot failed (see above)."
+fi
+
+# GNOME Files runs no .desktop file outside the desktop folder, so `Godot Editor.desktop` isn't enough there: an entry
+# of the app menu for this clone, named by its path so that two clones get two entries. Written on every run, so it
+# follows the launcher's contents; a clone moved elsewhere gets a new one. Not on CI, which has no menu.
+if [[ "$(uname -s)" == "Linux" && -z "${CI:-}" ]]; then
+    applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    entry="$applications/messy-godot-editor-$(printf '%s' "$root" | sha256sum | cut -c 1-12).desktop"
+    # The clone is the entry's working folder, a plain string whose \ alone is escaped, rather than a part of Exec,
+    # whose quoting GLib refuses for a path holding a %.
+    place="${root//\\/\\\\}"
+    mkdir -p "$applications"
+    cat > "$entry" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Messy: Godot editor
+Comment=Opens Godot's editor on $place, setting up what's missing first
+Path=$place
+Exec=bash "Godot Editor.sh"
+Terminal=true
+Categories=Development;
+EOF
+    echo "The app menu has \"Messy: Godot editor\" for this clone ($entry)."
+fi
+
 if [[ "$(uname -s)" == "Linux" ]]; then
     step "System libraries"
     # The pinned clang links against the system's C library and libstdc++ (statically, so the
@@ -189,4 +223,7 @@ elif [[ "$dotnet" != "dotnet" ]]; then
     echo "    export PATH=\"$root/.dotnet:\$PATH\""
 else
     echo "Build with \`dotnet build Messy.slnx\`, test with \`dotnet test Messy.slnx\`."
+fi
+if [[ "$(uname -s)" == "Linux" ]]; then
+    echo "Open Godot's editor with a double-click on \`Godot Editor.desktop\`, or \`./godot -e --path .\`."
 fi

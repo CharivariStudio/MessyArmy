@@ -1,6 +1,3 @@
-[submodule "SoftwareBrewer"]
-	path = Legacy/Core/SoftwareBrewer
-	url = https://forgejo.nchomelab.ovh/ncadmin/SoftwareBrewer.git
 [submodule "Loum/Native/extern/flecs"]
 	path = Loum/Native/extern/flecs
 	url = https://github.com/SanderMertens/flecs.git

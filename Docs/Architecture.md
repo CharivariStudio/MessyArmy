@@ -9,8 +9,7 @@ changes.
 `loum` CLI), meant to
 carry over to the RTS. **Messy** is the game: `Messy.Game` (its rules),
 `Messy.Content` (constants generated from its data) and `Core/GD.yaml`. A second game would reuse
-all of Loum and bring its own `<Game>.Game` and `<Game>.Content`. The trial prototypes in
-`Samples/` predate the naming and still use `Messy.*` names.
+all of Loum and bring its own `<Game>.Game` and `<Game>.Content`.
 
 ## Goals
 
@@ -98,6 +97,12 @@ on the homelab but `mosaic`. They stay in git history, at the tag `legacy-final`
 samples that need `Legacy/` or SoftwareBrewer (CppTrial and EcsComparison still build, but nothing runs them);
 keeping `Samples/` and porting the two onto the new projects (work for code nobody runs).
 
+**Built in #418:** `Legacy/`, `Samples/` and the `Legacy/Core/SoftwareBrewer` submodule removed, the tag
+`legacy-final` on the commit before; `setup.sh` and `setup.ps1` no longer fetch SoftwareBrewer, and remove what a pull
+leaves in an existing clone (the folders and the submodule's git folder and config, when HEAD tracks none of them and
+no other worktree has its tree); every mention of the three left the build files, the C# rules' scope, the unsafe-surface test's skipped folders, `README.md` and
+`CLAUDE.md` (its old-code sections gone).
+
 ```
 Messy/                             the repo, and the Godot project root (res://)
 ├─ project.godot
@@ -109,7 +114,6 @@ Messy/                             the repo, and the Godot project root (res://)
 ├─ addons/loum_godot/              the kit (C#), part of Loum; Godot wants it here
 ├─ artifacts/                      every build output; .gdignore
 ├─ Docs/                           Architecture.md
-├─ Samples/                        the trials, kept as they are; .gdignore
 │
 ├─ Loum/                           the engine; knows nothing of Messy
 │  ├─ Loum.csproj                  one assembly; excludes Tools/, Native/, Tests/
@@ -165,8 +169,7 @@ Messy/                             the repo, and the Godot project root (res://)
   `BuildingView`) and its editor plugin are in `addons/loum_godot/`, where Godot finds plugins,
   and compiled by `Messy.csproj`. The kit belongs to Loum even though it sits at the root.
 - **Godot scans less:** every C# build output goes to `artifacts/` (`UseArtifactsOutput`), and
-  `.gdignore` files hide `artifacts/` (written by the build, since the folder isn't in git),
-  `Samples/` (it holds its own Godot projects), `Legacy/` and the Flecs sources.
+  `.gdignore` files hide `artifacts/` (written by the build, since the folder isn't in git) and the Flecs sources.
 - **`.uid` files:** Godot writes one next to every `.cs` it sees. Only scripts that scenes attach
   need theirs in git, so `.gitignore` drops `*.cs.uid` except under `addons/` and
   `Messy/Presenter/`.

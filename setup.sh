@@ -41,8 +41,58 @@ distro_hint() {
     esac
 }
 
+# #418 removed Legacy/, Samples/ and the SoftwareBrewer submodule, but a pull leaves a clone's copies: git deletes
+# neither a submodule's checked-out tree nor its git folder, so Messy.csproj would compile them. Removed only when HEAD
+# tracks none of them, so checking out an older commit loses nothing. The submodule's git folder is this worktree's
+# own (under .git/worktrees/<name>/modules in a linked worktree) or the main one's, under .git/modules; that one and the
+# shared config are kept while another worktree still has the submodule's tree. This can go once every clone has run it.
+remove_legacy_leftovers() {
+    local removed=() dirs=() folder line own common dir name in_use="" list
+    for folder in Legacy Samples; do
+        if [[ -d "$folder" && -z "$(git ls-files -- "$folder")" ]]; then
+            rm -rf "$folder"
+            removed+=("$folder/")
+        fi
+    done
+    if [[ -z "$(git config -f .gitmodules --get submodule.SoftwareBrewer.path || true)" ]]; then
+        own="$(git rev-parse --path-format=absolute --git-dir)"
+        common="$(git rev-parse --path-format=absolute --git-common-dir)"
+        while IFS= read -r line; do
+            if [[ "$line" == "worktree "* && -e "${line#worktree }/Legacy/Core/SoftwareBrewer/.git" ]]; then
+                in_use="${line#worktree }"
+            fi
+        done < <(git worktree list --porcelain)
+        [[ "$own" == "$common" ]] || dirs+=("$own")
+        if [[ -n "$in_use" ]]; then
+            echo "Kept the old SoftwareBrewer submodule's git folder and config: $in_use still has its tree."
+        else
+            dirs+=("$common")
+            for name in SoftwareBrewer Legacy/Core/SoftwareBrewer; do
+                if [[ -n "$(git config --get-regexp "^submodule\.$name\." || true)" ]]; then
+                    git config --remove-section "submodule.$name"
+                    removed+=("the submodule.$name config section")
+                fi
+            done
+        fi
+        for dir in ${dirs[@]+"${dirs[@]}"}; do   # bash 3.2 (macOS) calls an empty array unbound
+            for name in SoftwareBrewer Legacy/Core/SoftwareBrewer; do
+                if [[ -d "$dir/modules/$name" ]]; then
+                    rm -rf "${dir:?}/modules/$name"
+                    removed+=("$dir/modules/$name")
+                fi
+            done
+            rmdir "$dir/modules/Legacy/Core" "$dir/modules/Legacy" 2> /dev/null || true
+        done
+    fi
+    if (( ${#removed[@]} > 0 )); then
+        printf -v list '%s, ' "${removed[@]}"
+        echo "Removed what #418 left in this clone: ${list%, }."
+    fi
+}
+
 step "Submodules"
 if git rev-parse --git-dir > /dev/null 2>&1; then
+    remove_legacy_leftovers
     # Only the pinned commit: Flecs's full history is ~200 MB (.gitmodules also says shallow).
     git submodule update --init --depth 1 Loum/Native/extern/flecs
     # Tracy, pinned the same way: the Profile build's client and its viewer (decisions 369 and 370).
@@ -51,9 +101,6 @@ if git rev-parse --git-dir > /dev/null 2>&1; then
     git submodule update --init --depth 1 Loum/Native/extern/c-blosc2 Loum/Native/extern/zstd Loum/Native/extern/lz4
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
-    # The old code's submodule is only needed to build Legacy/; its server may need an account.
-    git submodule update --init Legacy/Core/SoftwareBrewer \
-        || echo "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy/ needs it, carrying on."
 elif [[ -f Loum/Native/extern/flecs/distr/flecs.c ]]; then
     echo "Not a git checkout, but Flecs is there: carrying on."
 else

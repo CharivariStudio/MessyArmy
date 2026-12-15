@@ -1,8 +1,7 @@
 # C# naming and style for Loum and Messy (decisions 121, 133 and 134; Docs/CSharpRules.md).
 # Every rule here is a build error: Directory.Build.props sets EnforceCodeStyleInBuild and
 # latest-recommended analyzers, and warnings are errors. Layout (spacing, wrapping, 120 columns)
-# is CSharpier's (decision 122), so no whitespace rule here fights it. Legacy/ and Samples/ are
-# out of scope, as their own Directory.Build.props keep them out of the analyzers.
+# is CSharpier's (decision 122), so no whitespace rule here fights it.
 
 root = true
 

@@ -8,24 +8,20 @@ Messy is an early-stage, engine-agnostic game simulation core in C# (factions, f
 needs, traits). The core is meant to be consumed by a Unity or Godot presentation layer later, so it
 must not depend on any engine.
 
-## Transition: the old code is in `Legacy/`
+## Projects and data
 
-The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The new projects
-exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
+The repo follows "Repo layout" of `Docs/Architecture.md`. Its projects are in `Messy.slnx`
+(`dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
 on Linux with 95 % floors for each on master pushes, not on PRs, decision 126 and 473's note). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[SectionData]` and `[TraitData]` structs,
 decisions 88 to 103, and of the `[BlockData]` blocks nested in them, decision 501; a word is now a trait declared in
-C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
-sim implements them; the sections it doesn't read yet are listed as new, unchecked (the legacy
-checker retired with d1-1, decision 290). The game
-data is already in its new place, **`Messy/Data/`**, split by aspect (decision 70: `conventions.yaml`,
+C#, decision 321); Messy's traits are in `Messy/Game/`; the sections it doesn't read yet are listed as new,
+unchecked (decision 290). The game data is in **`Messy/Data/`**, split by aspect (decision 70: `conventions.yaml`,
 the header of conventions; `game.yaml`, `map.yaml`, `traits.yaml`, `units.yaml`, `buildings.yaml`,
-`resources.yaml`, `requests.yaml`; `Generated/footprints.yaml`), and `Messy/Data/GD.backlog.md`; read
-`Core/GD.yaml` below as that folder. Until the new code replaces it, the old code lives under `Legacy/`
-with its relative paths unchanged: every other `Core/`, `Authoring/`, `Runner/` and `Tests/` path
-below is under `Legacy/`. This file gets rewritten for the new layout once the code has moved.
+`resources.yaml`, `requests.yaml`; `Generated/footprints.yaml`). `Messy/Data/GD.backlog.md` lists the design gaps
+the data doesn't cover yet: update it when one is settled.
 
 ## How work is tracked
 
@@ -55,10 +51,10 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 ## Build and run
 
 - From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the
-  submodules (`Legacy/Core/SoftwareBrewer` is required to build Legacy), installs the pinned .NET
+  submodules, installs the pinned .NET
   SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`), checks the Linux
   system libraries and runs the first build. Rerunning it is cheap.
-- C# (outside `Legacy/` and `Samples/`): follow `Docs/CSharpRules.md`. The build enforces its
+- C#: follow `Docs/CSharpRules.md`. The build enforces its
   style through `.editorconfig` and .NET's recommended analyzers, as errors (decisions 121, 133
   and 134); a rule turned off says why beside it. LINQ is ZLinq written out,
   `.AsValueEnumerable()` before the first operator (decision 138): `System.Linq`'s operators are
@@ -198,7 +194,6 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   the tests under AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs`
   (CI runs it on master pushes, not on PRs). A change to its MSBuild files alone (`Native.targets`,
   `Native.props`) is C#'s side: the `csharp-reviewer` reviews it.
-- Build: `dotnet build Legacy/Messy.sln` (net11.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used, then the artist's
   to-do, each look's asset slots set neither in the data nor in its `.tres`, which Messy's program gives it from
@@ -381,7 +376,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
   System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is
   the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
-  `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the snapshots of the
+  `.gdignore` hides `artifacts/`, `Loum/Native/extern/` and the snapshots of the
   generators and of `Loum/Tests`. Godot rewrites `project.godot`'s header on every save: keep its own. How the game
   shows the sim is the Manual's: the session, the snapshot and a frame, `session-and-snapshot.md`; the map, the 2:1
   isometric projection (`Loum.Presentation.Isometric`, the one conversion, every view going through it), the tiles,
@@ -442,7 +437,6 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `play` (the menu's, gone with it): the screen shown, a second `play` refused, the game in place of the menu, the
   screen hidden; exits 0, or 1 saying what failed. After new art,
   `./godot --headless --path . --import` imports it; commit its `.import` file.
-- Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it
   fetches the pinned toolchain CLion uses, and makes `Loum/Native/.tools/bin/clang-format.exe`
@@ -472,14 +466,12 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 - `Docs/Architecture.md` holds the decisions on how the sim talks to the engine (commands,
   presentation events, view snapshot, generated handles, threading, save and load, determinism
   rules). Follow it, and update it when a decision changes. The plan: the reusable engine is
-  named **Loum** and the game stays **Messy**. The sim stays C#: `Authoring` and `Core/Core/Sim`
-  grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the game data's
+  named **Loum** and the game stays **Messy**. The sim is C#: the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the game data's
   loader, `Loum.Ecs` for our Flecs binding, `Loum.Interop` for every native import,
   `Loum.Presentation` for presenters, `Loum.Values` for the sim's unit types like `Rate`; the
   direction is decision 113) and
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
-  (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
-  `Messy.*` names.
+  (`loum_native`).
 - An entity spawned, removed or changed in play goes through the sim's `SpawnSystem` (decision 507, #307,
   `Loum/Core/SpawnSystem.cs`): a command's handler asks `setup.SpawnSystem()` (`Spawn(entry)`, `Spawn(entry, value)`,
   `Despawn(id)`; a unit's state added in play, decision 510, #320: `Add(id, value)` for a [State], `Add<T>(id)` for a
@@ -508,53 +500,3 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `RowWalk`); by chunk, for a pass that needs a term's span at once, `foreach (var chunk in query.Chunks)`. A query
   naming a named trait or a [Tag] held as bits (decision 511) loops by row only, over the runs of rows holding what it
   asks, a trait's stats taken once a chunk from its table or its type's companion (`loum_ecs_iter_columns`).
-
-- `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
-  includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.
-- `Core/SoftwareBrewer` is a git submodule (`forgejo.nchomelab.ovh/ncadmin/SoftwareBrewer`) and also a
-  **Unity package** (`.asmdef`, `.meta` files). Unity-only code is wrapped in `#if UNITY_5_3_OR_NEWER`
-  so it compiles out under plain .NET. Keep that guard on any engine-specific code added there. Changes
-  to it are commits in the submodule repo, not in Messy.
-- `Runner/` is a console exe for headless runs (`check`, `bake`). It references Authoring.
-- `Authoring/` (`Messy.Authoring`, YamlDotNet) loads and checks `GD.yaml`. It stays out of Core so the
-  runtime never depends on YAML. `Vocabulary.cs` lists every word the data may use, each marked
-  Implemented or Planned: add a word there when `GD.yaml` gains one, and mark it Implemented when its
-  trait or system lands in Core. `Checker*.cs` enforce the `GD.yaml` header rules. `Baker*.cs` turn
-  checked data into `Messy.Core.Defs`; a new word also needs a case there (and a `*Def` type).
-- `Tests/` is the xUnit project.
-- `Core/GD.yaml` is the game data spec for the vertical slice: families, factions, units,
-  buildings, resources, states, requests and the director. Its header defines the conventions
-  (design units vs integer sim units, shapes, effects, conditions). Only Authoring reads it; Core
-  gets it as `GameDefs`. `Core/GD.backlog.md` lists the design gaps it doesn't cover yet; update it
-  when one is settled.
-- `Core/Core/Defs/` holds the baked definitions: immutable, shared, in integer sim units, ids as
-  indexes (`Id<T>`), `is` as parent links, requests already merged with their templates. Runtime
-  traits are created per entity from them; a `*Def` never holds runtime state.
-- `Core/Core/Sim/` is the shared runtime: `SimWorld` (hosts built from `GameDefs`, entities,
-  `Step()` = systems in order, then states, then queued events, then `while` grants),
-  `SimRandom` (seeded named streams), stats and modifiers (`Stacking.Apply` is the header's rule;
-  modifiers on a host reach every host below it in the chain), `EventQueue` and `EffectRunner`
-  (systems register handlers for the effects they own), `ConditionEvaluator`, `StateTracker`
-  (levels with margin, enter/exit events, faction averages) and `WhileSystem`. Trait systems plug
-  in as `ISimSystem`s.
-
-### Core model (`Core/Core/`)
-
-- **Data and model split.** `Data/I*Data` holds static, authored definitions (name, icon, colour,
-  family type). `Model/I*` holds runtime entities that expose their data through `IData<T>.Data`
-  and a `ushort` id through `IMessyId`. `IMessyData<T>` combines the two.
-- **Engine-agnostic fields.** `IAssetRef` and `ILocalizedText` only carry identity. The core never
-  loads assets or locales; each engine layer downcasts to its own concrete type. `ILocalizedText.Resolve`
-  must never throw, because it runs headless and before a locale is selected.
-- **Traits** (from `SoftwareBrewer.Traits`): entities implement `ITraitHost` and own a
-  `TraitContainer`. A container holds at most one trait per concrete type, and queries fall through
-  a `Parent` chain: unit → faction → family. Inherited traits stay attached to their own host.
-  Inheritance shares capabilities and modifiers, never per-entity state.
-- **Capabilities** (`Traits/Capabilities.cs`): gameplay code queries capability interfaces
-  (`ICombatModifier`, `IExplorer`, `IUnlockProvider`) through the extension methods in
-  `CapabilityQueries`, never concrete trait types. Several traits can feed the same capability.
-- **Determinism**: the sim uses integer math (e.g. percent bonuses) so results match across
-  platforms. Avoid floats in simulation logic.
-- **Properties** (from `SoftwareBrewer.Properties`): observable values such as `IPropertyMinMax<int>`
-  / `MinMaxProp<int>` with `MinLimit`/`MaxLimit`. They're used for health, happiness and diplomacy scores.
-- Trait containers and event buses are single-threaded.

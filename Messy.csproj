@@ -11,7 +11,7 @@
     <!-- Empty: the project sits at the repo root (Godot's), so a file's folder is its whole namespace
          (Messy/Presenter/ is Messy.Presenter), as Rider computes it. -->
     <RootNamespace></RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Messy/Tools/**;Legacy/**;Samples/**;Docs/**;Experiments/**;artifacts/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Messy/Tools/**;Docs/**;Experiments/**;artifacts/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

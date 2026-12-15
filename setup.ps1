@@ -26,9 +26,67 @@ function Test-Sdk([string] $dotnet) {
     try { & $dotnet --version *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
 
+# #418 removed Legacy\, Samples\ and the SoftwareBrewer submodule, but a pull leaves a clone's copies: git deletes
+# neither a submodule's checked-out tree nor its git folder, so Messy.csproj would compile them. Removed only when HEAD
+# tracks none of them, so checking out an older commit loses nothing. The submodule's git folder is this worktree's
+# own (under .git\worktrees\<name>\modules in a linked worktree) or the main one's, under .git\modules; that one and the
+# shared config are kept while another worktree still has the submodule's tree. This can go once every clone has run it.
+function Remove-LegacyLeftovers {
+    $names = 'SoftwareBrewer', 'Legacy/Core/SoftwareBrewer'
+    $removed = @()
+    foreach ($folder in 'Legacy', 'Samples') {
+        if ((Test-Path -LiteralPath $folder -PathType Container) -and -not (git ls-files -- $folder)) {
+            Remove-Item -LiteralPath $folder -Recurse -Force
+            $removed += "$folder\"
+        }
+    }
+    if (-not (git config -f .gitmodules --get submodule.SoftwareBrewer.path)) {
+        $own = git rev-parse --path-format=absolute --git-dir
+        $common = git rev-parse --path-format=absolute --git-common-dir
+        $inUse = $null
+        foreach ($line in @(git worktree list --porcelain)) {
+            if ($line.StartsWith('worktree ') -and
+                (Test-Path -LiteralPath (Join-Path $line.Substring(9) 'Legacy/Core/SoftwareBrewer/.git'))) {
+                $inUse = $line.Substring(9)
+            }
+        }
+        $dirs = @()
+        if ($own -ne $common) { $dirs += $own }
+        if ($inUse) {
+            Write-Host "Kept the old SoftwareBrewer submodule's git folder and config: $inUse still has its tree."
+        } else {
+            $dirs += $common
+            foreach ($name in $names) {
+                if (git config --get-regexp "^submodule\.$name\.") {
+                    git config --remove-section "submodule.$name"
+                    if ($LASTEXITCODE -ne 0) { Fail "removing the submodule.$name config section failed." }
+                    $removed += "the submodule.$name config section"
+                }
+            }
+        }
+        foreach ($dir in $dirs) {
+            foreach ($name in $names) {
+                $path = Join-Path $dir "modules/$name"
+                if (Test-Path -LiteralPath $path -PathType Container) {
+                    Remove-Item -LiteralPath $path -Recurse -Force
+                    $removed += $path
+                }
+            }
+            foreach ($empty in 'modules/Legacy/Core', 'modules/Legacy') {
+                $path = Join-Path $dir $empty
+                if ((Test-Path -LiteralPath $path -PathType Container) -and -not (Get-ChildItem -LiteralPath $path -Force)) {
+                    Remove-Item -LiteralPath $path -Force
+                }
+            }
+        }
+    }
+    if ($removed.Count -gt 0) { Write-Host "Removed what #418 left in this clone: $($removed -join ', ')." }
+}
+
 Step 'Submodules'
 git rev-parse --git-dir *> $null
 if ($LASTEXITCODE -eq 0) {
+    Remove-LegacyLeftovers
     # Only the pinned commit: Flecs's full history is ~200 MB (.gitmodules also says shallow).
     git submodule update --init --depth 1 Loum/Native/extern/flecs
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Flecs submodule failed.' }
@@ -41,9 +99,6 @@ if ($LASTEXITCODE -eq 0) {
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Mosaic submodule failed.' }
-    # The old code's submodule is only needed to build Legacy\; its server may need an account.
-    git submodule update --init Legacy/Core/SoftwareBrewer
-    if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }
 } elseif (Test-Path Loum/Native/extern/flecs/distr/flecs.c) {
     Write-Host 'Not a git checkout, but Flecs is there: carrying on.'
 } else {

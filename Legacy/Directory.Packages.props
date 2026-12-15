@@ -1,6 +1,0 @@
-<Project>
-  <!-- Stops the lookup: the old tree keep their own package versions. -->
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-</Project>

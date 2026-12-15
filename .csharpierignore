@@ -1,6 +1,4 @@
 # Out of the C# rules (Docs/CSharpRules.md).
-Legacy/
-Samples/
 artifacts/
 .godot/
 # Vendored third-party code (the FmodGodot addon): kept as its authors wrote it.

@@ -7,8 +7,8 @@ cross the network.
 
 ## What you need
 
-- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to three repos: `ncadmin/Messy`, and its two
-  submodules hosted there, `ncadmin/mosaic` and `ncadmin/SoftwareBrewer`. The other submodules are public, on GitHub.
+- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to two repos: `ncadmin/Messy`, and its submodule
+  hosted there, `ncadmin/mosaic`. The other submodules are public, on GitHub.
 - **Git LFS**, installed once: `git lfs install`. FMOD's libraries and the sound banks are in LFS.
 - **Godot 4.7.2 .NET**, for the game and its editor tools.
 - **FMOD Studio 2.03**, only to edit the sound banks, from the FMOD project at `github.com/Algost/FMODMessyArmy`.
@@ -55,7 +55,6 @@ your FMOD paths in an `override.cfg` at the root, which isn't committed: `[Fmod]
 | `Messy/` | the game: its data (`Messy/Data`), its rules (`Messy/Game`), its Godot presenter (`Messy/Presenter`) |
 | `addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
 | `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the presenter's docs |
-| `Legacy/` | the old code, until the new layout replaces it |
 
 ## Documentation
 

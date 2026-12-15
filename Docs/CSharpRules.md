@@ -3,7 +3,7 @@
 The rules every C# change follows: `Loum` (engine), `Messy.Game` (rules), `Messy.Content`, the
 presenter, the tools under `Loum/Tools` (generators, analyzers) and the tests. They gather what
 `Docs/Architecture.md` decided ("Determinism", "Enforcing the rules", the binding's decisions), with
-an id each, so a review can name the one a line breaks. `Legacy/` and `Samples/` are out of scope.
+an id each, so a review can name the one a line breaks.
 
 What checks each rule today, marked after it:
 - *(compiler)*: the type system or a compiler setting refuses it now.

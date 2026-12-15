@@ -51,9 +51,6 @@ if git rev-parse --git-dir > /dev/null 2>&1; then
     git submodule update --init --depth 1 Loum/Native/extern/c-blosc2 Loum/Native/extern/zstd Loum/Native/extern/lz4
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
-    # The old code's submodule is only needed to build Legacy/; its server may need an account.
-    git submodule update --init Legacy/Core/SoftwareBrewer \
-        || echo "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy/ needs it, carrying on."
 elif [[ -f Loum/Native/extern/flecs/distr/flecs.c ]]; then
     echo "Not a git checkout, but Flecs is there: carrying on."
 else

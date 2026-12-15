@@ -1,6 +1,0 @@
-<Project>
-  <!-- Stops the lookup: the trials keep their own package versions. -->
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-</Project>

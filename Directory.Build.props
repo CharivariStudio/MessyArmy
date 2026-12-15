@@ -1,7 +1,6 @@
 <Project>
 
-  <!-- Settings for every project of the new layout. Legacy/ and Samples/ stop the lookup with
-       their own Directory.Build.props, so they build as before. -->
+  <!-- Settings for every project of the repo. -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>

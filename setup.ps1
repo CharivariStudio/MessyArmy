@@ -41,9 +41,6 @@ if ($LASTEXITCODE -eq 0) {
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Mosaic submodule failed.' }
-    # The old code's submodule is only needed to build Legacy\; its server may need an account.
-    git submodule update --init Legacy/Core/SoftwareBrewer
-    if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }
 } elseif (Test-Path Loum/Native/extern/flecs/distr/flecs.c) {
     Write-Host 'Not a git checkout, but Flecs is there: carrying on.'
 } else {

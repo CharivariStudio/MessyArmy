@@ -14,13 +14,14 @@ internal sealed class CommandCallbacks
     private readonly List<Store> _stores = []; // the same, in the order first used
     private Due[] _due = new Due[8];
     private int _waiting; // how many callbacks wait, all stores told
+    private bool _ended; // the session was disposed: no callback is called again
 
     /// <summary>Whether any callback waits for its command's outcome.</summary>
     public bool Waiting => _waiting > 0;
 
     /// <summary>
-    /// Keeps <paramref name="onDone"/> and <paramref name="state"/> for the command numbered <paramref name="sequence"/>,
-    /// sent to the game numbered <paramref name="game"/>.
+    /// Keeps <paramref name="onDone"/> and <paramref name="state"/> for the command numbered
+    /// <paramref name="sequence"/>, sent to the game numbered <paramref name="game"/>.
     /// </summary>
     public void Add<TState>(long sequence, long game, TState state, Action<TState, CommandOutcome> onDone)
     {
@@ -36,8 +37,8 @@ internal sealed class CommandCallbacks
 
     /// <summary>
     /// Calls back every command <paramref name="snapshot"/> shows the outcome of, in its game numbered
-    /// <paramref name="game"/>: those of another game, dropped by a restart, first, then those the sim had taken, numbered
-    /// up to the snapshot's last command taken, each by its number, refused when its rejections hold it. Each is let go
+    /// <paramref name="game"/>: those of another game, dropped by a restart, first, then those the sim had taken,
+    /// numbered up to the snapshot's last command taken, each by its number, refused when its rejections hold it. Each is let go
     /// before it's called, so a callback may send again. Every one is called whatever an earlier one threw.
     /// </summary>
     /// <returns>The first exception a callback threw; null when none did.</returns>
@@ -51,7 +52,7 @@ internal sealed class CommandCallbacks
             return null;
         _due.AsSpan(0, count).Sort();
         ExceptionDispatchInfo? thrown = null;
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < count && !_ended; i++) // a callback that disposed the session ends the calls
         {
             var (_, dropped, sequence, store, slot) = _due[i];
             _due[i] = default; // no store held by a place no callback is in
@@ -69,6 +70,19 @@ internal sealed class CommandCallbacks
             }
         }
         return thrown;
+    }
+
+    /// <summary>
+    /// The session disposed, from a callback or not: every callback let go, its state with it, and none called again,
+    /// those due in the step running among them.
+    /// </summary>
+    public void End()
+    {
+        _ended = true;
+        _waiting = 0;
+        foreach (var store in _stores)
+            store.Clear();
+        _due.AsSpan().Clear();
     }
 
     // A command the sim had taken: refused when the snapshot's rejections hold it, ran otherwise, on its tick.
@@ -98,6 +112,9 @@ internal sealed class CommandCallbacks
 
         // Lets the callback in `slot` go, then calls it with `outcome`.
         public abstract void Call(int slot, CommandOutcome outcome);
+
+        // Lets every callback go.
+        public abstract void Clear();
 
         protected void Note(ref Due[] due, ref int count, bool dropped, long sequence, int slot)
         {
@@ -148,6 +165,12 @@ internal sealed class CommandCallbacks
                 else if (sequence <= taken)
                     Note(ref due, ref count, dropped: false, sequence, slot);
             }
+        }
+
+        public override void Clear()
+        {
+            _slots.AsSpan().Clear();
+            (_used, _freeCount) = (0, 0);
         }
 
         public override void Call(int slot, CommandOutcome outcome)

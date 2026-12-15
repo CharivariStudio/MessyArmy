@@ -13,15 +13,16 @@ public enum CommandHow
     Refused,
 
     /// <summary>
-    /// It never ran: a new game, a load or a reload replaced the game it was sent to before its tick. Take back what was
-    /// drawn for it, a ghost or a flag.
+    /// A new game, a load or a reload replaced the game it was sent to before a frame showed its outcome. Mostly it
+    /// never ran; with the sim on a worker it may have run in that game's last ticks, which no frame showed. Either way
+    /// that game is gone: take back what was drawn for it, a ghost or a flag.
     /// </summary>
     Dropped,
 }
 
 /// <summary>
 /// What became of a command sent with a callback, <see cref="SimSession.Send{T, TState}"/>: it ran, the sim refused it,
-/// or a restart dropped it before its tick. The callback gets it in the frame whose snapshot shows it: the number is in
+/// or a restart dropped it with its game. The callback gets it in the frame whose snapshot shows it: the number is in
 /// <see cref="Snapshot.Ran"/> then, and a refusal in <see cref="Snapshot.Rejections"/>.
 /// </summary>
 /// <remarks>

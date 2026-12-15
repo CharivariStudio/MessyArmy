@@ -177,8 +177,8 @@ public sealed class Snapshot
 
     /// <summary>
     /// The player's commands the sim refused during the ticks this snapshot covers, in the order it refused them: each
-    /// says which order it answers, the number <see cref="SimSession.Send{T}(in T)"/> returned, and why. Read it every frame,
-    /// after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead of
+    /// says which order it answers, the number <see cref="SimSession.Send{T}(in T)"/> returned, and why. Read it every
+    /// frame, after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead of
     /// the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the one
     /// it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
     /// come in a later frame's list, by the same number. For one order of your own, <see cref="Rejected{TRefusal}"/>.
@@ -195,11 +195,11 @@ public sealed class Snapshot
     public ReadOnlySpan<Rejection> Rejections => _shown.Rejections.Values;
 
     /// <summary>
-    /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}(in T)"/> returned, was
-    /// refused during the ticks this snapshot covers, and why, as its command's refusal enum: for the code that sent
-    /// it, <c>Rejected(order, out PlaceRefusal why)</c>, the enum inferred from the variable. False for an order that
-    /// ran, that waits for its tick, or that was refused in another frame. Allocates nothing for a reason its enum
-    /// declares.
+    /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}(in T)"/>
+    /// returned, was refused during the ticks this snapshot covers, and why, as its command's refusal enum: for the code
+    /// that sent it, <c>Rejected(order, out PlaceRefusal why)</c>, the enum inferred from the variable. False for an
+    /// order that ran, that waits for its tick, or that was refused in another frame. Allocates nothing for a reason its
+    /// enum declares.
     /// </summary>
     /// <remarks>Decision 515: a search of <see cref="Rejections"/>, a frame's few.</remarks>
     /// <typeparam name="TRefusal">The order's refusal enum, Messy's <c>PlaceRefusal</c> say.</typeparam>
@@ -222,16 +222,17 @@ public sealed class Snapshot
 
     /// <summary>
     /// The player's orders the sim ran during the ticks this snapshot covers, by the numbers
-    /// <see cref="SimSession.Send{T}(in T)"/> returned, in the order they ran: the answer to "has my order run", whichever way
-    /// the sim runs and whatever the input delay. An order the sim refused on its tick is in it too, its rejection in
-    /// <see cref="Rejections"/> in the same frame. One not in it still waits for its tick, in
-    /// <see cref="SimSession.Pending{T}"/>, or ran in an earlier frame. Empty after a frame that ran no tick, and for the
-    /// orders sent to a game a restart replaced, which never run. Read it after the frame's last step, as the change
+    /// <see cref="SimSession.Send{T}(in T)"/> returned, in the order they ran: the answer to "has my order run",
+    /// whichever way the sim runs and whatever the input delay. An order the sim refused on its tick is in it too, its
+    /// rejection in <see cref="Rejections"/> in the same frame. One not in it still waits for its tick, in
+    /// <see cref="SimSession.Pending{T}"/>, or ran in an earlier frame. Empty after a frame that ran no tick, and for
+    /// the orders sent to a game a restart replaced. Read it after the frame's last step, as the change
     /// lists: a second step in a frame leaves only its own.
     /// </summary>
     /// <remarks>
-    /// #407, decision 517 as amended: the orders this session sent, each leaving the session's pending ones in the frame
-    /// whose snapshot shows the sim had taken it, by its number (#402's last command taken), which every mode carries.
+    /// #407, decision 517 as amended: the orders this session sent, each leaving the session's pending ones in the
+    /// frame whose snapshot shows the sim had taken it, by its number (#402's last command taken), which every mode
+    /// carries.
     /// </remarks>
     /// <example>
     /// An order's answer, read in the frame it ran:
@@ -279,8 +280,8 @@ public sealed class Snapshot
 
     /// <summary>
     /// The id of the entity in <paramref name="slot"/>, its <see cref="SimId"/>: what a command sent with
-    /// <see cref="SimSession.Send{T}(in T)"/> names it by. <c>default</c>, no entity, for a slot of a game before a restart:
-    /// a command naming it is refused, never run on the new game's entity of the same id.
+    /// <see cref="SimSession.Send{T}(in T)"/> names it by. <c>default</c>, no entity, for a slot of a game before a
+    /// restart: a command naming it is refused, never run on the new game's entity of the same id.
     /// </summary>
     /// <remarks>#403: the slots of the game before a restart are never given again.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>

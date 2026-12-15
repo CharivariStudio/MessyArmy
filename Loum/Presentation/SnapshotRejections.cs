@@ -32,8 +32,8 @@ public readonly struct Rejection : IEquatable<Rejection>
     }
 
     /// <summary>
-    /// Which command was refused: the number <see cref="SimSession.Send{T}(in T)"/> returned when it was sent. Keep that
-    /// number to tell your order's rejection among the others.
+    /// Which command was refused: the number <see cref="SimSession.Send{T}(in T)"/> returned when it was sent. Keep
+    /// that number to tell your order's rejection among the others.
     /// </summary>
     public long Sequence { get; }
 

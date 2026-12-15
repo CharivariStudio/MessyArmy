@@ -238,8 +238,10 @@ public abstract partial class SimHost : Node
     /// while <see cref="Paused"/> and 5 at most, a slower frame dropping the rest, plus those the console's
     /// <c>step</c> asked since the frame before, then builds the snapshot. With the sim on a worker, which ticks on its
     /// own clock, it takes the newest snapshot the worker published and asks it for the console's steps' ticks. Every
-    /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A tick that
-    /// fails quits Godot with exit code 1, the error in its output.
+    /// frame steps, 0 ticks included, so a node reading the change lists never sees a frame before's again. A step that
+    /// fails quits Godot with exit code 1, the error in its output: a tick that failed, or a command's callback that
+    /// threw (<c>SimSession.Send</c> with one, <see cref="NodeSends.SendFor{T, TNode}"/>), a view's bug stopping the
+    /// game as loudly.
     /// </summary>
     public override void _Process(double delta)
     {
@@ -259,7 +261,7 @@ public abstract partial class SimHost : Node
         {
             StepAndAnswer(ticks);
         }
-        catch (Exception error) // a faulted sim refuses every step after: the game stops saying so
+        catch (Exception error) // a faulted sim refuses every step after; a throwing callback, a view's bug: both stop
         {
             Fail("stopped", error);
             return;

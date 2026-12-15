@@ -79,7 +79,9 @@ a static lambda, `session.Send(order, this, static (view, outcome) => view.Answe
 - `Ran`, on its [Tick](xref:Loum.Presentation.CommandOutcome.Tick);
 - `Refused`, its [Refusal](xref:Loum.Presentation.CommandOutcome.Refusal) why, read typed with
   [Is(out reason)](xref:Loum.Presentation.CommandOutcome.Is*);
-- `Dropped`: a new game, a load or a reload replaced the game before its tick, so take back what was drawn for it.
+- `Dropped`: a new game, a load or a reload replaced the game before a frame showed the outcome. Mostly it never
+  ran; with the sim on a worker it may have run in that game's last ticks, which no frame showed. Either way that
+  game is gone: take back what was drawn for it.
 
 It's the same signal as `Ran` and the rejections, read from the same place: the session calls it at the end of the
 [Step](xref:Loum.Presentation.SimSession.Step*) whose snapshot shows the outcome, once that snapshot is whole, on the
@@ -87,10 +89,12 @@ presenter's thread, the step's callbacks in the orders' order. So the callback r
 
 - A callback may send and ask; it may not step the session: `Step` from a callback throws.
 - When one throws, the step calls its other callbacks all the same, then throws the first exception, as it throws
-  any other: no callback is lost.
+  any other: no callback is lost. In Godot, the kit's host then stops the game, as it does when a tick fails:
+  a callback's bug is as loud as the sim's.
 - Messy refuses its orders on their tick. A game that refuses one some ticks after it ran has it called back `Ran`;
   its rejection comes later, in that frame's `Rejections`.
-- A session disposed before an order's outcome calls nothing back.
+- A session disposed before an order's outcome calls nothing back, even when a callback disposed it: the step's
+  callbacks after that one aren't called.
 
 The polling way, beside it:
 

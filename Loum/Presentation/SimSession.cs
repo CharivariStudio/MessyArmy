@@ -8,9 +8,10 @@ namespace Loum.Presentation;
 /// A presenter's link to one running sim: it runs the sim's ticks, gives what there is to draw, and takes the
 /// player's orders. Each frame, call <see cref="Step"/> once, then read <see cref="Snapshot"/> for the units and the
 /// map's changes, <see cref="Map"/> for what can't change about the map and <see cref="Looks"/> for what each entry of
-/// the data shows, send the player's orders with <see cref="Send{T}(in T)"/>, those still to run in <see cref="Pending{T}"/>
-/// and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to
-/// know with the game's queries, <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
+/// the data shows, send the player's orders with <see cref="Send{T}(in T)"/>, those still to run in
+/// <see cref="Pending{T}"/> and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the
+/// sim what a view needs to know with the game's queries, <c>session.CrewOf(site)</c> or the map's own tiles,
+/// <c>session.TilesOf()</c>, which
 /// <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the session, each step running the
 /// ticks the frame's clock gives, or on a thread of its own, ticking on its own clock (<see cref="SimThread"/>): the
 /// views read, send and ask the same way. The session owns the sim it's given: dispose the session, never the sim. A
@@ -34,7 +35,7 @@ public sealed class SimSession : IDisposable, ICommandSink
 {
     private readonly SentKinds _sent = new(); // decision 515: which command each rejection answers
     private readonly PendingCommands _pending = new(); // #407: the commands sent and not run yet, the presenter's
-    private readonly CommandCallbacks _callbacks = new(); // #407: the commands sent with a callback, until their outcome
+    private readonly CommandCallbacks _callbacks = new(); // #407: commands sent with a callback, until their outcome
     private readonly Dictionary<Type, AskedQueries> _askedByKind = []; // decision 517: by query kind; looked up only
     private readonly List<AskedQueries> _asked = []; // the same, in the order first asked, for each step
     private readonly SimWorker? _worker; // mode B's (#402); null in mode A
@@ -561,6 +562,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// returns, never waiting for a tick. Orders and questions don't wait for it: each reaches the worker as it's made.
     /// <paramref name="ticks"/> asks the worker for that many ticks more, run at once: a step of a game
     /// <see cref="Paused"/>, whose snapshot a later frame takes.</item>
+    /// <item>Either way, last, once the snapshot is whole, it calls back the commands sent with a callback whose outcome
+    /// that snapshot shows (<see cref="Send{T, TState}"/>), in the commands' order.</item>
     /// </list>
     /// </summary>
     /// <remarks>
@@ -573,10 +576,12 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The game's map changed in a way the snapshot can't say: its changes would lie about the map, so this step and
-    /// every one after throw. The ticks ran as they would with no presenter.
+    /// every one after throw. The ticks ran as they would with no presenter. Or it was called from a command's callback,
+    /// which the step that called it is still running.
     /// </exception>
     /// <exception cref="Exception">
     /// What a tick or a query's handler threw, on this thread or the worker's: a tick that failed fails every step after.
+    /// Or what a command's callback threw, the step's other callbacks called all the same: the first one thrown.
     /// </exception>
     public void Step(int ticks)
     {
@@ -705,19 +710,24 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// For the tests and a headless check, with the sim on a worker: waits until the worker has carried out every order
     /// and run every tick <see cref="Step"/> asked for, then takes its snapshot and the answers it gave, within the frame
     /// the last step began: the answers that step took stay ready, and a newer snapshot's change lists and moments
-    /// replace the step's, as a second step in a frame does. Nothing to do with the sim on this thread, whose steps run
-    /// their ticks.
+    /// replace the step's, as a second step in a frame does; then calls back the commands the newer snapshot shows the
+    /// outcome of, as a step does. Nothing to do with the sim on this thread, whose steps run their ticks.
     /// </summary>
     /// <param name="bound">How long to wait before giving up.</param>
     /// <exception cref="TimeoutException">The worker didn't settle within the bound: the message says what it was doing.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
-    /// <exception cref="Exception">What failed on the worker, as <see cref="Step"/> throws it.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Called from a command's callback, with the sim on a worker.
+    /// </exception>
+    /// <exception cref="Exception">
+    /// What failed on the worker, or what a command's callback threw, as <see cref="Step"/> throws it.
+    /// </exception>
     internal void Settle(TimeSpan bound)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ThrowIfCalling();
         if (_worker is null)
             return;
+        ThrowIfCalling();
         Start().Settle(bound);
         var thrown = TakeFromWorker(letGo: false); // the frame its step began: its answers kept
         var called = CallBack(); // the commands the newer snapshot shows, called back with it
@@ -729,14 +739,20 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// Dev builds only: with the sim on a worker, waits until the worker has carried out every order sent and asked and
     /// run every tick <see cref="Step"/> asked for, then takes its snapshot and the answers it gave, as part of the frame
     /// the last step began: that step's answers stay ready, and a newer snapshot's change lists and moments replace the
-    /// step's, as a second step in a frame does. For a headless check that steps a paused game and reads what came of it
-    /// at once; a game's frames never call it. Nothing to do with the sim on this thread, whose steps run their ticks. It
-    /// gives up after a minute.
+    /// step's, as a second step in a frame does, and the commands that snapshot shows the outcome of are called back,
+    /// as a step calls them. For a headless check that steps a paused game and reads what came of it at once; a game's
+    /// frames never call it. Nothing to do with the sim on this thread, whose steps run their ticks. It gives up after a
+    /// minute.
     /// </summary>
     /// <remarks>Decision 517 (#402): the smoke run's steps, and the tests'.</remarks>
     /// <exception cref="TimeoutException">The worker didn't settle within a minute: the message says what it was doing.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
-    /// <exception cref="Exception">What failed on the worker, as <see cref="Step"/> throws it.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Called from a command's callback, with the sim on a worker.
+    /// </exception>
+    /// <exception cref="Exception">
+    /// What failed on the worker, or what a command's callback threw, as <see cref="Step"/> throws it.
+    /// </exception>
     public void Settle() => Settle(TimeSpan.FromMinutes(1));
 #endif
 
@@ -831,8 +847,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// How many ticks the sim has run as the snapshot shows it: 0 before the first. With the sim on this thread, a
     /// command sent now runs on the next, or <see cref="InputDelay"/> ticks after it; with the sim on a worker, the sim
     /// may have run further, and the tick a command runs on is set as the worker takes it, so find a command's outcome
-    /// by the number <see cref="Send{T}(in T)"/> returned, in <see cref="Snapshot.Ran"/>, never by a tick worked out as it's
-    /// sent.
+    /// by the number <see cref="Send{T}(in T)"/> returned, in <see cref="Snapshot.Ran"/>, never by a tick worked out as
+    /// it's sent.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     public long Tick
@@ -923,8 +939,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     }
 
     /// <summary>
-    /// Sends one of the game's commands as <see cref="Send{T}(in T)"/> does, and calls <paramref name="onDone"/> once with what
-    /// became of it: it ran, the sim refused it, or a restart dropped it before its tick
+    /// Sends one of the game's commands as <see cref="Send{T}(in T)"/> does, and calls <paramref name="onDone"/> once
+    /// with what became of it: it ran, the sim refused it, or a restart dropped it with its game
     /// (<see cref="CommandOutcome"/>). Called by the <see cref="Step"/> whose snapshot shows it, at the step's end, on
     /// this thread, as <see cref="Send{T, TState}"/> calls its callback. A lambda that captures allocates as it's made:
     /// where a view sends every frame, give its state to <see cref="Send{T, TState}"/> and a static lambda.
@@ -949,11 +965,11 @@ public sealed class SimSession : IDisposable, ICommandSink
         onDone(outcome);
 
     /// <summary>
-    /// Sends one of the game's commands as <see cref="Send{T}(in T)"/> does, and calls <paramref name="onDone"/> once with
-    /// <paramref name="state"/> and what became of it (<see cref="CommandOutcome"/>): it ran on its tick, the sim refused
-    /// it there, or a restart dropped it before its tick, so take back the ghost or the flag drawn for it. Give a static
-    /// lambda, <c>static (view, outcome) =&gt; view.Placed(outcome)</c>, and what it needs as the state: sending then
-    /// allocates nothing once the session's lists have grown.
+    /// Sends one of the game's commands as <see cref="Send{T}(in T)"/> does, and calls <paramref name="onDone"/> once
+    /// with <paramref name="state"/> and what became of it (<see cref="CommandOutcome"/>): it ran on its tick, the sim
+    /// refused it there, or a restart dropped it with the game it was sent to, so take back the ghost or the flag drawn
+    /// for it. Give a static lambda, <c>static (view, outcome) =&gt; view.Placed(outcome)</c>, and what it needs as the
+    /// state: sending then allocates nothing once the session's lists have grown.
     /// <list type="bullet">
     /// <item>When: at the end of the <see cref="Step"/> whose snapshot shows the outcome, the number in
     /// <see cref="Snapshot.Ran"/> and a refusal in <see cref="Snapshot.Rejections"/>, once that snapshot is whole, so
@@ -1140,7 +1156,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// Ends the session: frees the snapshot's queries, then the sim it owns, on this thread. With the sim on a worker,
     /// it stops the worker first, waiting for the tick it's in to end; a tick still running after ten seconds isn't
     /// waited for: the worker frees the sim on its own thread once that tick ends, and the session says so on the
-    /// standard error. Calling it again does nothing.
+    /// standard error. The commands' callbacks still waiting are let go, none called: from a callback, those due in the
+    /// same step after it aren't called either. Calling it again does nothing.
     /// </summary>
     /// <remarks>
     /// Decision 517 (#402): the worker's thread is joined, then the sim moved back here and freed, a sim's every part
@@ -1152,6 +1169,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         if (_disposed)
             return;
         _disposed = true;
+        _callbacks.End(); // #407: none called back, even from a callback that disposed it
         foreach (var asked in _asked)
             asked.Close();
         if (_worker is { Started: true })

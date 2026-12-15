@@ -39,8 +39,8 @@ public sealed partial class MoveFlags : Node2D
     public NodePath Units { get; set; } = new("../Units");
 
     /// <summary>
-    /// The flags drawn, each order's number and point, for the smoke run: the moves pending as the last frame read them,
-    /// and those the units view sent since.
+    /// The flags drawn, each order's number and point, for the smoke run: the moves pending as the last frame read
+    /// them, and those the units view sent since.
     /// </summary>
     internal IReadOnlyList<(long Sequence, Position To)> Flags => _flags;
 

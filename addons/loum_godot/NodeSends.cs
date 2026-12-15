@@ -19,7 +19,8 @@ public static class NodeSends
     /// Sends <paramref name="command"/> as <see cref="SimSession.Send{T, TState}"/> does, and calls
     /// <paramref name="onDone"/> with <paramref name="node"/> and the command's outcome at the end of the step whose
     /// snapshot shows it, unless the node has been freed by then. Give a static lambda, <c>static (ghost, outcome)
-    /// =&gt; ghost.Placed(outcome)</c>: sending then allocates nothing once the session's lists have grown.
+    /// =&gt; ghost.Placed(outcome)</c>: sending then allocates nothing once the session's lists have grown. A callback
+    /// that throws fails the step that called it, which <see cref="SimHost"/> stops the game on, as on a failed tick.
     /// </summary>
     /// <typeparam name="T">One of the game's command types: Messy's <c>PlaceBuilding</c>, say.</typeparam>
     /// <typeparam name="TNode">The node the callback is for.</typeparam>
@@ -27,7 +28,9 @@ public static class NodeSends
     /// <param name="node">The node the callback is for, given back to it.</param>
     /// <param name="command">The command, naming what it acts on.</param>
     /// <param name="onDone">What to do once the command has run, been refused, or been dropped.</param>
-    /// <returns>The command's number among the player's, as <see cref="SimSession.Send{T}(in T)"/> returns it.</returns>
+    /// <returns>
+    /// The command's number among the player's, as <see cref="SimSession.Send{T}(in T)"/> returns it.
+    /// </returns>
     /// <exception cref="ArgumentNullException">The session, the node or the callback is null.</exception>
     /// <exception cref="InvalidOperationException">No system of the game handles that kind of command.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>

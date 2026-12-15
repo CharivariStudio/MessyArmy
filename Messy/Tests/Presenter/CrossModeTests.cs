@@ -231,7 +231,7 @@ public sealed class CrossModeTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
-    public void Every_mode_gives_the_same_pending_orders_and_the_same_orders_run_frame_by_frame(int delay)
+    public void Every_mode_gives_the_same_pending_orders_orders_run_and_callbacks_frame_by_frame(int delay)
     {
         var script = RunCommand.Options.Parse([GameDataFileTests.Folder, .. Script.Split(' ')]);
         Assert.NotNull(script);
@@ -239,7 +239,7 @@ public sealed class CrossModeTests : IDisposable
         foreach (var mode in Modes)
         {
             var (frames, ran, called) = Orders(mode, script, delay);
-            Assert.Equal((6, 6), (ran, called)); // every order of the script, run once its tick came, refused or not (#407)
+            Assert.Equal((6, 6), (ran, called)); // every order of the script, run on its tick, refused or not
             if (first is null)
                 first = frames;
             else
@@ -250,8 +250,9 @@ public sealed class CrossModeTests : IDisposable
     // The script's first 300 ticks in `mode` with `delay`: a line a frame with what's pending as the frame's orders
     // are sent, its number and its order, then once the frame's tick has run what ran, what was refused and what's
     // still pending, each with the tick it runs on, and the outcomes the orders' callbacks were given (#407); and how
-    // many orders ran and how many were called back, all told. Its builders are sent before tick 265, a placement sent before tick 255 standing by
-    // then with a delay of 3.
+    // many orders ran and how many were called back, all told. Its builders are sent before tick 265, a placement sent
+    // before tick 255 standing by then with a delay of 3. No restart: a dropped order's outcome is RestartTests' and
+    // PendingCommandsTests'.
     private static (string[] Frames, int Ran, int Called) Orders(Mode mode, RunCommand.Options script, int delay)
     {
         using var session = mode.Start(Seed, delay).Session;

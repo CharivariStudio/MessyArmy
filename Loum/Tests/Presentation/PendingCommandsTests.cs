@@ -345,6 +345,90 @@ public sealed class PendingCommandsTests
         Assert.Equal([CommandHow.Ran, CommandHow.Ran], called.ConvertAll(outcome => outcome.How));
     }
 
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_callback_may_ask_and_its_answer_comes_as_any_ask_s(SimThread thread)
+    {
+        using var session = Session(thread);
+        Frame(session);
+        QueryHandle<int> asked = default;
+
+        session.Send(new Knock(1), _ => asked = session.Ask<Echo, int>(new Echo(9, 2)));
+        Frame(session, 1);
+        if (!asked.Ready)
+            Frame(session); // with the sim on a worker, by a later frame
+        var answered = asked.TryGet(out var answer) ? answer.Items.ToArray() : [];
+
+        Assert.Equal([9, 9], answered);
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_callback_may_restart_and_the_orders_sent_meanwhile_come_back_dropped(SimThread thread)
+    {
+        using var session = Session(thread);
+        Frame(session);
+        var called = new List<CommandHow>();
+
+        session.Send(
+            new Knock(1),
+            _ =>
+            {
+                session.Restart(_ => Game(seed: 2));
+                session.Send(new Knock(2), outcome => called.Add(outcome.How)); // names the game before
+            }
+        );
+        Frame(session, 1);
+        Frame(session);
+
+        Assert.Null(session.LastRestart); // it ran
+        Assert.False(session.Restarting);
+        Assert.Equal([CommandHow.Dropped], called);
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_callback_that_disposes_the_session_ends_the_calls_and_lets_every_state_go(SimThread thread)
+    {
+        var session = Session(thread);
+        Frame(session);
+        var called = new List<long>();
+
+        var first = session.Send(
+            new Knock(1),
+            outcome =>
+            {
+                called.Add(outcome.Sequence);
+                session.Dispose();
+            }
+        );
+        session.Send(new Knock(2), outcome => called.Add(outcome.Sequence));
+        session.Step(1);
+        if (thread == SimThread.Worker)
+            session.Settle(Patience); // where a worker's callbacks come
+
+        Assert.Equal([first], called); // the one after it, due in the same step, never called
+        Assert.Throws<ObjectDisposedException>(() => session.Step(0));
+    }
+
+    [Fact]
+    public void A_worker_s_order_run_in_a_game_a_restart_replaced_before_a_frame_showed_it_comes_back_dropped()
+    {
+        using var session = Session(SimThread.Worker);
+        Frame(session);
+        var called = new List<CommandOutcome>();
+
+        session.Send(new Knock(1), called.Add);
+        session.Step(1); // the worker runs it and publishes; no frame takes that snapshot
+        Assert.True(SpinWait.SpinUntil(session.CarriedAll, Patience), "The worker never ran the tick.");
+        session.Restart(_ => Game(seed: 2));
+        session.Settle(Patience); // takes the newest: the new game's
+
+        Assert.True(session.Snapshot.Restarted);
+        Assert.Equal([CommandHow.Dropped], called.ConvertAll(outcome => outcome.How));
+        Assert.Equal(0, called[0].Tick);
+    }
+
     [Fact]
     public void A_callback_s_outcome_reads_as_a_log_line()
     {
@@ -413,6 +497,33 @@ public sealed class PendingCommandsAllocationTests
 
         AllocationGuard.AssertNone(Frame, times: 100);
         Assert.Equal((101, 101), (counts.Ran, counts.Refused)); // every frame's two, the guard's first run among them
+    }
+
+    [Fact]
+    public void Frames_sending_with_a_callback_and_a_struct_state_allocate_nothing_once_grown()
+    {
+        var sim = new Sim(1, SimCommandsTests.Loaded, SimStart.Empty);
+        sim.Add(setup => new SimWorkerTests.Working(setup, new SimWorkerTests.Control()));
+        CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
+        using var session = new SimSession(sim, inputDelay: 3);
+        var counts = new Counts();
+        Action<Counts, CommandOutcome> count = static (state, outcome) => state.Add(outcome);
+        void Frame()
+        {
+            // A tuple of a reference and a delegate, the shape the Godot kit's SendFor gives: held unboxed.
+            session.Send(
+                new Knock(1),
+                (Counts: counts, Count: count),
+                static (s, outcome) => s.Count(s.Counts, outcome)
+            );
+            session.Step(1);
+        }
+        for (var frame = 0; frame < 10; frame++)
+            Frame(); // every list grown
+        counts.Ran = 0;
+
+        AllocationGuard.AssertNone(Frame, times: 100);
+        Assert.Equal(101, counts.Ran);
     }
 
     // What the callbacks counted: a class, the callbacks' one state, given without a capture.

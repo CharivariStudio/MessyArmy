@@ -83,6 +83,7 @@ public sealed partial class MapView : TileMapLayer
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (_projection is null || _host is not { Running: true })
             return;
         // Decisions 432 and 517: the answer the step gave first, then asked again when the frame's ticks changed the

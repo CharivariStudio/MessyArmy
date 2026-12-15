@@ -240,6 +240,7 @@ public abstract partial class SimHost : Node
     /// </summary>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this); // the frame's first: the step, a worker's take or this thread's ticks
         if (_session is null)
             return;
         // Every frame steps, 0 ticks when paused or between two ticks, which empties the snapshot's change lists: a

@@ -213,6 +213,7 @@ public sealed partial class UnitsView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (!Shown)
             return;
         if (!ReferenceEquals(_host!.Session.Looks, _looks)) // !: shown once ready; new looks: a restart's new game

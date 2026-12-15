@@ -121,6 +121,9 @@ jobs:
       # local only, as Godot isn't on the runners.
       - name: The JPSW smoke tool builds
         run: dotnet build Messy/Tools/SmokeJpsw/SmokeJpsw.cs
+      # The game's profiling run's tool (#416), the same way: its runs need Godot and Tracy, local only.
+      - name: The game's profiling tool builds
+        run: dotnet build Messy/Tools/ProfileGame/ProfileGame.cs
 
       - name: Test, Debug
         run: dotnet test Messy.slnx

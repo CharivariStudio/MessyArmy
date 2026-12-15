@@ -8,3 +8,19 @@ seealso:
   altText: "The Manual: Getting started"
 ---
 
+
+---
+uid: Loum.Presentation.FrameProfile
+seealso:
+- linkType: HRef
+  linkId: ../manual/getting-started.html
+  altText: "The Manual: Getting started"
+---
+
+---
+uid: Loum.Presentation.FrameZone
+seealso:
+- linkType: HRef
+  linkId: ../manual/getting-started.html
+  altText: "The Manual: Getting started"
+---

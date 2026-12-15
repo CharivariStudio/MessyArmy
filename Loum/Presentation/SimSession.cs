@@ -623,7 +623,15 @@ public sealed class SimSession : IDisposable, ICommandSink
             StepSim();
         _stepsAsked += ticks; // #415: counted as they run, as the worker counts them
         Snapshot.Writer.StepsRun = _stepsAsked;
-        Snapshot.Build(); // after a restart with no tick, the new game as it starts
+        Tracy.BeginZone(Tracy.Zone.Build); // mode A's take, beside mode B's (#416)
+        try
+        {
+            Snapshot.Build(); // after a restart with no tick, the new game as it starts
+        }
+        finally
+        {
+            Tracy.EndZone();
+        }
         ExceptionDispatchInfo? thrown = null;
         try
         {

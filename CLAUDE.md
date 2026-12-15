@@ -175,6 +175,14 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `csvexport` instead, waits for the Profile run, records it to that file and writes its zones' statistics to
   `run.csv` beside it (the `.tracy` file opens in the viewer); `-- --capture run.tracy --port 8197` with the run given
   `TRACY_PORT=8197` records that run alone, where another Profile process (tests, CI's runner) holds 8086.
+  The Godot game (#416): Godot's editor binary loads `.godot/mono/temp/bin/Debug/` only, so `dotnet run --file
+  Messy/Tools/ProfileGame/ProfileGame.cs -- [--capture f.tracy] [--port 8197] [--data <folder> | --no-build] --
+  <Godot's arguments>` builds `Messy.csproj -c Profile`, puts it in Debug's place for one `./godot` run with
+  `TRACY_PORT` set, and puts Debug back (on Ctrl+C, SIGTERM and SIGHUP too; after a hard kill, its next run or the next
+  `dotnet build Messy.csproj` does); it refuses to start while a Godot editor has the project open. Each frame is the
+  host's zone, `MessySimHost._Process`, and a zone per view, `UnitsView._Process`, written `using var zone =
+  FrameProfile.Zone(this);` (`Loum.Presentation`); headless, `--max-fps 60 --quit-after 3600` paces and ends the run.
+  The Manual's `getting-started.md` says how. CI builds the tool, never runs it.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. The Mosaic library (decision 478,
   `ncadmin/mosaic` on the homelab's Forgejo) is a submodule, `Loum/Native/extern/mosaic`, pinned at a tag (`v2.0.3`),
   which `setup.sh` fetches: third-party to Loum as Flecs is, built by its own CMake into a static library (C++23, the

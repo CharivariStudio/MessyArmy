@@ -80,6 +80,7 @@ public sealed partial class MoveFlags : Node2D
     /// </summary>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (_host is not { Running: true } || _units is not { Shown: true })
             return;
         var session = _host.Session;
@@ -116,6 +117,7 @@ public sealed partial class MoveFlags : Node2D
     /// <summary>Draws a flag at each pending move's point, a fading cross and its reason at each refused one.</summary>
     public override void _Draw()
     {
+        using var zone = FrameProfile.Zone(this);
         if (_units is not { Shown: true })
             return;
         var projection = _units.Projection;

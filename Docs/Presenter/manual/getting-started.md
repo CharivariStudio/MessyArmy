@@ -79,6 +79,53 @@ Messy's own host is `MessySimHost`, in `Messy/Presenter/MessySimHost.cs`, its ga
 starts at `Bootstrap.tscn`, which shows the main menu; its Play switches to the game scene
 ([Scenes and the loading screen](scenes-and-loading-screen.md)).
 
+## Profiling the game
+
+The profiler is [Tracy](https://github.com/wolfpld/tracy). It sees the game in its profiling build alone, which is
+optimised like the game that ships and keeps the names a dev build has. Godot always runs the game's Debug build, so a
+tool puts the profiling build in its place for one run, then puts the Debug build back:
+
+```sh
+dotnet run --file Loum/Tools/Tracy/Tracy.cs        # Tracy's viewer, waiting for the game
+dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs -- -- --path . res://Messy/Presenter/Main.tscn
+```
+
+The arguments after the second `--` are Godot's, as `./godot` takes them, the game's own after a third:
+`-- --worker` profiles the sim on a worker thread. The tool refuses to start while a Godot editor has the project open,
+since that editor would load the profiling build too. With `--capture artifacts/tracy/game.tracy` in place of the
+viewer, the run is recorded headless, each zone's count, mean, least and most in `game.csv` beside it:
+
+```sh
+dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs -- --capture artifacts/tracy/game.tracy -- \
+    --headless --path . res://Messy/Presenter/Main.tscn --max-fps 60 --quit-after 3600 -- --worker
+```
+
+Each frame shows as the host's zone, `MessySimHost._Process`, then a zone per view, named by its type and its method,
+`UnitsView._Process`. With the sim on the presenter's thread, the frame's ticks and the snapshot built after them are
+inside the host's zone. With the sim on a worker, the host's zone holds the snapshot taken from the worker, and the
+ticks show on the worker's own thread, `Loum sim`:
+
+```mermaid
+flowchart LR
+    subgraph A["The sim on Godot's main thread"]
+        direction TB
+        hostA["MessySimHost._Process"] --> tickA["Tick, its systems<br/>(the frame's ticks, 0 or more)"]
+        tickA --> builtA["Snapshot built"]
+        builtA --> viewsA["UnitsView._Process<br/>MapView._Process<br/>..."]
+    end
+    subgraph B["The sim on a worker thread"]
+        direction TB
+        hostB["MessySimHost._Process"] --> takenB["Snapshot taken"]
+        takenB --> viewsB["UnitsView._Process<br/>MapView._Process<br/>..."]
+        worker["Loum sim: Tick, its systems,<br/>Snapshot published"]
+    end
+```
+
+A view of your own times its frame with [FrameProfile.Zone](xref:Loum.Presentation.FrameProfile.Zone*), first in the
+method, held by a `using`; outside the profiling build it does nothing:
+
+[!code-csharp[](../Snippets/Kit/Host.cs#ProfiledView)]
+
 ## Outside Godot
 
 The kit is Godot's. Another engine holds a [SimSession](xref:Loum.Presentation.SimSession) itself, steps it once a
@@ -92,5 +139,8 @@ frame with a [TickClock](xref:Loum.Presentation.TickClock), and reads its snapsh
 - The presenter's bans, `Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt`: "Presenters" and "Presenter layers"
   in [Docs/Architecture.md](https://forgejo.nchomelab.ovh/ncadmin/Messy/src/branch/master/Docs/Architecture.md).
 - The kit's first node, `SimHost`: [#104](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/104).
+- The profiling build, `-c Profile`, and Tracy: decisions 369 to 373, the headless capture decision 493. The game's
+  profiling run, the tool that swaps the build Godot loads, and the frame's zones:
+  [#416](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/416).
 - This site, its Manual and its Scripting API: decision 514,
   [#336](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/336).

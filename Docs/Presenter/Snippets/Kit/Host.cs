@@ -66,3 +66,24 @@ internal sealed partial class DotsView : Node2D
     }
 }
 #endregion
+
+#region ProfiledView
+/// <summary>A view whose frame shows in the profiler as <c>CountView._Process</c>.</summary>
+internal sealed partial class CountView : Label
+{
+    private SimHost _host = null!; // !: found in _Ready
+    private int _shown = -1;
+
+    public override void _Ready() => _host = GetParent<SimHost>();
+
+    public override void _Process(double delta)
+    {
+        // First, so the zone holds the whole method; nothing outside the profiling build.
+        using var zone = FrameProfile.Zone(this);
+        if (!_host.Running || _host.Session.Snapshot.Count == _shown)
+            return;
+        _shown = _host.Session.Snapshot.Count;
+        Text = $"{_shown} slots";
+    }
+}
+#endregion

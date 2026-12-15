@@ -129,6 +129,7 @@ public sealed partial class MosaicView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (!Visible || _host is not { Running: true } || _units is not { Shown: true })
             return;
         // The answers the step gave first, before what changed is asked again: asked each tick, a chain would otherwise
@@ -244,6 +245,7 @@ public sealed partial class MosaicView : Node2D
     /// <inheritdoc/>
     public override void _Draw()
     {
+        using var zone = FrameProfile.Zone(this);
         Drawn = default;
         if (!_held || _units is not { Shown: true })
             return;

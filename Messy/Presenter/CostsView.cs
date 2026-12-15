@@ -90,6 +90,7 @@ public sealed partial class CostsView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        using var zone = FrameProfile.Zone(this);
         if (!Visible || _host is not { Running: true })
             return;
         var redraw = Take() | TakeObjects(); // the answers the step gave, before an edit asks again
@@ -192,6 +193,7 @@ public sealed partial class CostsView : Node2D
     /// <inheritdoc/>
     public override void _Draw()
     {
+        using var zone = FrameProfile.Zone(this);
         if (_host is not { Running: true } || _projection is null)
             return;
         var map = _host.Map;

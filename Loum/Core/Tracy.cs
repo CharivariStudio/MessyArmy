@@ -30,6 +30,9 @@ internal static class Tracy
 
         /// <summary>The newest snapshot and answers taken, on the presenter's thread.</summary>
         public const string Take = "Snapshot taken";
+
+        /// <summary>The snapshot built after a frame's ticks, with the sim on the presenter's thread (#416).</summary>
+        public const string Build = "Snapshot built";
     }
 
 #if LOUM_PROFILE
@@ -46,6 +49,9 @@ internal static class Tracy
     // A short name's first type: another type of the same name goes by its full name.
     private static readonly ConcurrentDictionary<string, Type> ShortNames = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<(ulong Owner, string Member, int Line), ulong> Sites = new();
+
+    // A presenter's frame zones (#416), by the node's type and its method: `UnitsView._Process`.
+    private static readonly ConcurrentDictionary<(Type Owner, string Member), ulong> FrameSites = new();
 
     // The sim's thread's managed bytes at its last tick's end, Loum's workers' for its passes with them: that thread's
     // own, not the process's, which with the sim on a worker would count the presenter's frames (decision 517, #402).
@@ -154,7 +160,28 @@ internal static class Tracy
 #endif
     }
 
-    /// <summary>Ends the zone <see cref="BeginZone"/> began.</summary>
+    /// <summary>
+    /// Begins a presenter's zone in its frame (<c>Loum.Presentation.FrameProfile</c>, #416), named by
+    /// <paramref name="owner"/>'s type and <paramref name="member"/>, <c>UnitsView._Process</c>: made the first time,
+    /// a type's short name or its full one as a system's is. Ended by <see cref="EndZone"/>.
+    /// </summary>
+    [Conditional("LOUM_PROFILE")]
+    internal static void BeginFrameZone(Type owner, string member)
+    {
+#if LOUM_PROFILE
+        Begin(FrameSite(owner, member));
+#endif
+    }
+
+#if LOUM_PROFILE
+    /// <summary>
+    /// The location of <paramref name="owner"/>'s frame zone in <paramref name="member"/>, made the first time.
+    /// </summary>
+    internal static ulong FrameSite(Type owner, string member) =>
+        FrameSites.GetOrAdd((owner, member), static site => Location($"{NameOf(site.Owner)}.{site.Member}"));
+#endif
+
+    /// <summary>Ends the zone <see cref="BeginZone"/> or <see cref="BeginFrameZone"/> began.</summary>
     [Conditional("LOUM_PROFILE")]
     internal static void EndZone()
     {
@@ -250,10 +277,14 @@ internal static class Tracy
             type,
             static t =>
             {
-                var name = ShortNames.GetOrAdd(t.Name, t) == t ? t.Name : t.FullName ?? t.Name;
+                var name = NameOf(t);
                 return (Location(name), name);
             }
         );
+
+    // A type's zone name: its short name, or its full one when another type took the short one first.
+    private static string NameOf(Type type) =>
+        ShortNames.GetOrAdd(type.Name, type) == type ? type.Name : type.FullName ?? type.Name;
 
     // Decision 369: while Tracy's threads still run, so it sends what it holds and answers its viewer.
     // Windows kills them before the library's statics are destroyed. B1: the status goes unread, since
@@ -284,6 +315,7 @@ internal static class Tracy
             Zone.Publish,
             Zone.Answers,
             Zone.Take,
+            Zone.Build,
         ];
         foreach (var name in names)
             _ = Location(name);

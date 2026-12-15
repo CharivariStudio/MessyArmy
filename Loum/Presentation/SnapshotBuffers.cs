@@ -11,9 +11,16 @@ namespace Loum.Presentation;
 internal sealed class Moments<T>
     where T : struct
 {
-    private T[] _values = new T[8];
-    private long[] _ticks = new long[8];
+    private T[] _values;
+    private long[] _ticks;
     private int _count;
+
+    /// <summary>Room for <paramref name="capacity"/> moments before the lists grow: 8 unless said.</summary>
+    public Moments(int capacity = 8)
+    {
+        _values = new T[capacity];
+        _ticks = new long[capacity];
+    }
 
     /// <summary>The moments, in order.</summary>
     public ReadOnlySpan<T> Values => _values.AsSpan(0, _count);
@@ -99,9 +106,10 @@ internal sealed class SnapshotBuffer
 
     /// <summary>
     /// Mode B: the player's commands the sim's thread took since the buffer before, each with the tick it runs on: what
-    /// the presenter's pending commands learn their tick by (#407).
+    /// the presenter's pending commands learn their tick by (#407). Room for those taken between two takes known taken,
+    /// a slow run's too, made at once: grown later, on the sim's thread, it would allocate in a tick.
     /// </summary>
-    public readonly Moments<CommandStamp> Commands = new();
+    public readonly Moments<CommandStamp> Commands = new(capacity: 64);
 
     /// <summary>Mode B: each slot's entity, the first <see cref="IdCount"/> slots, appended as slots are given.</summary>
     public SimId[] Ids = [];

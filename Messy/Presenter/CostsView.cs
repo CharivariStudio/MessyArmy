@@ -58,6 +58,9 @@ public sealed partial class CostsView : Node2D
     /// <summary>The route kind it last drew, by its place: what the smoke run checks; -1 before the first draw.</summary>
     public int Kind { get; private set; } = -1;
 
+    /// <summary>True while it waits for the answers to its asks: what the smoke run waits on.</summary>
+    internal bool Asking => _answer != default || _objects != default;
+
     /// <summary>How many cells a body's radius closes it hatched when last drawn (decision 474): what the smoke run counts.</summary>
     public int Closures { get; private set; }
 

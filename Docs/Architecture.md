@@ -9775,6 +9775,32 @@ back into C# everywhere.
     - **Smoke runs:** the copy's check against the sim's map gave way to one of what's drawn against the queries'
       answers (every cell's tile, every object's scene) and of those answers and the facts' masks against the sim's
       map, after the band and wall edits too; `CrossModeTests` asks the three new queries.
+  - **Built in #401 to #404** (mode B, milestone "Run mode B", #386):
+    - **The snapshot's two sides (#401):** each channel's writer (`ChannelWriter`, `TraitsWriter`, `SnapshotWriter`)
+      on the sim's thread, apart from what the views read (`Channel<T>`, `SnapshotTraits`); with the sim on a worker,
+      a copy published after every tick into one of three buffers (`SnapshotBuffers`, one `Interlocked.Exchange`, no
+      lock), each frame taking the newest with the change lists and moments of every tick since, each once, the last
+      1024 rejections kept; the presenter's own slots; a channel asked for once the worker runs filled by a later
+      frame. Mode A unchanged, its columns the writers' own.
+    - **The worker (#402):** `new SimSession(sim, player, inputDelay, SimThread.Worker)`, the sim on a thread of its
+      own ("Loum sim worker") from the first `Step`, ticking on its own clock at the data's rate (decision B2-1), 5
+      ticks of catch-up at most (B2-4); orders (commands, asks, a pause, ticks asked) handed over in two sets swapped
+      between ticks, commands numbered as they're sent and given their tick as the worker takes them; answers given
+      between ticks and taken by the step after, one the worker is giving left for the next (B2-2); `Alpha` from when
+      the snapshot's tick was due, `Paused`, and `Settle()` (dev builds) for headless checks; a fault thrown by the
+      next step; `Dispose` joining the worker, bounded at 10 s. The console says "ran" by the snapshot's last command
+      number, in both modes.
+    - **One restart path (#403):** `Restart(next)`, a new game, a load or a reload in the same session, carried out
+      between two ticks on the sim's thread, the views keeping their channels and slots.
+    - **In Godot (#404):** the kit's `SimHost.Thread`, `Caller` unless set, and `-- --worker` (B4-1); on a worker the
+      host's clock is gone, its pause an order to the worker, the console's `step` answered once the snapshot reaches
+      its tick, `Alpha` the session's, `StepNow` stepping and settling (refused unless paused, a dev build's on a
+      worker), and `--delay-answers` changing nothing (B4-2). A worker sim's passes split over decision 187's default,
+      as on the main thread (the user, on #414). `CrossModeTests` runs mode B, stepped a tick and settled, its
+      checksums read on the worker; a Godot-shaped frame on a worker allocates nothing on either thread
+      (`SimWorkerAllocationTests`); every smoke run passes with `--worker` too, the smoke run's own reads of the sim's
+      map refused while the worker may tick (`SimHost.SimIdle`), and the scenes' run checking the worker's thread is
+      gone once the game is left.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

@@ -22,9 +22,10 @@ In Godot, the kit's [SimHost](xref:Loum.GodotKit.SimHost) does all of this
 
 ## A frame
 
-Each frame, the clock says how many ticks are due: 0 on most frames, between two ticks or while paused, and 5 at most,
-a slower frame dropping the rest. The session runs them, builds the snapshot once, and answers the asks still waiting.
-The views then read the snapshot, and ask what they need. In Godot:
+With the sim on the presenter's thread, the default, each frame the clock says how many ticks are due: 0 on most
+frames, between two ticks or while paused, and 5 at most, a slower frame dropping the rest. The session runs them,
+builds the snapshot once, and answers the asks still waiting. The views then read the snapshot, and ask what they
+need. In Godot:
 
 ```mermaid
 sequenceDiagram
@@ -86,6 +87,9 @@ Every frame steps, a frame with no tick included: the change lists are then empt
 frame never sees a frame before's changes again. Read the snapshot after the frame's last step: a second step in one
 frame replaces the first's changes with its own.
 
+With the sim on a thread of its own, the frame is the same for the views, but the sim ticks on its own clock: see
+[The sim on a worker thread](#the-sim-on-a-worker-thread).
+
 ## Read the snapshot
 
 Each entity the snapshot has seen has a **slot**, a number from 0 below [Count](xref:Loum.Presentation.Snapshot.Count),
@@ -128,6 +132,72 @@ value changed since the snapshot before, so a view updates only those.
 - **The commands it refused**: [Rejections](xref:Loum.Presentation.Snapshot.Rejections), the player's commands the
   sim rejected in the frame's ticks ([Commands and rejections](commands-and-rejections.md)).
 
+## The sim on a worker thread
+
+A session runs its sim on the thread that made it unless told otherwise. Given
+[SimThread.Worker](xref:Loum.Presentation.SimThread), `new SimSession(game.Sim, thread: SimThread.Worker)`, it runs
+the sim on a thread of its own instead, which ticks on its own clock at the data's rate: a frame never waits for a
+tick, and a tick never waits for a frame. In Godot, set the host's [Thread](xref:Loum.GodotKit.SimHost.Thread) in the
+inspector, or start the game with `-- --worker`.
+
+**When to choose it**: when a tick takes a good part of a frame, a large map's say, so that the game would stutter
+each time a frame runs one. While a tick takes a small part of a frame, the default is simpler and draws a frame
+sooner. A view needs no change either way: it reads the snapshot, sends its commands and asks its queries as it does
+on one thread.
+
+```mermaid
+sequenceDiagram
+    participant Host as SimHost
+    participant Session as SimSession
+    participant Worker as Sim worker
+    participant Views as The views
+
+    Note over Worker: its own clock: tick 41 due
+    Worker->>Worker: the commands kept for 41 first, then tick 41
+    Worker->>Session: snapshot 41 published, with when 41 was due
+    Note over Host: frame n, its _Process first of all nodes
+    Host->>Session: Step(0), or the console's step's ticks
+    Session->>Session: takes the newest: snapshot 41, the answers given
+    Session->>Session: Alpha, from when 41 was due
+    Host->>Host: console answered
+    Note over Views: their _Process, after the host
+    Views->>Session: read snapshot 41 and Alpha
+    Views->>Session: Send(command): reaches the worker at once
+    Views->>Session: ask a query: Waiting
+    Worker->>Worker: the command kept for its next tick, 42
+    Worker->>Worker: the asks answered at tick 41
+    Note over Host: frame n+1, no tick published since
+    Host->>Session: Step(0)
+    Session->>Session: change lists emptied, the answers taken
+    Views->>Session: still snapshot 41, the answers Ready
+    Note over Views: an answer may be a tick past the picture
+```
+
+What changes for a view:
+
+- **The picture is a frame later.** The step takes the newest snapshot the worker has published, with the change
+  lists and moments of every tick since the frame before: none is lost, none shown twice. The worker may already be
+  running the next tick, so the snapshot shows the sim as it was, never as it is.
+- **The alpha is the session's**, [SimSession.Alpha](xref:Loum.Presentation.SimSession.Alpha), from when the worker's
+  clock had the snapshot's tick due; in Godot the host's [Alpha](xref:Loum.GodotKit.SimHost.Alpha) gives it. Draw
+  between a value's previous and current as before: the motion stays smooth while a tick takes less than a frame,
+  and holds at the current values while a longer tick runs, never jumping back.
+- **A channel taken after the start comes empty**, and a later frame fills it, every entity holding the value in its
+  first change list: the worker opens it at its next tick. Take the channels a view needs as the game starts, as
+  Messy's host does, and they're filled at once.
+- **A unit born and gone between two frames** may take a slot that never holds a value, where the sim on the
+  presenter's thread would give it none. Size the arrays by [Count](xref:Loum.Presentation.Snapshot.Count) as before,
+  and skip a slot whose channels don't [Has](xref:Loum.Presentation.Channel`1.Has*) it.
+- **Commands** reach the worker as they're sent, and run on its next tick: read their answers by the number `Send`
+  returned ([Commands and rejections](commands-and-rejections.md#the-sim-on-a-worker-thread)).
+- **Answers** come by a later frame, the next one unless a tick runs longer than a frame
+  ([Asking the sim](asking-the-sim.md#when-the-answer-comes)).
+- **A pause** is an order to the worker, [SimSession.Paused](xref:Loum.Presentation.SimSession.Paused): the host's
+  `pause` sets it, and the console's `step` asks the worker for its ticks ([The console](console.md)).
+
+Disposing of the session stops the worker, waiting for the tick it's in to end, then frees the sim: leaving the game
+scene leaves no thread behind.
+
 ## The session's life
 
 ```mermaid
@@ -135,7 +205,6 @@ flowchart TD
     made(["new SimSession(sim)"]) --> running["Running: Step, Send"]
     running -->|"Restart(next): another game, the same session"| running
     running -->|"a step throws"| failed["Failed"]
-|"a step throws"| failed["Failed"]
     failed -->|"Dispose()"| disposed(["Disposed"])
     running -->|"Dispose()"| disposed
 ```
@@ -233,5 +302,12 @@ Ask them sparingly: most are a search.
   built in [#350](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/350).
 - A restart, the session kept and the slots never given twice: decisions B3-1 to B3-3 of
   [#403](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/403), under decision 517.
+- The sim on a worker thread, mode B of decision 517 amended (milestone
+  [#386](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/386)): the snapshot published tick by tick into three
+  buffers, [#401](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/401); the worker on its own clock, the alpha from
+  when each tick was due, [#402](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/402)'s decision B2-1; in Godot
+  behind the host's `Thread`, off by default, and `--worker`, `--delay-answers` changing nothing there,
+  [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404)'s decisions B4-1 and B4-2. The sim's passes split over
+  the same threads in either mode, half the cores, 2 to 4, the rest left to rendering and the system: decision 187.
 - The debug views' questions: [#111](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/111); the map's pieces,
   decision 434.

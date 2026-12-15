@@ -10,11 +10,13 @@ namespace Messy.Snippets;
 /// <summary>The game's sim in Godot: a new game's session, which the kit's host steps every frame.</summary>
 internal sealed partial class GameHost : SimHost
 {
-    // Once, from the host's _Ready, with the seed: the inspector's, or `-- --seed 7` on Godot's command line.
+    // Once, from the host's _Ready, with the seed: the inspector's, or `-- --seed 7` on Godot's command line; and on
+    // the host's Thread: the inspector's, or a worker with `-- --worker`.
     protected override SimSession Start(ulong seed)
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
-        return new SimSession(game.Sim); // the session owns the sim; the host disposes of it when it leaves the tree
+        // The session owns the sim; the host disposes of it when it leaves the tree.
+        return new SimSession(game.Sim, thread: Thread);
     }
 }
 #endregion

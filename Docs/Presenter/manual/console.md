@@ -124,9 +124,15 @@ outlives its session.
 
 The host's own commands are `pause [on|off]`, `step [ticks]`, which runs ticks while paused, and `restart [seed]`. A
 `step` is run by the next frame, before the game's nodes, so the views read its changes, its rejections among them,
-as they read a clock's tick; it answers `tick N` once its ticks have run. Several typed in one frame run together,
-each answered with the tick they reach; one still waiting when the sim stops or the game ends fails, saying why.
-Messy's menu adds `play`, while it's shown.
+as they read a clock's tick; it answers `tick N` once the snapshot has reached the tick it was typed at and its
+ticks. Several typed in one frame run together, each answered with the tick they reach; one still waiting when the sim
+stops, the game ends or a new game starts fails, saying why. Messy's menu adds `play`, while it's shown.
+
+With the sim on a worker ([The sim on a worker thread](session-and-snapshot.md#the-sim-on-a-worker-thread)), `pause`
+is an order to the worker, taken at once or as the tick it's running ends, and `step` asks the worker for its ticks
+from the next frame: the worker runs them on its own, and the line is answered by the frame whose snapshot reaches
+them, a frame or so later. A `step` typed in the same frame as the `pause` may find the worker finishing one more
+tick of its own: the tick it says is the snapshot's.
 
 `restart [seed]` starts a new game in the running one's place, from that seed or the one the game started from
 ([A restart](session-and-snapshot.md#a-restart)): the host's [Restart](xref:Loum.GodotKit.SimHost.Restart*), which
@@ -149,3 +155,5 @@ saying `the game restarted`.
   views read them: [#351](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/351).
 - `restart`, a restart of the session's, which keeps the session:
   [#403](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/403).
+- `pause` and `step` with the sim on a worker, orders to it, `step` answered by the tick the snapshot reaches: decision
+  517 amended, mode B, [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404).

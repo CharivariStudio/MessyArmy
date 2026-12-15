@@ -41,13 +41,26 @@ A view asks in the frame it needs the answer, and keeps the handle while it wait
 
 ## When the answer comes
 
-The answer is **ready in the frame it's asked, or by the next one**. Today the sim runs on the presenter's thread,
-between two frames' steps, so every answer is ready at once. A game whose ticks get too slow for a frame will run its
-sim on a thread of its own, which answers between its ticks, so by the next frame. Every view handles "not yet", so
-none changes when that day comes: it keeps what it shows until the answer is ready.
+The answer is **ready in the frame it's asked, or by a later one**, depending on where the sim runs:
+
+- **On the presenter's thread**, the default, the sim answers between two frames' steps, so every answer is ready at
+  once.
+- **On a thread of its own** ([The sim on a worker thread](session-and-snapshot.md#the-sim-on-a-worker-thread)), the
+  sim answers between its ticks, and the step after the ask takes the answer: it's ready the next frame, unless a tick
+  runs longer than a frame, which leaves it waiting a frame or so more.
+
+Every view handles "not yet", so none changes with the way the sim runs: it keeps what it shows until the answer is
+ready.
+
+On a worker, an answer reads the sim at the tick the worker is at as it answers, which may be a tick past the
+snapshot the frame draws, or, while the frame takes a newer snapshot than the answer saw, a tick before it. Where that
+matters, compare the answer's [Tick](xref:Loum.Presentation.QueryAnswer`1.Tick) with the snapshot's
+[Time](xref:Loum.Presentation.Snapshot.Time): a site's crew asked as a unit joins it may not list the unit the picture
+already shows at work, until the next answer.
 
 In a dev build, [SimSession.DelayAnswers](xref:Loum.Presentation.SimSession.DelayAnswers) makes every answer come a
-frame late, to try that path today:
+frame late with the sim on the presenter's thread, to try that path there; with the sim on a worker it changes nothing,
+the answers coming late already:
 
 ```csharp
 session.DelayAnswers = true; // every view's "not yet" runs
@@ -58,12 +71,14 @@ session.DelayAnswers = true; // every view's "not yet" runs
 - **In the game:** start it with `-- --delay-answers` after Godot's own arguments, `./godot --path . --
   --delay-answers`, and the kit's `SimHost` turns the delay on as the game starts. Each view that asks must keep what
   it shows for a frame, then draw the answer.
+- **With the sim on a worker:** `-- --worker`, every answer comes late as it does there, the path a release build
+  takes too.
 - **In the smoke run:** `./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke --delay-answers` runs
   every check with the answers late, on the smoke run's own seed as the plain run, and must pass as the plain run
-  does. A view that asks is checked by both runs.
+  does; `-- --smoke --worker` runs them all with the sim on a worker. A view that asks is checked by every run.
 - **In a test:** set `DelayAnswers` on the test's session, and step once between the ask and the answer.
 
-A release build has no delay, and ignores `--delay-answers`.
+A release build has no delay, and ignores `--delay-answers`; it takes `--worker`.
 
 An answer **lasts until the session's next step**: the step lets it go, and its items with it. Ask again in each frame
 the answer is needed; a handle kept past the step is neither waiting nor ready, and its `TryGet` throws. Copy what a
@@ -151,6 +166,9 @@ A console takes Loum's queries when it's given Loum's catalogue beside the game'
   [#379](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/379), built in
   [#380](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/380).
 - One API for every way the sim runs, the answer ready by the next frame, and the dev delay: decision 517.
+- Answers with the sim on a worker, given between its ticks and taken by the step after, a tick or so off the picture:
+  [#402](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/402)'s decision B2-2; `--delay-answers` changing nothing
+  there, [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404)'s decision B4-2.
 - Read-only, enforced: a handler that writes, spawns, assigns, walks, publishes or draws doesn't build (LOUM2007 to
   LOUM2009).
 - A page per query, kept complete by a test, as commands' are.

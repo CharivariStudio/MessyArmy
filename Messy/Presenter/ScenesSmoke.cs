@@ -13,8 +13,9 @@ namespace Messy.Presenter;
 /// loaded key refused, a scene that can't load (alone, then in a switch) leaving the scenes as they were, and a switch
 /// naming a scene twice thrown, then types the console's <c>play</c> (the menu's Play button there and pressable):
 /// the loading screen shown, a second <c>play</c> refused while it starts, then the game in, the menu out, the screen
-/// hidden, the first answered done and <c>play</c> gone with the menu. Exits 0, or 1 saying what failed. A missing
-/// scene's errors in the output are its own.
+/// hidden, the first answered done and <c>play</c> gone with the menu; then leaves the game, its scene unloaded, and
+/// with <c>-- --worker</c>, the sim on a thread of its own, that thread gone with it (#404). Exits 0, or 1 saying what
+/// failed. A missing scene's errors in the output are its own.
 /// </summary>
 public sealed partial class ScenesSmoke : Node
 {
@@ -24,6 +25,9 @@ public sealed partial class ScenesSmoke : Node
 
     // A scene that doesn't exist: its loads must fail and change nothing.
     private static readonly SceneKey Missing = new("res://Messy/Presenter/NoSuchScene.tscn");
+
+    // The name a session's sim worker thread carries, as Linux lists it (15 characters, its limit).
+    private const string WorkerName = "Loum sim worker";
 
     [Inject]
     internal ISceneService SceneService { get; set; } = null!; // !: filled by the composition, in the constructor
@@ -137,7 +141,53 @@ public sealed partial class ScenesSmoke : Node
             "smoke: play showed the loading screen, refused a second, then the game in place of the menu, the screen"
                 + " hidden, and play went with the menu"
         );
+        return await Left();
+    }
+
+    // Leaving the game (#404): its scene unloaded, its host's session disposed, and with the sim on a worker
+    // (`-- --worker`) the worker's thread, there while the game played, gone with it. Threads are counted by their name
+    // on Linux alone, which lists them; elsewhere only the unload is checked, said so.
+    private async Task<bool> Left()
+    {
+        var worker = OS.GetCmdlineUserArgs().AsSpan().Contains("--worker");
+        var counted = WorkerThreads() >= 0;
+        if (counted && !await Until(() => WorkerThreads() == (worker ? 1 : 0), "the game's worker thread"))
+            return false;
+        if (!await SceneService.Unload(MessyScenes.Game) || SceneService.TryGet<Node>(MessyScenes.Game, out _))
+        {
+            GD.PrintErr("smoke: the game's scene didn't unload");
+            return false;
+        }
+        // A thread joined may linger in the system's list a moment after: frames on until it's gone, MostTime at most.
+        if (counted && !await Until(() => WorkerThreads() == 0, "the sim worker thread's end"))
+            return false;
+        GD.Print(
+            counted
+                ? $"smoke: the game left, its sim {(worker ? "worker's thread joined" : "on the main thread")}, no worker thread left"
+                : "smoke: the game left; its threads aren't counted on this system"
+        );
         return true;
+    }
+
+    // The threads named as a session's sim worker, from /proc on Linux; -1 elsewhere, which lists none by name.
+    private static int WorkerThreads()
+    {
+        if (!OperatingSystem.IsLinux())
+            return -1;
+        var count = 0;
+        foreach (var task in Directory.GetDirectories("/proc/self/task"))
+        {
+            try
+            {
+                if (File.ReadAllText(Path.Combine(task, "comm")).TrimEnd('\n') == WorkerName)
+                    count++;
+            }
+            catch (IOException) // a thread gone meanwhile
+            {
+                // Not counted: it ended.
+            }
+        }
+        return count;
     }
 
     // Whether the typed line was answered with this status, its answer saying this: which failure, not just any.

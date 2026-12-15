@@ -77,6 +77,9 @@ public sealed partial class MosaicView : Node2D
     /// <summary>How many chains it took from answers: the smoke run checks they come with answers delayed.</summary>
     internal int Taken { get; private set; }
 
+    /// <summary>True while it waits for the answers to its asks: what the smoke run waits on.</summary>
+    internal bool Asking => _pieces != default || _chainAsked != default;
+
     /// <summary>What one draw of the view drew.</summary>
     /// <param name="Tinted">Tiles tinted by their region's cost, a cut tile when one of its sub-tiles is.</param>
     /// <param name="Outlines">Tile edges between two pieces, each a line.</param>

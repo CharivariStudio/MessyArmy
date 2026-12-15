@@ -43,7 +43,7 @@ flowchart TD
 
 The kit's [SimHost](xref:Loum.GodotKit.SimHost) is the node that holds the game's session. Derive it once, and make
 the session in [Start](xref:Loum.GodotKit.SimHost.Start*): a new game from the baked data and a seed, its factions
-named by their handles.
+named by their handles, on the host's [Thread](xref:Loum.GodotKit.SimHost.Thread).
 
 [!code-csharp[](../Snippets/Kit/Host.cs#Host)]
 
@@ -51,6 +51,10 @@ From its `_Ready`, the host calls `Start`, sets its clock at the data's tick rat
 each frame's time holds, before every other node's `_Process`. A start or a tick that fails quits Godot with exit
 code 1, the error in its output; [Running](xref:Loum.GodotKit.SimHost.Running) says whether the session runs. When
 the host leaves the tree, it disposes of the session, and the session of the sim.
+
+The sim runs on Godot's main thread unless the host's `Thread` says a worker, in the inspector or with `-- --worker`
+on the command line: it then ticks on a thread of its own, and the views draw a frame later, the same way
+([The sim on a worker thread](session-and-snapshot.md#the-sim-on-a-worker-thread)).
 
 ## 2. A view that reads the snapshot
 
@@ -68,7 +72,8 @@ The [Isometric](xref:Loum.Presentation.Isometric) projection turns the sim's til
 
 Put the host in a scene, the view under it, and build the Godot project once: `dotnet build Messy.csproj`. Then
 `./godot --path .` opens the editor (F5 plays), and `./godot --path . res://Messy/Presenter/Main.tscn` goes straight
-into Messy's game scene. After Godot's own arguments, `-- --seed 7` picks the seed.
+into Messy's game scene. After Godot's own arguments, `-- --seed 7` picks the seed, and `-- --worker` runs the sim on
+a thread of its own.
 
 Messy's own host is `MessySimHost`, in `Messy/Presenter/MessySimHost.cs`, its game scene `Main.tscn`. The game itself
 starts at `Bootstrap.tscn`, which shows the main menu; its Play switches to the game scene

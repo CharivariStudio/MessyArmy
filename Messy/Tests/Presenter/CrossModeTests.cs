@@ -1,6 +1,7 @@
 using Loum;
 using Loum.Core;
 using Loum.Presentation;
+using Loum.TestSupport;
 using Messy.Cli;
 using Messy.Content;
 using Messy.Game;
@@ -30,17 +31,23 @@ public sealed class CrossModeTests : IDisposable
 
     private static readonly string Assets = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
 
-    // Every way the sim runs behind a session (decision 517), by name: A, the sim on the presenter's thread. Mode B and
-    // mode C join here when they're built (#386, #387), and the test runs them with no other change.
-    private static readonly Mode[] Modes = [new("a", StartA)];
+    // Every way the sim runs behind a session (decision 517), by name: A, the sim on the presenter's thread; B, on a
+    // worker (#404). A mode added here, its way of stepping a tick given, runs with no other change.
+    private static readonly Mode[] Modes =
+    [
+        new("a", StartA, StepA, AtOnce: true),
+        new("b", StartB, StepB, AtOnce: false),
+    ];
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("messy-cross-mode-");
 
     /// <inheritdoc/>
     public void Dispose() => _folder.Delete(recursive: true);
 
-    // A way the sim runs: its name, in its runs' files, and how it starts a game's session from a seed.
-    private sealed record Mode(string Name, Func<ulong, Started> Start);
+    // A way the sim runs: its name, in its runs' files; how it starts a game's session from a seed; how a frame runs
+    // one tick of it, the tick run and its snapshot taken when it returns; and whether an ask is answered in the frame
+    // it's made, or by the frame after.
+    private sealed record Mode(string Name, Func<ulong, Started> Start, Action<SimSession> Step, bool AtOnce);
 
     // A session started by a mode, and how to read its sim's checksum between two steps.
     private sealed record Started(SimSession Session, Func<ulong> Checksum);
@@ -59,6 +66,27 @@ public sealed class CrossModeTests : IDisposable
     {
         var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
         return new Started(new SimSession(game.Sim), game.Sim.Checksum);
+    }
+
+    // Mode A's frame: the tick run on this thread, the snapshot built after it, the asks waiting answered.
+    private static void StepA(SimSession session) => session.Step(1);
+
+    // Mode B, as the Godot presenter starts it with `--worker`: the session on a worker, paused so the worker's clock
+    // runs no tick but those asked; its checksum read on the worker's thread between two ticks.
+    private static Started StartB(ulong seed)
+    {
+        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
+        var session = new SimSession(game.Sim, thread: SimThread.Worker) { Paused = true };
+        return new Started(session, () => SimWorkerKit.OnSim(session, static sim => sim.Checksum()));
+    }
+
+    // Mode B's frame, locked to a tick: the step asks the worker for it and takes what it published before, then the
+    // settle waits for the worker to run it and answer the frame's asks, and takes them. A game's frames never settle:
+    // the worker's own clock runs free (#402's tests).
+    private static void StepB(SimSession session)
+    {
+        session.Step(1);
+        SimWorkerKit.Settle(session);
     }
 
     [Fact]
@@ -157,13 +185,14 @@ public sealed class CrossModeTests : IDisposable
                     if (waiting[i].TryRead(ref seen))
                         waiting.RemoveAt(i);
                 }
+                // Waiting when the mode answers a frame late, or the dev delay makes it (no more than late on a worker).
                 Assert.True(
-                    asking == Asking.Delayed ? waiting.Count > 0 : waiting.Count == 0,
+                    asking == Asking.Delayed || !mode.AtOnce ? waiting.Count > 0 : waiting.Count == 0,
                     $"mode {mode.Name}, {asking}: {waiting.Count} answers waiting before tick {next}"
                 );
             }
 
-            session.Step(1);
+            mode.Step(session);
 
             // Every answer by the next frame (decision 517), read in it before the next ask.
             foreach (var asked in waiting)

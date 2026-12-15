@@ -17,6 +17,9 @@ public sealed partial class MessySimHost : SimHost
     private Channel<Position>? _positions;
     private Channel<Mobile>? _mobiles;
 
+    // The start's map file, which a restart's game takes too, with its search.
+    private string? _map;
+
     /// <summary>
     /// What can't change about the map, its session's, read once as it started (decision 517, amended): from
     /// <c>_Ready</c> on, while <see cref="SimHost.Running"/>. Its tiles and objects are asked.
@@ -86,8 +89,10 @@ public sealed partial class MessySimHost : SimHost
     /// <inheritdoc/>
     protected override SimSession Start(ulong seed)
     {
-        var game = NewGame(seed);
-        var session = new SimSession(game.Sim); // owns the sim from here, failing or not
+        Search = SearchArgument() ?? Search;
+        _map = MapArgument();
+        var game = NewGame(seed, Search, _map);
+        var session = new SimSession(game.Sim, thread: Thread); // owns the sim from here, failing or not
         try
         {
             _positions = session.Snapshot.Component<Position>();
@@ -109,26 +114,32 @@ public sealed partial class MessySimHost : SimHost
 
     /// <inheritdoc/>
     /// <remarks>
-    /// #403: the session's restart makes the new game as <see cref="Start"/> does, on the command line's search and
-    /// map, on the sim's thread as the next step begins; the channels and the console's commands are the session's,
-    /// kept.
+    /// #403: the session's restart makes the new game as <see cref="Start"/> does, on the search and map the start
+    /// read, on the sim's thread as the next step begins; the channels and the console's commands are the session's,
+    /// kept. With the sim on a worker that's the worker's thread (#404): the lambda reads nothing of the host but what
+    /// it captured here.
     /// </remarks>
-    protected override void Restart(ulong seed) =>
+    protected override void Restart(ulong seed)
+    {
+        var (search, map) = (Search, _map);
         Session.Restart(_ =>
         {
-            var game = NewGame(seed);
-            Started(game);
+            var game = NewGame(seed, search, map);
+            Made(game);
             return game.Sim;
         });
-
-    // A new game from `seed`, as the command line asks it: Messy's first two factions, its search and its map.
-    private MessyGame NewGame(ulong seed)
-    {
-        Search = SearchArgument() ?? Search;
-        return MessyGame.New(BakedContent.Data, seed, Search, MapArgument(), Factions.Goblin, Factions.Orc);
     }
+
+    // A new game from `seed`, as the command line asked it: Messy's first two factions, its search and its map. Its
+    // passes split over the sim's default threads, half the cores, 2 to 4, wherever it runs (decision 187).
+    private static MessyGame NewGame(ulong seed, string search, string? map) =>
+        MessyGame.New(BakedContent.Data, seed, search, map, Factions.Goblin, Factions.Orc);
 
     // The game just started, its session made: the smoke runs' own part takes the sim's map there, to check what the
     // views draw against it (MessySimHost.Smoke.cs, decision 506). Nothing else of the host sees it.
     partial void Started(MessyGame game);
+
+    // A restart's new game made, on the sim's thread, before the session takes or refuses it: the smoke runs' part
+    // keeps its map aside until the host sees the restart ran.
+    partial void Made(MessyGame game);
 }

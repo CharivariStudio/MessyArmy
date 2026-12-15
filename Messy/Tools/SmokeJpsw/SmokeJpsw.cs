@@ -1,6 +1,6 @@
 // The Godot smoke run under JPSW (decision 433) on the data with its units as points (#213). Run from anywhere:
 //
-//   dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs [-- <more of the game's arguments, e.g. --seed 7>]
+//   dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs [-- <more of the game's arguments, e.g. --seed 7 or --worker>]
 //
 // JPSW refuses a unit with a body (decision 474), and the game runs on the content baked into Messy.Content, so this
 // writes `points`' copy of Messy/Data into artifacts/data-points, bakes the game from it, runs

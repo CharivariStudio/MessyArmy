@@ -28,19 +28,17 @@ internal sealed class RemoveBuildingSnippets(SimSession session)
 
     #region Answer
     private long _order; // the removal sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
-    public void Send(RemoveBuilding order)
-    {
-        _order = session.Send(order);
-        _runsOn = session.Tick + 1;
-    }
+    public void Send(RemoveBuilding order) => _order = session.Send(order);
 
-    // Once a frame, after the session's step: once its tick has run, it was refused in this frame, or it ran.
+    // Once a frame, after the session's step: the frame its tick runs, it's in the snapshot's Ran, and its rejection,
+    // when the sim refused it, in the same snapshot.
     public void Frame()
     {
-        if (_order == 0 || session.Tick < _runsOn)
-            return;
+        if (session.Snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
+        if (_order == 0 || !session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (session.Snapshot.Rejected(_order, out RemoveRefusal why))
             Say(why); // the building stands as it was
         // Otherwise it's gone: off the session's map, its slot holding no value any more.

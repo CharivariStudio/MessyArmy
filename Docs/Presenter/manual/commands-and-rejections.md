@@ -42,6 +42,9 @@ what players would. Nothing else changes for the presenter:
 
 - `Send` still returns the sequence at once, and the rejection still comes in the frame of the tick the command ran
   on: `Rejected` is false while it waits, however long.
+- It's pending meanwhile, in [Pending&lt;T&gt;](xref:Loum.Presentation.SimSession.Pending*) with the tick it runs on,
+  and `Ran` lists it in the frame that tick runs: what a view shows the player meanwhile is
+  [Instant feedback without rollback](instant-feedback.md)'s.
 - The commands for one tick run in the order each player sent them, player by player in a game of several, the same
   on every machine.
 - The console says `ran` once the command's own tick has run, the delay counted.
@@ -71,7 +74,7 @@ sequenceDiagram
         Sim-->>Session: 41 rejected, and why
     end
     Session->>Session: Snapshot.Build
-    Presenter->>Session: Snapshot.Rejections
+    Presenter->>Session: Snapshot.Ran, 41 among them, and Snapshot.Rejections
     opt a game's option, not Messy's
         Sim-->>Session: 41 rejected some ticks later
         Presenter->>Session: a later frame's Rejections
@@ -82,8 +85,15 @@ sequenceDiagram
   returns its sequence.
 - **Run**: in that tick the sim runs its commands first, in the order sent, and checks each again. A refused one
   changes nothing.
-- **Answered**: the snapshot built after that step lists the frame's rejections. A command whose tick has run and
-  that isn't in them ran.
+- **Answered**: the snapshot built after that step lists the commands that ran in its
+  [Ran](xref:Loum.Presentation.Snapshot.Ran), refused or not, and the frame's rejections in its
+  [Rejections](xref:Loum.Presentation.Snapshot.Rejections). A command in `Ran` and not in `Rejections` ran and was
+  taken.
+
+Until it runs, a command is **pending**: [SimSession.Pending&lt;T&gt;](xref:Loum.Presentation.SimSession.Pending*)
+lists those of one kind, each with its number, the tick it runs on and the command as sent, so a view can draw the
+order at once, a flag or a building's outline, before the sim takes it: [Instant feedback without
+rollback](instant-feedback.md).
 
 Messy refuses every command on its own tick: a move no route answers is rejected `Unreachable` at once, whether a
 route exists being known when the order runs. Loum lets a game refuse a command some ticks later; that rejection then
@@ -99,10 +109,9 @@ it sends: the snapshot it draws is a tick or so behind the worker, so the tick a
 later than it says.
 
 Read a command's answer by the number `Send` returned, never by a tick worked out at sending:
-[Rejected](xref:Loum.Presentation.Snapshot.Rejected*) is true in the frame whose snapshot takes the tick it was
-refused on, whichever way the sim runs, and the console says `ran` or `rejected:` by that number too. The examples of
-the command pages wait for a tick worked out at sending, which holds only with the sim on the presenter's thread and
-no input delay.
+[Snapshot.Ran](xref:Loum.Presentation.Snapshot.Ran) lists it in the frame whose snapshot takes the tick it ran on, and
+[Rejected](xref:Loum.Presentation.Snapshot.Rejected*) is true in that frame when the sim refused it, whichever way
+the sim runs and whatever the input delay. The console says `ran` or `rejected:` by that number too.
 
 ## Read the rejections
 
@@ -169,3 +178,5 @@ In Messy, the player takes a unit off its job by giving it another order: a [Mov
   by the number: decision 517 amended, mode B, [#402](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/402), in Godot
   [#404](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/404); its milestone,
   [#386](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/386).
+- `Snapshot.Ran` and the pending commands, the answer to "has my command run" in every mode: decision 517 amended,
+  [#407](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/407).

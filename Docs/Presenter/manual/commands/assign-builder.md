@@ -61,8 +61,9 @@ sequenceDiagram
 [SimSession.Send](xref:Loum.Presentation.SimSession.Send*) returns the order's number. Messy answers it on the tick it
 runs, `Unreachable` included, but for a unit seeing to a need, whose order waits until it's done: no one is told then
 if no way is left. In the frame whose step ran the order's tick,
-[Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why. Once that tick
-has run, an order that wasn't refused has given the unit its build job.
+[Snapshot.Ran](xref:Loum.Presentation.Snapshot.Ran) lists that number, whichever way the sim runs and whatever the
+input delay, and [Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why.
+An order that ran and wasn't refused has given the unit its build job.
 
 [!code-csharp[](../../Snippets/Commands/AssignBuilder.cs#Answer)]
 

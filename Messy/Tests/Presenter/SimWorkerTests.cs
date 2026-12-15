@@ -62,6 +62,7 @@ public sealed class SimWorkerAllocationTests
         var (back, to) = (positions.Current(0), Near(game.Map, positions.Current(0)));
         var place = CanPlace.Of(data, Buildings.Warehouse, x, y);
         var (waited, read, moved, frames, arrived) = (0L, 0L, 0L, 0, true);
+        var (ran, flags) = (0L, 0L);
         var asked = new Answers();
 
         // A frame as the host and the views run it: the host's step first, a tick asked of the paused worker or none
@@ -84,6 +85,9 @@ public sealed class SimWorkerAllocationTests
             for (var slot = 0; slot < snapshot.Count; slot++)
                 moved += positions.Has(slot) && positions.Current(slot) != positions.Previous(slot) ? 1 : 0;
             _ = (snapshot.Rejections.Length, snapshot.Map.Changes.Length, snapshot.Templates.Changed.Length);
+            ran += snapshot.Ran.Length; // #407: the moves that ran, and a flag for each still to run
+            foreach (var order in session.Pending<MoveUnit>())
+                flags += order.Command.To.X;
             if (goal is { } sent)
                 session.Send(new MoveUnit(unit, sent));
             asked.Ask(session, unit, place);
@@ -115,14 +119,17 @@ public sealed class SimWorkerAllocationTests
         _ = Carried(session, 0); // the worker's count written after that GC
         var worker = SimWorkerKit.WorkerAllocated(session);
         var (presenter, flecs, own) = Allocated.Now();
-        (waited, read, moved) = (0, 0, 0);
+        (waited, read, moved, ran) = (0, 0, 0, 0);
         There();
         var (presenterAfter, flecsAfter, ownAfter) = Allocated.Now();
         presenter = presenterAfter - presenter - waited;
         _ = Carried(session, 0); // the last frame's orders and tick
         worker = SimWorkerKit.WorkerAllocated(session) - worker;
 
-        Assert.True(arrived && read > 0 && moved > 0, $"arrived {arrived}, {read} answers read, {moved} moves seen");
+        Assert.True(
+            arrived && read > 0 && moved > 0 && ran == 2 && flags > 0,
+            $"arrived {arrived}, {read} answers read, {moved} moves seen, {ran} orders ran"
+        );
         Assert.Equal((0L, 0L, 0L, 0L), (presenter, worker, flecsAfter - flecs, ownAfter - own));
     }
 

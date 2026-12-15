@@ -129,6 +129,10 @@ value changed since the snapshot before, so a view updates only those.
   object placed or taken off, and the count of every change, which tells a view when to ask the map again. What can't
   change about the map is the session's [Map](xref:Loum.Presentation.SimSession.Map), read once; its tiles and objects
   are asked ([The map and the isometric view](map-and-isometric-view.md)).
+- **The commands it ran**: [Ran](xref:Loum.Presentation.Snapshot.Ran), the numbers of the player's commands the sim
+  ran in the frame's ticks, refused or not; those still to run are the session's
+  [Pending&lt;T&gt;](xref:Loum.Presentation.SimSession.Pending*) ([Instant feedback without
+  rollback](instant-feedback.md)).
 - **The commands it refused**: [Rejections](xref:Loum.Presentation.Snapshot.Rejections), the player's commands the
   sim rejected in the frame's ticks ([Commands and rejections](commands-and-rejections.md)).
 

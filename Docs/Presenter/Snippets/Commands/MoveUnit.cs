@@ -3,7 +3,7 @@ using Messy.Game;
 
 namespace Messy.Snippets;
 
-/// <summary>A unit sent to a point: the order made, sent, and its answer read.</summary>
+/// <summary>A unit sent to a point: the order made, sent, its answer read, and its flag drawn until it runs.</summary>
 internal sealed class MoveUnitSnippets(SimSession session, Isometric projection)
 {
     #region Make
@@ -22,26 +22,40 @@ internal sealed class MoveUnitSnippets(SimSession session, Isometric projection)
 
     #region Answer
     private long _order; // the last move sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on: the one after the session's tick when it was sent
 
-    public void Send(MoveUnit order)
-    {
-        _order = session.Send(order);
-        _runsOn = session.Tick + 1;
-    }
+    public void Send(MoveUnit order) => _order = session.Send(order);
 
-    // Once a frame, after the session's step. Messy answers every order on its own tick: once that tick has run, the
-    // order was refused in this frame, or it ran.
+    // Once a frame, after the session's step. The frame its tick runs, the order is in the snapshot's Ran, and Messy,
+    // which answers every order on its own tick, has its rejection in the same snapshot when it refused it.
     public void Frame()
     {
-        if (_order == 0 || session.Tick < _runsOn)
+        var snapshot = session.Snapshot;
+        if (snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
+        if (_order == 0 || !snapshot.Ran.Contains(_order))
             return; // nothing sent, or its tick hasn't run yet
-        if (session.Snapshot.Rejected(_order, out MoveRefusal why))
+        if (snapshot.Rejected(_order, out MoveRefusal why))
             Say(why); // refused: the unit goes on as it was
         // Otherwise it ran: the unit sets off a few ticks later, once its route is found.
         _order = 0;
     }
     #endregion
 
+    #region Pending
+    // Once a frame, after the session's step: a flag where each move still to run goes, drawn from the frame it was
+    // sent, though the sim runs it a tick or more later. It's gone the frame its tick runs, refused or not: the unit's
+    // own position, and its route, then say what the sim made of it.
+    public void DrawFlags()
+    {
+        foreach (var order in session.Pending<MoveUnit>())
+        {
+            var to = order.Command.To;
+            DrawFlag(projection.TilesToScreen(Space.Tiles(to.X), Space.Tiles(to.Y)));
+        }
+    }
+    #endregion
+
     private static void Say(MoveRefusal why) => _ = why;
+
+    private static void DrawFlag(ScreenPoint at) => _ = at;
 }

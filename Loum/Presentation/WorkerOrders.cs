@@ -47,7 +47,7 @@ internal sealed class WorkerOrders
         /// On the worker: the kind's orders in half <paramref name="half"/> carried out, on <paramref name="sim"/>, the
         /// game numbered <paramref name="game"/>.
         /// </summary>
-        void Carry(int half, Sim sim, long game, CommandRelay relay, SentKinds sent, int player);
+        void Carry(int half, Sim sim, long game, CommandRelay relay, SentKinds sent, int player, SnapshotWriter writer);
 
         /// <summary>Forgets those of half <paramref name="half"/>.</summary>
         void Clear(int half);
@@ -117,13 +117,14 @@ internal sealed class WorkerOrders
 
     /// <summary>
     /// On the worker: keeps each command in <paramref name="relay"/> for its tick, noting its kind in
-    /// <paramref name="sent"/> for its rejection, but those numbered for a game before <paramref name="game"/>, which a
-    /// restart replaced; and answers each ask from <paramref name="sim"/>, every kind in the order first given.
+    /// <paramref name="sent"/> for its rejection and its tick in <paramref name="writer"/> for the presenter's pending
+    /// commands (#407), but those numbered for a game before <paramref name="game"/>, which a restart replaced; and
+    /// answers each ask from <paramref name="sim"/>, every kind in the order first given.
     /// </summary>
-    public void Carry(Sim sim, long game, CommandRelay relay, SentKinds sent, int player)
+    public void Carry(Sim sim, long game, CommandRelay relay, SentKinds sent, int player, SnapshotWriter writer)
     {
         foreach (var held in _held)
-            held.Carry(_half, sim, game, relay, sent, player);
+            held.Carry(_half, sim, game, relay, sent, player, writer);
     }
 
     /// <summary>Empties it.</summary>
@@ -167,7 +168,15 @@ internal sealed class WorkerOrders
             return count == 0;
         }
 
-        public void Carry(int half, Sim sim, long game, CommandRelay relay, SentKinds sent, int player)
+        public void Carry(
+            int half,
+            Sim sim,
+            long game,
+            CommandRelay relay,
+            SentKinds sent,
+            int player,
+            SnapshotWriter writer
+        )
         {
             var kind = RefusalNames.Of<T>();
             var (commands, sequences, games) = (_commands[half], _sequences[half], _games[half]);
@@ -176,7 +185,7 @@ internal sealed class WorkerOrders
                 if (games[i] != game)
                     continue; // #403: it names the entities of a game a restart replaced
                 sent.Add(sequences[i], kind); // decision 515: the worker's alone, which reads the rejections
-                relay.Keep(player, commands[i], sequences[i]);
+                writer.Took(relay.Keep(player, commands[i], sequences[i])); // #407: the presenter learns its tick
             }
         }
 
@@ -207,7 +216,15 @@ internal sealed class WorkerOrders
             return count == 0;
         }
 
-        public void Carry(int half, Sim sim, long game, CommandRelay relay, SentKinds sent, int player)
+        public void Carry(
+            int half,
+            Sim sim,
+            long game,
+            CommandRelay relay,
+            SentKinds sent,
+            int player,
+            SnapshotWriter writer
+        )
         {
             var (queries, tickets) = (_queries[half], _tickets[half]);
             for (var i = 0; i < _counts[half]; i++)

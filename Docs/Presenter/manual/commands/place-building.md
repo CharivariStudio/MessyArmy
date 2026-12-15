@@ -33,8 +33,11 @@ The order runs at the start of the next tick.
 
 [SimSession.Send](xref:Loum.Presentation.SimSession.Send*) returns the order's number. A game shows the building at
 once where the player put it, then waits for the sim's answer: in the frame whose step ran the order's tick,
-[Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why. A refused
-building is taken back; one that stands is the map's from then on.
+[Snapshot.Ran](xref:Loum.Presentation.Snapshot.Ran) lists that number, whichever way the sim runs and whatever the
+input delay, and [Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why.
+A refused building is taken back; one that stands is the map's from then on. Until then the order is among the
+session's pending placements, [SimSession.Pending&lt;PlaceBuilding&gt;](xref:Loum.Presentation.SimSession.Pending*)
+([Instant feedback without rollback](../instant-feedback.md)).
 
 [!code-csharp[](../../Snippets/Commands/PlaceBuilding.cs#Answer)]
 

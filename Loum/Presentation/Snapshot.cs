@@ -8,8 +8,8 @@ namespace Loum.Presentation;
 /// from the live sim. Each entity it has seen has a slot, a number from 0 below <see cref="Count"/>, kept for the whole
 /// session. Its values come in channels, one value per slot (<see cref="Templates"/>, <see cref="Component{T}"/>,
 /// <see cref="Jobs"/>), each with the slots whose value changed since the snapshot before, so a view updates only
-/// those; the map's changes come in <see cref="Map"/>, the player's orders the sim refused in
-/// <see cref="Rejections"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
+/// those; the map's changes come in <see cref="Map"/>, the player's orders the sim ran in <see cref="Ran"/> and those
+/// it refused in <see cref="Rejections"/>. Read it from the session's <see cref="SimSession.Snapshot"/>,
 /// after the frame's last <see cref="SimSession.Step"/>: a second step in a frame leaves only its own changes.
 /// </summary>
 /// <remarks>
@@ -38,6 +38,7 @@ namespace Loum.Presentation;
 public sealed class Snapshot
 {
     private readonly SnapshotWriter _writer; // what reads the sim, on its thread (decision 517, amended, #401)
+    private readonly PendingCommands _pending; // the session's commands sent and not run yet, settled each frame (#407)
     private readonly List<Channel> _channels = []; // by place, each its writer's
     private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
     private SimContent _content; // the shown game's, read here from any thread: another after a restart (#403)
@@ -53,10 +54,12 @@ public sealed class Snapshot
 
     /// <summary>
     /// The snapshot of <paramref name="sim"/>, with its template channel, and <paramref name="player"/>'s rejections,
-    /// their commands' kinds from <paramref name="sent"/>; built by its session.
+    /// their commands' kinds from <paramref name="sent"/>; built by its session, whose commands sent and not run yet,
+    /// <paramref name="pending"/>, each frame's snapshot settles.
     /// </summary>
-    internal Snapshot(Sim sim, ContentLooks looks, int player, SentKinds sent)
+    internal Snapshot(Sim sim, ContentLooks looks, int player, SentKinds sent, PendingCommands pending)
     {
+        _pending = pending;
         _content = sim.Content;
         _perSecond = sim.Content.Data.TicksPerSecond;
         _writer = new SnapshotWriter(sim, player, sent);
@@ -174,10 +177,10 @@ public sealed class Snapshot
 
     /// <summary>
     /// The player's commands the sim refused during the ticks this snapshot covers, in the order it refused them: each
-    /// says which order it answers, the number <see cref="SimSession.Send{T}"/> returned, and why. Read it every frame,
-    /// after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead of
-    /// the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the one
-    /// it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
+    /// says which order it answers, the number <see cref="SimSession.Send{T}(in T)"/> returned, and why. Read it every
+    /// frame, after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead
+    /// of the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the
+    /// one it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
     /// come in a later frame's list, by the same number. For one order of your own, <see cref="Rejected{TRefusal}"/>.
     /// </summary>
     /// <remarks>
@@ -192,15 +195,15 @@ public sealed class Snapshot
     public ReadOnlySpan<Rejection> Rejections => _shown.Rejections.Values;
 
     /// <summary>
-    /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}"/> returned, was
-    /// refused during the ticks this snapshot covers, and why, as its command's refusal enum: for the code that sent
-    /// it, <c>Rejected(order, out PlaceRefusal why)</c>, the enum inferred from the variable. False for an order that
-    /// ran, that waits for its tick, or that was refused in another frame. Allocates nothing for a reason its enum
-    /// declares.
+    /// Whether the order sent as <paramref name="sequence"/>, the number <see cref="SimSession.Send{T}(in T)"/>
+    /// returned, was refused during the ticks this snapshot covers, and why, as its command's refusal enum: for the code
+    /// that sent it, <c>Rejected(order, out PlaceRefusal why)</c>, the enum inferred from the variable. False for an
+    /// order that ran, that waits for its tick, or that was refused in another frame. Allocates nothing for a reason its
+    /// enum declares.
     /// </summary>
     /// <remarks>Decision 515: a search of <see cref="Rejections"/>, a frame's few.</remarks>
     /// <typeparam name="TRefusal">The order's refusal enum, Messy's <c>PlaceRefusal</c> say.</typeparam>
-    /// <param name="sequence">The order's number, as <see cref="SimSession.Send{T}"/> returned it.</param>
+    /// <param name="sequence">The order's number, as <see cref="SimSession.Send{T}(in T)"/> returned it.</param>
     /// <param name="reason">Why it was refused, when it was; its default otherwise.</param>
     /// <returns>
     /// True when this snapshot holds the order's rejection, its reason a <typeparamref name="TRefusal"/>.
@@ -216,6 +219,26 @@ public sealed class Snapshot
         reason = default;
         return false;
     }
+
+    /// <summary>
+    /// The player's orders the sim ran during the ticks this snapshot covers, by the numbers
+    /// <see cref="SimSession.Send{T}(in T)"/> returned, in the order they ran: the answer to "has my order run",
+    /// whichever way the sim runs and whatever the input delay. An order the sim refused on its tick is in it too, its
+    /// rejection in <see cref="Rejections"/> in the same frame. One not in it still waits for its tick, in
+    /// <see cref="SimSession.Pending{T}"/>, or ran in an earlier frame. Empty after a frame that ran no tick, and for
+    /// the orders sent to a game a restart replaced. Read it after the frame's last step, as the change lists: a second
+    /// step in a frame leaves only its own.
+    /// </summary>
+    /// <remarks>
+    /// #407, decision 517 as amended: the orders this session sent, each leaving the session's pending ones in the
+    /// frame whose snapshot shows the sim had taken it, by its number (#402's last command taken), which every mode
+    /// carries.
+    /// </remarks>
+    /// <example>
+    /// An order's answer, read in the frame it ran:
+    /// <code source="Docs/Presenter/Snippets/Commands/MoveUnit.cs" region="Answer" lang="csharp"/>
+    /// </example>
+    public ReadOnlySpan<long> Ran => _pending.Ran;
 
     /// <summary>
     /// How many times the snapshot has been built or emptied, one more each step of its session: a reader of the
@@ -257,8 +280,8 @@ public sealed class Snapshot
 
     /// <summary>
     /// The id of the entity in <paramref name="slot"/>, its <see cref="SimId"/>: what a command sent with
-    /// <see cref="SimSession.Send{T}"/> names it by. <c>default</c>, no entity, for a slot of a game before a restart:
-    /// a command naming it is refused, never run on the new game's entity of the same id.
+    /// <see cref="SimSession.Send{T}(in T)"/> names it by. <c>default</c>, no entity, for a slot of a game before a
+    /// restart: a command naming it is refused, never run on the new game's entity of the same id.
     /// </summary>
     /// <remarks>#403: the slots of the game before a restart are never given again.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>
@@ -371,15 +394,21 @@ public sealed class Snapshot
     internal void ClearChanges()
     {
         _writer.ClearChanges();
+        _pending.ClearRan();
         Frame++;
     }
 
-    /// <summary>Mode A: copies every channel from the sim, with what changed: after a frame's steps.</summary>
+    /// <summary>
+    /// Mode A: copies every channel from the sim, with what changed: after a frame's steps. The session's commands the
+    /// sim took meanwhile leave its pending ones for <see cref="Ran"/>.
+    /// </summary>
     internal void Build()
     {
         if (_writer.Build(_previousTaken) is { } facts)
             Map.Facts = facts;
         _previousTaken = false;
+        if (_game is { } game) // none before the session's first build, which no command precedes
+            _pending.Settle(game.Number, _shown.Sequence, _shown.Commands.Values);
         Frame++;
     }
 
@@ -502,10 +531,12 @@ public sealed class Snapshot
             for (var slot = _slots.Count; slot < front.IdCount; slot++)
                 _slots.SlotOf(front.Ids[slot]); // slots only grow, and in order: each gets the slot it has there
             Show(front);
+            _pending.Settle(_game!.Number, front.Sequence, front.Commands.Values); // !: begun by the first build
         }
         else if (emptyWhenNone)
         {
             buffers.Front.ClearChanges();
+            _pending.ClearRan();
         }
         _writer.ThrowIfRefused();
         return taken;

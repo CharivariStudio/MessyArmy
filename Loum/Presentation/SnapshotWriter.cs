@@ -213,6 +213,7 @@ internal sealed class SnapshotWriter
         _kept.Ended.Clear();
         _kept.Rejections.Clear();
         _kept.MapChanges.Clear();
+        _kept.Commands.Clear();
     }
 
     /// <summary>
@@ -323,6 +324,12 @@ internal sealed class SnapshotWriter
     }
 
     /// <summary>
+    /// Mode B, on the sim's thread as it takes the player's command <paramref name="stamp"/> names: kept for the next
+    /// publish, which tells the presenter the tick the command runs on (#407).
+    /// </summary>
+    public void Took(CommandStamp stamp) => _kept.Commands.Add(stamp, _stamp + 1);
+
+    /// <summary>
     /// Mode B, on the presenter's thread: throws why a channel it asked for couldn't be made, once; nothing when every
     /// one was.
     /// </summary>
@@ -371,6 +378,7 @@ internal sealed class SnapshotWriter
         moments.Ended.CopyTo(into.Ended);
         moments.Rejections.CopyTo(into.Rejections);
         moments.MapChanges.CopyTo(into.MapChanges);
+        moments.Commands.CopyTo(into.Commands);
         into.Tick = moments.Tick;
         into.Stamp = moments.Stamp;
         into.Edits = moments.Edits;

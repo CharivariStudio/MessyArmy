@@ -19,21 +19,25 @@ internal sealed class PlaceBuildingSnippets(SimSession session, Isometric projec
 
     #region Answer
     private long _order; // the placement sent, as Send returned it: 0 for none
-    private long _runsOn; // the tick it runs on
 
     // The building shown at once where the player put it, before the sim has answered.
     public void Place(PlaceBuilding order)
     {
         _order = session.Send(order);
-        _runsOn = session.Tick + 1;
         ShowPlaced(order.X, order.Y);
     }
 
-    // Once a frame, after the session's step: once its tick has run, it was refused in this frame, or it ran.
+    // Once a frame, after the session's step: the frame its tick runs, it's in the snapshot's Ran, and its rejection,
+    // when the sim refused it, in the same snapshot.
     public void Frame()
     {
-        if (_order == 0 || session.Tick < _runsOn)
-            return;
+        if (session.Snapshot.Restarted && _order != 0)
+        {
+            TakeBack(); // a new game: the order went with the game before, its number another order's now
+            _order = 0;
+        }
+        if (_order == 0 || !session.Snapshot.Ran.Contains(_order))
+            return; // nothing sent, or its tick hasn't run yet
         if (session.Snapshot.Rejected(_order, out PlaceRefusal why))
         {
             TakeBack(); // the sim's answer wins over what was shown
@@ -44,9 +48,27 @@ internal sealed class PlaceBuildingSnippets(SimSession session, Isometric projec
     }
     #endregion
 
+    #region Callback
+    // The same with a callback, nothing kept between frames: the session calls it at the end of the step whose
+    // snapshot shows what became of the order. The view is its state and the lambda static, so sending allocates
+    // nothing.
+    public void PlaceWithCallback(PlaceBuilding order)
+    {
+        ShowPlaced(order.X, order.Y);
+        session.Send(order, this, static (view, outcome) => view.Answered(outcome));
+    }
+
+    private void Answered(CommandOutcome outcome)
+    {
+        TakeBack(); // ran: the map's views draw it now; refused, or dropped with the game before a restart: gone
+        if (outcome.Is(out PlaceRefusal why))
+            Say(why);
+    }
+    #endregion
+
     private static void ShowPlaced(int x, int y) => _ = (x, y);
 
-    private static void TakeBack() { }
+    private void TakeBack() => _ = projection; // the outline drawn through the projection, taken down
 
     private static void Say(PlaceRefusal why) => _ = why;
 }

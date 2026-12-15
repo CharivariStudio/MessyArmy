@@ -335,7 +335,7 @@ internal sealed class SimWorker : IDisposable
             Tracy.BeginZone(Tracy.Zone.Answers);
             try
             {
-                set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player);
+                set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player, _session.Snapshot.Writer);
             }
             finally
             {
@@ -345,7 +345,7 @@ internal sealed class SimWorker : IDisposable
         }
         else
         {
-            set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player);
+            set.Carry(_session.Sim, _session.Running, _session.Relay, _sent, _player, _session.Snapshot.Writer);
         }
         if (set.Restarts.Count > 0)
             Restart(set.Restarts);

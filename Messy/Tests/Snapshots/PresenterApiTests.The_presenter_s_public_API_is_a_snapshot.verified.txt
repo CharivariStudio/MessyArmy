@@ -58,6 +58,35 @@ namespace Loum.Presentation
         public bool Has(int slot) { }
         public T Previous(int slot) { }
     }
+    public sealed class CommandCallbackException : System.Exception
+    {
+        public CommandCallbackException() { }
+        public CommandCallbackException(string message) { }
+        public CommandCallbackException(string message, System.Exception inner) { }
+        public int Count { get; }
+        public long Sequence { get; }
+    }
+    public enum CommandHow
+    {
+        Ran = 0,
+        Refused = 1,
+        Dropped = 2,
+    }
+    public readonly struct CommandOutcome : System.IEquatable<Loum.Presentation.CommandOutcome>
+    {
+        public Loum.Presentation.CommandHow How { get; }
+        public Loum.Presentation.CommandRefusal Refusal { get; }
+        public long Sequence { get; }
+        public long Tick { get; }
+        public bool Equals(Loum.Presentation.CommandOutcome other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public bool Is<TRefusal>(out TRefusal reason)
+            where TRefusal :  struct, System.Enum { }
+        public override string ToString() { }
+        public static bool operator !=(Loum.Presentation.CommandOutcome left, Loum.Presentation.CommandOutcome right) { }
+        public static bool operator ==(Loum.Presentation.CommandOutcome left, Loum.Presentation.CommandOutcome right) { }
+    }
     public readonly struct CommandRefusal : System.IEquatable<Loum.Presentation.CommandRefusal>
     {
         public string Name { get; }
@@ -328,6 +357,14 @@ namespace Loum.Presentation
         public int PieceAt(int x, int y) { }
         public void Read(int width, int height, int subTiles, Loum.Presentation.QueryAnswer<Loum.Presentation.MapLeaf> leaves, Loum.Presentation.QueryAnswer<Loum.Presentation.MapPortal> portals) { }
     }
+    public readonly struct PendingCommand<T> : System.IEquatable<Loum.Presentation.PendingCommand<T>>
+        where T :  unmanaged
+    {
+        public PendingCommand(long Sequence, long RunsOn, T Command) { }
+        public T Command { get; init; }
+        public long RunsOn { get; init; }
+        public long Sequence { get; init; }
+    }
     public readonly struct PiecesOf : System.IEquatable<Loum.Presentation.PiecesOf>
     {
         public PiecesOf(int Kind) { }
@@ -451,9 +488,15 @@ namespace Loum.Presentation
             where TQuery :  unmanaged, Loum.Core.IQuery<TAnswer>
             where TAnswer :  unmanaged { }
         public void Dispose() { }
+        public System.ReadOnlySpan<Loum.Presentation.PendingCommand<T>> Pending<T>()
+            where T :  unmanaged { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.Sim?> next) { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.SimLoad> next) { }
         public long Send<T>(in T command)
+            where T :  unmanaged { }
+        public long Send<T>(in T command, System.Action<Loum.Presentation.CommandOutcome> onDone)
+            where T :  unmanaged { }
+        public long Send<T, TState>(in T command, TState state, System.Action<TState, Loum.Presentation.CommandOutcome> onDone)
             where T :  unmanaged { }
         public void Settle() { }
         public void Step(int ticks) { }
@@ -487,6 +530,7 @@ namespace Loum.Presentation
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsEnded { get; }
         public System.ReadOnlySpan<Loum.Presentation.JobMoment> JobsStarted { get; }
         public Loum.Presentation.SnapshotMap Map { get; }
+        public System.ReadOnlySpan<long> Ran { get; }
         public System.ReadOnlySpan<Loum.Presentation.Rejection> Rejections { get; }
         public bool Restarted { get; }
         public Loum.Presentation.Channel<int> Templates { get; }
@@ -1245,6 +1289,12 @@ namespace Loum.GodotKit
         public T Of<T>(Loum.Presentation.Looks.LookId id)
             where T : Godot.Resource, new () { }
         public System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null) { }
+    }
+    public static class NodeSends
+    {
+        public static long SendFor<T, TNode>(this Loum.Presentation.SimSession session, TNode node, in T command, System.Action<TNode, Loum.Presentation.CommandOutcome> onDone)
+            where T :  unmanaged
+            where TNode : Godot.GodotObject { }
     }
     public abstract class SimHost : Godot.Node, Loum.Presentation.Console.IConsoleCommands
     {

@@ -6,7 +6,7 @@ namespace Loum.Presentation;
 
 /// <summary>
 /// One of the player's commands the sim refused: which order it answers, <see cref="Sequence"/>, the number
-/// <see cref="SimSession.Send{T}"/> returned for it, and why, in the command's own terms. Say why by
+/// <see cref="SimSession.Send{T}(in T)"/> returned for it, and why, in the command's own terms. Say why by
 /// <see cref="Name"/> ("Unreachable"), or read the reason as the command's refusal enum with
 /// <see cref="Is{TRefusal}"/>, where one command needs a reaction of its own. The snapshot's
 /// <see cref="Snapshot.Rejections"/> holds a frame's.
@@ -32,8 +32,8 @@ public readonly struct Rejection : IEquatable<Rejection>
     }
 
     /// <summary>
-    /// Which command was refused: the number <see cref="SimSession.Send{T}"/> returned when it was sent. Keep that
-    /// number to tell your order's rejection among the others.
+    /// Which command was refused: the number <see cref="SimSession.Send{T}(in T)"/> returned when it was sent. Keep
+    /// that number to tell your order's rejection among the others.
     /// </summary>
     public long Sequence { get; }
 

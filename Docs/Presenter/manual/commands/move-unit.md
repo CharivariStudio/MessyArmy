@@ -35,19 +35,29 @@ A click is floored once to its milli-tile, on the machine that clicked: every ma
 
 ## Sending it and reading its answer
 
-[SimSession.Send](xref:Loum.Presentation.SimSession.Send*) returns the order's number. Messy answers an order on the
-tick it runs: in the frame whose step ran that tick, [Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*)
-says whether it was refused, and why. Once that tick has run, an order that wasn't refused ran.
+[SimSession.Send](xref:Loum.Presentation.SimSession.Send*) returns the order's number. In the frame whose step ran its
+tick, [Snapshot.Ran](xref:Loum.Presentation.Snapshot.Ran) lists that number, whichever way the sim runs and whatever
+the input delay; Messy answers an order on the tick it runs, so in that same frame
+[Snapshot.Rejected](xref:Loum.Presentation.Snapshot.Rejected*) says whether it was refused, and why. An order that ran
+and wasn't refused sets the unit off.
 
 [!code-csharp[](../../Snippets/Commands/MoveUnit.cs#Answer)]
 
-Read the answer every frame, after the frame's step: the next step's snapshot holds only its own rejections.
+Read the answer every frame, after the frame's step: the next step's snapshot holds only its own.
+
+Until its tick runs, the order is pending, in
+[SimSession.Pending&lt;MoveUnit&gt;](xref:Loum.Presentation.SimSession.Pending*): a flag drawn where it goes shows the
+click was taken at once, though the unit sets off a tick or more later ([Instant feedback without
+rollback](../instant-feedback.md)). The flag is the order, not where the unit will stop: a point on a blocked sub-tile
+is moved by the sim, and the unit's route says where it goes.
+
+[!code-csharp[](../../Snippets/Commands/MoveUnit.cs#Pending)]
 
 ### In a Godot node
 
-A right click sends the unit selected in Messy's units view, and a refusal is said on screen. It takes the units
-view's own right click over, so it sits after the units view in the scene: Godot hands unhandled input to the last
-node first.
+A right click sends the unit selected in Messy's units view, a flag drawn where it goes until the order runs, and a
+refusal is said on screen. It takes the units view's own right click over, so it sits after the units view in the
+scene: Godot hands unhandled input to the last node first.
 
 [!code-csharp[](../../Snippets/Kit/Commands/MoveUnit.cs#Node)]
 
@@ -76,3 +86,5 @@ The console answers `ran` once its tick has run, or `rejected:` and the reason's
   425.
 - A move as a job, replacing the unit's task and waiting under a need: decision 513.
 - The page: [#374](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/374).
+- The answer by `Snapshot.Ran`, the flag from the pending orders: decision 517 amended,
+  [#407](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/407).

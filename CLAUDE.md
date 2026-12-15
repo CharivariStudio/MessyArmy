@@ -89,7 +89,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   hand: Write sounds rewrites it, headless `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
   -- sounds`. FMOD's native libraries and the banks are in Git LFS (`git lfs install` once). Export with the committed
   preset, `./godot --headless --path . --export-release Linux Build/Messy.x86_64` (`Build/` ignored; Godot's export
-  templates 4.7.2 .NET installed once, from its Export dialog).
+  templates 4.8 .NET installed once, from its Export dialog).
 - The presenter's looks (decision 504; #296): reading and preloading them (`ILooks`, `MessyLooks`) is the Manual's
   `looks.md`, what Write looks writes and the inspector `editor-tools.md`; the designers': `Docs/DesignerGuide.md`,
   section 4. Their files, `Messy/Presenter/Looks/` (a `.tres` per entry, the classes and the service in `Generated/`),
@@ -368,7 +368,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ template in `Loum/Tools/Editors/rider`) and the team demo: `Loum/Tools/Editors/`.
-- The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `Godot.props`, `project.godot` and `Messy.csproj`,
+- The Godot presenter (#104, #116; Godot 4.8 .NET, pinned in `Godot.props`, `project.godot` and `Messy.csproj`,
   which `GodotPinTests` keeps in step): setup installs it into `.godot-bin/` (#426,
   `Messy/Tools/InstallGodot/InstallGodot.cs`: the archive checked against its pinned SHA-512, downloaded again only
   when the pin changes, never from another source; skipped on CI, whose runners never start Godot, `fast` building the

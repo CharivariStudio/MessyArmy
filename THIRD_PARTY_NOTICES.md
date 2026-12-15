@@ -474,17 +474,16 @@ THE SOFTWARE.
 
 ## Godot Engine
 
-Checked: package GodotSharp 4.7.2
+Checked: package GodotSharp 4.8.0
 
-Godot Engine 4.7.2 (.NET), MIT: the engine an export ships (its export template) and
-`GodotSharp.dll`, its C# API (the package `GodotSharp`, whose `.nuspec` says MIT and `Copyright (c)
-Godot Engine contributors`). Text: `/usr/share/licenses/godot-mono/LICENSE.txt` of Arch's
-`godot-mono-bin` 4.7.2-1, the Godot 4.7.2 this machine runs.
+Godot Engine 4.8 (.NET), MIT: the engine an export ships (its export template) and
+`GodotSharp.dll`, its C# API (the package `GodotSharp`, whose 4.8.0 `.nuspec` says MIT and `Copyright (c)
+Godot Engine contributors`). Text: `LICENSE.txt` of Godot's `4.8-stable` tag, the Godot `Godot.props`
+pins (the same text as 4.7.2's).
 
 **Not here yet: the notices of what Godot's engine itself is built with**, which its `COPYRIGHT.txt`
-for 4.7.2 lists and which an export carries inside the engine. No copy of that file is on this
-machine (no Godot source or export template is), so it isn't pasted here, and which of them a Linux
-or Windows export template really contains wasn't read either. GodotSharp 4.7.2 has
+for 4.8 lists and which an export carries inside the engine. That file isn't pasted here, and which
+of them a Linux or Windows export template really contains wasn't read either. GodotSharp 4.8.0 has
 `Engine.GetCopyrightInfo()`, `Engine.GetLicenseInfo()` and `Engine.GetLicenseText()` (its
 `GodotSharp.xml`), which give them at run time. Which of the two a public build uses goes with where
 a player sees these notices (#57).

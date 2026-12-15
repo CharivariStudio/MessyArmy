@@ -34,9 +34,9 @@ apiRules:
   - include: { uidRegex: ^Messy\.Presenter\.Looks$, type: Namespace }
   - exclude: { uidRegex: .*, type: Namespace }
 
-  # --- Godot's generators nest MethodName, PropertyName and SignalName in every script class, for the engine's
-  # bindings: a node's own members are on its page.
-  - exclude: { uidRegex: ^(Loum\.GodotKit|Messy\.Presenter)\..+\.(MethodName|PropertyName|SignalName)$, type: Type }
+  # --- Godot's generators nest MethodName, PropertyName and SignalName in every script class, and since 4.8
+  # GodotInternal, its trampolines (#441), for the engine's bindings: a node's own members are on its page.
+  - exclude: { uidRegex: ^(Loum\.GodotKit|Messy\.Presenter)\..+\.(MethodName|PropertyName|SignalName|GodotInternal)$, type: Type }
 
   # --- Whole namespaces: every public type in them, and the types nested in those.
   - include: { uidRegex: ^Loum\.Presentation\., type: Type }

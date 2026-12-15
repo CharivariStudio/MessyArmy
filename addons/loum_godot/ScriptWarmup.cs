@@ -5,7 +5,7 @@ namespace Loum.GodotKit;
 
 /// <summary>
 /// Loads every C# script of the game once, on the main thread, before any scene loads in the background (#240).
-/// GodotSharp (4.7) keeps each script's native base class in a plain static <c>Dictionary</c>,
+/// GodotSharp (4.8) keeps each script's native base class in a plain static <c>Dictionary</c>,
 /// <c>GodotObject._nativeNames</c>, written the first time a script with that base loads
 /// (<c>InternalGetClassNativeBaseName</c>), from whichever thread loads it, with no lock: two loader threads loading
 /// scripts of new bases at once corrupted it ("Operations that change non-concurrent collections must have exclusive

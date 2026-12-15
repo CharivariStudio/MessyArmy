@@ -24,8 +24,8 @@ own. Before anything else:
 - **Git LFS**, installed once: `git lfs install`. FMOD's libraries and the sound banks are in LFS.
 - **FMOD Studio 2.03**, only to edit the sound banks, from the FMOD project at `github.com/Algost/FMODMessyArmy`.
 
-Nothing else: the .NET SDK and Godot 4.7.2 .NET are pinned, and the clone's setup installs them into it. On macOS,
-install Godot 4.7.2 .NET yourself and set `GODOT` to its executable.
+Nothing else: the .NET SDK and Godot 4.8 .NET are pinned, and the clone's setup installs them into it. On macOS,
+install Godot 4.8 .NET yourself and set `GODOT` to its executable.
 
 ## Getting started
 
@@ -125,8 +125,8 @@ On Forgejo, in `Charivari/Messy`:
   Microsoft.DotNet.SDK.11`), or point Settings → Build, Execution, Deployment → Toolset and Build at
   `<repo>\.dotnet\dotnet.exe`.
 - **Rider's Godot support:** point it at the Godot setup installed, in `.godot-bin/`:
-  `Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe` on Windows,
-  `Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64` on Linux. A Godot that Rider starts
+  `Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe` on Windows,
+  `Godot_v4.8-stable_mono_linux_x86_64/Godot_v4.8-stable_mono_linux.x86_64` on Linux. A Godot that Rider starts
   finds .NET as Godot always does, by `DOTNET_ROOT` or the `dotnet` on `PATH`, never by `global.json`: with only the
   repo's `.dotnet`, open the editor with the launcher, which starts it on the repo's .NET.
 - **CLion** for the native C++, opened on `Loum/Native`. Its settings are shared in the repo; `CLAUDE.md` lists the two

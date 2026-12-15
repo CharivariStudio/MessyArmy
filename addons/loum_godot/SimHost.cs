@@ -33,23 +33,26 @@ public abstract partial class SimHost : Node
     // int. Not a pace: a frame runs all it's asked, however long that takes, as the step run at once did.
     private const int MostAsked = int.MaxValue / 2;
 
-    // A console step whose tick isn't set yet: the frame that asks its ticks sets it.
-    private const long Unasked = -1;
-
     private TickClock? _clock; // the sim on this thread's: none with the sim on a worker
 
     // The console's steps since the last frame (#351): their ticks, added to the next frame's, and each one's answer
-    // with the tick it waits for, in the order typed.
+    // with the tick it waits for and the game it was asked of (its looks, a new object a game), null until the frame
+    // that asks its ticks, in the order typed.
     private int _asked;
-    private readonly List<(TaskCompletionSource<ConsoleResult> Answer, long Reach)> _steps = [];
+    private readonly List<(TaskCompletionSource<ConsoleResult> Answer, long Reach, ContentLooks? Game)> _steps = [];
+
+    // The tick the steps asked last wait for, and its game: a worker's snapshot lags the ticks asked, so the next
+    // steps' ticks count on from it, not from the snapshot's (#404).
+    private long _reach;
+    private ContentLooks? _reachGame;
 
     // The console's restart under way (#403), answered once the session has taken how it went; one at a time.
     private (TaskCompletionSource<ConsoleResult> Answer, ulong Seed)? _restart;
 
     private bool _paused;
 
-    // With the sim on a worker: true from a settled StepNow until the worker is given ticks to run, a pause to take or a
-    // restart; the smoke runs read the sim's own state only then (#404).
+    // With the sim on a worker: true from a settled StepNow until the worker is given ticks to run, a pause to take or
+    // a restart; the smoke runs read the sim's own state only then (#404).
     private bool _settled;
 
     /// <summary>
@@ -61,11 +64,11 @@ public abstract partial class SimHost : Node
     public ulong Seed { get; set; } = 1;
 
     /// <summary>
-    /// Where the game's sim runs: <see cref="SimThread.Caller"/>, the default, on Godot's main thread, each frame running
-    /// the ticks its time gives; or <see cref="SimThread.Worker"/>, on a thread of its own, ticking on its own clock, so
-    /// that a tick longer than a frame never makes the game stutter. The views draw the same either way, a frame later
-    /// with the sim on a worker. Set it in the inspector; <c>-- --worker</c> on the command line after Godot's own
-    /// arguments picks the worker over it. Give it to the session <see cref="Start"/> makes,
+    /// Where the game's sim runs: <see cref="SimThread.Caller"/>, the default, on Godot's main thread, each frame
+    /// running the ticks its time gives; or <see cref="SimThread.Worker"/>, on a thread of its own, ticking on its own
+    /// clock, so that a tick longer than a frame never makes the game stutter. The views draw the same either way, a
+    /// frame later with the sim on a worker. Set it in the inspector; <c>-- --worker</c> on the command line after
+    /// Godot's own arguments picks the worker over it. Give it to the session <see cref="Start"/> makes,
     /// <c>new SimSession(game.Sim, thread: Thread)</c>: a start that doesn't stops the game, saying so.
     /// </summary>
     /// <remarks>
@@ -77,8 +80,9 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// Whether the sim is paused: no tick runs while it's true but those the console's <c>step</c> asks, and the game
-    /// draws on, the snapshot keeping its values and its change lists empty. With the sim on a worker, setting it is an
-    /// order to the worker, which takes it at once or as the tick it's running ends. The console's <c>pause</c> sets it.
+    /// draws on, the snapshot keeping its values and its change lists empty. With the sim on a worker, setting it is
+    /// an order to the worker, which takes it at once or as the tick it's running ends. The console's <c>pause</c> sets
+    /// it.
     /// </summary>
     [Export]
     public bool Paused
@@ -155,9 +159,9 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// With the sim on a worker, whether it's idle and stays so until the host gives it work: paused, every order and
-    /// asked tick carried out as a <see cref="StepNow"/> last found it, with no step, pause or restart asked since. True
-    /// with the sim on this thread, which only runs inside the host's steps. For a headless check reading the sim's own
-    /// state beside the session, as the smoke runs do: never while the worker may tick.
+    /// asked tick carried out as a <see cref="StepNow"/> last found it, with no step, pause or restart asked since.
+    /// True with the sim on this thread, which only runs inside the host's steps. For a headless check reading the
+    /// sim's own state beside the session, as the smoke runs do: never while the worker may tick.
     /// </summary>
     /// <remarks>#404: a read racing a tick would read a half-edited sim.</remarks>
     internal bool SimIdle => _session is not { Thread: SimThread.Worker } || (_paused && _settled);
@@ -243,11 +247,11 @@ public abstract partial class SimHost : Node
             return;
         // Every frame steps, 0 ticks when paused or between two ticks, which empties the snapshot's change lists: a
         // node reading them each frame never sees a frame before's changes again. The console's steps run here, so the
-        // views read their changes this frame, or with the sim on a worker the frame that takes them. A step typed while
-        // this one answers waits for the next frame.
+        // views read their changes this frame, or with the sim on a worker the frame that takes them. A step typed
+        // while this one answers waits for the next frame.
         var ticks = (_clock is null || _paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta))) + _asked;
         if (_asked > 0)
-            AskSteps(_session.Tick + _asked);
+            AskSteps(_session);
         _asked = 0;
         if (ticks > 0 && _clock is null)
             _settled = false; // the worker has ticks to run
@@ -268,13 +272,17 @@ public abstract partial class SimHost : Node
             AnswerRestart();
     }
 
-    // The tick the console's steps typed since the last frame wait for: the snapshot's, and the ticks they asked.
-    private void AskSteps(long reach)
+    // The tick the console's steps typed since the last frame wait for, and their game: the ticks they asked on from
+    // the snapshot's tick, or from the tick steps asked before wait for, whichever is later, in the same game.
+    private void AskSteps(SimSession session)
     {
+        if (!ReferenceEquals(_reachGame, session.Looks))
+            (_reach, _reachGame) = (session.Tick, session.Looks);
+        _reach = Math.Max(_reach, session.Tick) + _asked;
         for (var i = 0; i < _steps.Count; i++)
         {
-            if (_steps[i].Reach == Unasked)
-                _steps[i] = (_steps[i].Answer, reach);
+            if (_steps[i].Game is null)
+                _steps[i] = (_steps[i].Answer, _reach, _reachGame);
         }
     }
 
@@ -294,25 +302,39 @@ public abstract partial class SimHost : Node
         answer.TrySetResult(ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"restarted, seed {seed}")));
     }
 
-    // The console's steps answered whose tick the snapshot has reached, with that tick, or failed when the frame took a
-    // new game, whose ticks they never counted. They're taken off the list first: an answer may run a continuation that
-    // types another step, which waits for the next frame.
+    // The console's steps answered whose tick the snapshot has reached, with that tick, or failed when the frame shows
+    // another game than they were asked of, whose ticks they never counted. They're taken off the list first: an
+    // answer may run a continuation that types another step, which waits for the next frame.
     private void AnswerSteps()
     {
-        var restarted = Session.Snapshot.Restarted;
-        var tick = Session.Tick;
-        bool Due((TaskCompletionSource<ConsoleResult> Answer, long Reach) step) =>
-            step.Reach != Unasked && (restarted || tick >= step.Reach);
-        if (!_steps.AsValueEnumerable().Any(Due))
+        var (tick, game) = (Session.Tick, Session.Looks);
+        var due = 0;
+        foreach (var step in _steps)
+            due += Due(step, tick, game) ? 1 : 0;
+        if (due == 0)
             return; // a worker's ticks still to come: the frames that take them answer
-        var answers = _steps.AsValueEnumerable().Where(Due).Select(static step => step.Answer).ToArray();
-        _ = _steps.RemoveAll(Due);
-        var said = restarted
-            ? ConsoleResult.Failed("the game restarted")
-            : ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"tick {tick}"));
-        foreach (var answer in answers)
-            answer.TrySetResult(said);
+        var answers = new (TaskCompletionSource<ConsoleResult> Answer, bool Restarted)[due];
+        var (kept, given) = (0, 0);
+        for (var i = 0; i < _steps.Count; i++)
+        {
+            var step = _steps[i];
+            if (Due(step, tick, game))
+                answers[given++] = (step.Answer, !ReferenceEquals(step.Game, game));
+            else
+                _steps[kept++] = step;
+        }
+        _steps.RemoveRange(kept, _steps.Count - kept);
+        var ran = ConsoleResult.Done(string.Create(CultureInfo.InvariantCulture, $"tick {tick}"));
+        foreach (var (answer, restarted) in answers)
+            answer.TrySetResult(restarted ? ConsoleResult.Failed("the game restarted") : ran);
     }
+
+    // Whether a console step is answered now: asked, and its tick reached or its game gone.
+    private static bool Due(
+        (TaskCompletionSource<ConsoleResult> Answer, long Reach, ContentLooks? Game) step,
+        long tick,
+        ContentLooks game
+    ) => step.Game is not null && (!ReferenceEquals(step.Game, game) || tick >= step.Reach);
 
     // The step, then the console's answers to its commands whose tick has run.
     private void StepAndAnswer(int ticks)
@@ -411,10 +433,12 @@ public abstract partial class SimHost : Node
     /// <remarks>
     /// The console's <c>step</c>: this summary is its help. Its ticks are added to the next <see cref="_Process"/>'s
     /// (#351), so the views read their changes in that frame as they read a clock's tick; several steps typed in one
-    /// frame run in one step of the session, each answered with the same tick. Each is answered once the snapshot's tick
-    /// reaches the frame's own and the ticks asked: that frame with the sim on this thread, a later one on a worker
+    /// frame run in one step of the session, each answered with the same tick. Each is answered once the snapshot's
+    /// tick reaches the one it waits for, the ticks asked counted on from the snapshot's tick or from the tick the
+    /// steps before wait for, whichever is later: that frame with the sim on this thread, a later one on a worker
     /// (#404), whose snapshot comes a frame later. A worker paused by that frame's input may still run the tick it was
-    /// in, after which the answer may come: the tick it says is the snapshot's.
+    /// in, after which the answer may come: the tick it says is the snapshot's. A step asked of a game a restart
+    /// replaced fails.
     /// </remarks>
     /// <param name="ticks">How many, 1 unless said.</param>
     /// <returns>
@@ -443,7 +467,7 @@ public abstract partial class SimHost : Node
 
         _asked += ticks;
         var answer = new TaskCompletionSource<ConsoleResult>();
-        _steps.Add((answer, Unasked));
+        _steps.Add((answer, 0, null));
         return new(answer.Task);
     }
 

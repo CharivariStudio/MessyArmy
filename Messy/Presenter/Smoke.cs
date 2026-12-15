@@ -78,8 +78,8 @@ public sealed partial class Smoke : Node
     // The most milliseconds two saves' writes in turn take, each bound by the program's 5 s, and more.
     private const ulong MostSavingTime = 15_000;
 
-    // The most milliseconds the run waits for what a later frame brings: an answer, a console's line, a new game made on
-    // the sim's worker. Time, not frames: headless frames run uncapped.
+    // The most milliseconds the run waits for what a later frame brings: an answer, a console's line, a new game made
+    // on the sim's worker. Time, not frames: headless frames run uncapped.
     private const ulong MostWaiting = 30_000;
 
     /// <summary>

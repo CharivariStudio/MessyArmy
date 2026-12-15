@@ -65,8 +65,8 @@ public static class Allocated
 
     /// <summary>
     /// The three counters now, after a blocking GC as <see cref="By"/> takes before its first reading: this thread's
-    /// managed bytes, Flecs' and loum_native's allocations. Two readings tell what the work between them allocated, for a
-    /// test whose work runs on several threads, each counted on its own (a session's worker's through
+    /// managed bytes, Flecs' and loum_native's allocations. Two readings tell what the work between them allocated,
+    /// for a test whose work runs on several threads, each counted on its own (a session's worker's through
     /// <see cref="SimWorkerKit.WorkerAllocated"/>).
     /// </summary>
     public static (long ManagedBytes, long Flecs, long OwnNative) Now()

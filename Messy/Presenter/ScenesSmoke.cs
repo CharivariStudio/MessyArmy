@@ -13,8 +13,8 @@ namespace Messy.Presenter;
 /// loaded key refused, a scene that can't load (alone, then in a switch) leaving the scenes as they were, and a switch
 /// naming a scene twice thrown, then types the console's <c>play</c> (the menu's Play button there and pressable):
 /// the loading screen shown, a second <c>play</c> refused while it starts, then the game in, the menu out, the screen
-/// hidden, the first answered done and <c>play</c> gone with the menu; then leaves the game, its scene unloaded, and with
-/// <c>-- --worker</c>, the sim on a thread of its own, that thread gone with it (#404). Exits 0, or 1 saying what
+/// hidden, the first answered done and <c>play</c> gone with the menu; then leaves the game, its scene unloaded, and
+/// with <c>-- --worker</c>, the sim on a thread of its own, that thread gone with it (#404). Exits 0, or 1 saying what
 /// failed. A missing scene's errors in the output are its own.
 /// </summary>
 public sealed partial class ScenesSmoke : Node
@@ -158,11 +158,9 @@ public sealed partial class ScenesSmoke : Node
             GD.PrintErr("smoke: the game's scene didn't unload");
             return false;
         }
-        if (counted && WorkerThreads() != 0)
-        {
-            GD.PrintErr($"smoke: leaving the game left {WorkerThreads()} sim worker thread(s) running");
+        // A thread joined may linger in the system's list a moment after: frames on until it's gone, MostTime at most.
+        if (counted && !await Until(() => WorkerThreads() == 0, "the sim worker thread's end"))
             return false;
-        }
         GD.Print(
             counted
                 ? $"smoke: the game left, its sim {(worker ? "worker's thread joined" : "on the main thread")}, no worker thread left"

@@ -125,8 +125,8 @@ public sealed class MessyGame
 
     /// <summary>
     /// A new game as <see cref="New(GameData, ulong, string, string, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes
-    /// it, its sim's work each tick split over <paramref name="threads"/> threads: more for a sim running on a thread of
-    /// its own, which shares the cores with fewer of the engine's. The game is the same whatever the number.
+    /// it, its sim's work each tick split over <paramref name="threads"/> threads: more for a sim running on a thread
+    /// of its own, which shares the cores with fewer of the engine's. The game is the same whatever the number.
     /// </summary>
     /// <remarks>
     /// Decisions 182 and 187: 0 is the sim's default, half the cores, 2 to 4. #404: the Godot host gives the cores less
@@ -195,7 +195,8 @@ public sealed class MessyGame
         params ReadOnlySpan<EntryKey<FactionEntry>> factions
     ) => New(data, seed, search, factions, null, 0);
 
-    // A new game on `map`, a map a file held, or the seed's generator's when it's null, its passes split over `threads`.
+    // A new game on `map`, a map a file held, or the seed's generator's when it's null, its passes split over
+    // `threads`.
     private static MessyGame New(
         GameData data,
         ulong seed,

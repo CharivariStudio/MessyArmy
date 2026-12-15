@@ -34,8 +34,8 @@ public static class SimWorkerKit
     }
 
     /// <summary>
-    /// Whether <paramref name="session"/>'s worker has carried out every order and run every tick asked, taking nothing:
-    /// the next step takes what it gave. A test waits on it where a settle's own take would be in the way.
+    /// Whether <paramref name="session"/>'s worker has carried out every order and run every tick asked, taking
+    /// nothing: the next step takes what it gave. A test waits on it where a settle's own take would be in the way.
     /// </summary>
     public static bool CarriedAll(SimSession session)
     {

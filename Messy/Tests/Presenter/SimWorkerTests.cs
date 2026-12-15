@@ -89,7 +89,9 @@ public sealed class SimWorkerAllocationTests
 
         for (var frame = 0; frame < 100; frame++)
             Frame(frame); // every buffer grown, on both threads
-        _ = Carried(session, 0);
+        _ = Allocated.Now(); // a blocking GC: none in the background from here, to end in a thread's count (#202)
+        Frame(100);
+        _ = Carried(session, 0); // the worker's count written after that GC
         var worker = SimWorkerKit.WorkerAllocated(session);
         var (presenter, flecs, own) = Allocated.Now();
         (waited, read, moved) = (0, 0, 0);

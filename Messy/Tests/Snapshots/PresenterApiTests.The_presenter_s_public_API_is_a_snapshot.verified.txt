@@ -998,6 +998,7 @@ namespace Messy.Game
         public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, Loum.Core.Search search, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
         public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, string search, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
         public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, string search, string? map, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
+        public static Messy.Game.MessyGame New(Loum.Authoring.GameData data, ulong seed, string search, string? map, int threads, [System.Runtime.CompilerServices.ParamCollection] [System.Runtime.CompilerServices.ScopedRef] System.ReadOnlySpan<Loum.Authoring.EntryKey<Messy.Game.FactionEntry>> factions) { }
     }
     [Loum.Ecs.Fixed]
     public struct Mobile : System.IEquatable<Messy.Game.Mobile>
@@ -1258,6 +1259,8 @@ namespace Loum.GodotKit
         [Godot.Export(Godot.PropertyHint.None, "")]
         public ulong Seed { get; set; }
         public Loum.Presentation.SimSession Session { get; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Loum.Presentation.SimThread Thread { get; set; }
         [Loum.Presentation.Console.ConsoleCommand("pause")]
         public string Pause(bool on = true) { }
         protected virtual void Restart(ulong seed) { }

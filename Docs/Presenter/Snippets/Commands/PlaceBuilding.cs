@@ -31,6 +31,8 @@ internal sealed class PlaceBuildingSnippets(SimSession session, Isometric projec
     // when the sim refused it, in the same snapshot.
     public void Frame()
     {
+        if (session.Snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
         if (_order == 0 || !session.Snapshot.Ran.Contains(_order))
             return; // nothing sent, or its tick hasn't run yet
         if (session.Snapshot.Rejected(_order, out PlaceRefusal why))

@@ -64,6 +64,8 @@ internal sealed partial class BuildOrders : Node2D
         if (!_host.Running)
             return;
         Build();
+        if (_host.Session.Snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
         if (_order == 0 || !_host.Session.Snapshot.Ran.Contains(_order))
             return; // nothing sent, or its tick hasn't run yet
         if (_host.Session.Snapshot.Rejected(_order, out BuilderRefusal why))

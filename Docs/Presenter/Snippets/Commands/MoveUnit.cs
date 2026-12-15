@@ -30,6 +30,8 @@ internal sealed class MoveUnitSnippets(SimSession session, Isometric projection)
     public void Frame()
     {
         var snapshot = session.Snapshot;
+        if (snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
         if (_order == 0 || !snapshot.Ran.Contains(_order))
             return; // nothing sent, or its tick hasn't run yet
         if (snapshot.Rejected(_order, out MoveRefusal why))

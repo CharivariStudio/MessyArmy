@@ -38,7 +38,10 @@ public sealed partial class MoveFlags : Node2D
     [Export]
     public NodePath Units { get; set; } = new("../Units");
 
-    /// <summary>The last frame's flags, each order's number and point, for the smoke run.</summary>
+    /// <summary>
+    /// The flags drawn, each order's number and point, for the smoke run: the moves pending as the last frame read them,
+    /// and those the units view sent since.
+    /// </summary>
     internal IReadOnlyList<(long Sequence, Position To)> Flags => _flags;
 
     /// <summary>The reasons of the crosses showing, for the smoke run.</summary>
@@ -58,8 +61,18 @@ public sealed partial class MoveFlags : Node2D
     {
         _host = GetNode<MessySimHost>(Host);
         _units = GetNode<UnitsView>(Units);
-        _units.Sent += (sequence, to) => _flags.Add((sequence, to));
+        _units.Sent += Heard;
     }
+
+    /// <summary>Stops listening to the units view, which may outlive it.</summary>
+    public override void _ExitTree()
+    {
+        if (_units is not null)
+            _units.Sent -= Heard;
+    }
+
+    // A move the units view sent: known before the frame's step, which may run it before this view reads.
+    private void Heard(long sequence, Position to) => _flags.Add((sequence, to));
 
     /// <summary>
     /// After the host has stepped the session: a cross for each move it knew of whose order the sim refused, the

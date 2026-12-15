@@ -46,6 +46,12 @@ internal sealed class OrderFeedback(SimSession session)
                 Flash("no way there"); // a move's own reaction: false for any other command's rejection
         }
 
+        if (snapshot.Restarted && _placing != 0)
+        {
+            HideGhost(); // a new game: the order went with the game before, its number another order's now
+            _placing = 0;
+        }
+
         // The answer to one order, by the number Send returned, in the frame it ran: Ran lists it, refused or not.
         if (_placing != 0 && snapshot.Ran.Contains(_placing))
         {

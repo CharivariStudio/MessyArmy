@@ -59,6 +59,8 @@ internal sealed partial class MoveOrders : Node2D
             return;
         QueueRedraw(); // the flags of the moves still to run: one may have run in the frame's ticks
         var snapshot = _host.Session.Snapshot;
+        if (snapshot.Restarted)
+            _order = 0; // a new game: the order went with the game before, its number another order's now
         if (_order == 0 || !snapshot.Ran.Contains(_order))
             return; // nothing sent, or its tick hasn't run yet
         if (snapshot.Rejected(_order, out MoveRefusal why) && Message is { } message)

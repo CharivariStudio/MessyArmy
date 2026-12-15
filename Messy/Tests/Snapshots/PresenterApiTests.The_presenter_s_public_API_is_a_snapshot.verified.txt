@@ -475,6 +475,7 @@ namespace Loum.Presentation
         public bool DelayAnswers { get; set; }
         public int InputDelay { get; }
         public string? LastRestart { get; }
+        public long LastStep { get; }
         public Loum.Presentation.ContentLooks Looks { get; }
         public Loum.Presentation.MapFacts Map { get; }
         public bool Paused { get; set; }
@@ -488,6 +489,7 @@ namespace Loum.Presentation
             where TQuery :  unmanaged, Loum.Core.IQuery<TAnswer>
             where TAnswer :  unmanaged { }
         public void Dispose() { }
+        public bool HasRun(long number) { }
         public System.ReadOnlySpan<Loum.Presentation.PendingCommand<T>> Pending<T>()
             where T :  unmanaged { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.Sim?> next) { }
@@ -499,7 +501,7 @@ namespace Loum.Presentation
         public long Send<T, TState>(in T command, TState state, System.Action<TState, Loum.Presentation.CommandOutcome> onDone)
             where T :  unmanaged { }
         public void Settle() { }
-        public void Step(int ticks) { }
+        public long Step(int ticks) { }
     }
     public enum SimThread
     {

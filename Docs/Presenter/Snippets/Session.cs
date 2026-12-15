@@ -82,7 +82,36 @@ internal sealed class WorkerSessionSnippets : IDisposable
     public void Dispose() => _session.Dispose(); // the worker stopped, then the snapshot and the sim
     #endregion
 
+    #region StepAnswered
+    private long _stepping = -1; // the number of the step whose ticks are still to run; -1 for none
+
+    // Once a frame, a paused game's step asking `ticks`, 0 on most frames: its number kept while a step waits.
+    public void PausedFrame(int ticks)
+    {
+        _session.Paused = true;
+        long number;
+        try
+        {
+            number = _session.Step(ticks);
+        }
+        catch (CommandCallbackException failed) // a view's bug, the step whole: its ticks asked all the same
+        {
+            Say(failed.Message);
+            number = _session.LastStep;
+        }
+        if (ticks > 0)
+            _stepping = number;
+        if (_stepping >= 0 && _session.HasRun(_stepping)) // its own ticks run, whatever the clock ran before the pause
+        {
+            _stepping = -1;
+            Say($"tick {_session.Tick}");
+        }
+    }
+    #endregion
+
     private static void Draw(SimTime time, int entities, float alpha) { }
+
+    private static void Say(string line) => _ = line;
 }
 
 /// <summary>A new game ordered in the running one's place, and a view telling the new game's first frame.</summary>

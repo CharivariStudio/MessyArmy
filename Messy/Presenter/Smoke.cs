@@ -1912,7 +1912,7 @@ public sealed partial class Smoke : Node
             return false;
         }
 
-        if (!await Raced(view, host) || !await Restarted(view, host))
+        if (!await Raced(view, host) || !await Restarted(view, host) || !await RestartedUnderStep(view, host))
             return false;
 
         // Last of the game's checks: a step still waiting when the game ends is answered as failed, saying why. The
@@ -2007,6 +2007,26 @@ public sealed partial class Smoke : Node
         if (!Asked(host, GetNode<MapView>(Map), GetNode<ObjectsView>(Objects)))
             return false;
         GD.Print($"smoke: `restart 11` started a new game, {snapshot.Count - before} units after the {before} gone");
+        return true;
+    }
+
+    // A step typed in the frame of a restart (#415): its ticks were asked of the game before, so it fails, saying so, in
+    // both modes, whether they ran on the new game or went with the old one, never answered as run by the step's
+    // number alone.
+    private async Task<bool> RestartedUnderStep(ConsoleView view, MessySimHost host)
+    {
+        var seed = host.Seed;
+        view.Run("step 4");
+        view.Run("restart");
+        if (
+            !await AllAnswered(view, "step 4", "restart")
+            || !Answered(view, "step 4", "the game restarted")
+            || !Answered(view, "restart", $"restarted, seed {seed}")
+        )
+        {
+            return false;
+        }
+        GD.Print("smoke: a step typed in the frame of a restart failed, saying the game restarted");
         return true;
     }
 

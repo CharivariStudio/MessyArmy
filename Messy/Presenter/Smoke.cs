@@ -2490,6 +2490,28 @@ public sealed partial class Smoke : Node
             return false;
         }
         GD.Print("smoke: a move off the map, sent and run within one frame, left a cross saying OffMap");
+        return SentFor(host, flags);
+    }
+
+    // The kit's SendFor (#407): a node's callback is given the outcome of its order in the step that shows it, and
+    // one whose node was freed before then is skipped.
+    private static bool SentFor(MessySimHost host, MoveFlags flags)
+    {
+        var session = host.Session;
+        var off = new MoveUnit(session.Snapshot.IdOf(1), new Position(-3_000, -3_000));
+        CommandOutcome? heard = null;
+        var freedCalled = false;
+        var freed = new Node();
+        var sent = session.SendFor(flags, off, (_, outcome) => heard = outcome);
+        session.SendFor(freed, off, (_, _) => freedCalled = true);
+        freed.Free();
+        host.StepNow(1);
+        if (heard is not { How: CommandHow.Refused } outcome || outcome.Sequence != sent || freedCalled)
+        {
+            GD.PrintErr($"smoke: SendFor's callbacks: its node's heard {heard}, the freed node's called {freedCalled}");
+            return false;
+        }
+        GD.Print($"smoke: SendFor called its node back, {outcome}, and skipped the node freed meanwhile");
         return true;
     }
 

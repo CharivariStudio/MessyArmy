@@ -196,7 +196,8 @@ public sealed class CrossModeTests : IDisposable
         SimSession session,
         RunCommand.Options script,
         Channel<Position> positions,
-        Channel<Construction> sites
+        Channel<Construction> sites,
+        Action<CommandOutcome>? onDone = null
     )
     {
         var (data, snapshot) = (BakedContent.Data, session.Snapshot);
@@ -204,16 +205,26 @@ public sealed class CrossModeTests : IDisposable
         var buildAt = script.Build?.At ?? (script.Place is not null ? placeAt + 1 : 1);
         var next = session.Tick + 1;
         if (script.Move is { } move && next == (move.At ?? 1))
-            session.Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
+            Send(new MoveUnit(IdOf(snapshot, move.Unit), move.To));
         if (script.Edit is { } edit && next == (edit.At ?? 1))
-            session.Send(edit.Command(data));
+            Send(edit.Command(data));
         if (script.Place is { } place && next == placeAt)
-            session.Send(place.Command(data));
+            Send(place.Command(data));
         if (script.Build is { } build && next == buildAt)
         {
             var site = SiteAt(snapshot, positions, sites, MessyMap.Centre(build.X, build.Y));
             foreach (var unit in build.Units)
-                session.Send(new AssignBuilder(IdOf(snapshot, unit), site));
+                Send(new AssignBuilder(IdOf(snapshot, unit), site));
+        }
+
+        // With a callback when one is given (#407): it changes nothing the sim does.
+        void Send<T>(in T command)
+            where T : unmanaged
+        {
+            if (onDone is null)
+                session.Send(command);
+            else
+                session.Send(command, onDone);
         }
     }
 
@@ -227,8 +238,8 @@ public sealed class CrossModeTests : IDisposable
         string[]? first = null;
         foreach (var mode in Modes)
         {
-            var (frames, ran) = Orders(mode, script, delay);
-            Assert.Equal(6, ran); // every order of the script, run once its tick came, refused or not (#407)
+            var (frames, ran, called) = Orders(mode, script, delay);
+            Assert.Equal((6, 6), (ran, called)); // every order of the script, run once its tick came, refused or not (#407)
             if (first is null)
                 first = frames;
             else
@@ -238,28 +249,32 @@ public sealed class CrossModeTests : IDisposable
 
     // The script's first 300 ticks in `mode` with `delay`: a line a frame with what's pending as the frame's orders
     // are sent, its number and its order, then once the frame's tick has run what ran, what was refused and what's
-    // still pending, each with the tick it runs on (#407); and how many orders ran, all told. Its builders are sent
-    // before tick 265, a placement sent before tick 255 standing by then with a delay of 3.
-    private static (string[] Frames, int Ran) Orders(Mode mode, RunCommand.Options script, int delay)
+    // still pending, each with the tick it runs on, and the outcomes the orders' callbacks were given (#407); and how
+    // many orders ran and how many were called back, all told. Its builders are sent before tick 265, a placement sent before tick 255 standing by
+    // then with a delay of 3.
+    private static (string[] Frames, int Ran, int Called) Orders(Mode mode, RunCommand.Options script, int delay)
     {
         using var session = mode.Start(Seed, delay).Session;
         var snapshot = session.Snapshot;
         var positions = snapshot.Component<Position>();
         var sites = snapshot.Component<Construction>();
         var frames = new List<string>();
-        var count = 0;
+        var called = new List<string>(); // the callbacks' outcomes, the frame's
+        var (count, calledCount) = (0, 0);
         while (session.Tick < 300)
         {
-            SendDue(session, script, positions, sites);
+            SendDue(session, script, positions, sites, outcome => called.Add(outcome.ToString()));
             var sent = Pending(session, withTicks: false);
             mode.Step(session);
             var ran = snapshot.Ran.ToArray().AsValueEnumerable().JoinToString(",");
             count += snapshot.Ran.Length;
             var refused = snapshot.Rejections.ToArray().AsValueEnumerable().Select(r => r.Sequence).JoinToString(",");
             var line = $"{session.Tick}: sent {sent}; ran {ran}; refused {refused}; pending {Pending(session, true)}";
-            frames.Add(line);
+            frames.Add($"{line}; called back {called.AsValueEnumerable().JoinToString(", ")}");
+            calledCount += called.Count;
+            called.Clear();
         }
-        return ([.. frames], count);
+        return ([.. frames], count, calledCount);
     }
 
     // Every kind's pending orders, each by its number and what it orders, with the tick it runs on when asked.

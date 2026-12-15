@@ -14,7 +14,7 @@ namespace Loum.Presentation;
 /// </remarks>
 /// <typeparam name="T">The command's kind, Messy's <c>MoveUnit</c> say.</typeparam>
 /// <param name="Sequence">
-/// Its number, as <see cref="SimSession.Send{T}"/> returned it: what its rejection, or its place in
+/// Its number, as <see cref="SimSession.Send{T}(in T)"/> returned it: what its rejection, or its place in
 /// <see cref="Snapshot.Ran"/>, names it by.
 /// </param>
 /// <param name="RunsOn">
@@ -38,6 +38,7 @@ internal sealed class PendingCommands
     private readonly Dictionary<Type, Kind> _byKind = []; // looked up only (D2)
     private readonly List<Kind> _kinds = []; // the same, in the order first sent
     private long[] _ran = new long[16];
+    private long[] _ranOn = new long[16]; // the tick each of _ran ran on: a callback's outcome says it
     private int _ranCount;
 
     /// <summary>
@@ -78,17 +79,34 @@ internal sealed class PendingCommands
         _ranCount = 0;
         foreach (var kind in _kinds)
             kind.Settle(game, taken, ticks, this);
-        _ran.AsSpan(0, _ranCount).Sort(); // each kind's in order, the kinds' in the order they ran: by number
+        _ran.AsSpan(0, _ranCount).Sort(_ranOn.AsSpan(0, _ranCount)); // each kind's in order, then all: by number
     }
 
     /// <summary>A frame whose snapshot covers no tick: none ran.</summary>
     public void ClearRan() => _ranCount = 0;
 
-    // Notes that the command numbered `sequence` ran.
-    private void AddRan(long sequence)
+    /// <summary>
+    /// The tick the command numbered <paramref name="sequence"/> ran on, among <see cref="Ran"/>; 0 when it isn't.
+    /// </summary>
+    public long TickOf(long sequence)
+    {
+        for (var i = 0; i < _ranCount; i++)
+        {
+            if (_ran[i] == sequence)
+                return _ranOn[i];
+        }
+        return 0;
+    }
+
+    // Notes that the command numbered `sequence` ran, on `tick`.
+    private void AddRan(long sequence, long tick)
     {
         if (_ranCount == _ran.Length)
+        {
             Array.Resize(ref _ran, _ran.Length * 2);
+            Array.Resize(ref _ranOn, _ranOn.Length * 2);
+        }
+        _ranOn[_ranCount] = tick;
         _ran[_ranCount++] = sequence;
     }
 
@@ -129,18 +147,18 @@ internal sealed class PendingCommands
                 var item = _items[i];
                 if (_games[i] != game)
                     continue; // sent to a game a restart replaced: gone with it
-                if (item.Sequence <= taken)
-                {
-                    into.AddRan(item.Sequence);
-                    continue;
-                }
-                if (item.RunsOn == 0)
+                if (item.RunsOn == 0) // its tick, said by the sim's thread with the snapshot that runs it at the latest
                 {
                     foreach (var stamp in ticks)
                     {
                         if (stamp.Sequence == item.Sequence)
                             item = item with { RunsOn = stamp.Tick };
                     }
+                }
+                if (item.Sequence <= taken)
+                {
+                    into.AddRan(item.Sequence, item.RunsOn);
+                    continue;
                 }
                 _items[kept] = item;
                 _games[kept] = game;

@@ -45,9 +45,27 @@ internal sealed class PlaceBuildingSnippets(SimSession session, Isometric projec
     }
     #endregion
 
+    #region Callback
+    // The same with a callback, nothing kept between frames: the session calls it at the end of the step whose
+    // snapshot shows what became of the order. The view is its state and the lambda static, so sending allocates
+    // nothing.
+    public void PlaceWithCallback(PlaceBuilding order)
+    {
+        ShowPlaced(order.X, order.Y);
+        session.Send(order, this, static (view, outcome) => view.Answered(outcome));
+    }
+
+    private void Answered(CommandOutcome outcome)
+    {
+        TakeBack(); // ran: the map's views draw it now; refused, or dropped with the game before a restart: gone
+        if (outcome.Is(out PlaceRefusal why))
+            Say(why);
+    }
+    #endregion
+
     private static void ShowPlaced(int x, int y) => _ = (x, y);
 
-    private static void TakeBack() { }
+    private void TakeBack() => _ = projection; // the outline drawn through the projection, taken down
 
     private static void Say(PlaceRefusal why) => _ = why;
 }

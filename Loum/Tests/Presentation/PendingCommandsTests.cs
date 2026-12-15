@@ -214,6 +214,150 @@ public sealed class PendingCommandsTests
         Assert.Equal([sent], pending);
         Assert.Equal([sent], session.Snapshot.Ran.ToArray());
     }
+
+    // A callback's record: the outcome, and whether the snapshot it was called with listed the order in Ran, and its
+    // rejection when it was refused.
+    private sealed record Called(CommandOutcome Outcome, bool InRan, bool Rejected);
+
+    private static Action<CommandOutcome> Recorder(SimSession session, List<Called> into) =>
+        outcome =>
+            into.Add(
+                new Called(
+                    outcome,
+                    session.Snapshot.Ran.Contains(outcome.Sequence),
+                    session.Snapshot.Rejected(outcome.Sequence, out KnockRefusal _)
+                )
+            );
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public void A_callback_is_called_once_with_its_order_s_outcome_by_the_step_whose_snapshot_shows_it(
+        SimThread thread,
+        int delay
+    )
+    {
+        using var session = Session(thread, delay);
+        Frame(session);
+        var called = new List<Called>();
+
+        var ran = session.Send(new Knock(2), Recorder(session, called));
+        var refused = session.Send(new Knock(-1), Recorder(session, called));
+        var before = new List<int>();
+        for (var frame = 0; frame < delay; frame++)
+        {
+            Frame(session, 1);
+            before.Add(called.Count);
+        }
+        Frame(session, 1);
+        var at = called.Count;
+        Frame(session, 1);
+
+        Assert.All(before, count => Assert.Equal(0, count));
+        Assert.Equal(2, at);
+        Assert.Equal(
+            [
+                new Called(new CommandOutcome(ran, CommandHow.Ran, 1 + delay, default), InRan: true, Rejected: false),
+                new Called(called[1].Outcome, InRan: true, Rejected: true),
+            ],
+            called
+        );
+        Assert.Equal(
+            (refused, CommandHow.Refused, 1L + delay),
+            (called[1].Outcome.Sequence, called[1].Outcome.How, called[1].Outcome.Tick)
+        );
+        Assert.True(called[1].Outcome.Is(out KnockRefusal why) && why == KnockRefusal.Negative);
+        Assert.False(called[0].Outcome.Is(out KnockRefusal _));
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_restart_calls_back_the_orders_of_the_game_before_as_dropped(SimThread thread)
+    {
+        using var session = Session(thread, inputDelay: 3);
+        Frame(session, 1);
+        var called = new List<Called>();
+        var sent = session.Send(new Knock(1), Recorder(session, called));
+        Frame(session, 1);
+        var waiting = called.Count;
+
+        session.Restart(_ => Game(seed: 2));
+        Frame(session);
+        var restarted = session.Snapshot.Restarted;
+        for (var tick = 0; tick < 5; tick++)
+            Frame(session, 1);
+
+        Assert.Equal(0, waiting);
+        Assert.True(restarted);
+        Assert.Equal([new Called(new CommandOutcome(sent, CommandHow.Dropped, 0, default), false, false)], called);
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_step_s_callbacks_are_called_in_the_orders_order_whatever_their_kinds_and_states(SimThread thread)
+    {
+        using var session = Session(thread);
+        Frame(session);
+        var order = new List<long>();
+
+        var first = session.Send(Nudge(1), order, static (into, outcome) => into.Add(outcome.Sequence));
+        var second = session.Send(new Knock(1), outcome => order.Add(outcome.Sequence));
+        var third = session.Send(
+            new Knock(-1),
+            (order, 3),
+            static (state, outcome) => state.order.Add(outcome.Sequence)
+        );
+        var fourth = session.Send(Nudge(-1), order, static (into, outcome) => into.Add(outcome.Sequence));
+        Frame(session, 1);
+
+        Assert.Equal([first, second, third, fourth], order);
+    }
+
+    [Theory]
+    [MemberData(nameof(Threads))]
+    public void A_callback_may_send_but_not_step_and_one_that_throws_leaves_the_others_called(SimThread thread)
+    {
+        using var session = Session(thread);
+        Frame(session);
+        var called = new List<CommandOutcome>();
+        Exception? stepped = null;
+
+        session.Send(
+            new Knock(1),
+            outcome =>
+            {
+                stepped = Record.Exception(() => session.Step(0));
+                session.Send(new Knock(4), called.Add); // sent from a callback: called back in a later step
+                throw new InvalidOperationException("the view failed");
+            }
+        );
+        session.Send(new Knock(2), called.Add);
+        var thrown = Assert.Throws<InvalidOperationException>(() => Frame(session, 1));
+        var afterThrow = called.Count;
+        Frame(session, 1);
+
+        Assert.Equal("the view failed", thrown.Message);
+        Assert.Contains(
+            "can't step",
+            Assert.IsType<InvalidOperationException>(stepped).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(1, afterThrow); // the one after the throwing one, called all the same
+        Assert.Equal([CommandHow.Ran, CommandHow.Ran], called.ConvertAll(outcome => outcome.How));
+    }
+
+    [Fact]
+    public void A_callback_s_outcome_reads_as_a_log_line()
+    {
+        var refusal = new CommandRefusal(RefusalNames.Of<Knock>(), (int)KnockRefusal.Negative);
+
+        Assert.Equal("4 ran at 7", new CommandOutcome(4, CommandHow.Ran, 7, default).ToString());
+        Assert.Equal("5 refused at 7: Negative", new CommandOutcome(5, CommandHow.Refused, 7, refusal).ToString());
+        Assert.Equal("6 dropped", new CommandOutcome(6, CommandHow.Dropped, 0, default).ToString());
+        Assert.True(
+            new CommandOutcome(6, CommandHow.Dropped, 0, default) != new CommandOutcome(6, CommandHow.Ran, 1, default)
+        );
+        Assert.False(new CommandOutcome(5, CommandHow.Ran, 7, refusal).Is(out KnockRefusal _));
+    }
 }
 
 /// <summary>
@@ -247,5 +391,43 @@ public sealed class PendingCommandsAllocationTests
         AllocationGuard.AssertNone(Frame, times: 100);
         Assert.True(pending > 0);
         Assert.Equal(2 * 101, ran); // every frame's two, the guard's first run among them
+    }
+
+    [Fact]
+    public void Frames_sending_with_a_callback_and_its_state_allocate_nothing_once_grown()
+    {
+        var sim = new Sim(1, SimCommandsTests.Loaded, SimStart.Empty);
+        sim.Add(setup => new SimWorkerTests.Working(setup, new SimWorkerTests.Control()));
+        CommandLogKit.Reserve(sim, 10_000); // decision 414: the log grows by doubling, all logging allocates
+        using var session = new SimSession(sim, inputDelay: 3);
+        var counts = new Counts();
+        void Frame()
+        {
+            session.Send(new Knock(1), counts, static (state, outcome) => state.Add(outcome));
+            session.Send(new Knock(-1), counts, static (state, outcome) => state.Add(outcome));
+            session.Step(1);
+        }
+        for (var frame = 0; frame < 10; frame++)
+            Frame(); // the most callbacks waiting at once, the delay's, reached: every list grown
+        counts.Ran = counts.Refused = 0;
+
+        AllocationGuard.AssertNone(Frame, times: 100);
+        Assert.Equal((101, 101), (counts.Ran, counts.Refused)); // every frame's two, the guard's first run among them
+    }
+
+    // What the callbacks counted: a class, the callbacks' one state, given without a capture.
+    private sealed class Counts
+    {
+        public int Ran { get; set; }
+
+        public int Refused { get; set; }
+
+        public void Add(CommandOutcome outcome)
+        {
+            if (outcome.How == CommandHow.Ran)
+                Ran++;
+            else
+                Refused++;
+        }
     }
 }

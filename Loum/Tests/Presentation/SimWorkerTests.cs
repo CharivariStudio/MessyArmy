@@ -600,6 +600,7 @@ public sealed class SimWorkerAllocationTests
         var waited = 0L;
         var read = 0;
         var (ran, pending) = (0, 0L);
+        var outcomes = new long[1]; // the callbacks' count, their one state
         QueryHandle<int> echo = default;
         QueryHandle<CrewMember> crew = default;
         QueryHandle<MadeFrom> entry = default;
@@ -627,7 +628,8 @@ public sealed class SimWorkerAllocationTests
             ran += session.Snapshot.Ran.Length; // #407: the orders that ran, and those still to run
             foreach (var order in session.Pending<Knock>())
                 pending += order.RunsOn; // read as a view reads it
-            session.Send(new Knock(frame % 3 - 1)); // refused now and then
+            // Refused now and then; called back with a state and a static lambda (#407).
+            session.Send(new Knock(frame % 3 - 1), outcomes, static (counted, _) => counted[0]++);
             echo = session.Ask<Echo, int>(new Echo(frame, 3));
             crew = session.CrewOf(id);
             entry = session.EntryOf(id);
@@ -645,6 +647,7 @@ public sealed class SimWorkerAllocationTests
         waited = 0;
         read = 0;
         ran = 0;
+        outcomes[0] = 0;
         var presenter = Allocations.ManagedBytes;
         for (var frame = 0; frame < 300; frame++)
             Frame(frame);
@@ -655,6 +658,7 @@ public sealed class SimWorkerAllocationTests
         Assert.Equal(3 * 300, read); // every answer read the frame after its ask
         // Paused, each frame takes the tick the one before asked, which ran its knock or, sent after it, the next does.
         Assert.True(paused ? ran is 299 or 300 : ran > 0, $"{ran} orders ran");
+        Assert.Equal((long)ran, outcomes[0]); // each order that ran called back in the step that showed it
         // Paused, a frame takes the tick the one before asked; running, the clock ticked on its own through 3 s.
         Assert.True(paused ? session.Tick == 399 : session.Tick > 20, $"tick {session.Tick}");
         Assert.Equal((0L, 0L, 0L, 0L), (presenter, worker, Allocations.Flecs - flecs, Allocations.OwnNative - own));

@@ -58,6 +58,27 @@ namespace Loum.Presentation
         public bool Has(int slot) { }
         public T Previous(int slot) { }
     }
+    public enum CommandHow
+    {
+        Ran = 0,
+        Refused = 1,
+        Dropped = 2,
+    }
+    public readonly struct CommandOutcome : System.IEquatable<Loum.Presentation.CommandOutcome>
+    {
+        public Loum.Presentation.CommandHow How { get; }
+        public Loum.Presentation.CommandRefusal Refusal { get; }
+        public long Sequence { get; }
+        public long Tick { get; }
+        public bool Equals(Loum.Presentation.CommandOutcome other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public bool Is<TRefusal>(out TRefusal reason)
+            where TRefusal :  struct, System.Enum { }
+        public override string ToString() { }
+        public static bool operator !=(Loum.Presentation.CommandOutcome left, Loum.Presentation.CommandOutcome right) { }
+        public static bool operator ==(Loum.Presentation.CommandOutcome left, Loum.Presentation.CommandOutcome right) { }
+    }
     public readonly struct CommandRefusal : System.IEquatable<Loum.Presentation.CommandRefusal>
     {
         public string Name { get; }
@@ -464,6 +485,10 @@ namespace Loum.Presentation
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.Sim?> next) { }
         public void Restart(System.Func<Loum.Core.Sim, Loum.Core.SimLoad> next) { }
         public long Send<T>(in T command)
+            where T :  unmanaged { }
+        public long Send<T>(in T command, System.Action<Loum.Presentation.CommandOutcome> onDone)
+            where T :  unmanaged { }
+        public long Send<T, TState>(in T command, TState state, System.Action<TState, Loum.Presentation.CommandOutcome> onDone)
             where T :  unmanaged { }
         public void Settle() { }
         public void Step(int ticks) { }
@@ -1256,6 +1281,12 @@ namespace Loum.GodotKit
         public T Of<T>(Loum.Presentation.Looks.LookId id)
             where T : Godot.Resource, new () { }
         public System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null) { }
+    }
+    public static class NodeSends
+    {
+        public static long SendFor<T, TNode>(this Loum.Presentation.SimSession session, TNode node, in T command, System.Action<TNode, Loum.Presentation.CommandOutcome> onDone)
+            where T :  unmanaged
+            where TNode : Godot.GodotObject { }
     }
     public abstract class SimHost : Godot.Node, Loum.Presentation.Console.IConsoleCommands
     {

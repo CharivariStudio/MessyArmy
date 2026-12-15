@@ -8,3 +8,27 @@ seealso:
   linkId: ../manual/instant-feedback.html
   altText: "The Manual: Instant feedback without rollback"
 ---
+
+---
+uid: Loum.Presentation.CommandOutcome
+seealso:
+- linkType: HRef
+  linkId: ../manual/instant-feedback.html
+  altText: "The Manual: Instant feedback without rollback"
+---
+
+---
+uid: Loum.Presentation.CommandHow
+seealso:
+- linkType: HRef
+  linkId: ../manual/instant-feedback.html
+  altText: "The Manual: Instant feedback without rollback"
+---
+
+---
+uid: Loum.GodotKit.NodeSends
+seealso:
+- linkType: HRef
+  linkId: ../manual/instant-feedback.html
+  altText: "The Manual: Instant feedback without rollback"
+---

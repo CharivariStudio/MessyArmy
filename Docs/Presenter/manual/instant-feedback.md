@@ -68,6 +68,44 @@ sequenceDiagram
     end
 ```
 
+## Called back with its outcome
+
+The code that sends an order can instead be called back with what became of it, with nothing kept between frames:
+[SimSession.Send(command, onDone)](xref:Loum.Presentation.SimSession.Send*), or, allocating nothing, with a state and
+a static lambda, `session.Send(order, this, static (view, outcome) => view.Answered(outcome))`. The callback gets a
+[CommandOutcome](xref:Loum.Presentation.CommandOutcome), its
+[How](xref:Loum.Presentation.CommandOutcome.How) one of three:
+
+- `Ran`, on its [Tick](xref:Loum.Presentation.CommandOutcome.Tick);
+- `Refused`, its [Refusal](xref:Loum.Presentation.CommandOutcome.Refusal) why, read typed with
+  [Is(out reason)](xref:Loum.Presentation.CommandOutcome.Is*);
+- `Dropped`: a new game, a load or a reload replaced the game before its tick, so take back what was drawn for it.
+
+It's the same signal as `Ran` and the rejections, read from the same place: the session calls it at the end of the
+[Step](xref:Loum.Presentation.SimSession.Step*) whose snapshot shows the outcome, once that snapshot is whole, on the
+presenter's thread, the step's callbacks in the orders' order. So the callback reads the frame it's about.
+
+- A callback may send and ask; it may not step the session: `Step` from a callback throws.
+- When one throws, the step calls its other callbacks all the same, then throws the first exception, as it throws
+  any other: no callback is lost.
+- Messy refuses its orders on their tick. A game that refuses one some ticks after it ran has it called back `Ran`;
+  its rejection comes later, in that frame's `Rejections`.
+- A session disposed before an order's outcome calls nothing back.
+
+The polling way, beside it:
+
+[!code-csharp[](../Snippets/Commands/PlaceBuilding.cs#Answer)]
+
+The same with a callback:
+
+[!code-csharp[](../Snippets/Commands/PlaceBuilding.cs#Callback)]
+
+In Godot, a node may be freed before its order's outcome comes: a menu closed, a scene left. The kit's
+[SendFor](xref:Loum.GodotKit.NodeSends.SendFor*) gives the node to its callback and skips the callback once the node
+is freed:
+
+[!code-csharp[](../Snippets/Kit/Callbacks.cs#SendFor)]
+
 ## The tick it runs on
 
 With the sim on the presenter's thread, an order's tick is known as it's sent: the next one, plus the input delay.
@@ -118,4 +156,7 @@ gets its cross even then.
   as the answer to "has my order run", every mode alike: [#407](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/407).
   An order leaves the list when the snapshot's last command taken (#402) reaches its number; its tick, with the sim on
   a worker, comes in the published snapshot after the worker took it.
+- The callback on `Send`, decided by the user on #407: two overloads beside `Send`, one with a state for static
+  lambdas; called at the end of the step whose snapshot shows the outcome, the same signal as `Ran`; a throwing
+  callback leaving the others called; the kit's `SendFor` skipping a freed node.
 - A goal on a blocked sub-tile moved: decision 454.

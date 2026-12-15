@@ -29,9 +29,9 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
 
 ## How work is tracked
 
-On Forgejo (`ncadmin/Messy`, decision 375): a milestone per slice, an issue per step with its plan
+On Forgejo (`Charivari/Messy`, decision 375): a milestone per slice, an issue per step with its plan
 in the body, `decision` issues for design questions, and the `status/*` labels (`plan`, `ready`,
-`in progress`, `review`, `blocked`). Write with `tea`, `--login forgejo --repo ncadmin/Messy`
+`in progress`, `review`, `blocked`). Write with `tea`, `--login forgejo --repo Charivari/Messy`
 (`tea api` for what it lacks). No work starts before its plan is approved (`status/ready`). A worker
 takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer
 (after a change to the presenter's surface or `Docs/Presenter/`, build the docs: `dotnet docfx

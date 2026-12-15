@@ -21,7 +21,8 @@ name: ci
 #   Messy/Art/**                the bake's assets folder (Messy.Content's LoumBakeAssets), read whole.
 # Nothing else in the build or the tests reads a .md (searched in *.targets, *.props, *.csproj and every .cs). Master
 # requires no status, so a docs-only PR, showing no run, is merged as it is. The weekly fresh run and a run by hand
-# have no filter: they run everything.
+# have no filter: they run everything. The presenter's docs, Docs/Presenter/ among them, are built and published by
+# docs.yml, on master pushes of their own (decision 514's amendment, #409).
 on:
   push:
     branches: [master]   # a branch's commits are tested by its PR: once, not twice
@@ -190,7 +191,7 @@ jobs:
   # Both `release` runs load an optimised native library (`clang`, and `clang-release`, what a release ships: Flecs'
   # core, OS layer and reflection, stripped, decisions 363, 365 and 366), where Flecs' own asserts are compiled out and
   # only our checks guard it. This one loads the debug one: a call our checks let through but Flecs rejects aborts the
-  # run. On master pushes, it then builds the presenter's docs from that Debug build (decision 514).
+  # run.
   native-debug:
     name: native-debug${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
     runs-on: linux
@@ -228,25 +229,6 @@ jobs:
         with:
           name: checksums-linux-native-debug
           path: artifacts/checksums
-      # The presenter's docs (decision 514, #342), at no build's cost: the test step above built every assembly DocFX
-      # reads, Loum, Messy.Content, Messy.Game and Messy.csproj's, in Debug into .godot/mono/temp/bin/Debug/ (Debug,
-      # since Godot's SDK compiles the kit's editor tools, TOOLS, in Debug only; the native preset changes no managed
-      # code DocFX reads). On master pushes only, as `coverage` and `sanitize` are (decision 473's note): a broken
-      # link or cref, or a type the filter names but no assembly has, fails it, fixed by a follow-up PR; a PR touching
-      # the presenter's surface or Docs/Presenter/ builds the docs locally. From the repo root, which DocFX resolves an
-      # <example>'s code against; from clean folders, since DocFX keeps a removed type's stale page otherwise.
-      - name: Presenter docs
-        if: github.event_name != 'pull_request'
-        run: |
-          rm -rf artifacts/docs artifacts/docs-api
-          dotnet docfx Docs/Presenter/docfx.json --warningsAsErrors
-      - name: Keep the presenter docs
-        if: github.event_name != 'pull_request'
-        # v3: our Forgejo refuses v4's artifact protocol ("not currently supported on GHES", run 99).
-        uses: actions/upload-artifact@v3
-        with:
-          name: presenter-docs
-          path: artifacts/docs
 
   # Release (names off), Profile (decision 369: optimised like Release, names kept, Tracy's client built in, collecting
   # only while a viewer is connected; every test runs there too, the allocation ones with Tracy's zones in every tick),

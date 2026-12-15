@@ -1,0 +1,106 @@
+# Builds the presenter's docs and publishes them to https://messy-docs.nchomelab.ovh/ (decision 514, amended by the user
+# on 2026-12-14, #409): DocFX's site, the Manual and the Scripting API, read from the Debug build, then uploaded to
+# git-pages (Codeberg Pages' server, a TrueNAS app behind Nginx Proxy Manager). The docs left ci.yml's `native-debug`
+# for this: ci.yml runs nothing on a push of `Docs/**` or Markdown alone, so a Manual edit would never be published.
+# Its cost, a Debug build of its own on each such push, was accepted for a site read without a clone.
+name: docs
+
+# A master push that can change the site: the Manual and the site's own files, or the code the reference is read from
+# (its doc comments, its <example> snippets, the build's settings, DocFX's pinned version in dotnet-tools.json). By
+# hand too, to publish again or to try this file from a branch. Never a PR: a branch never publishes, and a PR touching
+# the presenter's surface or Docs/Presenter/ builds the docs locally (CLAUDE.md's worker checklist).
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'Docs/Presenter/**'
+      - 'Loum/**'
+      - 'Messy/**'
+      - 'addons/**'
+      - 'Directory.*'
+      - 'Messy.csproj'
+      - 'Messy.slnx'
+      - 'Messy.globalconfig'
+      - 'global.json'
+      - 'dotnet-tools.json'
+      - '.forgejo/workflows/docs.yml'
+  workflow_dispatch:
+
+# The newest master wins: a run still building when another push lands is cancelled, its site already stale.
+concurrency:
+  group: docs-publish
+  cancel-in-progress: true
+
+env:
+  # As ci.yml's (#292): the build runs on the SDK global.json pins, never the runner's own.
+  LOUM_SDK_INSTALL: always
+  # As ci.yml's: no build server outlives a step.
+  MSBUILDDISABLENODEREUSE: "1"
+  DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+  UseSharedCompilation: "false"
+
+jobs:
+  docs:
+    name: presenter docs
+    runs-on: linux
+    steps:
+      # As every Linux job of ci.yml starts: the checkout, the cached SDK, the mirrors, ./setup.sh. No fresh run here:
+      # ci.yml's weekly one catches what a new machine breaks.
+      - uses: actions/checkout@v4
+      - name: Restore the repo's .NET SDK
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-linux-${{ hashFiles('global.json') }}
+      # .dotnet first on PATH, so the SDK setup installs is every later step's `dotnet`.
+      - name: Prepare
+        run: echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+      - name: Dependency mirrors
+        run: bash .forgejo/ci/mirrors.sh
+      # Its `dotnet build Messy.slnx`, in Debug, builds every assembly DocFX reads, Loum, Messy.Content, Messy.Game and
+      # Messy.csproj's, into .godot/mono/temp/bin/Debug/ (Debug, since Godot's SDK compiles the kit's editor tools,
+      # TOOLS, in Debug only), so the docs need no build of their own.
+      - name: Setup
+        run: ./setup.sh
+
+      # As `native-debug` built them (#342): with --warningsAsErrors, a broken link or cref, or a type the filter names
+      # but no assembly has, fails the run, and nothing is published. From the repo root, which DocFX resolves an
+      # <example>'s code against; from clean folders, since DocFX keeps a removed type's stale page otherwise.
+      - name: Presenter docs
+        run: |
+          rm -rf artifacts/docs artifacts/docs-api
+          dotnet docfx Docs/Presenter/docfx.json --warningsAsErrors
+      - name: Keep the presenter docs
+        # v3: our Forgejo refuses v4's artifact protocol ("not currently supported on GHES", run 99).
+        uses: actions/upload-artifact@v3
+        with:
+          name: presenter-docs
+          path: artifacts/docs
+
+      # The site replaced whole by git-pages-cli, the job's own token allowed by the host's TXT record
+      # `_git-pages-forge-allowlist.messy-docs.nchomelab.ovh` (git-pages checks through Forgejo's API that the token can
+      # push to this repo): no deploy secret. The CLI is called directly, not through git-pages' action
+      # (codeberg.org/git-pages/action), which is a Docker action: our runner runs its jobs on the host, with no access
+      # to Docker, and the action names its image by a tag, not a digest. So the CLI is pinned as the runner's own
+      # binary is (.forgejo/runners/linux.sh): a version and its SHA-256, kept in the runner's cache beside the mirrors,
+      # downloaded from its release on Codeberg only when the cache lacks it or holds another file. --strict asks the
+      # server to refuse a site with any problem (If-Problems); git-pages 0.10.2, the server's version, ignores it, so
+      # it takes effect once the server is upgraded.
+      - name: Publish to messy-docs.nchomelab.ovh
+        env:
+          GIT_PAGES_TOKEN: ${{ forgejo.token }}
+        run: |
+          version=1.13.2
+          sha256=549b131635da3eb10c1779ffbfb2a6c473d7b4c0309a424a696bc3136fb220f3
+          cli="$HOME/.cache/loum/git-pages-cli-$version"
+          mkdir -p "$HOME/.cache/loum"
+          if ! echo "$sha256  $cli" | sha256sum --check --quiet > /dev/null 2>&1; then
+            echo "Downloading git-pages-cli $version."
+            curl -fsSL --retry 3 -o "$cli.partial" \
+              "https://codeberg.org/git-pages/git-pages-cli/releases/download/v$version/git-pages-cli.linux-amd64"
+            echo "$sha256  $cli.partial" | sha256sum --check --quiet \
+              || { rm -f "$cli.partial"; echo "git-pages-cli $version: checksum mismatch" >&2; exit 1; }
+            chmod +x "$cli.partial"
+            mv "$cli.partial" "$cli"
+          fi
+          "$cli" https://messy-docs.nchomelab.ovh/ --upload-dir artifacts/docs/ --token "$GIT_PAGES_TOKEN" --strict

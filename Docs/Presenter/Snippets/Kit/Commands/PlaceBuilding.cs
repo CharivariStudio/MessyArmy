@@ -58,6 +58,8 @@ internal sealed partial class BuildingGhost : Node2D
         if (!_host.Running || _map.Size == 0)
             return;
         var session = _host.Session;
+        if (session.Snapshot.Restarted)
+            (_order, _placed, _answered) = (0, [], false); // a new game: the placement went with the game before
         // The placement sent, in the frame its tick ran: refused in this frame, or it stands, drawn by the map's views.
         if (_order != 0 && session.Snapshot.Ran.Contains(_order))
         {

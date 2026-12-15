@@ -19,8 +19,9 @@ namespace Loum.Presentation;
 /// </param>
 /// <param name="RunsOn">
 /// The tick it runs on: the one after the sim's tick when it was taken, or <see cref="SimSession.InputDelay"/> ticks
-/// after that. 0 while the sim runs on a thread of its own and hasn't taken it yet, which it does as it's sent or as
-/// the tick it's running ends: a frame or so.
+/// after that. With the sim on a thread of its own it's 0 until a snapshot says it, the first the sim publishes after
+/// taking the order: with no input delay that's the snapshot of the tick the order runs on, so it stays 0 for as long
+/// as the order is pending; with a delay, it's known a tick or so after the send. Handle 0: a countdown shows none.
 /// </param>
 /// <param name="Command">The command as it was sent: a move's unit and point, a building's key and tile.</param>
 public readonly record struct PendingCommand<T>(long Sequence, long RunsOn, T Command)
@@ -39,7 +40,9 @@ internal sealed class PendingCommands
     private long[] _ran = new long[16];
     private int _ranCount;
 
-    /// <summary>The numbers of the commands that ran in the ticks the frame's snapshot covers, in the order they ran.</summary>
+    /// <summary>
+    /// The numbers of the commands that ran in the ticks the frame's snapshot covers, in the order they ran.
+    /// </summary>
     public ReadOnlySpan<long> Ran => _ran.AsSpan(0, _ranCount);
 
     /// <summary>
@@ -58,14 +61,16 @@ internal sealed class PendingCommands
         ((Kind<T>)kind).Add(new PendingCommand<T>(sequence, runsOn, command), game);
     }
 
-    /// <summary>The pending commands of kind <typeparamref name="T"/>, in the order sent; none for a kind never sent.</summary>
+    /// <summary>
+    /// The pending commands of kind <typeparamref name="T"/>, in the order sent; none for a kind never sent.
+    /// </summary>
     public ReadOnlySpan<PendingCommand<T>> Of<T>()
         where T : unmanaged => _byKind.TryGetValue(typeof(T), out var kind) ? ((Kind<T>)kind).Items : [];
 
     /// <summary>
-    /// A new snapshot taken, of the game numbered <paramref name="game"/>: every command that game's sim had taken, those
-    /// numbered up to <paramref name="taken"/>, ran and leaves for <see cref="Ran"/>; those of another game, one a
-    /// restart replaced, are dropped; those still waiting take the tick <paramref name="ticks"/> gives their number,
+    /// A new snapshot taken, of the game numbered <paramref name="game"/>: every command that game's sim had taken,
+    /// those numbered up to <paramref name="taken"/>, ran and leaves for <see cref="Ran"/>; those of another game, one
+    /// a restart replaced, are dropped; those still waiting take the tick <paramref name="ticks"/> gives their number,
     /// when it gives one.
     /// </summary>
     public void Settle(long game, long taken, ReadOnlySpan<CommandStamp> ticks)

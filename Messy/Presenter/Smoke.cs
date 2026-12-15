@@ -26,8 +26,9 @@ namespace Messy.Presenter;
 /// left click on unit 0's disc, pushed to the viewport at one zoom and pan of the camera, selects it; and that a right
 /// click at the centre of a milli-tile, at another zoom and pan, sends it to that milli-tile: the centre of the nearest
 /// tile a walker crosses, at least 4 tiles away, whose straight line from it crosses water and that a route leads to.
-/// Its move flag must be drawn there the frame after the click, before any tick runs the order (#407), and gone once the
-/// order has run, the unit set off or the order refused.
+/// Its move flag must be drawn there the frame after the click, before any tick runs the order (#407), and gone once
+/// the order has run, the unit set off or the order refused; a move off the map, sent and run within one frame, must
+/// leave a cross saying OffMap.
 /// The unit must then stand exactly on that point within a bound of ticks, on no tick on a tile a walker can't cross;
 /// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. In a
 /// dev build too, the debug views must draw under the search the run was started with (decisions 433 and 434,
@@ -260,6 +261,7 @@ public sealed partial class Smoke : Node
                 && await TurnedRound(host, units, projection)
                 && await Curved(host, units)
                 && await Sealed(host, units, mapView, camera, walk)
+                && await Crossed(host, units)
                 && await Consoled();
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
@@ -2434,8 +2436,6 @@ public sealed partial class Smoke : Node
         return false;
     }
 
-    // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it
-    // runs (decision 415), the unit standing until then; refused, it stands on.
     // The move flag of the order the right click sent (#407): drawn at its point once the frames after the click have
     // run the views, before any tick runs the order (the host is paused), from the session's pending orders.
     private async Task<bool> Flagged(MessySimHost host, Position to)
@@ -2469,6 +2469,30 @@ public sealed partial class Smoke : Node
         return true;
     }
 
+    // A move off the map sent and run within one frame (#407), as a right click and a tick of the frame's clock make
+    // it: the flags' view, reading after the host's step, never sees it pending, yet must leave a cross saying OffMap
+    // where it was sent, told of it by the units view. Unit 1 is sent, unit 0's walk left as it is; the views' frame
+    // after the step is the flags' _Process called at once, a paused host's next frame stepping no tick and emptying
+    // the rejections first.
+    private async Task<bool> Crossed(MessySimHost host, UnitsView units)
+    {
+        var flags = GetNode<MoveFlags>(Flags);
+        units.Send(1, units.Projection.TilesToScreen(-3, -3).ToVector2());
+        host.StepNow(1);
+        flags._Process(0);
+        var refused = flags.Refused;
+        await Frames(2);
+        if (!refused.AsSpan().Contains("OffMap") || flags.Flags.Count != 0)
+        {
+            GD.PrintErr(
+                $"smoke: a move off the map left crosses [{string.Join(", ", refused)}], {flags.Flags.Count} flags"
+            );
+            return false;
+        }
+        GD.Print("smoke: a move off the map, sent and run within one frame, left a cross saying OffMap");
+        return true;
+    }
+
     // `count` frames on, each running every node's _Process.
     private async Task Frames(int count)
     {
@@ -2476,6 +2500,8 @@ public sealed partial class Smoke : Node
             _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it
+    // runs (decision 415), the unit standing until then; refused, it stands on.
     private static bool SetsOff(MessySimHost host, Position from)
     {
         for (var tick = 1; tick <= MostTicksToSetOff; tick++)

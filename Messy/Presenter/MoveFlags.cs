@@ -10,7 +10,8 @@ namespace Messy.Presenter;
 /// tick runs, from the session's pending orders (<c>SimSession.Pending</c>), so a right click shows at once though the
 /// sim takes the order a tick or more later; one the sim refuses leaves a red cross there for a moment, its reason by
 /// name. The flag is the order, not where the unit will stop: the unit's route, and the snapshot, are the sim's answer
-/// (a goal on a blocked sub-tile is moved, decision 454). Reads the session only.
+/// (a goal on a blocked sub-tile is moved, decision 454). Reads the session only, and hears from the units view each
+/// move it sends, so a move sent and run within one frame, never pending when this view reads, still has its cross.
 /// </summary>
 public sealed partial class MoveFlags : Node2D
 {
@@ -21,43 +22,48 @@ public sealed partial class MoveFlags : Node2D
     private static readonly Color Pennant = new(1, 0.82f, 0.2f);
     private static readonly Color Cross = new(0.95f, 0.25f, 0.2f);
 
-    private readonly List<(long Sequence, Position To)> _pending = []; // the pending moves as this frame read them
+    // The moves it knows still to answer: those pending as the last frame read them, then those the units view sent
+    // since; each frame's rejections are matched against them before they're read again.
+    private readonly List<(long Sequence, Position To)> _flags = [];
     private readonly List<(Position At, string Why, double Left)> _refused = []; // the crosses still showing
     private MessySimHost? _host;
     private UnitsView? _units;
-    private ContentLooks? _looks; // the game the crosses are of: a restart's new game has other looks (#403)
+    private ContentLooks? _looks; // the game the flags are of: a restart's new game has other looks (#403)
 
     /// <summary>The host whose session it reads.</summary>
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
 
-    /// <summary>The units view, whose projection places the flags.</summary>
+    /// <summary>The units view, whose projection places the flags and which says each move it sends.</summary>
     [Export]
     public NodePath Units { get; set; } = new("../Units");
 
-    /// <summary>Where the flags of the last draw stand, in milli-tiles, for the smoke run, which sees no screen.</summary>
-    internal IReadOnlyList<(long Sequence, Position To)> Flags => _pending;
+    /// <summary>The last frame's flags, each order's number and point, for the smoke run.</summary>
+    internal IReadOnlyList<(long Sequence, Position To)> Flags => _flags;
 
     /// <summary>The reasons of the crosses showing, for the smoke run.</summary>
-    internal IEnumerable<string> Refused
+    internal string[] Refused
     {
         get
         {
-            foreach (var (_, why, _) in _refused)
-                yield return why;
+            var reasons = new string[_refused.Count];
+            for (var i = 0; i < reasons.Length; i++)
+                reasons[i] = _refused[i].Why;
+            return reasons;
         }
     }
 
-    /// <summary>Finds the host and the units view.</summary>
+    /// <summary>Finds the host and the units view, and listens for the moves the units view sends.</summary>
     public override void _Ready()
     {
         _host = GetNode<MessySimHost>(Host);
         _units = GetNode<UnitsView>(Units);
+        _units.Sent += (sequence, to) => _flags.Add((sequence, to));
     }
 
     /// <summary>
-    /// After the host has stepped the session: a cross for each flag of the frame before whose order the sim refused,
-    /// the crosses aged, and the flags read again from the pending moves.
+    /// After the host has stepped the session: a cross for each move it knew of whose order the sim refused, the
+    /// crosses aged, and the flags read again from the pending moves.
     /// </summary>
     public override void _Process(double delta)
     {
@@ -68,6 +74,7 @@ public sealed partial class MoveFlags : Node2D
         {
             _looks = session.Looks;
             _refused.Clear();
+            _flags.Clear(); // the game before's numbers: the new game's rejections name other orders by them
         }
         for (var i = _refused.Count - 1; i >= 0; i--)
         {
@@ -81,26 +88,26 @@ public sealed partial class MoveFlags : Node2D
         {
             if (!rejection.Is(out MoveRefusal _))
                 continue; // another command's: its own view says it
-            foreach (var (sequence, to) in _pending)
+            foreach (var (sequence, to) in _flags)
             {
                 if (sequence == rejection.Sequence)
                     _refused.Add((to, rejection.Name, RefusedFor));
             }
         }
-        _pending.Clear();
+        _flags.Clear();
         foreach (var order in session.Pending<MoveUnit>())
-            _pending.Add((order.Sequence, order.Command.To));
+            _flags.Add((order.Sequence, order.Command.To));
         QueueRedraw();
     }
 
-    /// <summary>Draws a flag at each pending move's point, and a fading cross with its reason at each refused one.</summary>
+    /// <summary>Draws a flag at each pending move's point, a fading cross and its reason at each refused one.</summary>
     public override void _Draw()
     {
         if (_units is not { Shown: true })
             return;
         var projection = _units.Projection;
         var height = projection.TileHeight;
-        foreach (var (_, to) in _pending)
+        foreach (var (_, to) in _flags)
         {
             var foot = projection.TilesToScreen(Space.Tiles(to.X), Space.Tiles(to.Y)).ToVector2();
             var top = foot + new Vector2(0, -0.9f * height);

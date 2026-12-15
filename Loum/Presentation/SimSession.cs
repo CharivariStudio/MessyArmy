@@ -9,8 +9,8 @@ namespace Loum.Presentation;
 /// player's orders. Each frame, call <see cref="Step"/> once, then read <see cref="Snapshot"/> for the units and the
 /// map's changes, <see cref="Map"/> for what can't change about the map and <see cref="Looks"/> for what each entry of
 /// the data shows, send the player's orders with <see cref="Send{T}"/>, those still to run in <see cref="Pending{T}"/>
-/// and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to know with the game's queries,
-/// <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
+/// and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the sim what a view needs to
+/// know with the game's queries, <c>session.CrewOf(site)</c> or the map's own tiles, <c>session.TilesOf()</c>, which
 /// <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the session, each step running the
 /// ticks the frame's clock gives, or on a thread of its own, ticking on its own clock (<see cref="SimThread"/>): the
 /// views read, send and ask the same way. The session owns the sim it's given: dispose the session, never the sim. A
@@ -918,7 +918,8 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// The orders of kind <typeparamref name="T"/> this session sent that the sim hasn't run yet, in the order sent:
     /// what a view draws at once, before the sim answers, a flag where a unit was sent or a building's outline where it
     /// was placed, since an order takes effect only on its tick, a tick or more after the click. Each holds the command
-    /// as sent, so a view reads its target from it, and the tick it runs on. An order leaves the list in the frame its
+    /// as sent, so a view reads its target from it, and the tick it runs on once it's known (0 until then, with the sim
+    /// on a worker: <see cref="PendingCommand{T}.RunsOn"/>). An order leaves the list in the frame its
     /// tick runs, refused or not: its number is then in <see cref="Snapshot.Ran"/>, and its rejection, when the sim
     /// refused it, in <see cref="Snapshot.Rejections"/>. The orders sent to a game a restart replaced leave with that
     /// game. Pending is a promise, not the game: draw it apart from what the snapshot shows, and let the snapshot win.

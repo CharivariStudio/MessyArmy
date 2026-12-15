@@ -301,12 +301,22 @@ public sealed partial class UnitsView : Node2D
         }
     }
 
-    // Sends the unit in `slot` to `point`, in the map's pixels, converted once to milli-tiles.
-    private void Send(int slot, Vector2 point)
+    /// <summary>
+    /// Each move a right click sent, its number and its point, as it's sent: the move flags hear of an order run in the
+    /// frame it was sent, never pending when they read (#407).
+    /// </summary>
+    internal event Action<long, Position>? Sent;
+
+    /// <summary>
+    /// Sends the unit in <paramref name="slot"/> to <paramref name="point"/>, in the map's pixels, converted once to
+    /// milli-tiles, as a right click does: the smoke run sends one off the map this way.
+    /// </summary>
+    internal void Send(int slot, Vector2 point)
     {
         var session = _host!.Session; // !: input reaches it once ready
         var (x, y) = Projection.ScreenToMilliTiles(point.X, point.Y);
-        session.Send(new MoveUnit(session.Snapshot.IdOf(slot), new Position(x, y)));
+        var to = new Position(x, y);
+        Sent?.Invoke(session.Send(new MoveUnit(session.Snapshot.IdOf(slot), to)), to);
     }
 
     // The unit whose drawn disc holds the point, the one in front where several do, or -1. In front is what Godot's

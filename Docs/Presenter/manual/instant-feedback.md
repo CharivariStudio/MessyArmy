@@ -72,9 +72,11 @@ sequenceDiagram
 
 With the sim on the presenter's thread, an order's tick is known as it's sent: the next one, plus the input delay.
 With the sim on a worker ([The sim on a worker thread](session-and-snapshot.md#the-sim-on-a-worker-thread)), the
-worker sets it as it takes the order, which it does as it's sent or as the tick it's running ends, and a later
-snapshot says it: [RunsOn](xref:Loum.Presentation.PendingCommand`1.RunsOn) is 0 until then, a tick or so. A view that
-shows a countdown shows none while it's 0; one that only draws the order needs nothing of it.
+worker sets it as it takes the order, which it does as it's sent or as the tick it's running ends, and the first
+snapshot it publishes after says it: [RunsOn](xref:Loum.Presentation.PendingCommand`1.RunsOn) is 0 until then. With no
+input delay that snapshot is the one of the tick the order runs on, so `RunsOn` stays 0 for as long as the order is
+pending; with a delay it's known a tick or so after the send. A view that shows a countdown shows none while it's 0;
+one that only draws the order needs nothing of it.
 
 ## A promise, not the game
 
@@ -87,7 +89,8 @@ A pending order is what the player asked for, not what the sim will do:
   it can, and a point no route reaches is refused: the unit's route, and its position, are the sim's answer.
 - **A restart drops them.** The orders sent to a game a new game, a load or a reload replaced never run: they leave
   the list with that game, in the frame whose snapshot says
-  [Restarted](xref:Loum.Presentation.Snapshot.Restarted), and none is listed in `Ran`.
+  [Restarted](xref:Loum.Presentation.Snapshot.Restarted), and none is listed in `Ran`: on that frame, drop what you
+  keep of an order of the game before, as the building's ghost does.
 
 The snapshot always wins: once an order has run, draw what the snapshot holds, never the order.
 
@@ -97,6 +100,12 @@ A right click sends the selected unit, a flag drawn where it goes from the frame
 when the sim refuses it. Messy's game draws its move flags the same way, in `MoveFlags`, a red cross with the reason's
 name left a moment where a refused order's flag stood; and a building's ghost keeps its tiles drawn until its
 placement runs ([PlaceBuilding](commands/place-building.md)).
+
+An order sent and run in the same frame, a click in a frame whose clock gives a tick with no input delay, is never
+pending when the views read: the step that runs it comes before them. A view that only draws pending orders needs
+nothing more; one that answers each order it sends, as the node below does, keeps the number `Send` returned and
+reads `Ran` and `Rejected` for it. Messy's units view tells its move flags of each move it sends, so a refused one
+gets its cross even then.
 
 [!code-csharp[](../Snippets/Kit/Commands/MoveUnit.cs#Node)]
 

@@ -107,6 +107,15 @@ internal sealed class SnapshotBuffer
     public long Tick;
 
     /// <summary>
+    /// Mode B: the publish it was filled by, one more each, from 1, never going down: what its changes and moments are
+    /// stamped with, and the presenter drops what it has seen by. A sim's tick can't, which a restart sets back (#403).
+    /// </summary>
+    public long Stamp;
+
+    /// <summary>The game it shows: another than the frame before's after a restart (#403).</summary>
+    public RunningGame? Game;
+
+    /// <summary>
     /// Mode B: when its tick was due, in <see cref="Stopwatch"/> ticks, by the clock that ran it: what the presenter
     /// interpolates against (#402).
     /// </summary>

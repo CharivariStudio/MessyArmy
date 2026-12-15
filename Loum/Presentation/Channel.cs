@@ -44,6 +44,12 @@ internal interface IChannelSource<T>
     /// none: each unit's job, held by a few. Every row of a chunk alike, its table.
     /// </summary>
     bool Holds(Query.Chunk chunk) => true;
+
+    /// <summary>
+    /// The source reading <paramref name="game"/> after a restart (#403), whose slots <paramref name="slots"/> gives:
+    /// itself when it reads nothing of a game's own, a component's channel say.
+    /// </summary>
+    IChannelSource<T> For(RunningGame game, SnapshotSlots slots) => this;
 }
 
 /// <summary>

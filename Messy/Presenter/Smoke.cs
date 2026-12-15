@@ -1886,6 +1886,9 @@ public sealed partial class Smoke : Node
             return false;
         }
 
+        if (!await Restarted(view, host))
+            return false;
+
         // Last of the game's checks: a step still waiting when the game ends is answered as failed, saying why. The
         // host leaves the tree before the frame that would run it.
         view.Run("step 3");
@@ -1915,8 +1918,39 @@ public sealed partial class Smoke : Node
 
         GD.Print(
             "smoke: the console completed, ran and brought back pause, ran a set_terrain and said two rejections; its two"
-                + " steps ran in one frame, before the views, which read their changes; a step waiting failed as the game ended"
+                + " steps ran in one frame, before the views, which read their changes; its restart drew the new game;"
+                + " a step waiting failed as the game ended"
         );
+        return true;
+    }
+
+    // The console's `restart 11` (#403): a new game from seed 11 in the same session, carried out by the next frame's
+    // step. The line says so; the units of the game before are gone from the channels, their slots kept, the selection
+    // dropped; and the map drawn is the new game's, against the queries and the sim's map, as after the edits.
+    private async Task<bool> Restarted(ConsoleView view, MessySimHost host)
+    {
+        var snapshot = host.Session.Snapshot;
+        var before = snapshot.Count;
+        view.Run("restart 11");
+        await Drawn();
+        if (!Answered(view, "restart 11", "restarted, seed 11"))
+            return false;
+        await Settled(); // the map's views asked the new map
+        var units = GetNode<UnitsView>(Units);
+        var placed = false; // a unit of the new game stands on its map, in a slot after the old game's
+        for (var slot = before; slot < snapshot.Count; slot++)
+            placed |= host.Positions.Has(slot);
+        if (host.Session.Tick != 0 || !placed || host.Positions.Has(0) || units.Selected != -1)
+        {
+            GD.PrintErr(
+                $"smoke: after `restart 11`, tick {host.Session.Tick}, {snapshot.Count} slots (were {before}), unit 0 "
+                    + $"{(host.Positions.Has(0) ? "still placed" : "gone")}, selection {units.Selected}"
+            );
+            return false;
+        }
+        if (!Asked(host, GetNode<MapView>(Map), GetNode<ObjectsView>(Objects)))
+            return false;
+        GD.Print($"smoke: `restart 11` started a new game, {snapshot.Count - before} units after the {before} gone");
         return true;
     }
 

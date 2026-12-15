@@ -133,7 +133,9 @@ value changed since the snapshot before, so a view updates only those.
 ```mermaid
 flowchart TD
     made(["new SimSession(sim)"]) --> running["Running: Step, Send"]
+    running -->|"Restart(next): another game, the same session"| running
     running -->|"a step throws"| failed["Failed"]
+|"a step throws"| failed["Failed"]
     failed -->|"Dispose()"| disposed(["Disposed"])
     running -->|"Dispose()"| disposed
 ```
@@ -142,8 +144,74 @@ A new session builds its first snapshot and reads the map's fixed facts. Each fr
 sent between two steps. Disposing of it frees the snapshot, then the sim. A step throws when its sim faulted or its
 map changed in a way its snapshot can't say; a session that failed refuses every step after: the kit's host then quits
 the game, saying why. A sim whose map another session already shows is refused, and left to that session: one session
-sees a sim's map at a time. A loaded or reloaded game is another sim, so another session: its views read its facts and
-ask its map anew.
+sees a sim's map at a time. A new game, a loaded one or a reloaded one is another sim in the same session: a restart.
+
+## A restart
+
+[Restart](xref:Loum.Presentation.SimSession.Restart*) orders another game in the running one's place, in the same
+session. Its argument makes the new sim, given the running one: a new game ignores it, a load reads a save
+(`Sim.Load`), a reload reads the running sim (`old.Reload(data, addSystems)`). It's an order, as a command is: carried
+out between two ticks, on the sim's thread, by the next step, before its ticks. While the sim runs on a worker, the
+frames go on drawing the game before until the new one is built; a load at a million units takes a second or so.
+
+```mermaid
+sequenceDiagram
+    participant Pres as Presenter's thread
+    participant Sim as Sim's thread
+    participant Old as Old sim
+    participant New as New sim
+
+    Pres->>Sim: Restart(next), in the frame's orders
+    Sim->>Sim: between two ticks
+    Sim->>New: next(old): new game, load or reload
+    alt refused
+        Sim->>Pres: LastRestart = why, nothing else changed
+    else a new sim
+        Sim->>Old: door closed, channel sources and answers freed
+        Sim->>Old: disposed, on its thread
+        Sim->>New: moved here if built elsewhere
+        Sim->>New: Loum's answers added, door opened
+        Sim->>Sim: facts and looks read again
+        Sim->>Sim: every channel re-sourced on the new world
+        Sim->>Sim: relay emptied, numbers read again
+        Sim->>Sim: asks waiting dropped, ticks still due dropped
+        Sim->>Sim: snapshot built, Restarted
+        Sim->>Pres: published
+    end
+    Pres->>Pres: at the take: Map and Looks replaced
+    Pres->>Pres: views see Restarted, ask the map again
+```
+
+What a view keeps, and what changes under it:
+
+- **The same objects**: the session, the snapshot and every channel a view took. Each now reads the new game; nothing
+  needs taking again.
+- **The slots**: every unit of the game before is in each channel's change list in the first frame of the new one, with
+  no value from then on ([Has](xref:Loum.Presentation.Channel`1.Has*) false). The new game's entities take slots after
+  them, as a first snapshot lists them. A slot is never given twice, so a view's arrays by slot stay right; an old
+  slot's id is `default`, so an order naming it is refused rather than run on a new unit.
+- **The map's facts and the looks**: [Map](xref:Loum.Presentation.SimSession.Map) and
+  [Looks](xref:Loum.Presentation.SimSession.Looks) are new objects from the frame whose snapshot says
+  [Restarted](xref:Loum.Presentation.Snapshot.Restarted), never mid-frame. A view that keeps what it read of them
+  compares the object, as Messy's map view does, and reads them again.
+- **The map's changes**: the snapshot's [Map.Edits](xref:Loum.Presentation.SnapshotMap.Edits) moves past its changes,
+  so a view that asks the map again when it did asks the new map with no new code.
+- **What else a view keeps**, a selection, an order under way, a ghost: dropped when
+  [Restarted](xref:Loum.Presentation.Snapshot.Restarted) is true, for that one frame.
+
+What goes with the game before: the commands sent and not yet run, those waiting for an input delay among them, and
+any sent while [Restarting](xref:Loum.Presentation.SimSession.Restarting) is true; the answers still to come, their
+handles neither waiting nor ready, so a view asks again; the ticks the clock still owed; and the console's lines still
+waiting, which fail saying `the game restarted`. The numbers [Send](xref:Loum.Presentation.SimSession.Send*) returns go
+on from the new sim's.
+
+A refused restart, a broken save or one of another build, changes nothing: the game before runs on, and
+[LastRestart](xref:Loum.Presentation.SimSession.LastRestart) says why, as the command line says it. Several restarts
+ordered before the next step run in order.
+
+[!code-csharp[](../Snippets/Session.cs#Restart)]
+
+In Godot, the console's `restart [seed]` orders a new game ([The console](console.md)).
 
 ## Dev builds only
 
@@ -163,5 +231,7 @@ Ask them sparingly: most are a search.
 - The jobs in the snapshot: decisions 512 and 513; their layers, [#326](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/326).
 - The rejections in the snapshot: decision 515, [#349](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/349),
   built in [#350](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/350).
+- A restart, the session kept and the slots never given twice: decisions B3-1 to B3-3 of
+  [#403](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/403), under decision 517.
 - The debug views' questions: [#111](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/111); the map's pieces,
   decision 434.

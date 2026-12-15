@@ -13,7 +13,8 @@ namespace Messy.Presenter;
 /// one drawn drawn again; until an answer comes, what was drawn stays. Its <see cref="TileSet"/>
 /// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's <see cref="Projection"/>
 /// takes it: the one conversion between the sim and the screen, which every view uses. Terrain visuals belong to that
-/// resource, never to the game data (decision 425).
+/// resource, never to the game data (decision 425). A restart's new game (#403) brings new facts: its cells laid
+/// anew.
 /// </summary>
 public sealed partial class MapView : TileMapLayer
 {
@@ -29,6 +30,7 @@ public sealed partial class MapView : TileMapLayer
     private bool _laid; // whether every cell was drawn once
     private long _edits = -1; // the map's changes when the tiles were last asked: -1 asks at once
     private QueryHandle<byte> _asked; // the last ask, while its answer is still to be taken: default for none
+    private MapFacts? _facts; // the facts its tiles were read from: a restart's new game has others (#403)
 
     /// <summary>The host whose map it draws.</summary>
     [Export]
@@ -62,10 +64,20 @@ public sealed partial class MapView : TileMapLayer
         // cell is on its tile, the smoke run checking a few.
         Position = _projection.TileCentre(0, 0).ToVector2() - MapToLocal(Vector2I.Zero);
         TextureFilter = TextureFilterEnum.LinearWithMipmaps; // the whole map in view draws its tiles a tenth of their size
-        var map = _host.Map;
+        Read(_host.Map);
+        _Process(0); // the tiles asked at once, drawn now when the answer comes in the same frame
+    }
+
+    // The map's facts read: each terrain's tile, and every cell to draw again from the next answer. A restart's new map
+    // (#403) has its own, its cells laid anew, those past it cleared.
+    private void Read(MapFacts map)
+    {
+        if (_facts is not null)
+            Clear();
+        _facts = map;
         _tiles = TerrainTiles(map);
         _drawn = new byte[map.Width * map.Height];
-        _Process(0); // the tiles asked at once, drawn now when the answer comes in the same frame
+        (_laid, _edits, _asked) = (false, -1, default);
     }
 
     /// <inheritdoc/>
@@ -74,7 +86,10 @@ public sealed partial class MapView : TileMapLayer
         if (_projection is null || _host is not { Running: true })
             return;
         // Decisions 432 and 517: the answer the step gave first, then asked again when the frame's ticks changed the
-        // map, changes it didn't see (a step run at once) moving the count as much; then the answer given at once.
+        // map, changes it didn't see (a step run at once) moving the count as much; then the answer given at once. A
+        // restart's new game (#403) has new facts: its tiles read and every cell asked again.
+        if (!ReferenceEquals(_host.Map, _facts))
+            Read(_host.Map);
         Take();
         if (AskAgain(_host.Session.Snapshot.Map, ref _edits, objects: false))
             _asked = _host.Session.TilesOf();

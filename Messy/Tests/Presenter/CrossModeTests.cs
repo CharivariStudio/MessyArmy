@@ -212,7 +212,7 @@ public sealed class CrossModeTests : IDisposable
     }
 
     // The entity whose id is `value`, found by its slot as a presenter finds it.
-    private static SimId IdOf(Snapshot snapshot, long value)
+    internal static SimId IdOf(Snapshot snapshot, long value)
     {
         for (var slot = 0; slot < snapshot.Count; slot++)
         {
@@ -223,7 +223,7 @@ public sealed class CrossModeTests : IDisposable
     }
 
     // The site under construction standing on `at`, as `--build` finds it.
-    private static SimId SiteAt(
+    internal static SimId SiteAt(
         Snapshot snapshot,
         Channel<Position> positions,
         Channel<Construction> sites,

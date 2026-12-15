@@ -7,7 +7,8 @@ namespace Messy.Presenter;
 /// <summary>
 /// The map's camera (#104, #116): middle-drag or the arrow keys pan, the wheel zooms around the pointer (unless that
 /// would take the view's centre off the map). It starts on the map's centre with the whole map in view, and the view's
-/// centre never leaves the map's diamond. Only the view moves: nothing here reaches the sim.
+/// centre never leaves the map's diamond, fitted again to a restart's new map of another size (#403). Only the view
+/// moves: nothing here reaches the sim.
 /// </summary>
 public sealed partial class CameraRig : Camera2D
 {
@@ -16,6 +17,7 @@ public sealed partial class CameraRig : Camera2D
     private const float Margin = 0.95f; // of the view the whole map takes at the start
     private bool _dragging;
     private MapView? _map;
+    private int _fitted; // the map's size the view was fitted to: 0 for none
 
     /// <summary>The map view it looks at: its projection and size.</summary>
     [Export]
@@ -35,7 +37,14 @@ public sealed partial class CameraRig : Camera2D
         _map = GetNode<MapView>(Map);
         if (_map.Size == 0)
             return; // no map: its sim failed to start, and says so
-        var (size, projection) = (_map.Size, _map.Projection);
+        Fit();
+    }
+
+    // The map's centre in view, the whole map in it.
+    private void Fit()
+    {
+        var (size, projection) = (_map!.Size, _map.Projection); // !: fitted once ready
+        _fitted = size;
         Position = projection.TilesToScreen(size / 2.0, size / 2.0).ToVector2();
         // The map's diamond is size × W wide and size × H tall.
         var view = GetViewportRect().Size;
@@ -47,6 +56,8 @@ public sealed partial class CameraRig : Camera2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        if (_map is { Size: > 0 } map && map.Size != _fitted)
+            Fit(); // a restart's new map, of another size
         if (ConsoleView.Typing(this))
             return; // the arrow keys move the caret in the console's line, not the map
         var direction = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");

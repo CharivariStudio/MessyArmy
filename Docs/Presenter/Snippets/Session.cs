@@ -65,3 +65,42 @@ internal sealed class WorkerSessionSnippets : IDisposable
 
     private static void Draw(SimTime time, int entities, float alpha) { }
 }
+
+/// <summary>A new game ordered in the running one's place, and a view telling the new game's first frame.</summary>
+internal sealed class RestartSnippets(SimSession session)
+{
+    #region Restart
+    private int _selected = -1; // a view's selection: a slot of the game it was made in
+    private bool _restarting; // whether it ordered a restart whose outcome it hasn't read yet
+
+    // A new game from `seed` in this one's place: carried out by the next step, the frames meanwhile drawing this game.
+    public void NewGame(ulong seed)
+    {
+        session.Restart(_ => MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc).Sim);
+        _restarting = true;
+    }
+
+    // Once a frame, after the step: what the view kept of the game before dropped on its first frame of the new one.
+    public void Frame()
+    {
+        if (session.Restarting)
+        {
+            ShowLoading(); // an order sent now would go with the game before
+        }
+        else if (_restarting)
+        {
+            _restarting = false;
+            if (session.LastRestart is { } refusal)
+                Say(refusal); // refused: the game before runs on
+        }
+        if (session.Snapshot.Restarted)
+            _selected = -1; // the channels need nothing: the game before's units are in their change lists, gone
+    }
+    #endregion
+
+    internal int Selected => _selected;
+
+    private static void ShowLoading() { }
+
+    private static void Say(string refusal) { }
+}

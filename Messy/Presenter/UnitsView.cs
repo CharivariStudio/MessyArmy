@@ -9,11 +9,11 @@ namespace Messy.Presenter;
 /// <summary>
 /// Messy's units (#104, #116): each a <see cref="UnitMarker"/> of its faction's look colour, at its position
 /// interpolated in the sim's space between two ticks, then projected; eased as it sets off and as it stops, and
-/// turning toward the way it walks at a bounded rate (#171, <see cref="DrawnMotion"/>); ordered by screen depth by Godot's
-/// Y-sort, so a unit lower on screen is drawn over one above it. Left click selects the unit whose drawn disc is under
-/// the pointer, the one in front where two overlap; right click sends the selected one to the point under the pointer
-/// (<see cref="MoveUnit"/>, through the session's envelope), the projection's inverse giving its milli-tiles at any
-/// zoom and pan. Reads the snapshot only.
+/// turning toward the way it walks at a bounded rate (#171, <see cref="DrawnMotion"/>); ordered by screen depth by
+/// Godot's Y-sort, so a unit lower on screen is drawn over one above it. Left click selects the unit whose drawn disc
+/// is under the pointer, the one in front where two overlap; right click sends the selected one to the point under the
+/// pointer (<see cref="MoveUnit"/>, through the session's envelope), the projection's inverse giving its milli-tiles at
+/// any zoom and pan. Reads the snapshot only.
 /// </summary>
 public sealed partial class UnitsView : Node2D
 {
@@ -33,6 +33,7 @@ public sealed partial class UnitsView : Node2D
     private MessySimHost? _host;
     private Isometric? _projection;
     private Color?[] _colors = []; // by template: its faction's look color, none for a template with no colored faction
+    private ContentLooks? _looks; // the looks its colors were read from: a restart's new game has others (#403)
     private UnitMarker?[] _markers = []; // by slot, in slot order in the tree: none for a slot not checked yet
     private int _checked; // the slots below it have a marker
     private DrawnUnit[] _drawn = []; // by slot: where its marker is drawn along its track, and its heading
@@ -88,7 +89,8 @@ public sealed partial class UnitsView : Node2D
         if (map.Size == 0)
             return; // its sim or its tile set failed, and says so
         _projection = map.Projection;
-        _colors = FactionColors(_host.Session.Looks);
+        _looks = _host.Session.Looks;
+        _colors = FactionColors(_looks);
         _seen = _host.Session.Snapshot.Time;
         _tick = Track; // so a track's first ticks are never before 0
         _now = _tick - 1 + (double)_host.Alpha;
@@ -159,6 +161,23 @@ public sealed partial class UnitsView : Node2D
         }
     }
 
+    // A restart's new game (#403): the selection was the game before's, its factions' colors may be others, and its
+    // units are gone, their slots never given again: their markers freed.
+    private void Restarted()
+    {
+        Selected = -1;
+        _looks = _host!.Session.Looks; // !: shown once ready
+        _colors = FactionColors(_looks);
+        var templates = _host.Session.Snapshot.Templates;
+        for (var slot = 0; slot < _checked; slot++)
+        {
+            if (_markers[slot] is not { } marker || templates.Has(slot))
+                continue;
+            marker.QueueFree();
+            _markers[slot] = null;
+        }
+    }
+
     // Whether the unit in `slot` stands on the map: it has a position, and not the one of a unit not placed yet.
     private bool Placed(int slot) =>
         _host!.Positions.Has(slot) && _host.Positions.Current(slot) != Messy.Game.Position.Nowhere; // !: called once ready
@@ -196,6 +215,8 @@ public sealed partial class UnitsView : Node2D
     {
         if (!Shown)
             return;
+        if (!ReferenceEquals(_host!.Session.Looks, _looks)) // !: shown once ready; new looks: a restart's new game
+            Restarted();
         Record();
         var now = _tick - 1 + (Phase ?? _host.Alpha);
         var frame = Math.Max(now - _now, 0);

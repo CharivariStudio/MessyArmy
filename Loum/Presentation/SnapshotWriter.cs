@@ -12,26 +12,32 @@ namespace Loum.Presentation;
 /// columns are the writers' own, and the presenter reads it as it is: nothing copied.</item>
 /// <item>Mode B, the sim on a worker: <see cref="Publish"/> after every tick fills the back one of three buffers with a
 /// copy of every column, the slots' new ids and every moment since the last buffer it knows the presenter took, then
-/// hands it over (<see cref="SnapshotBuffers"/>).</item>
+/// hands it over (<see cref="SnapshotBuffers"/>). What it hands over is stamped with the publish's number, never the
+/// sim's tick, which a restart sets back.</item>
+/// <item>A restart (#403): <see cref="Leave"/> frees what reads the game that goes, then <see cref="Enter"/> points
+/// every writer at the new game, the slots going on after the old game's.</item>
 /// </list>
 /// </summary>
 internal sealed class SnapshotWriter
 {
     private const long NonePublished = -1;
 
-    private readonly Sim _sim;
     private readonly int _player;
+    private readonly SentKinds _sent;
     private readonly List<ChannelWriter> _writers = [];
     private readonly ConcurrentQueue<ChannelWriter> _asked = new(); // mode B: channels asked on the presenter's thread
-    private readonly JobMoments _moments; // decision 512: the job events since the last take
-    private readonly SnapshotRejections _rejections; // decision 515: the player's, since the last take
     private readonly MapChanges _map = new();
     private readonly SnapshotBuffer _kept = new(); // mode B: every moment since the last buffer known taken
+    private Sim _sim; // the game's: another after a restart (#403)
+    private JobMoments _moments; // decision 512: the job events since the last take
+    private SnapshotRejections _rejections; // decision 515: the player's, since the last take
     private SnapshotBuffers? _buffers; // mode B's, once started
-    private long _unconfirmed = NonePublished; // mode B: the tick of the last buffer published not known taken
+    private long _stamp; // mode B: the last publish's number
+    private long _unconfirmed = NonePublished; // mode B: the stamp of the last buffer published not known taken
     private long _published; // mode B: the tick of the last buffer filled, the first the one mode B started at
     private ExceptionDispatchInfo? _refused; // mode B: why a channel asked for couldn't be made, for the next take
     private bool _built;
+    private bool _entered; // mode A: a restart entered since the last build, which copies a channel added meanwhile
 
     /// <summary>
     /// The sim's side of <paramref name="sim"/>'s snapshot, with <paramref name="player"/>'s rejections, their commands'
@@ -41,12 +47,8 @@ internal sealed class SnapshotWriter
     {
         _sim = sim;
         _player = player;
-        JobMoments? moments = null;
-        sim.Watch(setup => moments = new JobMoments(setup));
-        _moments = moments!; // !: Watch made it, or threw
-        SnapshotRejections? rejections = null;
-        sim.Watch(setup => rejections = new SnapshotRejections(setup, player, sent));
-        _rejections = rejections!; // !: Watch made it, or threw
+        _sent = sent;
+        (_moments, _rejections) = WatchOn(sim);
     }
 
     /// <summary>The slots the writers give, on the sim's thread: mode A's presenter reads them too.</summary>
@@ -65,10 +67,29 @@ internal sealed class SnapshotWriter
     public SnapshotBuffers? Buffers => _buffers;
 
     /// <summary>
+    /// The game the writers read, which every buffer filled carries: set by the session once its first snapshot is
+    /// built, and by each restart (#403).
+    /// </summary>
+    public RunningGame? Game { get; set; }
+
+    /// <summary>
     /// For the tests alone: called by <see cref="Publish"/> once the back buffer is filled, before it's handed over,
     /// where a take on the presenter's thread makes the race the tick stamps are there for.
     /// </summary>
     public Action? Filled { get; set; }
+
+    /// <summary>
+    /// The watchers of <paramref name="sim"/>'s job events and of the player's rejections, added after its others: the
+    /// session's first game's, and a restart's new game's before the old game is touched (#403). On its thread.
+    /// </summary>
+    public SnapshotWatchers WatchOn(Sim sim)
+    {
+        JobMoments? moments = null;
+        sim.Watch(setup => moments = new JobMoments(setup));
+        SnapshotRejections? rejections = null;
+        sim.Watch(setup => rejections = new SnapshotRejections(setup, _player, _sent));
+        return new SnapshotWatchers(moments!, rejections!); // !: Watch made them, or threw
+    }
 
     /// <summary>
     /// Adds <paramref name="writer"/>, its query built at once, and fills it when a snapshot was built: mode A, or mode B
@@ -78,9 +99,11 @@ internal sealed class SnapshotWriter
     public void Add(ChannelWriter writer)
     {
         _ = _sim.Tick; // checks the thread: a query is built on the world's own (decision 59)
+        if (Game is { } game && writer.Game != game.Number)
+            writer.Restart(game, Slots); // made for a game a restart has since replaced
         writer.Open(_sim.World);
-        if (_built)
-            writer.Copy(Slots, previousTaken: false);
+        if (_built && !_entered)
+            writer.Copy(Slots, previousTaken: false); // after a restart, the step's build copies it first
         _writers.Add(writer);
         Built.Columns.Add(writer.Own);
     }
@@ -124,7 +147,9 @@ internal sealed class SnapshotWriter
         built.Tick = tick;
         built.Edits = _map.Edits;
         built.Sequence = _sim.NextSequence(_player) - 1; // a console's "ran", by sequence in every mode (#402)
+        built.Game = Game;
         _built = true;
+        _entered = false;
         return facts;
     }
 
@@ -138,6 +163,56 @@ internal sealed class SnapshotWriter
         Built.ClearChanges();
         _map.Take(Built.MapChanges, _sim.Tick);
         Built.Edits = _map.Edits;
+    }
+
+    /// <summary>
+    /// A restart's first half (#403), on the sim's thread, the game that goes still whole: every writer's query freed
+    /// and the map's door closed, before that game's sim is disposed. <see cref="Enter"/> follows.
+    /// </summary>
+    public void Leave()
+    {
+        foreach (var writer in _writers)
+            writer.Free();
+        _map.Close();
+    }
+
+    /// <summary>
+    /// A restart's second half (#403), on the sim's thread, once <see cref="Leave"/> ran: every writer reads
+    /// <paramref name="game"/> from now on, its query built on the new world; the map's changes come through
+    /// <paramref name="door"/>, opened on the new map already, and its events through <paramref name="watchers"/>,
+    /// added already; the slots forget the old game's ids, so its entities' slots are found gone by the next copy and
+    /// never given again. The moments the game before left unpublished go with it. Never throws: a channel whose query
+    /// the new world can't build (a component the new data dropped, say) is left empty, and the next take or step
+    /// throws why, once (<see cref="ThrowIfRefused"/>).
+    /// </summary>
+    public void Enter(RunningGame game, MapDoor door, SnapshotWatchers watchers)
+    {
+        _sim = game.Sim;
+        (_moments, _rejections) = (watchers.Moments, watchers.Rejections);
+        _map.Restart(door);
+        Slots.Restart(game.FirstSlot);
+        Game = game;
+        for (var i = 0; i < _writers.Count; i++)
+        {
+            var writer = _writers[i];
+            try
+            {
+                writer.Restart(game, Slots);
+                writer.Open(_sim.World);
+            }
+            catch (InvalidOperationException e) // a type no query can read here, or a job layer too wide
+            {
+                writer.Free();
+                writer.Own.Empty();
+                _writers[i] = new RefusedWriter(writer, emptied: true); // the channels after it keep their places
+                Interlocked.CompareExchange(ref _refused, ExceptionDispatchInfo.Capture(e), null); // the first said
+            }
+        }
+        _entered = true;
+        _kept.Started.Clear();
+        _kept.Ended.Clear();
+        _kept.Rejections.Clear();
+        _kept.MapChanges.Clear();
     }
 
     /// <summary>
@@ -162,9 +237,10 @@ internal sealed class SnapshotWriter
             var copy = front.Columns[i];
             copy.GrowChanges(own.Changes);
             Array.Copy(own.Changed, copy.Changed, own.Changes);
-            Array.Fill(copy.ChangedAt, Built.Tick, 0, own.Changes);
+            Array.Fill(copy.ChangedAt, 0, 0, own.Changes); // stamp 0: the publishes' come after
             copy.Changes = own.Changes;
         }
+        front.Stamp = 0;
         _published = Built.Tick;
         _buffers = new SnapshotBuffers(front);
         return front;
@@ -181,19 +257,35 @@ internal sealed class SnapshotWriter
     /// </exception>
     public void Publish(long due)
     {
-        var buffers =
-            _buffers ?? throw new InvalidOperationException("Start the buffers (mode B) before publishing a tick.");
         var tick = _sim.Tick; // checks the thread before a channel asked for is opened on the world
-        if (tick <= _published)
+        if (_buffers is not null && tick <= _published)
         {
             throw new InvalidOperationException(
                 $"Tick {tick} was published already: publish once after each tick, the tick stamps telling the presenter what it has seen."
             );
         }
+        PublishNow(due);
+    }
+
+    /// <summary>
+    /// Mode B, on the sim's thread once a restart ran (#403): publishes the new game as it starts, no tick run, as
+    /// <see cref="Publish"/> does after one; the old game's entities found gone, the new one's first seen.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Mode B wasn't started.</exception>
+    public void PublishRestart(long due) => PublishNow(due);
+
+    // Mode B's publish, after a tick or a restart.
+    private void PublishNow(long due)
+    {
+        var buffers =
+            _buffers ?? throw new InvalidOperationException("Start the buffers (mode B) before publishing a tick.");
+        var tick = _sim.Tick;
         while (_asked.TryDequeue(out var asked))
         {
             try
             {
+                if (Game is { } game && asked.Game != game.Number)
+                    asked.Restart(game, Slots); // made for a game a restart has since replaced
                 asked.Open(_sim.World);
                 _writers.Add(asked);
             }
@@ -204,27 +296,29 @@ internal sealed class SnapshotWriter
                 Interlocked.CompareExchange(ref _refused, ExceptionDispatchInfo.Capture(e), null); // the first said
             }
         }
+        var stamp = ++_stamp;
         foreach (var writer in _writers)
         {
             writer.Copy(Slots, previousTaken: false); // current moves to previous every tick: a buffer's are the last two
-            writer.Keep(tick);
+            writer.Keep(stamp);
         }
-        _moments.Take(Slots, _kept.Started, _kept.Ended, tick);
-        _rejections.Take(_kept.Rejections, tick);
+        _moments.Take(Slots, _kept.Started, _kept.Ended, stamp);
+        _rejections.Take(_kept.Rejections, stamp);
         _kept.Rejections.KeepLast(SnapshotRejections.Kept); // as between two frames in mode A: the oldest go first
-        _map.Take(_kept.MapChanges, tick);
+        _map.Take(_kept.MapChanges, stamp);
         if (_unconfirmed != NonePublished && buffers.Taken)
         {
             Drop(_unconfirmed); // the presenter took the last one: what it held needn't go again
             _unconfirmed = NonePublished;
         }
         _kept.Tick = tick;
+        _kept.Stamp = stamp;
         _kept.Edits = _map.Edits;
         Fill(buffers.Back, _kept, due);
         Filled?.Invoke();
         if (buffers.Publish() && _unconfirmed != NonePublished)
             Drop(_unconfirmed); // taken after the check above: the buffer just handed over carries it again, stamped
-        _unconfirmed = tick;
+        _unconfirmed = stamp;
         _published = tick;
     }
 
@@ -232,15 +326,13 @@ internal sealed class SnapshotWriter
     /// Mode B, on the presenter's thread: throws why a channel it asked for couldn't be made, once; nothing when every
     /// one was.
     /// </summary>
-    public void ThrowIfRefused() => Interlocked.Exchange(ref _refused, null)?.Throw();
+    public void ThrowIfRefused() => TakeRefused()?.Throw();
+
+    /// <summary>Why a channel couldn't be made, taken once: null when every one was.</summary>
+    public ExceptionDispatchInfo? TakeRefused() => Interlocked.Exchange(ref _refused, null);
 
     /// <summary>Frees every writer's query, and closes the map's door: on the sim's thread.</summary>
-    public void Free()
-    {
-        foreach (var writer in _writers)
-            writer.Free();
-        _map.Close();
-    }
+    public void Free() => Leave();
 
     // Mode A's steps would take the changes and moments mode B keeps for its next buffer.
     private void ThrowIfBuffered()
@@ -253,16 +345,16 @@ internal sealed class SnapshotWriter
         }
     }
 
-    // Forgets every change and moment of `tick` or before: a buffer holding them was taken.
-    private void Drop(long tick)
+    // Forgets every change and moment of publish `stamp` or before: a buffer holding them was taken.
+    private void Drop(long stamp)
     {
         foreach (var writer in _writers)
-            writer.Drop(tick);
-        _kept.DropThrough(tick);
+            writer.Drop(stamp);
+        _kept.DropThrough(stamp);
     }
 
     // Fills `into` from the writers and `moments`' lists: every column whole, the slots' ids it doesn't hold yet, the
-    // kept changes and moments with their ticks.
+    // kept changes and moments with their stamps.
     private void Fill(SnapshotBuffer into, SnapshotBuffer moments, long due)
     {
         var count = Slots.Count;
@@ -280,8 +372,18 @@ internal sealed class SnapshotWriter
         moments.Rejections.CopyTo(into.Rejections);
         moments.MapChanges.CopyTo(into.MapChanges);
         into.Tick = moments.Tick;
+        into.Stamp = moments.Stamp;
         into.Edits = moments.Edits;
         into.Due = due;
         into.Sequence = _sim.NextSequence(_player) - 1;
+        into.Game = Game;
     }
 }
+
+/// <summary>
+/// A snapshot's watchers of one sim (#403): its job events and the player's rejections, added to a restart's new sim
+/// before the old game is touched.
+/// </summary>
+/// <param name="Moments">The job events since the last take.</param>
+/// <param name="Rejections">The player's rejections since the last take.</param>
+internal readonly record struct SnapshotWatchers(JobMoments Moments, SnapshotRejections Rejections);

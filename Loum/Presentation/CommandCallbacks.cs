@@ -38,8 +38,8 @@ internal sealed class CommandCallbacks
     /// <summary>
     /// Calls back every command <paramref name="snapshot"/> shows the outcome of, in its game numbered
     /// <paramref name="game"/>: those of another game, dropped by a restart, first, then those the sim had taken,
-    /// numbered up to the snapshot's last command taken, each by its number, refused when its rejections hold it. Each is let go
-    /// before it's called, so a callback may send again. Every one is called whatever an earlier one threw.
+    /// numbered up to the snapshot's last command taken, each by its number, refused when its rejections hold it. Each
+    /// is let go before it's called, so a callback may send again. Every one is called whatever an earlier one threw.
     /// </summary>
     /// <returns>The first exception a callback threw; null when none did.</returns>
     public ExceptionDispatchInfo? Answer(Snapshot snapshot, long game, PendingCommands pending)

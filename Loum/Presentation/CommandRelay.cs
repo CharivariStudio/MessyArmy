@@ -8,8 +8,8 @@ namespace Loum.Presentation;
 /// tick, the sim runs that tick's commands first, every player's, by player, then in the order each player sent them.
 /// A session makes its own from the input delay it's given, so a presenter sends through
 /// <see cref="SimSession.Send{T}(in T)"/> and never needs one. Make one to send commands to a sim you step yourself,
-/// with no session, as a headless run does: send a player's commands through it alone, and call <see cref="Deliver"/> right
-/// before each step of the sim.
+/// with no session, as a headless run does: send a player's commands through it alone, and call
+/// <see cref="Deliver"/> right before each step of the sim.
 /// </summary>
 /// <remarks>
 /// <para>

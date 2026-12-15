@@ -388,9 +388,9 @@ public sealed class PendingCommandsTests
 
     [Theory]
     [MemberData(nameof(Threads))]
-    public void A_callback_that_disposes_the_session_ends_the_calls_and_lets_every_state_go(SimThread thread)
+    public void A_callback_that_disposes_the_session_ends_the_step_s_calls(SimThread thread)
     {
-        var session = Session(thread);
+        using var session = Session(thread); // disposed twice when the callback runs: the second does nothing
         Frame(session);
         var called = new List<long>();
 

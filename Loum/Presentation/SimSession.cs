@@ -11,13 +11,12 @@ namespace Loum.Presentation;
 /// the data shows, send the player's orders with <see cref="Send{T}(in T)"/>, those still to run in
 /// <see cref="Pending{T}"/> and the ones the sim refuses coming back in <see cref="Snapshot.Rejections"/>, and ask the
 /// sim what a view needs to know with the game's queries, <c>session.CrewOf(site)</c> or the map's own tiles,
-/// <c>session.TilesOf()</c>, which
-/// <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the session, each step running the
-/// ticks the frame's clock gives, or on a thread of its own, ticking on its own clock (<see cref="SimThread"/>): the
-/// views read, send and ask the same way. The session owns the sim it's given: dispose the session, never the sim. A
-/// new game, a load or a reload runs in the same session, the views keeping what they took
-/// (<see cref="Restart(Func{Sim, Sim})"/>). Use it from the thread that made it. In Godot, the kit's <c>SimHost</c>
-/// holds the game's session and steps it every frame.
+/// <c>session.TilesOf()</c>, which <see cref="Ask{TQuery, TAnswer}"/> answers. The sim runs on the thread that made the
+/// session, each step running the ticks the frame's clock gives, or on a thread of its own, ticking on its own clock
+/// (<see cref="SimThread"/>): the views read, send and ask the same way. The session owns the sim it's given: dispose
+/// the session, never the sim. A new game, a load or a reload runs in the same session, the views keeping what they
+/// took (<see cref="Restart(Func{Sim, Sim})"/>). Use it from the thread that made it. In Godot, the kit's
+/// <c>SimHost</c> holds the game's session and steps it every frame.
 /// </summary>
 /// <remarks>
 /// #104; "Presenter layers" in Docs/Architecture.md; decision 517's run modes, A on the caller's thread and B on a

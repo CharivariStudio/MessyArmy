@@ -178,9 +178,9 @@ public sealed class Snapshot
     /// <summary>
     /// The player's commands the sim refused during the ticks this snapshot covers, in the order it refused them: each
     /// says which order it answers, the number <see cref="SimSession.Send{T}(in T)"/> returned, and why. Read it every
-    /// frame, after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead of
-    /// the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the one
-    /// it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
+    /// frame, after the frame's last step, to tell the player why an order did nothing, or to undo what was shown ahead
+    /// of the answer. Empty after a frame that ran no tick. A command is refused in the frame whose ticks include the
+    /// one it ran on (Messy refuses a move no route answers there too); a game that refuses one some ticks later has it
     /// come in a later frame's list, by the same number. For one order of your own, <see cref="Rejected{TRefusal}"/>.
     /// </summary>
     /// <remarks>
@@ -226,8 +226,8 @@ public sealed class Snapshot
     /// whichever way the sim runs and whatever the input delay. An order the sim refused on its tick is in it too, its
     /// rejection in <see cref="Rejections"/> in the same frame. One not in it still waits for its tick, in
     /// <see cref="SimSession.Pending{T}"/>, or ran in an earlier frame. Empty after a frame that ran no tick, and for
-    /// the orders sent to a game a restart replaced. Read it after the frame's last step, as the change
-    /// lists: a second step in a frame leaves only its own.
+    /// the orders sent to a game a restart replaced. Read it after the frame's last step, as the change lists: a second
+    /// step in a frame leaves only its own.
     /// </summary>
     /// <remarks>
     /// #407, decision 517 as amended: the orders this session sent, each leaving the session's pending ones in the

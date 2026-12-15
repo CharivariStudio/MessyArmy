@@ -19,7 +19,8 @@ namespace Loum.Presentation;
 /// after; the worker, at each turn of its loop between two ticks, swaps the sets when the presenter isn't writing and
 /// its set holds something, so an order reaches it as soon as it's made, or as the tick it's in ends: nothing is lost,
 /// and neither thread waits for more than the other's few writes. It keeps each command in the relay for its own next
-/// tick plus the input delay, answers each ask at the tick it's at, and adds the ticks asked.</item>
+/// tick plus the input delay, answers each ask at the tick it's at, and adds the ticks asked, counting those it runs
+/// on each snapshot it publishes (#415), so a step is answered by its own ticks, never by the clock's.</item>
 /// <item>The answers: the worker writes them only while it holds the session's answers, and the presenter's step takes
 /// them only while it does (<see cref="EnterAnswers"/>); a step that finds the worker answering leaves them a frame
 /// more (B2-2).</item>
@@ -376,6 +377,7 @@ internal sealed class SimWorker : IDisposable
             {
                 var now = Stopwatch.GetTimestamp();
                 _next = now + _tickLength;
+                _session.Snapshot.Writer.StepsRun += _stepsDue; // #415: a step's number reached, its game gone
                 _session.PublishRestart(now);
                 Interlocked.Add(ref _stepsRun, _stepsDue); // after the publish: a settle sees it
                 _stepsDue = 0;
@@ -410,6 +412,8 @@ internal sealed class SimWorker : IDisposable
             return false;
         }
         Doing(Ticking);
+        if (asked)
+            _session.Snapshot.Writer.StepsRun++; // #415: an asked tick counted, carried by its publish; the clock's never
         _session.PublishTick(due);
         if (asked)
         {

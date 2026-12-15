@@ -57,6 +57,12 @@ internal sealed class SnapshotWriter
     /// <summary>The map's door and the changes taken through it.</summary>
     public MapChanges Map => _map;
 
+    /// <summary>
+    /// On the sim's thread: how many of the ticks the session's steps asked for the sim has run, those a restart dropped
+    /// counted run; each build and publish carries it (#415).
+    /// </summary>
+    public long StepsRun { get; set; }
+
     /// <summary>Mode A's one buffer, its columns the writers' own.</summary>
     public SnapshotBuffer Built { get; } = new();
 
@@ -147,6 +153,7 @@ internal sealed class SnapshotWriter
         built.Tick = tick;
         built.Edits = _map.Edits;
         built.Sequence = _sim.NextSequence(_player) - 1; // a console's "ran", by sequence in every mode (#402)
+        built.StepsRun = StepsRun; // a console's step, by its number in every mode (#415)
         built.Game = Game;
         _built = true;
         _entered = false;
@@ -384,6 +391,7 @@ internal sealed class SnapshotWriter
         into.Edits = moments.Edits;
         into.Due = due;
         into.Sequence = _sim.NextSequence(_player) - 1;
+        into.StepsRun = StepsRun;
         into.Game = Game;
     }
 }

@@ -339,6 +339,12 @@ public sealed class Snapshot
     /// </summary>
     internal long Sequence => _shown.Sequence;
 
+    /// <summary>
+    /// How many of the ticks the session's steps asked for the sim had run at the tick the frame reads, those a restart
+    /// dropped counted run: a step's number up to it has run (#415).
+    /// </summary>
+    internal long StepsRun => _shown.StepsRun;
+
     /// <summary>The sim's side, for the tests: its hook between a buffer filled and handed over among them.</summary>
     internal SnapshotWriter Writer => _writer;
 

@@ -486,6 +486,81 @@ public sealed class SimWorkerTests
         Assert.Contains(lines, line => line.Text == "rejected: TooFar");
     }
 
+    [Theory]
+    [InlineData(SimThread.Caller)]
+    [InlineData(SimThread.Worker)]
+    public void A_step_s_number_counts_the_ticks_asked_and_has_run_once_the_snapshot_shows_them(SimThread thread)
+    {
+        var (session, _, _) = thread == SimThread.Worker ? Worker() : Caller();
+        using var owned = session;
+
+        long[] numbers = [session.Step(0), session.Step(2), session.Step(0), session.Step(3)];
+        var atOnce = session.HasRun(numbers[3]); // a worker's step takes its snapshot before asking its ticks
+        session.Settle(Patience); // nothing to wait for on the caller's thread
+
+        Assert.Equal([0L, 2, 2, 5], numbers);
+        Assert.Equal(thread == SimThread.Caller, atOnce);
+        Assert.True(session.HasRun(5));
+        Assert.False(session.HasRun(6));
+        Assert.Equal(5, session.Tick);
+    }
+
+    // #415: a step asked in the frame that pauses a worker held in its clock's tick 2. Its 3 ticks run after that one,
+    // so the snapshot reaches tick 4, the snapshot's tick then plus 3, before they all have: the step has run at 5 alone.
+    // The worker is held again in tick 5, so a frame surely reads tick 4.
+    [Fact]
+    public void A_step_asked_as_the_pause_finds_the_worker_in_its_clock_s_tick_has_run_once_its_own_ticks_have()
+    {
+        var (worker, control, _) = Worker(paused: false);
+        using var session = worker;
+        control.HoldAt = 2;
+        control.HoldAgainAt = 5;
+        UntilHeld(session, control);
+
+        session.Paused = true;
+        var number = session.Step(3);
+        var shown = session.Tick; // the clock's tick 2 still running
+        control.Open.Set();
+        Assert.True(control.HeldAgain.Wait(Patience), "The worker never reached the step's last tick.");
+        session.Step(0); // the newest snapshot: tick 4, published before tick 5 began
+        var atFour = (session.Tick, session.HasRun(number));
+        control.OpenAgain.Set();
+        var frames = new List<(long Tick, bool Ran)>();
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            Assert.True(clock.Elapsed < Patience, "The worker never ran the step's ticks.");
+            session.Step(0);
+            frames.Add((session.Tick, session.HasRun(number)));
+        } while (!frames[^1].Ran);
+        session.Settle(Patience);
+
+        Assert.True(shown <= 1, $"The snapshot showed tick {shown} while the worker was held in tick 2.");
+        Assert.Equal((4L, false), atFour); // the tick a target counted from the snapshot's would have answered at
+        Assert.All(frames, frame => Assert.Equal(frame.Tick >= 5, frame.Ran));
+        Assert.Equal((5L, true), (session.Tick, session.HasRun(number))); // the clock's 2, then the step's 3
+    }
+
+    // A restart carried out while a step's ticks are still due drops them with their game: counted run, the new game at
+    // its start, so a step waiting on them is answered and the restart tells it apart.
+    [Fact]
+    public void Ticks_a_restart_drops_with_their_game_count_as_run()
+    {
+        var (worker, control, _) = Worker();
+        using var session = worker;
+        control.HoldAt = 1;
+        var number = session.Step(3);
+        UntilHeld(session, control);
+
+        session.Restart(_ => new Sim(2, Data, SimStart.Empty.Spawn(Data.Find<UnitEntry>("walker"), 3), threads: 1));
+        control.Open.Set();
+        session.Settle(Patience);
+
+        Assert.Equal(3, number);
+        Assert.True(session.HasRun(number));
+        Assert.Equal((0L, null), (session.Tick, session.LastRestart)); // the new game, none of the step's ticks run on it
+    }
+
 #if LOUM_NAMES && LOUM_EXPLORER
     [Fact]
     public void A_paused_worker_serving_the_Explorer_answers_it()
@@ -515,6 +590,13 @@ public sealed class SimWorkerTests
         public ManualResetEventSlim Held { get; } = new();
 
         public ManualResetEventSlim Open { get; } = new();
+
+        // A second hold, later in the same run, on gates of its own.
+        public int HoldAgainAt { get; set; } = -1;
+
+        public ManualResetEventSlim HeldAgain { get; } = new();
+
+        public ManualResetEventSlim OpenAgain { get; } = new();
 
         public long Knocked
         {
@@ -547,6 +629,12 @@ public sealed class SimWorkerTests
         {
             if (tick.Number == _control.ThrowAt)
                 throw new InvalidOperationException($"Tick {tick.Number} threw.");
+            if (tick.Number == _control.HoldAgainAt)
+            {
+                _control.HeldAgain.Set();
+                _control.OpenAgain.Wait();
+                return;
+            }
             if (tick.Number != _control.HoldAt)
                 return;
             _control.Held.Set();

@@ -144,6 +144,12 @@ internal sealed class SnapshotBuffer
     /// </summary>
     public long Sequence;
 
+    /// <summary>
+    /// How many of the ticks the session's steps asked for the sim had run when the buffer was built, those a restart
+    /// dropped counted run: a step's number up to it has run (#415).
+    /// </summary>
+    public long StepsRun;
+
     /// <summary>Empties every change list and moment, the values kept: a frame that took no new buffer.</summary>
     public void ClearChanges()
     {

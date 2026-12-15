@@ -57,6 +57,7 @@ public sealed class SimSession : IDisposable, ICommandSink
     private bool _paused;
     private float _alpha = 1;
     private long _frame; // one more each step: an answer is its frame's
+    private long _stepsAsked; // #415: the ticks the steps asked, all told: the last step's number
     private bool _disposed;
     private bool _calling; // #407: the commands' callbacks are being called, which may not step
 
@@ -571,6 +572,11 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// answer the worker is giving as the step runs is taken by the step after.
     /// </remarks>
     /// <param name="ticks">How many ticks to run, or with the sim on a worker to ask for: 0 on most frames.</param>
+    /// <returns>
+    /// The step's number: keep it to tell when the ticks it asked for have run, with <see cref="HasRun"/>, as a
+    /// command's number tells when the command ran. It counts the ticks the session's steps have asked for, this one's
+    /// included, the same in every way the sim runs; a step of 0 ticks returns the number of the step before.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
     /// <exception cref="InvalidOperationException">
@@ -584,18 +590,16 @@ public sealed class SimSession : IDisposable, ICommandSink
     /// <exception cref="CommandCallbackException">
     /// A command's callback threw: a view's bug, the step whole and its other callbacks called all the same, so log it
     /// and step on. Thrown only when nothing else failed; what a callback does itself, an ask answered at once or a
-    /// dispose, counts as that callback's failure.
+    /// dispose, counts as that callback's failure. The step's ticks were asked all the same: its number is the step
+    /// before's plus <paramref name="ticks"/>.
     /// </exception>
-    public void Step(int ticks)
+    public long Step(int ticks)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(ticks);
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThrowIfCalling();
         if (_worker is not null)
-        {
-            StepWorker(ticks);
-            return;
-        }
+            return StepWorker(ticks);
         if (Snapshot.Buffered) // refused before a tick runs: its snapshot would miss it
         {
             throw new InvalidOperationException(
@@ -608,7 +612,7 @@ public sealed class SimSession : IDisposable, ICommandSink
         {
             Snapshot.ClearChanges();
             AnswerWaiting();
-            return;
+            return _stepsAsked;
         }
         for (var t = 1; t < ticks; t++)
             StepSim();
@@ -616,6 +620,8 @@ public sealed class SimSession : IDisposable, ICommandSink
             Snapshot.TakePrevious();
         if (ticks > 0)
             StepSim();
+        _stepsAsked += ticks; // #415: counted as they run, as the worker counts them
+        Snapshot.Writer.StepsRun = _stepsAsked;
         Snapshot.Build(); // after a restart with no tick, the new game as it starts
         ExceptionDispatchInfo? thrown = null;
         try
@@ -636,21 +642,53 @@ public sealed class SimSession : IDisposable, ICommandSink
         thrown?.Throw(); // a fault of the sim, or of a query's handler, before a view's
         if (called is not null)
             throw called; // the callbacks', told apart: the session steps on (#407)
+        return _stepsAsked;
     }
 
     // Mode B's step (#402): the worker started at the first, its fault thrown; the newest snapshot and answers taken;
-    // the ticks asked; then what the take threw.
-    private void StepWorker(int ticks)
+    // the ticks asked, counted toward the step's number (#415); then what the take threw.
+    private long StepWorker(int ticks)
     {
         var worker = Start();
         worker.ThrowIfFaulted();
         var thrown = TakeFromWorker(letGo: true);
         if (ticks > 0)
+        {
             worker.AskTicks(ticks);
+            _stepsAsked += ticks;
+        }
         var called = CallBack(); // last, the snapshot fully taken: the callbacks see the frame that shows them
         thrown?.Throw(); // a fault of the sim, or of a query's handler, before a view's
         if (called is not null)
             throw called; // the callbacks', told apart: the session steps on (#407)
+        return _stepsAsked;
+    }
+
+    /// <summary>
+    /// Whether the ticks the <see cref="Step"/> that returned <paramref name="number"/> asked for have run, those of
+    /// every step before it with them, as the snapshot shows the sim: true once the snapshot reads the tick that ran
+    /// the last of them. With the sim on this thread that is the step itself; with the sim on a worker, a later frame,
+    /// whatever ticks the worker's own clock ran meanwhile. A paused game's step answered "done" by it has run all its
+    /// own ticks, never one of the clock's in their place. Ticks a restart dropped with the game they were asked of
+    /// count as run: tell that apart by <see cref="Snapshot.Restarted"/>, or by keeping the game a step was asked of.
+    /// </summary>
+    /// <remarks>
+    /// #415, decision 517 as amended: a step's number, as a command's (<see cref="Send{T}(in T)"/>), so a step is
+    /// answered the same in every way the sim runs. The worker counts the asked ticks it runs on each snapshot it
+    /// publishes; a tick worked out from the snapshot's could be one the worker's clock ran before the step's reached
+    /// it.
+    /// </remarks>
+    /// <param name="number">What <see cref="Step"/> returned.</param>
+    /// <returns>True when the snapshot shows the step's ticks run.</returns>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <example>
+    /// A paused game's step, said once its own ticks have run, a frame or more later with the sim on a worker:
+    /// <code source="Docs/Presenter/Snippets/Session.cs" region="StepAnswered" lang="csharp"/>
+    /// </example>
+    public bool HasRun(long number)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Snapshot.StepsRun >= number;
     }
 
     // Mode B: the worker, started at the session's first step or settle, the sim leaving this thread for its.

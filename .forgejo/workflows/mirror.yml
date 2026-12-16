@@ -1,0 +1,45 @@
+# Mirrors master to GitHub, https://github.com/CharivariStudio/MessyArmy (the user, 2026-12-16): master only, no work
+# branch and no tag, read-only there, every change made here. Forgejo's own push mirror can't do it: the Git of its
+# TrueNAS image (2.54.1) refuses our SHA-1 repository, "the receiving end does not support this repository's hash
+# algorithm", though GitHub announces SHA-1. So this job pushes with the runner's Git and Git LFS. A force push: master
+# there is always master here, whatever was pushed to GitHub directly.
+name: github mirror
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# The newest master wins: a run still pushing when another lands is cancelled, and the next pushes master whole.
+concurrency:
+  group: github-mirror
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    name: github mirror
+    runs-on: linux
+    steps:
+      # The whole history, which GitHub needs from a first push, master checked out: HEAD below. The LFS files are
+      # fetched below.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+      - name: Push master and its LFS files to GitHub
+        env:
+          # A token for CharivariStudio/MessyArmy with write access to its contents, set in the repository's Actions
+          # secrets.
+          TOKEN: ${{ secrets.GITHUB_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$TOKEN" || { echo "The repository secret GITHUB_MIRROR_TOKEN isn't set." >&2; exit 1; }
+          # GitHub takes a token as the password of any user name. Sent as a header, so it's in no URL and no log.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git config "http.https://github.com/.extraheader" "AUTHORIZATION: basic $auth"
+          git remote add github https://github.com/CharivariStudio/MessyArmy.git
+          # The LFS files first, so they're there when master is: every one master's history names, fetched from
+          # Forgejo with the checkout's credentials.
+          git lfs fetch --all origin HEAD
+          git lfs push --all github HEAD
+          git push --force github HEAD:refs/heads/master

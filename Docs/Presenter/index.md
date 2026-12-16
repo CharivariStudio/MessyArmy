@@ -8,6 +8,10 @@ would be another presenter over the same sim.
 This site is for the developer who writes a presenter: the **Manual** explains how its parts fit, a page per task,
 and the **Scripting API** lists every type and member a presenter may use, and nothing else.
 
+> [!TIP]
+> **Coming: the Godot layer.** A simpler way to write the game in Godot, the sim an injected service and each unit and
+> building a node, is planned. See it under [Proposals](proposals/index.md) and tell us what you think.
+
 ## The Manual
 
 - [Getting started: a game on screen](manual/getting-started.md): the sim in a Godot scene, its units drawn, and

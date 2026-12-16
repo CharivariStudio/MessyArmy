@@ -8288,6 +8288,11 @@ back into C# everywhere.
   service** (decided 2026-12-07, decision 504; #295, found starting #279). Decisions 97 and 107 promised the kit's
   side of the looks; it's built now, so a building's prefab comes from its look and units, map objects and terrains
   follow on the same resources.
+  - **Amended by decision 518** (2026-12-16): every generated look derives a shared base (`Name`, `Description`,
+    `Icon`); a `look_schema` field that's a mapping is a block, written as a sub-resource of its own class
+    (`UnitLook.Spine`, a `SpineLook`); a game may register asset look types beside Loum's (`spine`); a `prefab` slot
+    other than the look's own is a scene built as a child of the entity's node (`Scaffold`); and units' looks gain
+    `prefab`, every type's look naming its kind's scene (`Unit.tscn`, `Building.tscn`), set by the artist.
   - **One writer, the game's program**: `Messy/Cli looks <data folder>` (Loum's, as `FootprintCommand`). For each
     section with a `look_schema` it writes:
     - a `[GlobalClass]` `<Section>Look : Resource` (`.g.cs`), a typed property per slot (`text` a `string`, `color`
@@ -9356,6 +9361,8 @@ back into C# everywhere.
   look, as Unity's Manual and Scripting API are, and the team needs to see what a presenter has. Until now the guides
   were split between the kit's README and `CLAUDE.md`, the doc comments were written for the sim's maintainers, no
   example was compiled, and the presenter's surface was known only by what `BannedSymbols.Presenter.txt` bans.
+  - **Amended by decision 518** (2026-12-16): a third part, the Guide, comes before the Manual for a Godot developer,
+    six short pages, a task each in Godot's terms; the Manual stays the reference under it.
   - **One site in two halves, under `Docs/Presenter/`, built by DocFX** (a pinned local tool):
     - **the Manual**, a page per task or concept: getting started, the session and the snapshot, commands and their
       rejections, the map and the isometric view, looks, scenes, audio, services by `[Inject]`, the console, the
@@ -9823,6 +9830,89 @@ back into C# everywhere.
       (`SimWorkerAllocationTests`); every smoke run passes with `--worker` too, the smoke run's own reads of the sim's
       map refused while the worker may tick (`SimHost.SimIdle`), and the scenes' run checking the worker's thread is
       gone once the game is left.
+- <a id="decision-518"></a>**A Godot layer over Loum's presenter API: `ISim`, `SimNode2D` and `SimSpawner2D`**
+  (decided 2026-12-16, decision 518; #428, found in a teammate's "not inside Godot" as they integrated a view; amends
+  decisions 477, 504 and 514). Every view found the kit's `SimHost` node by `NodePath` and read slots, channels and
+  `Alpha` off the session's snapshot, and the user confirmed the API itself was at fault, not only its docs. The kit
+  gains a layer a Godot developer writes Godot code against, explicit, nothing hidden, while Loum stays engine-agnostic
+  under it (decisions 506 and 517), `ISim.Session` the reference API for what the layer doesn't say.
+  - **The sim is a service, `ISim`,** taken by `[Inject]` under its own name, with no façade: the kit's abstract
+    `SimHost : RefCounted, ISim`, Messy's `MessySimHost`, bound once in `Composition.cs`. Its own node under `/root`,
+    first each frame, steps the session, places every entity for the frame and emits the moments. The game's code
+    starts and ends a game (`Start(seed)`, `Restart`, `End`: Messy's Play, and `Main.tscn`'s root for a direct launch);
+    the settings are project settings (`loum/sim/...`), the command line over them. The `SimHost` node and every
+    `NodePath` to it go.
+  - **An entity is a node, `SimNode2D : Node2D`,** the one base for what the sim spawns (units, buildings, sites): its
+    `Id`, fixed for its life, and its `Look`, both given at construction by a scope the spawner opens round
+    `Instantiate`; it does nothing itself. `SimNode2D<TLook>` adds only the typed `Look`, Godot's generators taking no
+    `[Signal]` in a generic class and Godot attaching no generic script; the untyped `Look` is a base every generated
+    look now derives, with the slots all have (`Name`, `Description`, `Icon`). One script and scene per kind, Messy's
+    `Unit : SimNode2D<UnitLook>` and `Building : SimNode2D<BuildingLook>`, the look making the differences; a type with
+    behaviour of its own derives one (`Goblin : Unit`). Godot's naming leaves room for `SimNode3D` and `SimSpawner3D`.
+  - **`SimSpawner2D` makes them from the looks:** for each entity, its type's look's `Prefab` instanced, its `Id` and
+    `Look` given, the look's visuals built before the script's `_Ready`. Units' looks gain `prefab: prefab`. No default
+    `Prefab` per kind: the artist sets `Unit.tscn` or `Building.tscn` on each type's look, an empty slot in the artist's
+    to-do (decision 505). Buildings leave `ObjectsView` for it; trees and boulders, no entities, stay there.
+  - **Nothing the look stores is exported on the scene** (the user): art comes from the look, UI stays the scene's. A
+    slot of a visual kind is a look visual, a node the spawner builds from it, which the script reads by the slot's name
+    through a property Loum.Godot.Generators writes into its partial class: `Spine`, a `SpineSprite` from the unit's
+    `spine` block; `Scaffold`, a building look's scene slot, instanced.
+  - **Following the sim is a system's job:** the kit's `MoveSystem`, a node in the scene a game may replace, sets in one
+    loop the `Position` of the entities that moved this frame, from the frame's change lists, and raises
+    `MovingChanged`, `Arrived` and `Stopped` on the nodes whose state changed. Entity scripts have no `_Process`: one
+    per node is a Godot-to-C# call per node per frame, the ECS's batching lost (the user: "otherwise we lose what we
+    gain"). Other systems follow its mould as they're needed, Messy's `SiteSystem` first, named as the sim's are
+    (decision 516).
+  - **What a UI shows is a `Prop<T>` on the node,** filled by such a system; signals are for one-off events. `Prop<T>`
+    is SoftwareBrewer's, the team's library, back as a submodule outside `Legacy/`, its own project outside our
+    analyzers, as Mosaic and Flecs are. A UI sets its start value from `Value`, then `Changed +=` a named method, and
+    `-=` when it lets go; no binding helpers. A site gives `Prop<bool> UnderConstruction` and `Prop<int> Progress` (0
+    to 100) through `IConstructionSite`; one HUD `SelectionPanel` binds to `Sim.SelectedNode` on
+    `Sim.SelectionChanged`, the sim clearing a selection before its node goes.
+  - **Reads and orders are explicit methods on `ISim`,** allocating nothing per frame: Loum's few and generic
+    (`PositionOf`, `IsMoving`, `Has<T>`, `Current<T>`, `LookOf<T>`, the selection, `EntityAt`, `Send<T>`), a game's as
+    C# extension members on `ISim` in its presenter (Messy's `MoveTo`, `Place`, `Build`, `CanPlace`,
+    `IsUnderConstruction`), a click's `Vector2` converted inside, never in a command. An order returns a `SimOrder`
+    struct, awaitable, whose C# events `Ran`, `Refused` and `Dropped` are called once when the snapshot answers (a
+    late handler from the last 1024 answers); a refusal is a `Tr()` key, `move_unit.unreachable`
+    (`CommandRefusal.Key`). `ISim`'s signals carry the game's moments to a HUD's few listeners (`Started`, `Restarted`,
+    `Stepped`, `OrderRefused`, `SelectionChanged`, `MapChanged` among them). All of it comes from the snapshot after the
+    step, in both run modes. Input is the scripts': a unit's own `_UnhandledInput`, or a `Commander` node ordering a
+    selection, a game picking one.
+  - **Handlers are named methods, never lambdas** (the user): a freed node's handler is then dropped, by Godot for a
+    signal, by the kit for an order's events, a dev build warning of a handler whose target isn't a Godot object.
+  - **Spine, as the team animates:** a unit's look has a `spine` block (`skeleton: spine`, `idle` and `walk` typed
+    `animation_of skeleton`, checked by the looks inspector check), `spine` an asset look type the game registers, so
+    Loum names no vendor. The runtime is spine-godot's GDExtension with Messy's small typed `SpineSprite` wrapper under
+    spine-godot's C# names, so CI keeps compiling with the stock GodotSharp packages.
+  - **Loum gains, engine-free:** nested look blocks (a `look_schema` field that's a mapping, merged field by field as
+    decision 501's blocks are, written as a `[GlobalClass]` sub-resource: `UnitLook.Spine`, a `SpineLook`); asset look
+    types a game registers beside its own; `IPrefabLook` on a look with a `prefab` slot; `CommandRefusal.Key`. The rest
+    is the kit's, Godot-only, under the presenter profile's bans.
+  - **A Guide in Godot's terms comes before the Manual,** which stays the reference: six short pages, a task each (the
+    scene, looks, units, building sites, sending orders, the selection panel), each ending with a link to the next.
+  - **Set aside:**
+    - a façade (`IGame`, `GameScope`) or a game's interface (`IMessySim : ISim`): two names for one thing;
+    - the host as an autoload (a line Godot rewrites, no gain), on `SceneTree.ProcessFrame` (no `delta`, no pause), or
+      a node in the game's scene (today's: a host found by path, the complaint); a lazy start on the first read;
+    - a `_Process` per node or a follow child (`SimFollow2D`), and a system comparing every node each frame: Godot's
+      interop paid for every node, moving or not;
+    - per-entity events on `ISim` by id (a change calling every connected node's handler, 90,000 calls a frame at 300
+      units) or an optional `SimNodeSignals` child (a node more per entity);
+    - a game's states as signals on the node (`ConstructionChanged`, `ConstructionProgressed`, the first answer's
+      generic `StateChanged` with typed keys): a UI's values are `Prop`s; the kit's `BindTo`, `BindVisible` and
+      `Bindings`: the `Prop`'s own event is enough; a `ConstructionBar` per building: one selection panel;
+    - a script per type (`Goblin`, `Warehouse`): it holds nothing once the look holds the art;
+    - an order as a `RefCounted` with signals (an allocation per order, against decision 49), or nothing returned
+      (every handler filtering every order);
+    - the look's visual exported on the scene, built by the base in `_EnterTree` (behaviour in the base, lost by an
+      override without `base`), or reached through a per-look base (`UnitNode2D`) or an extension property
+      (`this.Spine`);
+    - the Spine-module Godot build (the pinned Godot replaced, custom GodotSharp packages for CI); a Godot class in the
+      data (`resource: SpineSkeletonDataResource`, which a Unity kit couldn't read); `spine` in Loum's own list;
+      animation names as free text (a typo found by playing);
+    - a look block flat in the `.tres` under an inspector group (no resource to hand a system), as prefixed fields, or
+      as a `.tres` of its own.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
@@ -11367,6 +11457,8 @@ terrain's key to its tile, each terrain named by its handle.
   `[Dependency]` (generated by Pure.DI, so Loum's generator can't see it), a marker interface on each node (the
   fork's overload instead), an autoload injecting on `SceneTree.NodeAdded` (misses nodes added before it, runs for
   every node), `_Notification` or `_EnterTree` (a node overrides each once, `_EnterTree` often).
+  - **Amended by decision 518** (2026-12-16): the first per-game service, the sim (`ISim`), gets no scope: it's a
+    singleton of the composition, each game started and ended by the game's own code (`Start`, `End`).
 
 Built in #204: `Loum/Tools/Loum.Godot.Generators` (its engine-agnostic core apart from Godot's rules, for a Unity
 one), `addons/loum_godot/Injection.cs` (the global setup), `Messy/Presenter/Composition.cs` (no service yet, so

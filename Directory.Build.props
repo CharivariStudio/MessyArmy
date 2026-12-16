@@ -29,8 +29,9 @@
 
   <!-- ZLinq instead of LINQ, written out, System.Linq.Enumerable banned (decisions 137 and 138).
        Not in the Roslyn components: netstandard2.0, loaded inside the compiler, where a package
-       would have to ship inside the analyzer; they keep System.Linq. -->
-  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Loum.Generators' and '$(MSBuildProjectName)' != 'Loum.Godot.Generators' and '$(MSBuildProjectName)' != 'Loum.Presentation.Generators' and '$(MSBuildProjectName)' != 'Loum.Analyzers'">
+       would have to ship inside the analyzer; they keep System.Linq. Nor in SoftwareBrewer's
+       properties (Loum/extern/), the team's library compiled as it's written, outside our rules. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Loum.Generators' and '$(MSBuildProjectName)' != 'Loum.Godot.Generators' and '$(MSBuildProjectName)' != 'Loum.Presentation.Generators' and '$(MSBuildProjectName)' != 'Loum.Analyzers' and '$(MSBuildProjectName)' != 'SoftwareBrewer.Properties'">
     <PackageReference Include="ZLinq" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />

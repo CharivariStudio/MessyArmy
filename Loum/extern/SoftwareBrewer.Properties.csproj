@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SoftwareBrewer's properties (decision 518): Prop<T> and its kin, a UI's values, from the team's library, the
+       submodule beside this file, pinned at a commit. The project is ours, the code SoftwareBrewer's: a fix is a commit
+       there, then a new pin here, as Mosaic's are. Only Properties/ is compiled, but Unity's editor (Properties/Editor/);
+       UNITY_5_3_OR_NEWER stays undefined, so Unity's lines drop out. The rest of the library (its events, console,
+       logger, networking and prebuilt analyzers) is neither built nor referenced.
+
+       Outside our rules, as Flecs and Mosaic are: no analyzers, no code style in the build, its warnings left warnings,
+       no doc file, and Directory.Build.props leaves out its ZLinq and banned symbols by this project's name. Its
+       nullable annotations are read, so our code sees Prop<T>'s as written, but not checked (Nullable annotations):
+       that check is our rules' (SerializableDictionary's TKey would warn). Loum.csproj excludes extern/, CSharpier and
+       the coverage floor skip it. The team's own code: no third-party notice. -->
+
+  <PropertyGroup>
+    <RootNamespace>SoftwareBrewer.Properties</RootNamespace>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+    <RunAnalyzers>false</RunAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="SoftwareBrewer/Properties/**/*.cs" Exclude="SoftwareBrewer/Properties/Editor/**" />
+  </ItemGroup>
+
+  <!-- A clone that pulled this project but hasn't fetched the submodule would build an empty assembly, its users
+       failing later on a missing Prop<T>: said here instead. -->
+  <Target Name="LoumCheckSoftwareBrewer" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)SoftwareBrewer/Properties/Prop.cs')"
+           Text="The SoftwareBrewer submodule (Loum/extern/SoftwareBrewer) isn't checked out: run ./setup.sh (./setup.ps1 on Windows), or `git submodule update --init --depth 1 Loum/extern/SoftwareBrewer`." />
+  </Target>
+
+</Project>

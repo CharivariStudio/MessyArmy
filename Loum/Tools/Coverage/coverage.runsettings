@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Coverlet's settings for Coverage.cs: what the C# numbers count. Test assemblies are left out
-     by default; generated code and third-party assemblies are left out here. -->
+     by default; generated code and third-party assemblies are left out here, and SoftwareBrewer's
+     properties (Loum/extern/), the team's library compiled outside our rules, as Flecs and Mosaic
+     are outside the native floor. -->
 <RunSettings>
   <DataCollectionRunSettings>
     <DataCollectors>
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
           <Format>cobertura</Format>
-          <Exclude>[xunit*]*,[Microsoft.*]*,[YamlDotNet]*,[Loum.TestSupport]*,[Loum.TestGame]*</Exclude>
+          <Exclude>[xunit*]*,[Microsoft.*]*,[YamlDotNet]*,[Loum.TestSupport]*,[Loum.TestGame]*,[SoftwareBrewer.Properties]*</Exclude>
           <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
           <ExcludeByFile>**/*.g.cs,**/obj/**</ExcludeByFile>
           <SkipAutoProps>true</SkipAutoProps>

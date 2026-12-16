@@ -103,6 +103,10 @@ leaves in an existing clone (the folders and the submodule's git folder and conf
 no other worktree has its tree); every mention of the three left the build files, the C# rules' scope, the unsafe-surface test's skipped folders, `README.md` and
 `CLAUDE.md` (its old-code sections gone).
 
+**SoftwareBrewer back, outside `Legacy/`** (decision 518, #452): its `Prop<T>` is a UI's values, so the library is a
+submodule again, `Loum/extern/SoftwareBrewer`, named by its path, which the clean-up above leaves alone, and only its
+`Properties/` is compiled, by a project of its own outside our rules.
+
 **Replaced in part by decision 519** (2026-12-16, #446): the Godot project is `MessyArmy/`, named after the game, no
 longer the repo root, so the first bullet under the tree no longer holds. The tree and the bullets below are the layout
 #447 built.
@@ -129,7 +133,7 @@ Messy/                             the repo
 │  └─ Looks/                       what Write looks writes, a folder per section, the classes in Generated/
 │
 ├─ Loum/                           the engine; knows nothing of Messy
-│  ├─ Loum.csproj                  one assembly; excludes Tools/, Native/, Tests/
+│  ├─ Loum.csproj                  one assembly; excludes Tools/, Native/, Tests/, extern/
 │  ├─ Core/                        Loum.Core: tick, SimId, rules, save, checksum
 │  ├─ Authoring/                   Loum.Authoring: loads, checks, bakes GD.yaml
 │  ├─ Ecs/                         Loum.Ecs: our Flecs binding
@@ -153,6 +157,9 @@ Messy/                             the repo
 │  │  ├─ extern/c-blosc2/, zstd/, lz4/  submodules, pinned: a save's columns; .gdignore
 │  │  ├─ extern/mosaic/            submodule, pinned: the Mosaic library, our routes (decision 478); .gdignore
 │  │  └─ tests/                    native tests, run under ASan
+│  ├─ extern/                      the team's C# library, outside our rules as Flecs and Mosaic are (decision 518)
+│  │  ├─ SoftwareBrewer/           submodule, pinned: SoftwareBrewer, its Prop<T> a UI's values
+│  │  └─ SoftwareBrewer.Properties.csproj  its Properties/ alone, outside our analyzers
 │  └─ Tests/                       Loum.Tests.csproj: one xUnit project
 │     ├─ Core/                     mirrors Loum/Core
 │     ├─ Authoring/
@@ -194,9 +201,9 @@ Messy/                             the repo
   `Loum.*` → `Messy.*` check). When the RTS starts, `git filter-repo` keeps `Loum/` and
   `MessyArmy/addons/loum_godot/` with their history to make Loum's own repo.
 - **A path is a namespace,** but in Godot's project: `Loum/Ecs/` is `Loum.Ecs` and `Messy/Game/` is `Messy.Game`, so
-  the namespace-scoped analyzer rules match the folders. `Loum.csproj` sits at the top of
-  `Loum/` and excludes `Tools/`, `Native/` and `Tests/` with `DefaultItemExcludes`. Every script of `MessyArmy/` is
-  in the one namespace `MessyArmy`, its folders sorting files only (decision 519; `.editorconfig` says so to Rider).
+  the namespace-scoped analyzer rules match the folders. `Loum.csproj` sits at the top of `Loum/` and excludes
+  `Tools/`, `Native/`, `Tests/` and `extern/` with `DefaultItemExcludes`. Every script of `MessyArmy/` is in the one
+  namespace `MessyArmy`, its folders sorting files only (decision 519; `.editorconfig` says so to Rider).
   `Directory.Build.props` picks the profile by path: sim for `Loum/` (minus `Tools/` and `Tests/`) and `Messy/Game/`,
   godot for `MessyArmy/` and the Godot docs' snippets (`BannedSymbols.Godot.txt`).
 - **One test project per half**, its folders mirroring the code (`Loum/Tests/Core/` tests
@@ -9960,6 +9967,19 @@ back into C# everywhere.
       animation names as free text (a typo found by playing);
     - a look block flat in the `.tres` under an inspector group (no resource to hand a system), as prefixed fields, or
       as a `.tres` of its own.
+
+  **Built in #452 (step 13, `Prop<T>` back).** SoftwareBrewer is the submodule `Loum/extern/SoftwareBrewer`, from
+  `ncadmin/SoftwareBrewer` on the homelab's Forgejo, shallow, pinned at `main`'s commit 9b3fcfa, named by its path so
+  that #418's clean-up, which removes the old submodule named `SoftwareBrewer`, leaves it alone; `setup.sh` and
+  `setup.ps1` fetch it at depth 1 beside Mosaic, a failed fetch stopping setup. Our
+  `Loum/extern/SoftwareBrewer.Properties.csproj` compiles its `Properties/` alone, but Unity's editor (`Editor/`),
+  `UNITY_5_3_OR_NEWER` undefined: no analyzers, no code style, warnings left warnings, no doc file, its nullable
+  annotations read but not checked, and none of `Directory.Build.props`' ZLinq and banned symbols; a build without the
+  submodule checked out fails saying so, rather than build an empty assembly. `Loum.csproj` excludes `extern/`;
+  CSharpier, the coverage floor, the C# rules, the `csharp-reviewer` and the unsafe-surface test leave it out.
+  `MessyArmy.csproj` references it and its assembly ships with the game, with no notice: the notices' check reads
+  packages, native submodules and the runtime, never a project's assembly. `PropAllocationTests` (Messy.Tests): a write
+  that changes a `Prop<int>` or a `Prop<bool>` allocates nothing with 0, 1 or 2 named handlers on `Changed`.
 - <a id="decision-519"></a>**MessyArmy: the Godot project in a folder of its own, named after the game** (decided
   2026-12-16, decision 519; #446, found in a teammate's feedback; replaces "Repo layout"'s repo root as the Godot
   project, of 2026-10-27). With the repo's root as `res://`, a Godot developer's FileSystem dock showed the engine, the

@@ -55,6 +55,8 @@
     <!-- The baked content, to check it is what the YAML loads (decisions 115 and 119). -->
     <ProjectReference Include="../Content/Messy.Content.csproj" />
     <ProjectReference Include="../Cli/Messy.Cli.csproj" />
+    <!-- SoftwareBrewer's Prop<T>, a UI's values (decision 518): a write allocates nothing (PropAllocationTests). -->
+    <ProjectReference Include="../../Loum/extern/SoftwareBrewer.Properties.csproj" />
     <!-- Loum.Generators: the tests' own queries, to look into a sim as a system does. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

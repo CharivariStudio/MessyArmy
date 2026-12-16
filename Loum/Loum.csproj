@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The engine: one assembly, a folder per namespace (Core, Authoring, Ecs, Values, Interop, Presentation).
-       Tools/, Native/ and Tests/ are other projects, so they're left out of this one. -->
+       Tools/, Native/ and Tests/ are other projects, and extern/ SoftwareBrewer, compiled by its own project
+       (extern/SoftwareBrewer.Properties.csproj), so they're left out of this one. -->
 
   <PropertyGroup>
     <RootNamespace>Loum</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Tools/**;Native/**;Tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tools/**;Native/**;Tests/**;extern/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

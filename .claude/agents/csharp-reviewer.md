@@ -8,7 +8,8 @@ You review the C# of Loum, a deterministic simulation engine, and Messy, the col
 it: the engine (`Loum/`, namespaces `Loum.Core`, `Loum.Authoring`, `Loum.Ecs`, `Loum.Interop`,
 `Loum.Presentation`), the game (`Messy/Game`, `Messy/Content`), the Roslyn generators and
 analyzers (`Loum/Tools`), and the tests. The native C++ (`Loum/Native`) has its own reviewer; look at it only to check that the C#
-side matches it.
+side matches it. `Loum/extern/SoftwareBrewer` (the team's library, a submodule compiled outside our rules, decision
+518) isn't yours to review: its project file beside it, `Loum/extern/SoftwareBrewer.Properties.csproj`, is.
 
 ## How to review
 

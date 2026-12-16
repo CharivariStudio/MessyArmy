@@ -20,8 +20,9 @@ public class UnsafeSurfaceTests
 
     // Whole folders that don't ship or aren't held to the rule: build outputs, Claude's worktrees
     // (other checkouts of this same repo), Loum's own tools, tests and native sources (their raw
-    // mirror of the ABI included), and vendored third-party code (the FmodGodot addon, decision
-    // 479: FMOD's own C# wrapper, kept as its authors wrote it).
+    // mirror of the ABI included), SoftwareBrewer (Loum/extern, decision 518: the team's library,
+    // a submodule compiled outside our rules), and vendored third-party code (the FmodGodot addon,
+    // decision 479: FMOD's own C# wrapper, kept as its authors wrote it).
     private static readonly string[] Skipped =
     [
         "artifacts",
@@ -31,6 +32,7 @@ public class UnsafeSurfaceTests
         Path.Combine("Loum", "Tools"),
         Path.Combine("Loum", "Tests"),
         Path.Combine("Loum", "Native"),
+        Path.Combine("Loum", "extern"),
         Path.Combine("Messy", "Tests"),
         Path.Combine("MessyArmy", "addons", "FmodGodot"),
     ];

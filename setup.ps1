@@ -1,7 +1,7 @@
 # One step to make a fresh clone build on Windows: ./setup.ps1 (PowerShell 5.1 or 7)
 #
-#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, the Mosaic library, and Tracy for the Profile
-#     build);
+#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, the Mosaic library, SoftwareBrewer for a UI's values,
+#     and Tracy for the Profile build);
 #  2. offers to install the .NET SDK 11 for all programs, with winget (#442): Godot's editor builds with the `dotnet`
 #     on PATH, so a Godot editor that Rider starts can't build without it. It asks first, Enter meaning yes, and Windows
 #     asks for administrator rights. It asks nothing on CI, with -NoSystemDotnet (`setup.ps1 -NoSystemDotnet`), when
@@ -119,6 +119,7 @@ function Install-SystemSdk {
 # tracks none of them, so checking out an older commit loses nothing. The submodule's git folder is this worktree's
 # own (under .git\worktrees\<name>\modules in a linked worktree) or the main one's, under .git\modules; that one and the
 # shared config are kept while another worktree still has the submodule's tree. This can go once every clone has run it.
+# SoftwareBrewer, back in Loum/extern/ (#452), is a submodule named by its path, which none of the names below is.
 function Remove-LegacyLeftovers {
     $names = 'SoftwareBrewer', 'Legacy/Core/SoftwareBrewer'
     $removed = @()
@@ -187,6 +188,11 @@ if ($LASTEXITCODE -eq 0) {
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Mosaic submodule failed.' }
+    # SoftwareBrewer, the team's library, pinned the same way, from the homelab's Forgejo: a UI's values, Prop<T>
+    # (decision 518). Named by its path, so the clean-up above, which removes the old submodule named SoftwareBrewer,
+    # leaves it alone.
+    git submodule update --init --depth 1 Loum/extern/SoftwareBrewer
+    if ($LASTEXITCODE -ne 0) { Fail 'fetching the SoftwareBrewer submodule failed.' }
 } elseif (Test-Path Loum/Native/extern/flecs/distr/flecs.c) {
     Write-Host 'Not a git checkout, but Flecs is there: carrying on.'
 } else {

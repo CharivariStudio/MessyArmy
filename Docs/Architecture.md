@@ -8303,8 +8303,8 @@ back into C# everywhere.
   service** (decided 2026-12-07, decision 504; #295, found starting #279). Decisions 97 and 107 promised the kit's
   side of the looks; it's built now, so a building's prefab comes from its look and units, map objects and terrains
   follow on the same resources.
-  - **Amended by decision 518** (2026-12-16): every generated look derives a shared base (`Name`, `Description`,
-    `Icon`); a `look_schema` field that's a mapping is a block, written as a sub-resource of its own class
+  - **Amended by decision 518** (2026-12-16): a look class with a `prefab` slot implements `IPrefabLook`, each
+    section's class otherwise as before, with no shared base; a `look_schema` field that's a mapping is a block, written as a sub-resource of its own class
     (`UnitLook.Spine`, a `SpineLook`); a game may register asset look types beside Loum's (`spine`); a `prefab` slot
     other than the look's own is a scene built as a child of the entity's node (`Scaffold`); and units' looks gain
     `prefab`, every type's look naming its kind's scene (`Unit.tscn`, `Building.tscn`), set by the artist.
@@ -9858,10 +9858,11 @@ back into C# everywhere.
     the settings are project settings (`loum/sim/...`), the command line over them. The `SimHost` node and every
     `NodePath` to it go.
   - **An entity is a node, `SimNode2D : Node2D`,** the one base for what the sim spawns (units, buildings, sites): its
-    `Id`, fixed for its life, and its `Look`, both given at construction by a scope the spawner opens round
-    `Instantiate`; it does nothing itself. `SimNode2D<TLook>` adds only the typed `Look`, Godot's generators taking no
-    `[Signal]` in a generic class and Godot attaching no generic script; the untyped `Look` is a base every generated
-    look now derives, with the slots all have (`Name`, `Description`, `Icon`). One script and scene per kind, Messy's
+    `Id`, fixed for its life, given at construction by a scope the spawner opens round `Instantiate`; it does nothing
+    itself. `SimNode2D<TLook>` adds the typed `Look`, given the same way, Godot's generators taking no `[Signal]` in a
+    generic class and Godot attaching no generic script. Looks share no base (the user, 2026-12-16): what a UI shows of
+    any entity comes from the node, the game's `Unit` and `Building` implementing its `ISelectable` (`DisplayName`,
+    `Icon`) from their typed look as they implement `IConstructionSite`. One script and scene per kind, Messy's
     `Unit : SimNode2D<UnitLook>` and `Building : SimNode2D<BuildingLook>`, the look making the differences; a type with
     behaviour of its own derives one (`Goblin : Unit`). Godot's naming leaves room for `SimNode3D` and `SimSpawner3D`.
   - **`SimSpawner2D` makes them from the looks:** for each entity, its type's look's `Prefab` instanced, its `Id` and
@@ -9911,8 +9912,10 @@ back into C# everywhere.
     its official 4.7.2 GDExtension, which #429 found loading and playing on our 4.8, is kept in Git LFS as FMOD's native
     libraries are, its source URL and SHA-256 beside it, until Esoteric ships one for our Godot; the wrapper disposes
     what spine-godot gives on Godot's main thread (left to .NET's finalizer, 2 runs in 4 corrupted the heap).
-  - **Settled with the steps' refresh** (the user, 2026-12-16): the shared look base is `SimLook`, every look having
-    `Name`, `Description` and `Icon`, empty where its data has none; a look visual left empty is an empty node and an
+  - **Settled with the steps' refresh** (the user, 2026-12-16): no shared look base, a look class with a `prefab`
+    slot implementing `IPrefabLook` for the spawner and a UI reading `ISelectable` on the node (a base `SimLook`
+    with every section's `Name`, `Description` and `Icon` set aside: terrains have a name only, and empty slots the
+    artist could fill would be dropped); a look visual left empty is an empty node and an
     error naming the look, as an empty `Prefab` is; only the spawner makes a `SimNode2D`, one placed by hand refused
     with an error naming it; the kit's `Selector` node selects by a left click on what's under it, replaceable as
     `MoveSystem` is; selection is the kit's own state, `SelectionChanged` raised as it changes, the selection cleared

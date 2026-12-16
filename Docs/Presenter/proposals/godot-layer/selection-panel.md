@@ -46,7 +46,11 @@ public partial class SelectionPanel : PanelContainer
 
     private void Bind(SimNode2D node)
     {
-        NameLabel.Text = node.Look.Name;
+        NameLabel.Text = "";
+        if (node is ISelectable selectable)
+        {
+            NameLabel.Text = selectable.DisplayName;
+        }
         Progress.Hide();
         if (node is IConstructionSite site)
         {
@@ -88,5 +92,20 @@ One panel serves the whole game: it binds to the selected building or unit, and 
 When the selected entity goes (destroyed, or a new game), the selection is cleared first, so the panel unbinds before
 the node is freed.
 
-Every look shares `Name`, `Description` and `Icon`, so the non-generic `SimNode2D` exposes them through its `Look`,
-while `SimNode2D<UnitLook>` gives the typed one.
+What the panel shows comes from the node, as the site's progress does: the game's `Unit` and `Building` say it, from
+their typed look.
+
+```csharp
+public interface ISelectable                         // the game's own, beside IConstructionSite
+{
+    string DisplayName { get; }                      // not Name: Godot's Node has one already
+    Texture2D? Icon { get; }
+}
+
+public partial class Unit : SimNode2D<UnitLook>, ISelectable
+{
+    public string DisplayName => Look.Name;
+    public Texture2D? Icon => Look.Icon;
+    // ...
+}
+```

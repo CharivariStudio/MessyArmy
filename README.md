@@ -53,15 +53,14 @@ Then open the game's Godot editor with a double-click, at the clone's root:
   folder, which setup adds for this clone, with Godot's icon: it opens the editor with no console, and opens the
   launcher's console instead when something is missing, after a pull that changes the pinned Godot for instance.
 - **Linux:** `Godot Editor.desktop`. KDE, XFCE and Cinnamon ask once whether to trust it. GNOME Files runs no
-  `.desktop` file outside the desktop folder: run `./Godot Editor.sh` from a terminal the first time, then open
-  **Messy: Godot editor** from the app menu, which setup adds for this clone.
+  `.desktop` file outside the desktop folder: run `Messy/Tools/GodotEditor/godot-editor.sh` from a terminal the first
+  time, then open **Messy: Godot editor** from the app menu, which setup adds for this clone.
 
 The first double-click sets up what's missing, in a console that shows its progress, for a few minutes: the
 submodules, the .NET SDK and Godot (into `.dotnet/` and `.godot-bin/`), the first build and Godot's first import. Then
 it opens the editor; later double-clicks only open it. F5 plays from the Bootstrap. A launcher never pulls nor switches
 branches: it opens what's checked out. If a step fails, its console stays open on the error. On Windows, setup first
-asks whether to install the .NET SDK 11 for all programs, which Godot's Build button needs when Rider starts the editor
-(see "IDEs" below).
+asks whether to install the .NET SDK 11 for all programs: if you use Rider, say yes (see "IDEs" below).
 
 The same by hand:
 
@@ -136,10 +135,15 @@ On Forgejo, in `Charivari/Messy`:
   of its .NET CLI: running and debugging the game from Rider needs no system .NET 11. What they don't give Godot is a
   `dotnet` on `PATH`, which the Build button inside Godot's editor runs (F5 too, which builds first): to build there,
   open the editor with the launcher or the Start menu entry, which start it with the repo's .NET on `PATH`, or have a
-  .NET SDK 11 installed for all programs. On Windows, setup offers to install it with winget when no `dotnet` on
-  `PATH` has one (Enter says yes, then Windows asks for administrator rights; `setup.ps1 -NoSystemDotnet` doesn't
-  ask). It goes in Program Files, whose `dotnet` sees every SDK installed, so projects pinning another .NET keep
-  theirs, and setup then uses it instead of installing `.dotnet`.
+  .NET SDK 11 installed for all programs.
+- **If you use Rider on Windows, answer yes when setup asks to install the .NET SDK 11 for all programs.** It's the .NET
+  a Godot finds by itself when it isn't given the repo's, and Rider starts two such Godots: the editor of its "Editor"
+  configuration, whose Build button needs a `dotnet` on `PATH`, and, each time it opens the solution, the Godot its
+  Godot plugin runs in the background to read Godot's documentation ("Check GDScript SDK for the project"), given no
+  .NET at all, which otherwise shows Godot's box "Failed to load .NET runtime ... hostfxr". Setup asks only when no
+  `dotnet` on `PATH` has an SDK 11 (Enter says yes, then Windows asks for administrator rights; `setup.ps1
+  -NoSystemDotnet` doesn't ask), and installs it with winget. It goes in Program Files, whose `dotnet` sees every SDK
+  installed, so projects pinning another .NET keep theirs, and setup then uses it instead of installing `.dotnet`.
 - **CLion** for the native C++, opened on `Loum/Native`. Its settings are shared in the repo; `CLAUDE.md` lists the two
   you set once yourself.
 - **The game data's language server,** for VS Code or Rider: `Loum/Tools/Editors/`.

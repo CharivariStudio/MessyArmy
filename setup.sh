@@ -6,9 +6,9 @@
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet/);
 #  3. installs the Godot that Godot.props pins into .godot-bin/ (#426), where ./godot finds it, and, on Linux, an app
-#     menu entry for this clone, "Messy: Godot editor", which runs `Godot Editor.sh` (neither on CI); and, where it
-#     installed .dotnet/, sets Rider's .NET CLI for this clone to it, in Messy.sln.DotSettings.user (#442,
-#     Messy/Tools/RiderToolset/RiderToolset.cs; not on CI);
+#     menu entry for this clone, "Messy: Godot editor", which runs the launcher, Messy/Tools/GodotEditor/godot-editor.sh
+#     (app-menu-entry.sh beside it; neither on CI); and, where it installed .dotnet/, sets Rider's .NET CLI for this
+#     clone to it, in Messy.sln.DotSettings.user (#442, Messy/Tools/RiderToolset/RiderToolset.cs; not on CI);
 #  4. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
 #     and, as a warning only, what Tracy's viewer needs (its GUI development libraries);
 #  5. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
@@ -20,11 +20,19 @@
 # cache that folder for the jobs that build nothing (#292).
 #
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props and the app menu entry. Run it
-# again at any time: each step skips what is already done. Windows: setup.ps1.
+# again at any time: each step skips what is already done. Windows: setup.ps1, which this hands over to when run on
+# Windows (Git Bash, MSYS2 or Cygwin), its arguments passed on (#445).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$root"
+
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+        echo "On Windows: handing over to setup.ps1, Windows' setup."
+        exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup.ps1 "$@"
+        ;;
+esac
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31msetup: %s\033[0m\n' "$1" >&2; exit 1; }
@@ -160,28 +168,9 @@ else
     "$dotnet" run --file Messy/Tools/InstallGodot/InstallGodot.cs || fail "installing Godot failed (see above)."
 fi
 
-# GNOME Files runs no .desktop file outside the desktop folder, so `Godot Editor.desktop` isn't enough there: an entry
-# of the app menu for this clone, named by its path so that two clones get two entries. Written on every run, so it
-# follows the launcher's contents; a clone moved elsewhere gets a new one. Not on CI, which has no menu.
-if [[ "$(uname -s)" == "Linux" && -z "${CI:-}" ]]; then
-    applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    entry="$applications/messy-godot-editor-$(printf '%s' "$root" | sha256sum | cut -c 1-12).desktop"
-    # The clone is the entry's working folder, a plain string whose \ alone is escaped, rather than a part of Exec,
-    # whose quoting GLib refuses for a path holding a %.
-    place="${root//\\/\\\\}"
-    mkdir -p "$applications"
-    cat > "$entry" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Messy: Godot editor
-Comment=Opens Godot's editor on $place, setting up what's missing first
-Path=$place
-Exec=bash "Godot Editor.sh"
-Terminal=true
-Categories=Development;
-EOF
-    echo "The app menu has \"Messy: Godot editor\" for this clone ($entry)."
-fi
+# The app menu's entry for this clone, "Messy: Godot editor", which runs the launcher as `Godot Editor.desktop` does:
+# GNOME Files runs no .desktop file outside the desktop folder. Linux only, not on CI.
+Messy/Tools/GodotEditor/app-menu-entry.sh
 
 step "Rider (its .NET CLI for this clone)"
 # Where setup installed .dotnet/ (#442): Rider's .NET CLI set to it, so that Rider runs Godot on the repo's .NET. Not

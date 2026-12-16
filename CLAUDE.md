@@ -51,9 +51,10 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 ## Build and run
 
 - From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the
-  submodules, installs the pinned .NET
-  SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`) and the pinned Godot into
-  `.godot-bin/` (`Godot.props`), checks the Linux system libraries and runs the first build. Rerunning it is cheap.
+  submodules, on Windows offers to install the .NET SDK 11 for all programs with winget (#442, for Godot's Build
+  button in an editor Rider starts; asked, never on CI or with `-NoSystemDotnet`), installs the pinned .NET
+  SDK into `.dotnet/` unless a `dotnet` finds one (found by any `dotnet` through `global.json`'s `sdk.paths`) and the
+  pinned Godot into `.godot-bin/` (`Godot.props`), checks the Linux system libraries and runs the first build. Rerunning it is cheap.
 - C#: follow `Docs/CSharpRules.md`. The build enforces its
   style through `.editorconfig` and .NET's recommended analyzers, as errors (decisions 121, 133
   and 134); a rule turned off says why beside it. LINQ is ZLinq written out,

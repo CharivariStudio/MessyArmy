@@ -59,7 +59,9 @@ Then open the game's Godot editor with a double-click, at the clone's root:
 The first double-click sets up what's missing, in a console that shows its progress, for a few minutes: the
 submodules, the .NET SDK and Godot (into `.dotnet/` and `.godot-bin/`), the first build and Godot's first import. Then
 it opens the editor; later double-clicks only open it. F5 plays from the Bootstrap. A launcher never pulls nor switches
-branches: it opens what's checked out. If a step fails, its console stays open on the error.
+branches: it opens what's checked out. If a step fails, its console stays open on the error. On Windows, setup first
+asks whether to install the .NET SDK 11 for all programs, which Godot's Build button needs when Rider starts the editor
+(see "IDEs" below).
 
 The same by hand:
 
@@ -131,9 +133,12 @@ On Forgejo, in `Charivari/Messy`:
   `Godot_v4.8-stable_mono_linux_x86_64/Godot_v4.8-stable_mono_linux.x86_64` on Linux. Rider's own "Player" and
   "Editor" run configurations then start Godot on the repo's .NET, as Rider gives a program it runs the `DOTNET_ROOT`
   of its .NET CLI: running and debugging the game from Rider needs no system .NET 11. What they don't give Godot is a
-  `dotnet` on `PATH`, which the Build button inside Godot's editor runs: to build there, open the editor with the
-  launcher or the Start menu entry, which start it with the repo's .NET on `PATH`, or have a .NET 10 or later on
-  `PATH` (it finds the repo's SDK through `global.json`).
+  `dotnet` on `PATH`, which the Build button inside Godot's editor runs (F5 too, which builds first): to build there,
+  open the editor with the launcher or the Start menu entry, which start it with the repo's .NET on `PATH`, or have a
+  .NET SDK 11 installed for all programs. On Windows, setup offers to install it with winget when no `dotnet` on
+  `PATH` has one (Enter says yes, then Windows asks for administrator rights; `setup.ps1 -NoSystemDotnet` doesn't
+  ask). It goes in Program Files, whose `dotnet` sees every SDK installed, so projects pinning another .NET keep
+  theirs, and setup then uses it instead of installing `.dotnet`.
 - **CLion** for the native C++, opened on `Loum/Native`. Its settings are shared in the repo; `CLAUDE.md` lists the two
   you set once yourself.
 - **The game data's language server,** for VS Code or Rider: `Loum/Tools/Editors/`.

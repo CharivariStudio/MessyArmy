@@ -13,7 +13,7 @@ namespace MessyArmy;
 /// </summary>
 /// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>
 [global::Godot.GlobalClass]
-public partial class UnitLook : global::Godot.Resource
+public partial class UnitLook : global::Godot.Resource, global::Loum.GodotKit.IPrefabLook
 {
     /// <summary>An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref="global::Loum.GodotKit.ILooks"/> rather than making one.</summary>
     public UnitLook() { }
@@ -29,4 +29,8 @@ public partial class UnitLook : global::Godot.Resource
     /// <summary><c>icon</c>: a texture, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
     [global::Godot.Export]
     public global::Godot.Texture2D? Icon { get; set; }
+
+    /// <summary><c>prefab</c>: a prefab, a scene to instance in the world, which the data writes or, where it doesn't, the artist sets in Godot's inspector; null until one of them sets it.</summary>
+    [global::Godot.Export]
+    public global::Godot.PackedScene? Prefab { get; set; }
 }

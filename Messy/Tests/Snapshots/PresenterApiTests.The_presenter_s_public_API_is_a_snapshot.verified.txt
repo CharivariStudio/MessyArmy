@@ -1289,6 +1289,10 @@ namespace Loum.GodotKit
             where T : Godot.Resource, new ();
         System.Threading.Tasks.Task Preload(System.Collections.Generic.IReadOnlyList<Loum.Presentation.Looks.LookId> ids, System.IProgress<float>? progress = null);
     }
+    public interface IPrefabLook
+    {
+        Godot.PackedScene? Prefab { get; }
+    }
     public static class KitScenes
     {
         public static readonly Loum.Presentation.Scenes.SceneKey Console;
@@ -1337,7 +1341,7 @@ namespace Loum.GodotKit
 namespace MessyArmy
 {
     [Godot.GlobalClass]
-    public class BuildingLook : Godot.Resource
+    public class BuildingLook : Godot.Resource, Loum.GodotKit.IPrefabLook
     {
         public BuildingLook() { }
         [Godot.Export(Godot.PropertyHint.None, "")]
@@ -1416,7 +1420,7 @@ namespace MessyArmy
         public string Name { get; set; }
     }
     [Godot.GlobalClass]
-    public class UnitLook : Godot.Resource
+    public class UnitLook : Godot.Resource, Loum.GodotKit.IPrefabLook
     {
         public UnitLook() { }
         [Godot.Export(Godot.PropertyHint.None, "")]
@@ -1425,5 +1429,7 @@ namespace MessyArmy
         public Godot.Texture2D? Icon { get; set; }
         [Godot.Export(Godot.PropertyHint.None, "")]
         public string Name { get; set; }
+        [Godot.Export(Godot.PropertyHint.None, "")]
+        public Godot.PackedScene? Prefab { get; set; }
     }
 }

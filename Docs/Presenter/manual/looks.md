@@ -77,6 +77,46 @@ same key with other slots are told apart by their section's name, the later one 
 looks says. An entry adding slots to a block has a class deriving the block's (`GoblinShamanBadgeLook : BadgeLook`),
 read by a cast as for a look's.
 
+## A look with a prefab: `IPrefabLook`
+
+A look whose section has a `prefab` slot, a unit's or a building's, implements the kit's
+[IPrefabLook](xref:Loum.GodotKit.IPrefabLook): its `Prefab` is the scene the game instances in the world for the
+entry. Code placing an entity reads it without knowing the look's class; an entry adding a `prefab` of its own has its
+class implement it too. A block's class never does: a `prefab` inside a block isn't the scene the game places.
+
+```mermaid
+classDiagram
+    class IPrefabLook {
+        <<interface>>
+        Prefab
+    }
+    class UnitLook {
+        Name
+        Description
+        Icon
+        Prefab
+    }
+    class BuildingLook {
+        Name
+        Description
+        Icon
+        Prefab
+    }
+    class TerrainLook {
+        Name
+    }
+    Resource <|-- UnitLook
+    Resource <|-- BuildingLook
+    Resource <|-- TerrainLook
+    IPrefabLook <|.. UnitLook
+    IPrefabLook <|.. BuildingLook
+```
+
+[!code-csharp[](../Snippets/Kit/Looks.cs#Prefab)]
+
+The prefab is the artist's: each unit type's and building's is set on its look in the inspector, and an empty one is in
+the artist's to-do until then. Messy's buildings each hold a placeholder scene; its units' prefabs are still empty.
+
 A look is loaded the first time it's asked for, and kept. A look missing, or of another class, is said once in
 Godot's output and given empty: the game never stops on a look.
 
@@ -109,6 +149,9 @@ colors read with [TryColor](xref:Loum.Presentation.ContentLooks.TryColor*); a jo
 - The look resources, a class per section and a `.tres` per entry, written by a command: decision 504,
   [#295](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/295), built in
   [#296](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/296); a look's slots in the data, decision 97.
+- `IPrefabLook`, which the Godot layer's spawner reads, and units' looks gaining `prefab`, the artist's: decision
+  518, built in [#453](https://forgejo.nchomelab.ovh/Charivari/Messy/issues/453). No shared look base: what a UI shows
+  of any selected entity comes from its node, not its look.
 - The data's values read-only in the inspector: decision 100.
 - A block of slots, a sub-resource of its own class: decision 518, built in
   [#436](https://forgejo.nchomelab.ovh/Charivari/Messy/issues/436).

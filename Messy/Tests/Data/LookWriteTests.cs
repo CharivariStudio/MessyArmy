@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Loum.TestSupport;
 using Messy.Cli;
 using Messy.Game;
@@ -7,10 +8,11 @@ namespace Messy.Tests.Data;
 /// <summary>
 /// Messy's looks written by Loum's <c>looks</c> command (decision 504) as Write looks runs it: the committed classes,
 /// service and resources are what Messy's data writes, the artist's slots kept, so data edited without its looks written
-/// again fails here (CI has no Godot to run the editor's tool); and every building's look has its prefab, a scene of the
-/// presenter's, set as the artist sets one.
+/// again fails here (CI has no Godot to run the editor's tool); every building's look has its prefab, a scene of the
+/// presenter's, set as the artist sets one; and <c>check</c> lists each look's asset slots its file sets none of, the
+/// units' prefabs among them until the artist sets them (decision 518).
 /// </summary>
-public sealed class LookWriteTests : IDisposable
+public sealed partial class LookWriteTests : IDisposable
 {
     private static readonly string Committed = Path.Combine(
         GameDataFileTests.Root,
@@ -96,14 +98,16 @@ public sealed class LookWriteTests : IDisposable
             .AsValueEnumerable()
             .TakeWhile(l => l.StartsWith("  ", StringComparison.Ordinal))
             .ToArray();
-        // The buildings' prefabs are set (#296), so the to-do is the icons: each committed look whose class has an icon
-        // and whose file sets none, worked out from the files so a look added or an icon set changes no number here.
-        var unsetIcons = Directory
+        // Each committed look's asset slots its file sets none of, in its class's order: the buildings' icons, their
+        // prefabs being set (#296), and the units' icons and prefabs (decision 518), each the artist's to set. Worked
+        // out from the files, so a look added or a slot set changes no number here.
+        var unset = Directory
             .GetFiles(Committed, "*.tres", SearchOption.AllDirectories)
             .AsValueEnumerable()
-            .Where(static file => IconUnset(file))
-            .Select(file =>
-                $"  {Path.GetFileName(Path.GetDirectoryName(file))}.{Path.GetFileNameWithoutExtension(file)}: icon"
+            .Select(static file => (File: file, Slots: Unset(file)))
+            .Where(static look => look.Slots.Length > 0)
+            .Select(static look =>
+                $"  {Path.GetFileName(Path.GetDirectoryName(look.File))}.{Path.GetFileNameWithoutExtension(look.File)}: {string.Join(", ", look.Slots)}"
             )
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -111,25 +115,54 @@ public sealed class LookWriteTests : IDisposable
             $"The artist's to-do ({toDo.Length}), asset slots set neither in the data nor in the engine:",
             lines[title]
         );
-        Assert.NotEmpty(unsetIcons);
-        Assert.Equal(unsetIcons, toDo.AsValueEnumerable().Order(StringComparer.Ordinal).ToArray());
-        Assert.Contains("  buildings.warehouse: icon", toDo);
+        Assert.NotEmpty(unset);
+        Assert.Equal(unset, toDo.AsValueEnumerable().Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(without.ReplaceLineEndings("\n").Split('\n')[^2], lines[^2]); // the counts
     }
 
-    // A look's file sets no icon while its generated class has one: `script_class="X"` names `Generated/X.cs`.
-    private static bool IconUnset(string file)
+    // A look's asset slots, by their names in the data, that its own resource sets none of: its class,
+    // `script_class="X"`, is `Generated/X.cs`. A block's slots, in a sub-resource of their own, aren't read: Messy's
+    // looks have no block yet.
+    private static string[] Unset(string file)
     {
         var text = File.ReadAllText(file).ReplaceLineEndings("\n");
         const string Marker = "script_class=\"";
         var found = text.IndexOf(Marker, StringComparison.Ordinal);
         Assert.True(found >= 0, $"{file} names no script_class.");
         var start = found + Marker.Length;
-        var name = text[start..text.IndexOf('"', start)];
-        var type = File.ReadAllText(Path.Combine(Committed, "Generated", $"{name}.cs"));
-        return type.Contains(" Icon ", StringComparison.Ordinal)
-            && !text.Contains("\nIcon = ", StringComparison.Ordinal);
+        var own = text[text.IndexOf("\n[resource]\n", StringComparison.Ordinal)..]; // the look's, after its blocks'
+        return AssetSlots(text[start..text.IndexOf('"', start)])
+            .AsValueEnumerable()
+            .Where(slot => !own.Contains($"\n{slot.Stored} = ", StringComparison.Ordinal))
+            .Select(static slot => slot.Field)
+            .ToArray();
     }
+
+    // A generated class's asset slots, its own then its base's as an entry's class derives its section's, each by its
+    // name in the data and the property its `.tres` stores, as the class declares it: a sound's its key's name.
+    private static List<(string Field, string Stored)> AssetSlots(string type)
+    {
+        var text = File.ReadAllText(Path.Combine(Committed, "Generated", $"{type}.cs")).ReplaceLineEndings("\n");
+        var slots = new List<(string, string)>();
+        foreach (Match slot in AssetSlot().Matches(text))
+            slots.Add((slot.Groups["field"].Value, slot.Groups["stored"].Value));
+        var declared = ClassLine().Match(text);
+        Assert.True(declared.Success, $"Generated/{type}.cs declares no class.");
+        if (!declared.Groups["base"].Value.StartsWith("global::", StringComparison.Ordinal))
+            slots.AddRange(AssetSlots(declared.Groups["base"].Value));
+        return slots;
+    }
+
+    // An asset slot's property as Write looks writes it, its summary then its declaration (`/// <summary><c>icon</c>: a
+    // texture, ...`, `public global::Godot.Texture2D? Icon {`), or a sound's summary naming its key's property.
+    [GeneratedRegex(
+        @"/// <summary><c>(?<field>[a-z0-9_]+)</c>: (?:(?:a texture|an animation|a prefab),[^\n]*\n\s*\[global::Godot\.Export\]\n\s*public global::Godot\.\w+\? (?<stored>\w+) \{|a sound, set in Godot: the key whose name <see cref=""(?<stored>\w+)""/>)"
+    )]
+    private static partial Regex AssetSlot();
+
+    // A generated class's declaration, and the class it derives: `partial class UnitLook : global::Godot.Resource`.
+    [GeneratedRegex(@"partial class \w+ : (?<base>[\w:.]+)")]
+    private static partial Regex ClassLine();
 
     [Fact]
     public void Every_buildings_look_has_a_prefab_its_artist_set()

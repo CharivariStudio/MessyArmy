@@ -13,7 +13,7 @@ namespace MessyArmy;
 /// </summary>
 /// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>
 [global::Godot.GlobalClass]
-public partial class BuildingLook : global::Godot.Resource
+public partial class BuildingLook : global::Godot.Resource, global::Loum.GodotKit.IPrefabLook
 {
     /// <summary>An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref="global::Loum.GodotKit.ILooks"/> rather than making one.</summary>
     public BuildingLook() { }

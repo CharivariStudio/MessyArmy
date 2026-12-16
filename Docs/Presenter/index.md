@@ -10,7 +10,8 @@ and the **Scripting API** lists every type and member a presenter may use, and n
 
 > [!TIP]
 > **Coming: the Godot layer.** A simpler way to write the game in Godot, the sim an injected service and each unit and
-> building a node, is planned. See it under [Proposals](proposals/index.md) and tell us what you think.
+> building a node, is planned. See it under [Proposals](https://outline.nchomelab.ovh/doc/about-proposals-gykYuHacbB),
+> on the team's Outline, and comment there.
 
 ## The Manual
 

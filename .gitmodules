@@ -22,3 +22,7 @@
 	path = Loum/Native/extern/mosaic
 	url = https://forgejo.nchomelab.ovh/ncadmin/mosaic.git
 	shallow = true
+[submodule "Loum/extern/SoftwareBrewer"]
+	path = Loum/extern/SoftwareBrewer
+	url = https://forgejo.nchomelab.ovh/ncadmin/SoftwareBrewer.git
+	shallow = true

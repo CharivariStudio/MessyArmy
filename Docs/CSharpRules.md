@@ -3,7 +3,8 @@
 The rules every C# change follows: `Loum` (engine), `Messy.Game` (rules), `Messy.Content`, the
 presenter, the tools under `Loum/Tools` (generators, analyzers) and the tests. They gather what
 `Docs/Architecture.md` decided ("Determinism", "Enforcing the rules", the binding's decisions), with
-an id each, so a review can name the one a line breaks.
+an id each, so a review can name the one a line breaks. `Loum/extern/` is out of scope: SoftwareBrewer, the
+team's library, compiled as it's written by a project of its own (decision 518); a fix to it is a commit there.
 
 What checks each rule today, marked after it:
 - *(compiler)*: the type system or a compiler setting refuses it now.

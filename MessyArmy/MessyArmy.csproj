@@ -14,6 +14,9 @@
   <ItemGroup>
     <ProjectReference Include="../Messy/Game/Messy.Game.csproj" />
     <ProjectReference Include="../Messy/Content/Messy.Content.csproj" />
+    <!-- A UI's values, Prop<T> (decision 518): SoftwareBrewer's, the team's library, a project of its own outside our
+         rules. Its assembly ships with the game, with no third-party notice: the team's own code. -->
+    <ProjectReference Include="../Loum/extern/SoftwareBrewer.Properties.csproj" />
   </ItemGroup>
 
   <!-- The game's DI (decision 477): Pure.DI writes the composition, Loum.Godot.Generators each injected node's

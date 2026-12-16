@@ -11,6 +11,9 @@
   <Folder Name="/Loum/">
     <Project Path="Loum/Loum.csproj" />
   </Folder>
+  <Folder Name="/Loum/extern/">
+    <Project Path="Loum/extern/SoftwareBrewer.Properties.csproj" />
+  </Folder>
   <Folder Name="/Loum/Tools/">
     <Project Path="Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj" />
     <Project Path="Loum/Tools/Loum.Benchmarks/Loum.Benchmarks.csproj" />

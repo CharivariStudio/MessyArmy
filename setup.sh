@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One step to make a fresh clone build on Linux (or macOS): ./setup.sh
 #
-#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, the Mosaic library, and Tracy for the Profile
-#     build);
+#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, the Mosaic library, SoftwareBrewer for a UI's values,
+#     and Tracy for the Profile build);
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet/);
 #  3. installs the Godot that Godot.props pins into .godot-bin/ (#426), where ./godot finds it, and, on Linux, an app
@@ -50,6 +50,7 @@ distro_hint() {
 # tracks none of them, so checking out an older commit loses nothing. The submodule's git folder is this worktree's
 # own (under .git/worktrees/<name>/modules in a linked worktree) or the main one's, under .git/modules; that one and the
 # shared config are kept while another worktree still has the submodule's tree. This can go once every clone has run it.
+# SoftwareBrewer, back in Loum/extern/ (#452), is a submodule named by its path, which none of the names below is.
 remove_legacy_leftovers() {
     local removed=() dirs=() folder line own common dir name in_use="" list
     for folder in Legacy Samples; do
@@ -105,6 +106,10 @@ if git rev-parse --git-dir > /dev/null 2>&1; then
     git submodule update --init --depth 1 Loum/Native/extern/c-blosc2 Loum/Native/extern/zstd Loum/Native/extern/lz4
     # The Mosaic library, pinned the same way, from the homelab's Forgejo: the routes' kernel (decision 478).
     git submodule update --init --depth 1 Loum/Native/extern/mosaic
+    # SoftwareBrewer, the team's library, pinned the same way, from the homelab's Forgejo: a UI's values, Prop<T>
+    # (decision 518). Named by its path, so the clean-up above, which removes the old submodule named SoftwareBrewer,
+    # leaves it alone.
+    git submodule update --init --depth 1 Loum/extern/SoftwareBrewer
 elif [[ -f Loum/Native/extern/flecs/distr/flecs.c ]]; then
     echo "Not a git checkout, but Flecs is there: carrying on."
 else

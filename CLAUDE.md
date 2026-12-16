@@ -142,6 +142,12 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   text, copied from its own files. Every Release build of `MessyArmy/MessyArmy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its
   version fails the build (LOUM1301 to LOUM1305); add or update its entry from the dependency's own licence file.
+- SoftwareBrewer (decision 518, #452): a UI's values are its `Prop<T>`. The team's library (`ncadmin/SoftwareBrewer` on
+  the homelab's Forgejo) is a submodule, `Loum/extern/SoftwareBrewer`, pinned at a commit, which `setup.sh` fetches;
+  our `Loum/extern/SoftwareBrewer.Properties.csproj` beside it compiles its `Properties/` alone (but Unity's editor),
+  outside our analyzers, code style, CSharpier, the C# rules and the coverage floor, as Flecs and Mosaic are.
+  `MessyArmy.csproj` references it and the game ships it, the team's own code with no third-party notice. Never change
+  its code here: a fix is a commit in SoftwareBrewer, then a new pin.
 - Performance (decision 49 in `Docs/Architecture.md`): per-tick work gets a case in
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`

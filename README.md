@@ -19,8 +19,8 @@ own. Before anything else:
 
 ## What you need
 
-- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to `Charivari/Messy`. Its submodule `mosaic` is public
-  there, at `ncadmin/mosaic`; the other submodules are public, on GitHub.
+- **Access** on the team's Forgejo (`forgejo.nchomelab.ovh`) to `Charivari/Messy`. Its submodules `mosaic` and
+  `SoftwareBrewer` are public there, at `ncadmin/mosaic` and `ncadmin/SoftwareBrewer`; the others are public, on GitHub.
 - **Git LFS**, installed once: `git lfs install`. FMOD's libraries and the sound banks are in LFS.
 - **FMOD Studio 2.03**, only to edit the sound banks, from the FMOD project at `github.com/Algost/FMODMessyArmy`.
 
@@ -43,9 +43,9 @@ libsecret` where your distribution packages it, else `store` (a plain-text file,
 it too.
 
 Or over SSH: add your public key in Forgejo's Settings → SSH / GPG keys, then clone
-`ssh://git@forgejo.nchomelab.ovh:30143/Charivari/Messy.git`. The submodule `mosaic` still comes over HTTPS, from its
-public repo, with no password. Git LFS still moves its files over HTTPS, the forge handing it a key over SSH, so it
-needs the forge's HTTPS as well.
+`ssh://git@forgejo.nchomelab.ovh:30143/Charivari/Messy.git`. The submodules `mosaic` and `SoftwareBrewer` still come
+over HTTPS, from their public repos, with no password. Git LFS still moves its files over HTTPS, the forge handing it a
+key over SSH, so it needs the forge's HTTPS as well.
 
 Then open the game's Godot editor with a double-click, at the clone's root:
 

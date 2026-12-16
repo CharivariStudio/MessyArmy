@@ -1,8 +1,10 @@
 # Out of the C# rules (Docs/CSharpRules.md).
 artifacts/
 .godot/
-# Vendored third-party code (the FmodGodot addon): kept as its authors wrote it.
+# Vendored third-party code (the FmodGodot addon): kept as its authors wrote it. SoftwareBrewer, the team's own library,
+# a submodule compiled outside our rules (decision 518): a fix is a commit there.
 MessyArmy/addons/FmodGodot/
+Loum/extern/SoftwareBrewer/
 # Verify's snapshots: generated output, compared byte for byte.
 **/Snapshots/
 # C# only (decision 122): MSBuild and XML files keep their hand-placed comments.

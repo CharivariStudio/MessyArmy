@@ -8304,10 +8304,11 @@ back into C# everywhere.
   side of the looks; it's built now, so a building's prefab comes from its look and units, map objects and terrains
   follow on the same resources.
   - **Amended by decision 518** (2026-12-16): a look class with a `prefab` slot implements `IPrefabLook`, each
-    section's class otherwise as before, with no shared base; a `look_schema` field that's a mapping is a block, written as a sub-resource of its own class
-    (`UnitLook.Spine`, a `SpineLook`); a game may register asset look types beside Loum's (`spine`); a `prefab` slot
-    other than the look's own is a scene built as a child of the entity's node (`Scaffold`); and units' looks gain
-    `prefab`, every type's look naming its kind's scene (`Unit.tscn`, `Building.tscn`), set by the artist.
+    section's class otherwise as before, with no shared base; a `look_schema` field that's a mapping is a block,
+    written as a sub-resource of its own class (`UnitLook.Spine`, a `SpineLook`); a game may register asset look types
+    beside Loum's (`spine`); a `prefab` slot other than the look's own is a scene built as a child of the entity's node
+    (`Scaffold`); and units' looks gain `prefab`, every type's look naming its kind's scene (`Unit.tscn`,
+    `Building.tscn`), set by the artist.
   - **One writer, the game's program**: `Messy/Cli looks <data folder>` (Loum's, as `FootprintCommand`). For each
     section with a `look_schema` it writes:
     - a `[GlobalClass]` `<Section>Look : Resource` (`.g.cs`), a typed property per slot (`text` a `string`, `color`

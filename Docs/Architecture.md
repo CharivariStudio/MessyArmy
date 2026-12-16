@@ -10102,6 +10102,32 @@ back into C# everywhere.
   - **Set aside:** a dev start option on `MessyGame.New` (at the start only, nothing for the console); editable map
     files in a dev build (a change to decision 490); `InternalsVisibleTo("Messy")` so the smoke files call
     `MessyMap.Add` (against decision 506); a fixed seed re-picked whenever the map's generator changes (today's).
+- <a id="decision-522"></a>**Grab and drop: the player moves a unit by hand, `MoveUnit` in dev builds only** (decided
+  2026-12-16, decision 522; #469, the user: in Messy the player doesn't send a unit to a point, they grab it and drop
+  it where they want; amends decisions 374, 513 and 518). Messy has one true player, the other players being bots.
+  - **Two commands, `GrabUnit(unit)` and `DropUnit(unit, point)`:** the sim knows a unit is held, so it stops walking
+    and working, nothing targets it, and the bots see it lifted. The hand holds one unit at a time, a second grab
+    refused while one is held. Being commands, they work during the active pause (decision 520): the player
+    rearranges the camp while the world is frozen.
+  - **Held, the unit is off the map:** no position, route or footprint, blocking nobody; its job ends (`replaced`, as
+    for a new order); its needs keep running.
+  - **Dropped, it's put down at once** where it's dropped, like a figurine, never walking there: anywhere on the map,
+    on a tile its kind of movement crosses, not under a building's footprint. A refused drop (off the map, a tile it
+    can't stand on) leaves it in the hand, the reason shown.
+  - **Dropped onto a building, it works there:** on a site it builds it, on a workplace it works there, on a need
+    building it uses it. The drop is the player's order (decision 513's), given through `Assigning` (decision 512); a
+    workplace's job and using a building come with #326. A unit the building can't take (a non-builder onto a site, a
+    full workplace) is put down just next to it, on the nearest tile it can stand on, and chooses on its own.
+  - **Only the player's own units** are grabbed; a bot's are refused.
+  - **`MoveUnit` is dev builds only** (decision 374's command, by decision 521's mechanism for `PlaceMapObject`): the
+    console's `move_unit`, debugging and the smoke runs keep it, and the `Commander`'s right-click move is a dev
+    build's debug input. Systems move units through `MovementSystem.Send` (decision 513), as before.
+  - **The look:** a unit look's `spine` block gains a `held` animation, typed `animation_of skeleton` and in the
+    artist's to-do, played while the unit hangs under the pointer in the `Commander`'s hand (`Always`, decision 520).
+  - **Set aside:** a move to a point as the player's verb (a right click), or a drag marking where to walk; one
+    `DropUnit` on release, the grab only drawn (the unit walking and working under the hand); needs paused while
+    held; a refused drop putting the unit back where it was grabbed; a drop on a building that can't take the unit
+    refused; several units in the hand; a range or a territory.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

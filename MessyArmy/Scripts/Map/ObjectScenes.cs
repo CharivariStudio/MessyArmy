@@ -16,8 +16,5 @@ internal static class ObjectScenes
 
     /// <summary>Each map object drawn by a scene of its own, and that scene.</summary>
     public static IReadOnlyList<(EntryKey<MapObjectEntry> Entry, string Scene)> All { get; } =
-    [
-        (MapObjects.Tree, "res://Art/Objects/Tree.tscn"),
-        (MapObjects.Boulder, "res://Art/Objects/Boulder.tscn"),
-    ];
+    [(MapObjects.Tree, "res://Art/Objects/Tree.tscn"), (MapObjects.Boulder, "res://Art/Objects/Boulder.tscn")];
 }

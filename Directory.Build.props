@@ -16,8 +16,8 @@
        unused-using rule needs them) and required on the public API of Loum, Messy.Game and the kit
        only; a parameter left undocumented beside documented ones (CS1573) is fine: a name that says
        enough needs no line. The kit (MessyArmy/addons/loum_godot) is compiled by Godot's project,
-       MessyArmy/MessyArmy.csproj, with the game's scripts: a NoWarn would win over any file's severity, so that project takes
-       CS1591 off in MessyArmy.globalconfig instead, and .editorconfig turns it back on for the kit's
+       MessyArmy/MessyArmy.csproj, with the game's scripts: a NoWarn would win over any file's severity, so that
+       project takes CS1591 off in MessyArmy.globalconfig instead, and .editorconfig turns it back on for the kit's
        files (decision 514). -->
   <PropertyGroup>
     <AnalysisLevel>latest-recommended</AnalysisLevel>

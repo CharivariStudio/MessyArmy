@@ -1245,7 +1245,7 @@ Godot is set to use for text (Editor Settings > Text Editor > External). Without
 FileSystem dock and says the line in the Output panel. Change the value in the YAML: Write looks then sets it in Godot.
 Never edit a look's `.tres` by hand: only its empty asset slots are yours, through the inspector.
 
-**What the Godot presenter shows today** (#104): a unit is drawn as a disc in its faction's
+**What the game in Godot shows today** (#104): a unit is drawn as a disc in its faction's
 `color` (the faction its unit type `is`); the unit type's own look has no color. Change a
 faction's `color` and its units change color, with no code touched.
 

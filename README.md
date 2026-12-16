@@ -1,9 +1,9 @@
 # Messy
 
 Messy is a colony sim in Godot, built on **Loum**, its own engine: a deterministic simulation in C# over Flecs, with
-the speed-critical parts as C++ kernels, and a Godot kit for the presenter. Loum is meant to carry other games too,
-an RTS next. Every game on it is lockstep (decision 517): every machine runs the whole simulation, and only commands
-cross the network.
+the speed-critical parts as C++ kernels, and a Godot kit for the game's Godot project, `MessyArmy/`. Loum is meant
+to carry other games too, an RTS next. Every game on it is lockstep (decision 517): every machine runs the whole
+simulation, and only commands cross the network.
 
 ## Reaching the forge
 
@@ -98,11 +98,11 @@ paths in an `override.cfg` in `MessyArmy/`, which isn't committed: `[Fmod]` `Ban
 | `Messy/` | the game's sim: its data (`Messy/Data`), its rules (`Messy/Game`), its CLI, tests and tools |
 | `MessyArmy/` | the game's Godot project (`res://`): `Scenes/`, `Scripts/`, `Art/`, `Audio/`, `Looks/` and `addons/` |
 | `MessyArmy/addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
-| `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the presenter's docs |
+| `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the Godot docs |
 
 ## Documentation
 
-- **The presenter's docs**, a Manual and an API reference: master's at `https://messy-docs.nchomelab.ovh/` (with
+- **The Godot docs**, a Manual and an API reference: master's at `https://messy-docs.nchomelab.ovh/` (with
   the VPN on), published by CI whenever master changes them, each run also keeping the site as its `presenter-docs`
   artifact. To read your own branch's: build the game once (`dotnet build MessyArmy/MessyArmy.csproj`), then
   `dotnet docfx Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`.

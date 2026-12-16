@@ -104,19 +104,29 @@ no other worktree has its tree); every mention of the three left the build files
 `CLAUDE.md` (its old-code sections gone).
 
 **Replaced in part by decision 519** (2026-12-16, #446): the Godot project is `MessyArmy/`, named after the game, no
-longer the repo root, so the first bullet under the tree no longer holds.
+longer the repo root, so the first bullet under the tree no longer holds. The tree and the bullets below are the layout
+#447 built.
 
 ```
-Messy/                             the repo, and the Godot project root (res://)
-├─ project.godot
-├─ Messy.csproj                    Godot's C# project: the kit and the presenter
-├─ Messy.slnx                      every C# project, for Rider
-├─ Directory.Build.props           analyzer profiles (sim, presenter) by folder
+Messy/                             the repo
+├─ Messy.slnx                      every C# project, for Rider; Godot finds it too (solution_directory)
+├─ Directory.Build.props           analyzer profiles (sim, godot) by folder
 ├─ Directory.Packages.props        package versions, in one place
 ├─ global.json                     pins the .NET SDK
-├─ addons/loum_godot/              the kit (C#), part of Loum; Godot wants it here
-├─ artifacts/                      every build output; .gdignore
+├─ godot, godot.ps1, Godot.props   the pinned Godot, run on the repo's .NET; the editor's launchers beside them
+├─ artifacts/                      every build output, outside Godot's project
 ├─ Docs/                           Architecture.md
+│
+├─ MessyArmy/                      the Godot project (res://), Godot things only (decision 519)
+│  ├─ project.godot, export_presets.cfg
+│  ├─ MessyArmy.csproj             Godot's C# project: the kit and the game's scripts, one namespace MessyArmy
+│  ├─ addons/loum_godot/           the kit (C#), part of Loum; Godot wants it here
+│  ├─ addons/FmodGodot/            FMOD's addon, vendored
+│  ├─ Scenes/                      Bootstrap, Main, MainMenu, Loading
+│  ├─ Scripts/                     a folder per feature: Main/, Map/, Units/, Audio/, Console/, Debug/, Editor/, Smoke/
+│  ├─ Art/                         tiles, the map objects' scenes, the buildings' placeholder
+│  ├─ Audio/                       the FMOD banks (Banks/Desktop/), the sounds' keys (Generated/Sounds.g.cs)
+│  └─ Looks/                       what Write looks writes, a folder per section, the classes in Generated/
 │
 ├─ Loum/                           the engine; knows nothing of Messy
 │  ├─ Loum.csproj                  one assembly; excludes Tools/, Native/, Tests/
@@ -149,7 +159,7 @@ Messy/                             the repo, and the Godot project root (res://)
 │     ├─ Ecs/
 │     └─ Analyzers/                the analyzer tests
 │
-└─ Messy/                          the game
+└─ Messy/                          the game's sim, outside Godot's view
    ├─ Data/
    │  ├─ GD.yaml                   the source of all content
    │  ├─ GD.backlog.md
@@ -157,36 +167,38 @@ Messy/                             the repo, and the Godot project root (res://)
    ├─ Game/                        Messy.Game.csproj: rules, systems, effects
    ├─ Content/                     Messy.Content.csproj: generated only
    ├─ Cli/                         Messy.Cli: check, bake, run (Loum's commands, Messy's declarations)
-   ├─ Presenter/                   scenes, art, UI and their scripts
+   ├─ Tools/                       file-based tools: the Godot launchers' work, SmokeJpsw, ProfileGame
    └─ Tests/                       Messy.Tests.csproj: checksum, golden saves, lockstep
 ```
 
-- **The repo root is the Godot project**, so the team sees and edits everything from Godot:
-  the game's rules, its data, its tests, and the engine. A double-clicked `.cs` opens in Rider;
-  `GD.yaml` opens in Godot's text editor.
-- **Godot's `Messy.csproj` compiles only the kit and the presenter** (`addons/` and
-  `Messy/Presenter/`). An SDK project takes every `.cs` under its folder by default, so it would
-  also take in `Loum/` and the other Messy projects: `DefaultItemExcludes` removes those folders,
-  and it references them as projects instead. This is the one setting to get right.
-- **Node scripts live in the main assembly:** the kit's nodes (`SimRunner`, `EntityViews`,
-  `BuildingView`) and its editor plugin are in `addons/loum_godot/`, where Godot finds plugins,
-  and compiled by `Messy.csproj`. The kit belongs to Loum even though it sits at the root.
-- **Godot scans less:** every C# build output goes to `artifacts/` (`UseArtifactsOutput`), and
-  `.gdignore` files hide `artifacts/` (written by the build, since the folder isn't in git) and the Flecs sources.
+- **`MessyArmy/` is the Godot project** (decision 519; the repo root until #447): a Godot developer's dock shows the
+  game's scenes, scripts, art, audio and looks, and nothing of the engine, the sim, the tests or the build files. A
+  double-clicked `.cs` opens in Rider on the repo's `Messy.slnx`, which `project.godot`'s
+  `dotnet/project/solution_directory` (`..`) names to Godot. The data stays in `Messy/Data/`, which the editor tools
+  reach as `res://../Messy/Data`; designers edit it in VS Code.
+- **Godot's `MessyArmy.csproj` compiles only the kit and the game's scripts**, everything under its folder, and
+  references Loum's and Messy's projects by relative path; no `DefaultItemExcludes` is needed, nothing else being
+  under it. It compiles `Docs/Presenter/Snippets/Kit/` too, but for Godot's export builds.
+- **Node scripts live in the main assembly:** the kit's nodes and its editor plugin are in
+  `MessyArmy/addons/loum_godot/`, where Godot finds plugins, and compiled by `MessyArmy.csproj`. The kit belongs to
+  Loum even though it sits in the game's project.
+- **Godot scans only its project:** every C# build output goes to `artifacts/` (`UseArtifactsOutput`), outside it; the
+  `.gdignore` files that hid the rest of the repo are gone. The editor's write lock (decision 448) is the kit's
+  `res://artifacts/data-writes.lock`, `MessyArmy/artifacts/`, which Messy's bake waits on (`LoumBakeLock`).
 - **`.uid` files:** Godot writes one next to every `.cs` it sees. Only scripts that scenes attach
-  need theirs in git, so `.gitignore` drops `*.cs.uid` except under `addons/` and
-  `Messy/Presenter/`.
-- **Exports:** our `Messy/Data/*.yaml` isn't exported, since a release runs the content baked
-  into `Messy.Content` (decision 82) and only mods are YAML at run time; an export filter excludes `Loum/`, `Docs/`, the tests and the sources outside the game.
+  need theirs in git, so `.gitignore` drops `*.cs.uid` except under `MessyArmy/`.
+- **Exports:** our `Messy/Data/*.yaml` isn't exported, since a release runs the content baked into `Messy.Content`
+  (decision 82) and only mods are YAML at run time; it's outside the project, so the preset exports all its
+  resources, into `MessyArmy/Build/` (git-ignored).
 - **The direction stays one way:** Messy depends on Loum, never the reverse (the analyzer's
   `Loum.*` → `Messy.*` check). When the RTS starts, `git filter-repo` keeps `Loum/` and
-  `addons/loum_godot/` with their history to make Loum's own repo.
-- **A path is a namespace:** `Loum/Ecs/` is `Loum.Ecs` and `Messy/Game/` is `Messy.Game`, so
+  `MessyArmy/addons/loum_godot/` with their history to make Loum's own repo.
+- **A path is a namespace,** but in Godot's project: `Loum/Ecs/` is `Loum.Ecs` and `Messy/Game/` is `Messy.Game`, so
   the namespace-scoped analyzer rules match the folders. `Loum.csproj` sits at the top of
-  `Loum/` and excludes `Tools/`, `Native/` and `Tests/` (the same `DefaultItemExcludes` as the
-  root project). `Directory.Build.props` picks the profile by path: sim for `Loum/` (minus
-  `Tools/` and `Tests/`) and `Messy/Game/`, presenter for `addons/loum_godot/` and
-  `Messy/Presenter/`.
+  `Loum/` and excludes `Tools/`, `Native/` and `Tests/` with `DefaultItemExcludes`. Every script of `MessyArmy/` is
+  in the one namespace `MessyArmy`, its folders sorting files only (decision 519; `.editorconfig` says so to Rider).
+  `Directory.Build.props` picks the profile by path: sim for `Loum/` (minus `Tools/` and `Tests/`) and `Messy/Game/`,
+  godot for `MessyArmy/` and the Godot docs' snippets (`BannedSymbols.Godot.txt`).
 - **One test project per half**, its folders mirroring the code (`Loum/Tests/Core/` tests
   `Loum/Core/`). The analyzer tests are a folder of `Loum.Tests`, which references both `Loum` and
   `Loum.Analyzers`. Test projects get no sim profile, or the rules under test would fire on the
@@ -9947,6 +9959,21 @@ back into C# everywhere.
     with the `godot` launcher where names ignore case); folders by feature at the top (`units/` holding a scene, its
     script and its art: the user prefers `Scenes/`, `Scripts/` and `Art/`); renaming `Loum.Presentation` now; the data
     inside the Godot project.
+
+  **Built in #447.** `git mv` throughout, so each file keeps its history, Godot's uids keeping the scenes linked: the
+  scripts sorted into `Scripts/Main/`, `Map/`, `Units/`, `Audio/`, `Console/`, `Debug/`, `Editor/` and `Smoke/`, the
+  scenes into `Scenes/`, the banks into `Audio/Banks/Desktop/`, Write sounds' keys into `Audio/Generated/`, Write looks'
+  output into `Looks/`, `Messy/Presenter/Art/` into `Art/`. `project.godot` names `MessyArmy` and its assembly, and
+  `dotnet/project/solution_directory` `..`, so Godot's "open in external editor" finds the repo's `Messy.slnx`, which
+  lists `MessyArmy/MessyArmy.csproj`; Godot builds the `.csproj` alone. The editor tools reach the data as
+  `res://../Messy/Data` (`EditorGame.DataFolder` may lead out of `res://`) and Messy's program in the repo's
+  `artifacts/server/`; Messy's program writes the looks from Godot's project, the working directory when Write looks
+  runs it, its `MessyArmy/` when run by hand from the repo's root (`LooksTarget.Project`), so both commands still
+  work. The editor's write lock is the kit's `res://artifacts/data-writes.lock`, which Messy's bake now waits on in
+  `MessyArmy/artifacts/` (`LoumBakeLock`). The presenter profile is the godot profile, its list
+  `BannedSymbols.Godot.txt`; the `.gdignore` files outside Loum's native sources and the build's `artifacts/.gdignore`
+  are gone. The tools, launchers, CI, DocFX (`MessyArmy/.godot/mono/temp/bin/Debug/`, `MessyArmy.dll`) and the tests
+  follow. The data's assets root stays `Messy/Art` from the program's folder, as before: no data names an asset yet.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.
@@ -11203,8 +11230,8 @@ session in `Start`. It tells `LoumNative` where `loum_native` is (`AppContext.Ba
 since Godot loads the assemblies from memory and .NET's probing misses it, and stops the game,
 saying why, when its sim fails to start or faults. Messy's map and units views are in
 `Messy/Presenter/`, drawn with `_Draw` for now, not yet the kit's `MapView` and `EntityViews`.
-The presenter profile is `BannedSymbols.Presenter.txt`, given to the root project by
-`Directory.Build.props` ("Presenters"'s note).
+The presenter profile, the godot profile since decision 519, is `BannedSymbols.Godot.txt`, given to Godot's project,
+`MessyArmy/MessyArmy.csproj`, by `Directory.Build.props` ("Presenters"'s note).
 
 Documented for the developer who integrates the sim by decision 514: a Manual and an API reference in
 `Docs/Presenter/`, built by DocFX, covering exactly the presenter's surface.

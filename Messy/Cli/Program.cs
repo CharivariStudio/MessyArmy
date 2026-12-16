@@ -53,7 +53,8 @@ if (args is not ["run", .. var rest])
         args,
         Messy.Game.LoumGame.Definition,
         Assets,
-        Messy.Cli.LooksTarget.ToDo(Assets, Messy.Cli.LooksTarget.Project(Directory.GetCurrentDirectory())), // `check`'s artist's to-do (decision 505)
+        // `check`'s artist's to-do (decision 505), from Godot's project
+        Messy.Cli.LooksTarget.ToDo(Assets, Messy.Cli.LooksTarget.Project(Directory.GetCurrentDirectory())),
         Messy.Cli.RunCommand.Command,
         Loum.Core.SaveCommand.Command,
         Messy.Cli.ReplayCommand.Command,

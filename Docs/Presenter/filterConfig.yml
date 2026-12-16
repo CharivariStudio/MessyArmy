@@ -91,7 +91,7 @@ apiRules:
   # writes, named after it (BuildingLook), into the game's one namespace (decisions 504 and 519). The services behind
   # the kit's interfaces (MessyLooks, ISoundPlayer, IMusicPlayer, MessyScenes) are internal to the game's assembly,
   # so they have no page.
-  - include: { uidRegex: ^MessyArmy\.[A-Za-z]+Look$, type: Type }
+  - include: { uidRegex: ^MessyArmy\.\w+Look$, type: Type }
 
   # --- Everything else in the namespaces above (Loum's, Messy.Game's and MessyArmy's other types) is not the
   # presenter's surface.

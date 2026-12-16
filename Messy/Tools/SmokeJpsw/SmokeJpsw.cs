@@ -4,13 +4,13 @@
 //
 // JPSW refuses a unit with a body (decision 474), and the game runs on the content baked into Messy.Content, so this
 // writes `points`' copy of Messy/Data into artifacts/data-points, bakes the game from it, runs
-// `./godot --headless --path MessyArmy res://Scenes/Main.tscn -- --smoke --search jpsw`, and bakes Messy/Data back, failing or not: a game left baked
-// without bodies would weaken the next Mosaic smoke run without a word. Ctrl+C stops the step running, and on Linux
-// and macOS SIGTERM and SIGHUP do too, the bake back still run (after a hangup, its output in
-// artifacts/smoke-jpsw-bake-back.log, the terminal gone). A Ctrl+C during the bake back stops it, said so, and a hard
-// kill (SIGKILL, a crash, Windows closing the console) leaves the game baked from the copy until the next
-// `dotnet build`. Its exit code is the smoke run's, or the first failing step's. A JPSW that keeps bodies would retire
-// it, with `points`. CI builds it (`fast`), so it can't rot unseen.
+// `./godot --headless --path MessyArmy res://Scenes/Main.tscn -- --smoke --search jpsw`, and bakes Messy/Data back,
+// failing or not: a game left baked without bodies would weaken the next Mosaic smoke run without a word. Ctrl+C
+// stops the step running, and on Linux and macOS SIGTERM and SIGHUP do too, the bake back still run (after a hangup,
+// its output in artifacts/smoke-jpsw-bake-back.log, the terminal gone). A Ctrl+C during the bake back stops it, said
+// so, and a hard kill (SIGKILL, a crash, Windows closing the console) leaves the game baked from the copy until the
+// next `dotnet build`. Its exit code is the smoke run's, or the first failing step's. A JPSW that keeps bodies would
+// retire it, with `points`. CI builds it (`fast`), so it can't rot unseen.
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -64,7 +64,10 @@ try
                     .. args,
                 ]
             )
-            : Step("./godot", ["--headless", "--path", "MessyArmy", MainScene, "--", "--smoke", "--search", "jpsw", .. args]);
+            : Step(
+                "./godot",
+                ["--headless", "--path", "MessyArmy", MainScene, "--", "--smoke", "--search", "jpsw", .. args]
+            );
     }
 }
 finally

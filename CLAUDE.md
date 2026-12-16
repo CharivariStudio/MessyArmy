@@ -92,8 +92,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `scenes-and-loading-screen.md`. The keys' file, `MessyArmy/Audio/Generated/Sounds.g.cs`, is never edited by
   hand: Write sounds rewrites it, headless `./godot --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn
   -- sounds`. FMOD's native libraries and the banks are in Git LFS (`git lfs install` once). Export with the committed
-  preset, `./godot --headless --path MessyArmy --export-release Linux Build/MessyArmy.x86_64` (`MessyArmy/Build/` ignored; Godot's export
-  templates 4.8 .NET installed once, from its Export dialog).
+  preset, `./godot --headless --path MessyArmy --export-release Linux Build/MessyArmy.x86_64` (into `MessyArmy/Build/`, git-ignored,
+  which must exist; Godot's export templates 4.8 .NET installed once, from its Export dialog).
 - The presenter's looks (decision 504; #296): reading and preloading them (`ILooks`, `MessyLooks`) is the Manual's
   `looks.md`, what Write looks writes and the inspector `editor-tools.md`; the designers': `Docs/DesignerGuide.md`,
   section 4. Their files, `MessyArmy/Looks/` (a `.tres` per entry, the classes and the service in `Generated/`),
@@ -133,7 +133,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 - The presenter docs' examples (decision 514, #339) are compiled, never run: each a `#region` in
   `Docs/Presenter/Snippets/`, pulled by a doc comment's `<example>` (`<code source="Docs/Presenter/Snippets/Session.cs"
   region="StartAndStep"/>`, the path from the repo's root) or a Manual page. `Snippets.csproj` (in `Messy.slnx`, under
-  the presenter profile's bans) builds those on `Loum.Presentation`, Messy.Game and Messy.Content; those needing Godot,
+  the godot profile's bans) builds those on `Loum.Presentation`, Messy.Game and Messy.Content; those needing Godot,
   the kit or the presenter's services (an `[Inject]` node, `ISoundPlayer`, `MessyScenes`) are in `Kit/`, compiled in
   `MessyArmy/MessyArmy.csproj` but for Godot's export builds. A Manual page pulls one with
   `[!code-csharp[](../Snippets/Session.cs#StartAndStep)]`, the path from the page. `DocExamplesTests` fails when an `<example>` or a Manual page names a file or region that
@@ -419,13 +419,13 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
   the game is baked from `points`' copy (`dotnet build MessyArmy/MessyArmy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
-  `MessyArmy/addons/loum_godot/`, Messy's in `MessyArmy/`; both use only `Loum.Presentation`,
-  `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the presenter profile's
-  `BannedSymbols.Godot.txt`). The presenter is a client of the sim (decisions 506 and 517): it writes by command,
+  `MessyArmy/addons/loum_godot/`, the game's scripts in `MessyArmy/Scripts/`; both use only `Loum.Presentation`,
+  `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the godot profile's
+  `BannedSymbols.Godot.txt`). The game in Godot is a client of the sim (decisions 506 and 517): it writes by command,
   draws from the snapshot (its change moments among it) and asks by query (`session.TilesOf()`, the Manual's
   `asking-the-sim.md`), the map's fixed facts read once (`session.Map`, #383), never the sim's objects, read-only or
   not (the Manual's `getting-started.md` and `session-and-snapshot.md`). The ban list refuses
-  `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in the presenter, but in the smoke
+  `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in Godot's project, but in the smoke
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
   runners; in a fresh clone, `./godot --headless --path MessyArmy --import` once first): `./godot --headless --path MessyArmy

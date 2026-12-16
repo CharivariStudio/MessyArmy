@@ -17,9 +17,9 @@ namespace Messy.Tests.Presenter;
 /// The assemblies are the Debug build's, as the reference's (decision 514's amendment): Loum's and Messy.Game's this
 /// project references, and the Godot project's own, <c>MessyArmy.dll</c> (the kit, <c>Loum.GodotKit</c>, and Messy's
 /// looks), read from <c>MessyArmy/.godot/mono/temp/bin/Debug/</c>, where <c>dotnet build MessyArmy/MessyArmy.csproj</c>
-/// (or the solution's) writes it: this project doesn't reference the Godot project, which Cecil reads without loading Godot. In another
-/// configuration the snapshot test is skipped, its surface not being the reference's (no <c>LOUM_NAMES</c> members,
-/// no editor tools).
+/// (or the solution's) writes it: this project doesn't reference the Godot project, which Cecil reads without loading
+/// Godot. In another configuration the snapshot test is skipped, its surface not being the reference's (no
+/// <c>LOUM_NAMES</c> members, no editor tools).
 /// </para>
 /// <para>
 /// <c>Messy.Content</c> is in the filter and in the ban's check but not in the snapshot: its types are the bake's
@@ -200,13 +200,7 @@ public sealed class PresenterApiTests
     private static HashSet<string> Bans() =>
         [
             .. File.ReadAllLines(
-                    Path.Combine(
-                        GameDataFileTests.Root,
-                        "Loum",
-                        "Tools",
-                        "Loum.Analyzers",
-                        "BannedSymbols.Godot.txt"
-                    )
+                    Path.Combine(GameDataFileTests.Root, "Loum", "Tools", "Loum.Analyzers", "BannedSymbols.Godot.txt")
                 )
                 .AsValueEnumerable()
                 .Where(static line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))

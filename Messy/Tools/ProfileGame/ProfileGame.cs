@@ -10,17 +10,17 @@
 // arguments (`--path MessyArmy res://Scenes/Main.tscn` unless given) and TRACY_PORT set (Tracy's 8086 unless
 // `--port`). With `--capture`, Tracy's headless capture (Loum/Tools/Tracy/Tracy.cs, decision 493) records the run to
 // that file, its zones' statistics in the .csv beside it; without, open Tracy's viewer first. `--data` bakes the
-// Profile build from
-// another data folder, relative to the repo's root, as SmokeJpsw does; the Debug build keeps its own content, and
-// Messy.Game's committed trait components, which that build wrote from the folder, are written from Messy/Data again.
-// `--no-build` runs the Profile build as it is, so that runs measured one after the other don't each build first.
+// Profile build from another data folder, relative to the repo's root, as SmokeJpsw does; the Debug build keeps its
+// own content, and Messy.Game's committed trait components, which that build wrote from the folder, are written from
+// Messy/Data again. `--no-build` runs the Profile build as it is, so that runs measured one after the other don't each
+// build first.
 //
 // The Debug folder is put back once the run ends, failing or not. Ctrl+C stops the run, and on Linux and macOS SIGTERM
 // and SIGHUP do too; none stops the putting back, which only moves folders. A hard kill (SIGKILL, a crash, Windows
 // closing the console) leaves the Profile build in Debug's place: this tool's next run puts Debug back first, and so
-// does the next `dotnet build MessyArmy/MessyArmy.csproj`, its files all differing. It refuses to start while a Godot editor has the
-// project open (Linux, by the editor's command line), as that editor would load the Profile build. Its exit code is
-// Godot's, or the first failing step's. CI builds it (`fast`), never runs it: Godot isn't on the runners.
+// does the next `dotnet build MessyArmy/MessyArmy.csproj`, its files all differing. It refuses to start while a Godot
+// editor has the project open (Linux, by the editor's command line), as that editor would load the Profile build. Its
+// exit code is Godot's, or the first failing step's. CI builds it (`fast`), never runs it: Godot isn't on the runners.
 
 using System.ComponentModel;
 using System.Diagnostics;

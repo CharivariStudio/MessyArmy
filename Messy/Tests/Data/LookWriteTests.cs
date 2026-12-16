@@ -12,7 +12,11 @@ namespace Messy.Tests.Data;
 /// </summary>
 public sealed class LookWriteTests : IDisposable
 {
-    private static readonly string Committed = Path.Combine(GameDataFileTests.Root, "MessyArmy", LooksTarget.Messy.Folder);
+    private static readonly string Committed = Path.Combine(
+        GameDataFileTests.Root,
+        "MessyArmy",
+        LooksTarget.Messy.Folder
+    );
 
     private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("messy-looks-");
 

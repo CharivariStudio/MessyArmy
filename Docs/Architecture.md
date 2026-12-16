@@ -103,6 +103,9 @@ leaves in an existing clone (the folders and the submodule's git folder and conf
 no other worktree has its tree); every mention of the three left the build files, the C# rules' scope, the unsafe-surface test's skipped folders, `README.md` and
 `CLAUDE.md` (its old-code sections gone).
 
+**Replaced in part by decision 519** (2026-12-16, #446): the Godot project is `MessyArmy/`, named after the game, no
+longer the repo root, so the first bullet under the tree no longer holds.
+
 ```
 Messy/                             the repo, and the Godot project root (res://)
 ├─ project.godot
@@ -9852,7 +9855,9 @@ back into C# everywhere.
   - **`SimSpawner2D` makes them from the looks:** for each entity, its type's look's `Prefab` instanced, its `Id` and
     `Look` given, the look's visuals built before the script's `_Ready`. Units' looks gain `prefab: prefab`. No default
     `Prefab` per kind: the artist sets `Unit.tscn` or `Building.tscn` on each type's look, an empty slot in the artist's
-    to-do (decision 505). Buildings leave `ObjectsView` for it; trees and boulders, no entities, stay there.
+    to-do (decision 505). A look whose `Prefab` is still empty at run time gets the kit's placeholder scene and an
+    error in the log naming the look, so the game runs on (the user). Buildings leave `ObjectsView` for it; trees and
+    boulders, no entities, stay there.
   - **Nothing the look stores is exported on the scene** (the user): art comes from the look, UI stays the scene's. A
     slot of a visual kind is a look visual, a node the spawner builds from it, which the script reads by the slot's name
     through a property Loum.Godot.Generators writes into its partial class: `Spine`, a `SpineSprite` from the unit's
@@ -9861,8 +9866,9 @@ back into C# everywhere.
     loop the `Position` of the entities that moved this frame, from the frame's change lists, and raises
     `MovingChanged`, `Arrived` and `Stopped` on the nodes whose state changed. Entity scripts have no `_Process`: one
     per node is a Godot-to-C# call per node per frame, the ECS's batching lost (the user: "otherwise we lose what we
-    gain"). Other systems follow its mould as they're needed, Messy's `SiteSystem` first, named as the sim's are
-    (decision 516).
+    gain"). A node opts out by its `[Export] bool FollowsSim`, true by default, unticked in the inspector: `MoveSystem`
+    then leaves its `Position` to its script (the user). Other systems follow its mould as they're needed, Messy's
+    `SiteSystem` first, named as the sim's are (decision 516).
   - **What a UI shows is a `Prop<T>` on the node,** filled by such a system; signals are for one-off events. `Prop<T>`
     is SoftwareBrewer's, the team's library, back as a submodule outside `Legacy/`, its own project outside our
     analyzers, as Mosaic and Flecs are. A UI sets its start value from `Value`, then `Changed +=` a named method, and
@@ -9913,6 +9919,34 @@ back into C# everywhere.
       animation names as free text (a typo found by playing);
     - a look block flat in the `.tres` under an inspector group (no resource to hand a system), as prefixed fields, or
       as a `.tres` of its own.
+- <a id="decision-519"></a>**MessyArmy: the Godot project in a folder of its own, named after the game** (decided
+  2026-12-16, decision 519; #446, found in a teammate's feedback; replaces "Repo layout"'s repo root as the Godot
+  project, of 2026-10-27). With the repo's root as `res://`, a Godot developer's FileSystem dock showed the engine, the
+  sim, the tests, the tools and the build files, and the game's own scenes two levels down in one flat
+  `Messy/Presenter/`; and "presenter" said Godot only shows the sim, when much of the game is integrated and coded
+  there (decision 518 makes Godot the host and the sim one of its services).
+  - **The game is MessyArmy, its Godot project `MessyArmy/`** (the user's names), holding only Godot things, laid out
+    by kind as Godot projects usually are: `addons/` (the kit, FMOD's), `Scenes/`, `Scripts/` (a folder per feature),
+    `Art/`, `Audio/` and `Looks/`, with `project.godot`, `MessyArmy.csproj` and the export presets at its top. The
+    project's name and its assembly are `MessyArmy`.
+  - **Outside Godot's view:** `Loum/`, `Messy/` (the sim's side: `Game`, `Data`, `Content`, `Cli`, `Tests`, `Tools`),
+    `Docs/`, `artifacts/` and the build files. `Messy` stays the sim's name, its namespaces being in every save, and
+    its projects, the bake and the content's handles are unchanged. `MessyArmy.csproj` references them by path, the
+    `DefaultItemExcludes` trick gone.
+  - **One namespace, `MessyArmy`, for every script** (the user's pick): Godot's convention, the folders under
+    `Scripts/` sorting files only, an exception to "a path is a namespace". Sub-namespaces by folder would capture the
+    bake's handles (`Units.Goblin` resolving to a namespace `MessyArmy.Units` inside `MessyArmy.Buildings`), and
+    `Messy.Godot` every `Godot.X` inside it.
+  - **"Presenter" retired for the Godot side** in what a Godot developer reads: "the Godot project", "the game in
+    Godot"; the presenter profile becomes the Godot profile. `Loum.Presentation`, the engine-agnostic API under the
+    layer, keeps its name (the user's pick).
+  - **The YAML data stays in `Messy/Data/`,** out of Godot's dock (the user's pick): designers edit it in VS Code with
+    the language server, and a look's "Edit in YAML" still opens it.
+  - **Set aside:** the repo root as the Godot project (today's); hiding more by `.gdignore` (the root's files stay,
+    the game two levels down); `Messy/Godot/` or a top-level `Godot/` (the game's name says more, and `Godot/` clashes
+    with the `godot` launcher where names ignore case); folders by feature at the top (`units/` holding a scene, its
+    script and its art: the user prefers `Scenes/`, `Scripts/` and `Art/`); renaming `Loum.Presentation` now; the data
+    inside the Godot project.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

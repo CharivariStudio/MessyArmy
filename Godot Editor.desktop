@@ -1,11 +1,12 @@
 [Desktop Entry]
-# Opens the game's Godot editor (#426): its first run sets up what's missing, in a terminal that shows its progress.
-# It runs `Godot Editor.sh` beside it (%k, this file's place); that script says what it does. KDE's Dolphin, XFCE and
-# Cinnamon ask once whether to trust it; GNOME Files runs no .desktop file outside the desktop folder, so setup.sh
-# installs the app menu entry "Messy: Godot editor" too. Windows: `Godot Editor.cmd`.
+# Opens the game's Godot editor on Linux (#426): its first run sets up what's missing, in a terminal that shows its
+# progress. It runs the launcher, Messy/Tools/GodotEditor/godot-editor.sh, from this file's place (%k); that script
+# says what it does. KDE's Dolphin, XFCE and Cinnamon ask once whether to trust it; GNOME Files runs no .desktop file
+# outside the desktop folder, so setup.sh installs the app menu entry "Messy: Godot editor" too. Windows: `Godot
+# Editor.cmd`; this file there runs nothing, Windows only asking which program to open it with.
 Type=Application
 Name=Godot Editor
 Comment=Opens Messy's Godot editor, setting up what's missing first
-Exec=sh -c "exec \\"\\$(dirname \\"\\$0\\")/Godot Editor.sh\\"" %k
+Exec=sh -c "exec \\"\\$(dirname \\"\\$0\\")/Messy/Tools/GodotEditor/godot-editor.sh\\"" %k
 Terminal=true
 Categories=Development;

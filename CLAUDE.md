@@ -377,9 +377,13 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `Messy/Tools/InstallGodot/InstallGodot.cs`: the archive checked against its pinned SHA-512, downloaded again only
   when the pin changes, never from another source; skipped on CI, whose runners never start Godot, `fast` building the
   tool so it can't rot). The editor by a double-click on
-  the root's launchers, `Godot Editor.cmd` on Windows, `Godot Editor.desktop` on Linux (`Godot Editor.sh` from a
-  terminal, and setup.sh's app menu entry "Messy: Godot editor"): the first click runs setup, the Godot project's
-  build and Godot's import where missing, then opens the editor; never a pull nor a branch switch. On Windows the
+  the root's launchers, `Godot Editor.cmd` on Windows, `Godot Editor.desktop` on Linux (which runs
+  `Messy/Tools/GodotEditor/godot-editor.sh`, kept out of the root so that Explorer, hiding extensions, shows one
+  "Godot Editor" there, #445; from a terminal too, and the app menu entry "Messy: Godot editor" that
+  `app-menu-entry.sh` beside it writes, run by setup.sh and by the launcher): the first click runs setup, the Godot
+  project's build and Godot's import where missing, then opens the editor; never a pull nor a branch switch. Run on
+  Windows (Git Bash, MSYS2, Cygwin), `setup.sh` hands over to `setup.ps1` and the Linux launcher to `Godot
+  Editor.cmd`. On Windows the
   work is `Messy/Tools/GodotEditor/GodotEditor.ps1`'s, the `.cmd` running it in its console, and the Start menu's
   "Godot (<clone folder>)" (#442, a shortcut `StartMenuEntry.ps1` beside it writes, run by setup.ps1 and by every run
   of the `.cmd`) with `-Shortcut`, its console hidden (conhost's, so Windows Terminal doesn't take it over), opening

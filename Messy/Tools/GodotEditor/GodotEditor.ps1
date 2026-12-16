@@ -1,6 +1,6 @@
 # Opens the game's Godot editor on Windows (#426, #442), for both ways to start it: `Godot Editor.cmd`, at the repo's
 # root, runs it in its console, and the Start menu's "Godot (<clone folder>)", which setup.ps1 writes for this clone, runs
-# it with -Shortcut, its console hidden. Linux: `Godot Editor.sh`.
+# it with -Shortcut, its console hidden. Linux: godot-editor.sh beside it.
 #
 # In the console, it sets up what's missing, in order, its progress shown:
 #

@@ -185,9 +185,9 @@ bool Install(string archive)
     return true;
 }
 
-// Done when the stamp holds the pinned hash and the executables are there. The launchers, `Godot Editor.sh` and
-// Windows' Messy/Tools/GodotEditor/GodotEditor.ps1, check the same, but for the editor's executable alone; ./godot and
-// godot.ps1 look for the executable alone.
+// Done when the stamp holds the pinned hash and the executables are there. The launchers in Messy/Tools/GodotEditor/,
+// Linux's godot-editor.sh and Windows' GodotEditor.ps1, check the same, but for the editor's executable alone; ./godot
+// and godot.ps1 look for the executable alone.
 bool Installed()
 {
     if (!File.Exists(stamp) || File.ReadAllLines(stamp) is not [var installed, ..] || installed != sha512)

@@ -1,8 +1,8 @@
-# Writes the Start menu's entry for this clone (#442), the counterpart of the app menu entry setup.sh writes on Linux: a
-# shortcut that opens Godot's editor with no console, through GodotEditor.ps1 -Shortcut beside this script, which opens
-# `Godot Editor.cmd`'s console instead when something is missing. setup.ps1 runs it once Godot is installed, and
-# GodotEditor.ps1 each time it opens the editor from that console, so a clone set up before the entry existed gets it
-# on its next double-click.
+# Writes the Start menu's entry for this clone (#442), the counterpart of the app menu entry app-menu-entry.sh beside
+# it writes on Linux: a shortcut that opens Godot's editor with no console, through GodotEditor.ps1 -Shortcut beside
+# this script, which opens `Godot Editor.cmd`'s console instead when something is missing. setup.ps1 runs it once
+# Godot is installed, and GodotEditor.ps1 each time it opens the editor from that console, so a clone set up before the
+# entry existed gets it on its next double-click.
 #
 #  - Its console is conhost's, named in the shortcut, so that Windows Terminal, where it's the default terminal, doesn't
 #    take it over: Windows Terminal ignores -WindowStyle Hidden (microsoft/terminal#12464). It starts minimized and

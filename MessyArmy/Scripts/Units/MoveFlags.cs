@@ -3,7 +3,7 @@ using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The move flags (#407): a flag where each move order sent goes, drawn from the frame it's sent until the frame its

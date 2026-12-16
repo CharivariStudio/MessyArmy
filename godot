@@ -5,9 +5,9 @@
 # installs it; else, as ./setup.sh installs nothing when the system's dotnet already has the pinned
 # SDK (#272), the system's, resolved to its real folder (Nix and distribution packages link it from
 # elsewhere), if it has the pinned major version's runtime. Arguments go to Godot as they are:
-#   ./godot -e --path .     the editor
-#   ./godot --path .        the game
-#   ./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke
+#   ./godot -e --path MessyArmy     the editor
+#   ./godot --path MessyArmy        the game
+#   ./godot --headless --path MessyArmy res://Scenes/Main.tscn -- --smoke
 # Which Godot (#426): GODOT when set; else, on Linux, the one ./setup.sh installs into .godot-bin/, Godot.props' pin;
 # else godot-mono on PATH. Windows: godot.ps1.
 set -euo pipefail

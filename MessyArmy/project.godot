@@ -10,17 +10,18 @@ config_version=5
 
 [Fmod]
 
-Banks/Import/bank_directory="res://banks/Desktop"
+Banks/Import/bank_directory="res://Audio/Banks/Desktop"
 
 [application]
 
-config/name="Messy"
-run/main_scene="res://Messy/Presenter/Bootstrap.tscn"
+config/name="MessyArmy"
+run/main_scene="res://Scenes/Bootstrap.tscn"
 config/features=PackedStringArray("4.8", "C#")
 
 [dotnet]
 
-project/assembly_name="Messy"
+project/assembly_name="MessyArmy"
+project/solution_directory=".."
 
 [editor_plugins]
 
@@ -36,4 +37,4 @@ loum_console={
 
 [loum]
 
-editor/game="res://Messy/Presenter/MessyEditorGame.cs"
+editor/game="res://Scripts/Editor/MessyEditorGame.cs"

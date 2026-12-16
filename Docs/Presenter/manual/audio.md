@@ -9,7 +9,7 @@ build instead of going silent. Messy plays them on FMOD, through two services a 
 ```mermaid
 flowchart TD
     studio["FMOD Studio<br/>the sound designer's project"]
-    banks["The banks<br/>banks/Desktop/*.bank, in Git LFS"]
+    banks["The banks<br/>MessyArmy/Audio/Banks/Desktop/*.bank, in Git LFS"]
     tool["Write sounds<br/>run by the editor when a bank is reimported"]
     keys["Sounds.g.cs<br/>a key per sound, nested by folder"]
     player["ISoundPlayer<br/>FMOD's, bound in the composition"]
@@ -23,8 +23,8 @@ flowchart TD
     banks -->|"loaded at the start"| player
 ```
 
-**Write sounds** reads every event's path from the strings bank, `banks/Desktop/Master.strings.bank`, and writes
-`Messy/Presenter/Audio/Generated/Sounds.g.cs`: a key per sound, in a class per folder, named in PascalCase
+**Write sounds** reads every event's path from the strings bank, `MessyArmy/Audio/Banks/Desktop/Master.strings.bank`, and writes
+`MessyArmy/Audio/Generated/Sounds.g.cs`: a key per sound, in a class per folder, named in PascalCase
 (`music/MX-main-menu` is `Sounds.Music.MXMainMenu`), and `Sounds.All`, every key. A sound's channel is its first
 folder's: `music` Music, `ui` Ui, every other Sfx. The editor runs it when a bank is reimported, unless unticked in the
 Loum dock; Project > Tools > Loum > Write sounds runs it whenever. Never edit the file by hand.
@@ -33,7 +33,7 @@ Loum dock; Project > Tools > Loum > Write sounds runs it whenever. Never edit th
 
 [!code-csharp[](../Snippets/Kit/Audio.cs#PlayByKey)]
 
-`ISoundPlayer` (Messy's, `Messy/Presenter/Audio/Interfaces.cs`) is the kit's
+`ISoundPlayer` (Messy's, `MessyArmy/Scripts/Audio/Interfaces.cs`) is the kit's
 [ISoundPlayer&lt;TChannel&gt;](xref:Loum.Presentation.Audio.ISoundPlayer`1) on Messy's channels, so a node writes no
 channel type:
 
@@ -68,12 +68,12 @@ on whatever plays the sounds.
 
 ## The players
 
-Both are bound in the composition, `Messy/Presenter/Composition.cs`:
+Both are bound in the composition, `MessyArmy/Scripts/Main/Composition.cs`:
 
 - **`FmodPlayerService`**, the one bound: a key is the FMOD event `event:/` and its path, a channel a VCA for its
   volume and a bus for its pause. The banks are loaded when the composition makes it, their sounds in the background.
 - **`GodotPlayerService`**, beside it: the same keys on Godot's own audio, a key the file
-  `res://Messy/Presenter/Art/Audio/` and its path (`.ogg`, `.wav` or `.mp3`), a channel one of Godot's buses (`Music`,
+  `res://Art/Audio/` and its path (`.ogg`, `.wav` or `.mp3`), a channel one of Godot's buses (`Music`,
   `SFX`, `UI`). Pausing the game doesn't pause its sounds; a channel's `Paused` does.
 - **`MusicPlayerService`**, the music, on the bound sound player.
 

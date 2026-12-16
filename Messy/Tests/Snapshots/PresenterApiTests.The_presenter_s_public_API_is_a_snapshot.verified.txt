@@ -1334,7 +1334,7 @@ namespace Loum.GodotKit
         public override void _Ready() { }
     }
 }
-namespace Messy.Presenter.Looks
+namespace MessyArmy
 {
     [Godot.GlobalClass]
     public class BuildingLook : Godot.Resource

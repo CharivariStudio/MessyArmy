@@ -25,7 +25,7 @@ flowchart TD
     looks --> node
 ```
 
-**Write looks** writes them, into `Messy/Presenter/Looks/`: in `Generated/`, a `[GlobalClass]` class per section and
+**Write looks** writes them, into `MessyArmy/Looks/`: in `Generated/`, a `[GlobalClass]` class per section and
 per entry adding slots, and the service; under each section's folder, a `.tres` per entry, `<section>/<key>.tres`.
 The editor runs it again after a build when the data changed, unless unticked in the Loum dock; commit what it writes
 with the data, which a test checks. Never edit them by hand, but for the artist's slots: in the inspector, the data's
@@ -36,7 +36,7 @@ are the artist's, which a rewrite keeps. [Editor tools](editor-tools.md) says ho
 
 A node takes the kit's [ILooks](xref:Loum.GodotKit.ILooks) by [`[Inject]`](services.md) and reads an entry's look by
 its handle, through the typed `Of` of the game's generated looks: `Looks.Of(Buildings.Warehouse)` is a
-[BuildingLook](xref:Messy.Presenter.Looks.BuildingLook).
+[BuildingLook](xref:MessyArmy.BuildingLook).
 
 [!code-csharp[](../Snippets/Kit/Looks.cs#Of)]
 
@@ -68,9 +68,9 @@ so that a later `Of` gives each at once, finished or not. The generated service 
 
 ## Messy's looks service: `MessyLooks`
 
-`MessyLooks` (`Messy/Presenter/Looks/Generated/MessyLooks.g.cs`) is Messy's, written by Write looks, internal to the
+`MessyLooks` (`MessyArmy/Looks/Generated/MessyLooks.g.cs`) is Messy's, written by Write looks, internal to the
 game's assembly. It derives the kit's [LookService](xref:Loum.GodotKit.LookService), which loads a look's `.tres` from
-its folder, `res://Messy/Presenter/Looks`, and is bound once in the composition:
+its folder, `res://Looks`, and is bound once in the composition:
 `Bind<ILooks>().As(Lifetime.Singleton).To<MessyLooks>()`.
 
 - **Each section's looks**, a list of their ids in the data's order, for `Preload`: `MessyLooks.Buildings`,

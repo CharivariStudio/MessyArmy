@@ -4,7 +4,7 @@ using Loum.Presentation.Console;
 using Messy.Content;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's sim in Godot (#104): the baked content (Messy/Data), the first two factions of the data as <c>run</c> picks
@@ -53,7 +53,7 @@ public sealed partial class MessySimHost : SimHost
 
     /// <summary>
     /// The search that answers the routes (decision 433), by its word: <c>mosaic</c>, the default (decision 434), or
-    /// <c>jpsw</c>. Set in a dev build on the command line after Godot's own arguments, <c>godot-mono --path . --
+    /// <c>jpsw</c>. Set in a dev build on the command line after Godot's own arguments, <c>godot-mono --path MessyArmy --
     /// --search jpsw</c>, any other word stopping the game saying what to write; a release build ignores the
     /// argument and searches by the Mosaic.
     /// </summary>

@@ -4,7 +4,7 @@ using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Content;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's map (#104, #116): an isometric <c>TileMapLayer</c> whose cell <c>(x, y)</c> is the sim's tile <c>(x, y)</c>,
@@ -189,7 +189,7 @@ public sealed partial class MapView : TileMapLayer
     private static string? Laid(TileSet? tileSet) =>
         tileSet switch
         {
-            null => "The Map node has no TileSet: give it Messy/Presenter/Art/Tiles/Terrain.tres.",
+            null => "The Map node has no TileSet: give it MessyArmy/Art/Tiles/Terrain.tres.",
             {
                 TileShape: TileSet.TileShapeEnum.Isometric,
                 TileLayout: TileSet.TileLayoutEnum.DiamondDown,

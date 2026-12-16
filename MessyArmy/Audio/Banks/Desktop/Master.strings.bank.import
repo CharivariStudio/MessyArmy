@@ -3,12 +3,12 @@
 importer="godot.fmod.bank"
 type="FmodBank"
 uid="uid://bacwtc47mnril"
-path="res://.godot/imported/Master.strings.bank-15a67c85aca5028bc26f699a7b3f4fc4.bank"
+path="res://.godot/imported/Master.strings.bank-08fb1beb5ebc17d7a23dddfb047215e6.bank"
 
 [deps]
 
-source_file="res://banks/Desktop/Master.strings.bank"
-dest_files=["res://.godot/imported/Master.strings.bank-15a67c85aca5028bc26f699a7b3f4fc4.bank"]
+source_file="res://Audio/Banks/Desktop/Master.strings.bank"
+dest_files=["res://.godot/imported/Master.strings.bank-08fb1beb5ebc17d7a23dddfb047215e6.bank"]
 
 [params]
 

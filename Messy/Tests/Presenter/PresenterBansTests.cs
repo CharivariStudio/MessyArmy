@@ -5,7 +5,7 @@ using Messy.Tests.Data;
 namespace Messy.Tests.Presenter;
 
 /// <summary>
-/// The presenter profile's bans of <c>Messy.Game</c>'s state (decision 506, <c>BannedSymbols.Presenter.txt</c>): each
+/// The presenter profile's bans of <c>Messy.Game</c>'s state (decision 506, <c>BannedSymbols.Godot.txt</c>): each
 /// names a type or a member Messy.Game has, so renaming one can't leave the presenter free to use it. That the analyzer
 /// refuses them is Loum's <c>PresenterBanTests</c>'.
 /// </summary>
@@ -14,7 +14,7 @@ public sealed class PresenterBansTests
     private static readonly string[] Entries =
     [
         .. File.ReadAllLines(
-                Path.Combine(GameDataFileTests.Root, "Loum", "Tools", "Loum.Analyzers", "BannedSymbols.Presenter.txt")
+                Path.Combine(GameDataFileTests.Root, "Loum", "Tools", "Loum.Analyzers", "BannedSymbols.Godot.txt")
             )
             .AsValueEnumerable()
             .Select(static line => line.Split(';')[0])

@@ -7,9 +7,9 @@
 #  1. setup.ps1 (the submodules, the .NET SDK, Godot, the first build, the Start menu entry: a few minutes, once), when
 #     no .NET SDK that global.json accepts is found (.dotnet\ or the system's) or Godot.props' Godot isn't the one in
 #     .godot-bin\ (a fresh clone, or a changed pin); else only the Start menu entry, StartMenuEntry.ps1;
-#  2. dotnet build Messy.csproj, when the Godot project's Debug assemblies are missing;
-#  3. godot.ps1 --headless --path . --import, twice, when Godot hasn't imported the project's assets yet
-#     (.godot\imported\);
+#  2. dotnet build MessyArmy\MessyArmy.csproj, when the Godot project's Debug assemblies are missing;
+#  3. godot.ps1 --headless --path MessyArmy --import, twice, when Godot hasn't imported the project's assets yet
+#     (MessyArmy\.godot\imported\);
 #
 # then starts the editor through godot.ps1 (its GUI executable, on the repo's .NET) and returns, exit code 1 when a step
 # failed, its error above. With -Shortcut, nothing is shown: when all three are done it starts the editor alone, and
@@ -54,14 +54,14 @@ function Test-Setup {
 }
 
 # What step 2 makes.
-function Test-Build { Test-Path -LiteralPath (Join-Path $root '.godot\mono\temp\bin\Debug\Messy.dll') -PathType Leaf }
+function Test-Build { Test-Path -LiteralPath (Join-Path $root 'MessyArmy\.godot\mono\temp\bin\Debug\MessyArmy.dll') -PathType Leaf }
 
 # What step 3 makes.
-function Test-Import { Test-Path -LiteralPath (Join-Path $root '.godot\imported') -PathType Container }
+function Test-Import { Test-Path -LiteralPath (Join-Path $root 'MessyArmy\.godot\imported') -PathType Container }
 
 # The editor, through godot.ps1, which runs its GUI executable and returns at once.
 function Start-Editor {
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'godot.ps1') -e --path .
+    & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'godot.ps1') -e --path MessyArmy
     return $LASTEXITCODE -eq 0
 }
 
@@ -90,7 +90,7 @@ if (-not (Test-Build)) {
     Step 'Build: the Godot project'
     $dotnet = Join-Path $root '.dotnet\dotnet.exe'
     if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) { $dotnet = 'dotnet' }
-    & $dotnet build Messy.csproj
+    & $dotnet build MessyArmy\MessyArmy.csproj
     if ($LASTEXITCODE -ne 0) { Fail 'The build failed: its error is above.' }
 }
 
@@ -99,7 +99,7 @@ if (-not (Test-Import)) {
     # has its importer.
     Step 'Godot''s first import of the project''s assets'
     foreach ($pass in 1, 2) {
-        & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'godot.ps1') --headless --path . --import
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'godot.ps1') --headless --path MessyArmy --import
         if ($LASTEXITCODE -ne 0) { Fail 'Godot''s import failed: its error is above.' }
     }
 }

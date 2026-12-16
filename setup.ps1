@@ -286,4 +286,4 @@ if ($installAlways) {
     Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
 }
 Write-Host ('Open Godot''s editor from the Start menu entry above, with a double-click on `Godot Editor.cmd`, ' +
-    'or with `.\godot.ps1 -e --path .`.')
+    'or with `.\godot.ps1 -e --path MessyArmy`.')

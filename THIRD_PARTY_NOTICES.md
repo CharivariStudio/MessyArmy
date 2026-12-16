@@ -630,4 +630,4 @@ For the record, with why, so a later reader needn't check again:
   and benchmark projects reference them.
 - **.NET tools** (`dotnet-tools.json`): CSharpier, ReportGenerator.
 - **The Godot editor**, and every tool run by hand (Tracy's viewer, heaptrack, perf).
-- **The art under `Messy/Presenter/Art`**: the team's own, not third-party.
+- **The art under `MessyArmy/Art`**: the team's own, not third-party.

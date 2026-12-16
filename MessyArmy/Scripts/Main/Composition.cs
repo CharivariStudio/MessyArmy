@@ -1,13 +1,11 @@
 using System.Diagnostics;
 using Loum.GodotKit;
 using Loum.Presentation;
-using Messy.Presenter.Audio;
-using Messy.Presenter.Looks;
 using Pure.DI;
 
-[assembly: LoumComposition(typeof(Messy.Presenter.Composition))]
+[assembly: LoumComposition(typeof(MessyArmy.Composition))]
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The presenter's client services (decision 477): what a node marks [Inject] comes from here, through the

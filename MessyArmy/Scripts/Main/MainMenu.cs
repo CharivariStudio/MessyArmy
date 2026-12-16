@@ -2,9 +2,8 @@ using Godot;
 using Loum.Presentation;
 using Loum.Presentation.Console;
 using Loum.Presentation.Scenes;
-using Messy.Presenter.Audio;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The main menu, an overlay: Play opens the loading screen, the transition, switches to the game, loaded into the

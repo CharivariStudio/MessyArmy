@@ -2,7 +2,7 @@ using Loum.Authoring;
 using Messy.Content;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The one table from a map object to its scene (#131, #143): what <see cref="ObjectsView"/> draws each with, and
@@ -12,12 +12,12 @@ namespace Messy.Presenter;
 internal static class ObjectScenes
 {
     /// <summary>What a map object the table doesn't know is drawn with: magenta.</summary>
-    public const string Unknown = "res://Messy/Presenter/Art/Objects/Unknown.tscn";
+    public const string Unknown = "res://Art/Objects/Unknown.tscn";
 
     /// <summary>Each map object drawn by a scene of its own, and that scene.</summary>
     public static IReadOnlyList<(EntryKey<MapObjectEntry> Entry, string Scene)> All { get; } =
     [
-        (MapObjects.Tree, "res://Messy/Presenter/Art/Objects/Tree.tscn"),
-        (MapObjects.Boulder, "res://Messy/Presenter/Art/Objects/Boulder.tscn"),
+        (MapObjects.Tree, "res://Art/Objects/Tree.tscn"),
+        (MapObjects.Boulder, "res://Art/Objects/Boulder.tscn"),
     ];
 }

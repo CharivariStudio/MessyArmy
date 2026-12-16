@@ -6,7 +6,7 @@ namespace Loum.GodotKit.Editor;
 /// <summary>
 /// Editor only: runs the kit's editor tools from the command line, as the editor's menu runs them, so that a script or
 /// a test runs them without the editor's window:
-/// <c>godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints</c> (or
+/// <c>godot-mono --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn -- footprints</c> (or
 /// <c>sounds</c>, <c>looks</c>). It runs the tool named after <c>--</c>, prints what it said, and quits Godot: 0 when
 /// the tool did what it says, 1 otherwise. An exported game holds the scene, not this code.
 /// </summary>
@@ -61,7 +61,7 @@ public sealed partial class EditorToolRunner : Node
             return done ? 0 : 1;
         }
         GD.PrintErr(
-            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints|sounds|looks"
+            "usage: godot-mono --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn -- footprints|sounds|looks"
         );
         return 1;
     }

@@ -1,6 +1,6 @@
 using Loum.Presentation.Audio;
 
-namespace Messy.Presenter.Audio;
+namespace MessyArmy;
 
 /// <summary>
 /// One music at a time, on whatever <see cref="ISoundPlayer{TChannel}"/> plays sounds: a new one fades the previous

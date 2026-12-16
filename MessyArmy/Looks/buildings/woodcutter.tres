@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="BuildingLook" format=3]
 
-[ext_resource type="Script" path="res://Messy/Presenter/Looks/Generated/BuildingLook.cs" id="1_script"]
-[ext_resource type="PackedScene" path="res://Messy/Presenter/Art/Buildings/Placeholder.tscn" id="1_yekdb"]
+[ext_resource type="Script" path="res://Looks/Generated/BuildingLook.cs" id="1_script"]
+[ext_resource type="PackedScene" path="res://Art/Buildings/Placeholder.tscn" id="1_yekdb"]
 
 [resource]
 script = ExtResource("1_script")

@@ -17,14 +17,4 @@
     <NoWarn>$(NoWarn);LOUM2001;LOUM2002;LOUM2003;LOUM2004;LOUM2005</NoWarn>
   </PropertyGroup>
 
-  <!-- artifacts/ is git-ignored, so its .gdignore (which hides it from Godot) is written by the
-       build instead of committed. On a clean checkout, projects building in parallel can each find
-       it missing and write it at once; Windows refuses the second write (MSB3491). Losing that race
-       is harmless, the other project writing the same empty file, so it's a warning, never a
-       failed build (TreatWarningsAsErrors is the compiler's, not MSBuild's tasks'). -->
-  <Target Name="LoumHideArtifactsFromGodot" BeforeTargets="Build" Condition="'$(UseArtifactsOutput)' == 'true'">
-    <WriteLinesToFile File="$(ArtifactsPath)/.gdignore" Lines="" Overwrite="false"
-                      Condition="!Exists('$(ArtifactsPath)/.gdignore')" ContinueOnError="true" />
-  </Target>
-
 </Project>

@@ -21,7 +21,10 @@ public abstract partial class EditorGame : RefCounted
     /// <summary>Made by <see cref="Load"/>, from the script the project's settings name, as a tool asks.</summary>
     protected EditorGame() { }
 
-    /// <summary>The data folder the tools write into, a <c>res://</c> path: what the game's program reads.</summary>
+    /// <summary>
+    /// The data folder the tools write into, a <c>res://</c> path, which may lead out of Godot's project
+    /// (<c>res://../Messy/Data</c>): what the game's program reads.
+    /// </summary>
     public abstract string DataFolder { get; }
 
     /// <summary>

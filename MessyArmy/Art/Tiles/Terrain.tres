@@ -1,8 +1,8 @@
 [gd_resource type="TileSet" format=3]
 
-[ext_resource type="Texture2D" path="res://Messy/Presenter/Art/Tiles/GrassTileset.webp" id="1_dgrte"]
-[ext_resource type="Texture2D" path="res://Messy/Presenter/Art/Tiles/DirtTileset.webp" id="2_at0vw"]
-[ext_resource type="Texture2D" path="res://Messy/Presenter/Art/Tiles/FlatTiles.png" id="3_teabp"]
+[ext_resource type="Texture2D" path="res://Art/Tiles/GrassTileset.webp" id="1_dgrte"]
+[ext_resource type="Texture2D" path="res://Art/Tiles/DirtTileset.webp" id="2_at0vw"]
+[ext_resource type="Texture2D" path="res://Art/Tiles/FlatTiles.png" id="3_teabp"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_b2b6b"]
 texture = ExtResource("1_dgrte")

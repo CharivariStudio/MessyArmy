@@ -10,12 +10,11 @@ using Loum.Presentation.Scenes;
 using Loum.Values;
 using Messy.Content;
 using Messy.Game;
-using Messy.Presenter.Looks;
 #if TOOLS
 using Loum.GodotKit.Editor;
 #endif
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The headless smoke run (#104, #109, #116): with <c>-- --smoke</c> on Godot's command line, it checks the main
@@ -1606,7 +1605,7 @@ public sealed partial class Smoke : Node
             // Every scene the editor saves is told apart by its root's script alone: the unticked Unknown is an object's.
             if (
                 !FootprintSave.Footprinted(FootprintTool.Scene(ObjectScenes.Unknown))
-                || FootprintSave.Footprinted(FootprintTool.Scene("res://Messy/Presenter/Main.tscn"))
+                || FootprintSave.Footprinted(FootprintTool.Scene("res://Scenes/Main.tscn"))
             )
             {
                 GD.PrintErr("smoke: a map object's scene isn't told from the main scene by its root's script");
@@ -2176,7 +2175,7 @@ public sealed partial class Smoke : Node
             );
             return false;
         }
-        var written = File.ReadAllLines(ProjectSettings.GlobalizePath("res://Messy/Data/buildings.yaml"));
+        var written = File.ReadAllLines(ProjectSettings.GlobalizePath("res://../Messy/Data/buildings.yaml"));
         if (line > written.Length || !written[line - 1].Contains("\"Dungeon\"", StringComparison.Ordinal))
         {
             GD.PrintErr($"smoke: buildings.yaml:{line} isn't where the dungeon's name is written");

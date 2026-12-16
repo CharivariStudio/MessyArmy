@@ -159,7 +159,7 @@ a tile's centre.
   file, entries sorted by key, the same bytes on every machine (decision 437). Nothing writes into
   any file you write: edit the generated file by hand and the next run puts it back.
 - **How an artist adds or changes one, in Godot** (#143): open the object's scene
-  (`Messy/Presenter/Art/Objects/`, its key's scene in `ObjectScenes.cs`), drawn round its origin,
+  (`MessyArmy/Art/Objects/`, its key's scene in `ObjectScenes.cs`), drawn round its origin,
   the point the object stands on (where the game places it, to the thousandth of a tile), the root
   itself left unturned and unscaled. Under a `StaticBody2D` child
   (the placeholders call it `Footprint`), draw what it blocks as `CollisionShape2D` nodes (a
@@ -190,7 +190,7 @@ a tile's centre.
   collider (their footprint removed) and which are unticked. It writes nothing if one shape can't be
   read, and never on Play. Commit the scene and the generated file together: the presenter's smoke
   run fails, naming the object, when a ticked scene's shapes and its footprint differ. From a
-  terminal: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn --
+  terminal: `godot-mono --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn --
   footprints`.
 - **A new map object the generator places, in this order**, so the button stays in reach: the
   editor's list of scenes is compiled code (`ObjectScenes.cs`), and while a map object the
@@ -200,7 +200,7 @@ a tile's centre.
      written.
   3. Only then make the generator place it.
   If it's placed before it has a footprint, the headless command still works in any state, the
-  project built or not: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  project built or not: `godot-mono --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn
   -- footprints` once the editor's code was built once, or the game's program itself,
   `footprints <data folder> <shapes>`, which reads the data without its checks.
 - **A mod** adding a map object ships its own `Generated/footprints.yaml` in its own folder, made
@@ -1070,7 +1070,7 @@ Say you want a goblin shaman, a new kind of goblin.
 4. Its `traits`: start from the goblin unit's and change what differs. What every unit has
    (the `traits:` beside `types:`) comes on its own.
 5. If recruiting the goblins should bring shamans too, list it in the faction's `recruits`.
-6. Build the project in Godot (or run Write looks): its look, `Messy/Presenter/Looks/units/goblin_shaman.tres`, is
+6. Build the project in Godot (or run Write looks): its look, `MessyArmy/Looks/units/goblin_shaman.tres`, is
    written for the artist (section 4). Commit it with the data.
 
 ```yaml
@@ -1222,7 +1222,7 @@ It can only **add** fields, never change one: `icon: sound` when the section say
 `icon: texture` is an error naming both places.
 
 **In Godot: a look resource per entry** (decision 504). **Project > Tools > Loum > Write looks** (or its button in the
-Loum dock) writes what each entry shows into the Godot project, `Messy/Presenter/Looks/<section>/<key>.tres`, one file
+Loum dock) writes what each entry shows into the Godot project, `MessyArmy/Looks/<section>/<key>.tres`, one file
 per entry (`buildings/farm.tres`), and the code the presenter reads them with. The editor runs it again by itself after
 a build when the data changed (untick its box in the dock to stop that), so after an edit of the data, a build is
 enough; commit the files it writes with the data. It lists the **artist's to-do**: every asset slot set neither in the
@@ -1233,10 +1233,10 @@ can't read is a `note:` line under it. When the data has an error, `check` leave
 Your editor's live checks don't show it, since you can't act on it from the YAML. A field name is a property's name in Godot, so it's snake_case, and a name every Godot resource
 has already (`free`, `script`) is refused, saying which.
 
-**Where an artist sets a slot the data leaves out.** Open the entry's look, `Messy/Presenter/Looks/buildings/farm.tres`,
+**Where an artist sets a slot the data leaves out.** Open the entry's look, `MessyArmy/Looks/buildings/farm.tres`,
 in Godot's FileSystem dock: the inspector shows every slot. Set the empty ones there (drag a scene onto **Prefab**, a
 texture onto **Icon**) and save. Write looks keeps them every time it runs; the artist's to-do shrinks. Our buildings
-start with a placeholder prefab each (`Messy/Presenter/Art/Buildings/Placeholder.tscn`), set so in their looks, for the
+start with a placeholder prefab each (`MessyArmy/Art/Buildings/Placeholder.tscn`), set so in their looks, for the
 artist to replace.
 
 **The data's values are read-only in Godot.** A slot the data writes shows greyed in the inspector, with where it's

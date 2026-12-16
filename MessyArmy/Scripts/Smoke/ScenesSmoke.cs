@@ -4,11 +4,11 @@ using Loum.Presentation;
 using Loum.Presentation.Console;
 using Loum.Presentation.Scenes;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The scenes' smoke run (#246, decision 483), local only like the game's: the game's start through the scene service,
-/// from the real Bootstrap to the game. <c>./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn</c>
+/// from the real Bootstrap to the game. <c>./godot --headless --path MessyArmy res://Scenes/ScenesSmoke.tscn</c>
 /// starts the Bootstrap as its child, waits for the loading screen, the console and the menu, checks a second Load of a
 /// loaded key refused, a scene that can't load (alone, then in a switch) leaving the scenes as they were, and a switch
 /// naming a scene twice thrown, then types the console's <c>play</c> (the menu's Play button there and pressable):
@@ -24,7 +24,7 @@ public sealed partial class ScenesSmoke : Node
     private const ulong MostTime = 30_000;
 
     // A scene that doesn't exist: its loads must fail and change nothing.
-    private static readonly SceneKey Missing = new("res://Messy/Presenter/NoSuchScene.tscn");
+    private static readonly SceneKey Missing = new("res://Scenes/NoSuchScene.tscn");
 
     // The name a session's sim worker thread carries, as Linux lists it (15 characters, its limit).
     private const string WorkerName = "Loum sim worker";
@@ -59,7 +59,7 @@ public sealed partial class ScenesSmoke : Node
         if (!Provided())
             return false;
 
-        var bootstrap = GD.Load<PackedScene>("res://Messy/Presenter/Bootstrap.tscn").Instantiate();
+        var bootstrap = GD.Load<PackedScene>("res://Scenes/Bootstrap.tscn").Instantiate();
         AddChild(bootstrap);
 
         // The start: the loading screen, the console and the menu loaded in that order, the screen hidden, the

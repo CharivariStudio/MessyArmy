@@ -8,12 +8,12 @@ and what it said when it last ran, colored by how it went.
 | Tool | What it writes | When it runs by itself |
 |---|---|---|
 | **Write footprints** | `Messy/Data/Generated/footprints.yaml`, each map object's shapes and the sub-tiles they block | a scene's footprint, when the scene is saved |
-| **Write looks** | the looks' classes and `.tres` files, `Messy/Presenter/Looks/` ([Looks](looks.md)) | after a build, when the data changed |
-| **Write sounds** | the sounds' keys, `Messy/Presenter/Audio/Generated/Sounds.g.cs` ([Audio](audio.md)) | when a bank is reimported |
+| **Write looks** | the looks' classes and `.tres` files, `MessyArmy/Looks/` ([Looks](looks.md)) | after a build, when the data changed |
+| **Write sounds** | the sounds' keys, `MessyArmy/Audio/Generated/Sounds.g.cs` ([Audio](audio.md)) | when a bank is reimported |
 
 The boxes at the dock's foot, each user's own editor settings, ticked unless unticked, turn the runs by themselves
 off. Each tool says what it did in the Output panel and in the dock, which it brings to the front. Headless, a tool
-runs by its name: `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`
+runs by its name: `./godot --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`
 (`looks`, `sounds`), exit code 0 when done.
 
 ## A map object's footprint
@@ -129,7 +129,7 @@ A new tool follows Write footprints' pattern: what is the kit's is shared, what 
   saying what it did in the Output panel only, never a dialog in the way of a save; what it runs outside the editor
   runs in the background, behind a modal progress window when it takes long enough to see.
 - **How it finds the game.** [EditorGame](xref:Loum.GodotKit.Editor.EditorGame), an abstract `RefCounted` the game
-  derives once, as a `[Tool]` script named in `project.godot` under `loum/editor/game` (Messy's `MessyEditorGame.cs`).
+  derives once, as a `[Tool]` script named in `MessyArmy/project.godot` under `loum/editor/game` (Messy's `MessyEditorGame.cs`).
   It gives the data folder, the game's program, the map's projection and the lists of elements a tool works on. No
   tool names a game: a tool needing more of the game adds an abstract member there.
 - **How it writes into the data: a generated file of its own, never a hand-written one.** Through the game's program,

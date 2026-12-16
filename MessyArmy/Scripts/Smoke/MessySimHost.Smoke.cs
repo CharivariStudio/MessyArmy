@@ -1,7 +1,7 @@
 using Loum.GodotKit;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The smoke runs' part of the host (decision 506): the sim's own map, which the smoke runs, being tests, compare what

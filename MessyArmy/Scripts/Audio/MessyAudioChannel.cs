@@ -1,4 +1,4 @@
-namespace Messy.Presenter.Audio;
+namespace MessyArmy;
 
 /// <summary>Messy's audio channels: each a bus the settings set the volume of.</summary>
 internal enum MessyAudioChannel

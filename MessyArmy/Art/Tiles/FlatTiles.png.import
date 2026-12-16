@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bg8vr1dny3mov"
-path="res://.godot/imported/FlatTiles.png-313ed9dda4f5fa5d885a71b4b4ec02eb.ctex"
+path="res://.godot/imported/FlatTiles.png-817a7a173c1fe7edf357c691bae2379d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Messy/Presenter/Art/Tiles/FlatTiles.png"
-dest_files=["res://.godot/imported/FlatTiles.png-313ed9dda4f5fa5d885a71b4b4ec02eb.ctex"]
+source_file="res://Art/Tiles/FlatTiles.png"
+dest_files=["res://.godot/imported/FlatTiles.png-817a7a173c1fe7edf357c691bae2379d.ctex"]
 
 [params]
 

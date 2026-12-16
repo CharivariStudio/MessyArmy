@@ -5,7 +5,7 @@ namespace Loum.GodotKit.Editor;
 
 /// <summary>
 /// The looks' inspector checked in the real editor, headless (decision 504):
-/// <c>godot-mono --headless -e --path . -- --inspect-looks</c>. A look of the game's looks folder whose data owns a slot
+/// <c>godot-mono --headless -e --path MessyArmy -- --inspect-looks</c>. A look of the game's looks folder whose data owns a slot
 /// is inspected; each slot the data owns must show Godot's own editor for it, read-only, with its source and an Edit in
 /// YAML button for its file and line; each slot the data leaves out its editor, editable. The editor then quits, 0 when
 /// that held, 1 saying what didn't. What only the editor can show: the inspector asks its plugins again for the editor

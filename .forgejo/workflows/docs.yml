@@ -16,11 +16,9 @@ on:
       - 'Docs/Presenter/**'
       - 'Loum/**'
       - 'Messy/**'
-      - 'addons/**'
+      - 'MessyArmy/**'
       - 'Directory.*'
-      - 'Messy.csproj'
       - 'Messy.slnx'
-      - 'Messy.globalconfig'
       - 'global.json'
       - 'dotnet-tools.json'
       - '.forgejo/workflows/docs.yml'
@@ -58,8 +56,8 @@ jobs:
       - name: Dependency mirrors
         run: bash .forgejo/ci/mirrors.sh
       # Its `dotnet build Messy.slnx`, in Debug, builds every assembly DocFX reads, Loum, Messy.Content, Messy.Game and
-      # Messy.csproj's, into .godot/mono/temp/bin/Debug/ (Debug, since Godot's SDK compiles the kit's editor tools,
-      # TOOLS, in Debug only), so the docs need no build of their own.
+      # MessyArmy.csproj's, into MessyArmy/.godot/mono/temp/bin/Debug/ (Debug, since Godot's SDK compiles the kit's
+      # editor tools, TOOLS, in Debug only), so the docs need no build of their own.
       - name: Setup
         run: ./setup.sh
 

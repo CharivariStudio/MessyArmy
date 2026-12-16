@@ -9,7 +9,7 @@ namespace Loum.Presentation;
 /// </summary>
 /// <remarks>
 /// Decision 477. The services are bound in the presenter's composition, the game's Pure.DI setup (Messy's
-/// <c>Messy/Presenter/Composition.cs</c>). A Godot node with an injected member gets a constructor that fills it,
+/// <c>MessyArmy/Scripts/Main/Composition.cs</c>). A Godot node with an injected member gets a constructor that fills it,
 /// written by Loum.Godot.Generators, which Godot calls as it creates the node. The member is an instance member,
 /// <c>internal</c> or <c>public</c>: a field not read-only, a property with an <c>internal</c> or <c>public</c>
 /// <c>set</c>, or a method (LOUM1409); never <c>[Export]</c> too, since Godot sets exports after the constructor

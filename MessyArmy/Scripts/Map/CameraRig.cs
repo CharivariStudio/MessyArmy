@@ -2,7 +2,7 @@ using Godot;
 using Loum.GodotKit;
 using Loum.GodotKit.Console;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The map's camera (#104, #116): middle-drag or the arrow keys pan, the wheel zooms around the pointer (unless that

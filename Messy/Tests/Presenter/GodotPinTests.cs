@@ -6,8 +6,8 @@ namespace Messy.Tests.Presenter;
 
 /// <summary>
 /// The Godot that setup installs (#426) is the one the game is built for: <c>Godot.props</c>' version is
-/// <c>Messy.csproj</c>'s <c>Godot.NET.Sdk</c> version and <c>project.godot</c>'s feature, so bumping Godot means changing
-/// all three together, and each archive and executable it pins is of that version.
+/// <c>MessyArmy/MessyArmy.csproj</c>'s <c>Godot.NET.Sdk</c> version and <c>MessyArmy/project.godot</c>'s feature, so
+/// bumping Godot means changing all three together, and each archive and executable it pins is of that version.
 /// </summary>
 public sealed partial class GodotPinTests
 {
@@ -22,7 +22,7 @@ public sealed partial class GodotPinTests
     [Fact]
     public void The_pinned_godot_is_the_version_of_the_godot_sdk()
     {
-        var project = XDocument.Load(Path.Combine(GameDataFileTests.Root, "Messy.csproj"));
+        var project = XDocument.Load(Path.Combine(GameDataFileTests.Root, "MessyArmy", "MessyArmy.csproj"));
         var sdkVersion = Version.Split('.').Length == 2 ? $"{Version}.0" : Version;
 
         Assert.Equal($"Godot.NET.Sdk/{sdkVersion}", project.Root?.Attribute("Sdk")?.Value);
@@ -31,7 +31,7 @@ public sealed partial class GodotPinTests
     [Fact]
     public void The_pinned_godot_is_the_version_of_the_project_s_feature()
     {
-        var settings = File.ReadAllText(Path.Combine(GameDataFileTests.Root, "project.godot"));
+        var settings = File.ReadAllText(Path.Combine(GameDataFileTests.Root, "MessyArmy", "project.godot"));
         var feature = Feature().Match(settings);
 
         Assert.True(feature.Success, "project.godot has no config/features with a version.");

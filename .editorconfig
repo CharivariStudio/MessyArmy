@@ -112,20 +112,20 @@ resharper_heap_view_boxing_allocation_highlighting = none
 resharper_heap_view_possible_boxing_allocation_highlighting = none
 resharper_heap_view_can_avoid_closure_highlighting = none
 
-# The kit sits where Godot wants a plugin, addons/loum_godot/, but its code is Loum's (Loum.GodotKit), so its
-# namespace can't follow its folder. The presenter's does: Godot's project (Messy.csproj) is at the repo root, with an
-# empty root namespace.
-[addons/**.cs]
+# Godot's project, MessyArmy/ (decision 519): its folders sort its files by kind (Scripts/, Looks/, Audio/), and every
+# script is in one namespace, MessyArmy, whatever its folder. The kit sits where Godot wants a plugin,
+# addons/loum_godot/, but its code is Loum's (Loum.GodotKit), so its namespace can't follow its folder either.
+[MessyArmy/**.cs]
 resharper_check_namespace_highlighting = none
 
 # The kit's public members are the presenter's surface: each has its doc comment (decision 514; Docs/CSharpRules.md
 # X8), as Loum's and Messy.Game's do. Godot's project, which compiles it, takes CS1591 off everywhere else
-# (Messy.globalconfig).
-[addons/loum_godot/**.cs]
+# (MessyArmy/MessyArmy.globalconfig).
+[MessyArmy/addons/loum_godot/**.cs]
 dotnet_diagnostic.CS1591.severity = error
 
-# The presenter docs' snippets that need Godot (#339) sit with the others, in Docs/Presenter/Snippets/Kit/, but compile
-# in Messy.csproj, whose namespaces follow the repo's folders: they keep the snippets' namespace, Messy.Snippets.
+# The Godot docs' snippets that need Godot (#339) sit with the others, in Docs/Presenter/Snippets/Kit/, but compile
+# in MessyArmy/MessyArmy.csproj: they keep the snippets' namespace, Messy.Snippets.
 [Docs/Presenter/Snippets/Kit/**.cs]
 resharper_check_namespace_highlighting = none
 
@@ -136,7 +136,7 @@ resharper_check_namespace_highlighting = none
 
 # Vendored third-party code (the FmodGodot addon, its own licence): kept as its authors wrote it, so our analyzers and
 # nullable rules treat it as generated code and leave it alone.
-[addons/FmodGodot/**.cs]
+[MessyArmy/addons/FmodGodot/**.cs]
 generated_code = true
 
 # The audio interfaces name a method Stop, a Visual Basic keyword (CA1716): no Visual Basic consumes Loum.
@@ -165,7 +165,7 @@ dotnet_diagnostic.CA1307.severity = none
 dotnet_diagnostic.RS0030.severity = none   # System.Linq: the task has no ZLinq (decision 138)
 
 # The smoke runs are tests (decision 506): they compare what the presenter shows with the sim's own map, which the
-# presenter profile's bans (BannedSymbols.Presenter.txt) refuse everywhere else. RS0030 is every ban's, ZLinq's
+# godot profile's bans (BannedSymbols.Godot.txt) refuse everywhere else. RS0030 is every ban's, ZLinq's
 # (BannedSymbols.txt) among them: these files keep to ZLinq by review.
-[Messy/Presenter/{Smoke.cs,SmokeBodies.cs,MessySimHost.Smoke.cs}]
+[MessyArmy/Scripts/Smoke/{Smoke.cs,SmokeBodies.cs,MessySimHost.Smoke.cs}]
 dotnet_diagnostic.RS0030.severity = none

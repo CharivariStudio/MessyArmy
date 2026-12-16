@@ -1,7 +1,7 @@
 using Godot;
 using Loum.Presentation;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// One unit on the map (#116), placed by <see cref="UnitsView"/> at its foot, the point it stands on, by which Godot's

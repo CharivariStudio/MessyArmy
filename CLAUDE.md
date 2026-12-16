@@ -72,13 +72,13 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
   it to `.verified` (that's the approval). Never accept one unread. The presenter's public API is a snapshot too
   (#341, `Messy/Tests/Presenter/PresenterApiTests.cs`, Debug only, its types those of `Docs/Presenter/filterConfig.yml`
-  but `Messy.Content`'s, after a build of `Messy.csproj`): a change to it writes `Messy/Tests/Snapshots/`'s
+  but `Messy.Content`'s, after a build of `MessyArmy/MessyArmy.csproj`): a change to it writes `Messy/Tests/Snapshots/`'s
   `.received`, approved the same way.
 - Using the presenter's API (the session, commands, the map, looks, scenes, audio, `[Inject]`, the console, the
   editor tools) is the presenter's Manual, `Docs/Presenter/manual/` (decision 514; #340), a page per task: read it
   there, or on the docs site below. The paragraphs here keep what an agent runs.
 - The presenter's DI (decision 477): `[Inject]`, and a scene's services by `[ProvideToScene]` and `[InjectFromScene]`
-  (decision 486), are the Manual's `services.md`. The services are bound in `Messy/Presenter/Composition.cs`;
+  (decision 486), are the Manual's `services.md`. The services are bound in `MessyArmy/Scripts/Main/Composition.cs`;
   Loum.Godot.Generators (`Loum/Tools/Loum.Godot.Generators`, its snapshot tests beside the other generators') writes
   the node's constructor. Pure.DI is our fork until upstream ships `Builders<T, TAttribute>`: `Packages/Pure.DI.2.5.8-messy.1.nupkg`,
   mapped by `nuget.config` (only `Pure.DI` comes from `Packages/`). To rebuild it, in a clone of
@@ -87,21 +87,21 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   in `Directory.Packages.props` and its commit in `THIRD_PARTY_NOTICES.md`. Once upstream releases it: the official
   version from nuget.org, `Packages/` and its `nuget.config` mapping removed.
 - The presenter's audio and scenes (decisions 479 and 480): sounds and music by their keys (`ISoundPlayer`,
-  `IMusicPlayer`, `Messy/Presenter/Audio/`), the banks' FMOD project and `override.cfg`, are the Manual's `audio.md`;
-  the scenes (`ISceneService`, `Messy/Presenter/MessyScenes.cs`), the Bootstrap's sequence and the loading screen,
-  `scenes-and-loading-screen.md`. The keys' file, `Messy/Presenter/Audio/Generated/Sounds.g.cs`, is never edited by
-  hand: Write sounds rewrites it, headless `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  `IMusicPlayer`, `MessyArmy/Scripts/Audio/`), the banks' FMOD project and `override.cfg`, are the Manual's `audio.md`;
+  the scenes (`ISceneService`, `MessyArmy/Scripts/Main/MessyScenes.cs`), the Bootstrap's sequence and the loading screen,
+  `scenes-and-loading-screen.md`. The keys' file, `MessyArmy/Audio/Generated/Sounds.g.cs`, is never edited by
+  hand: Write sounds rewrites it, headless `./godot --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn
   -- sounds`. FMOD's native libraries and the banks are in Git LFS (`git lfs install` once). Export with the committed
-  preset, `./godot --headless --path . --export-release Linux Build/Messy.x86_64` (`Build/` ignored; Godot's export
+  preset, `./godot --headless --path MessyArmy --export-release Linux Build/MessyArmy.x86_64` (`MessyArmy/Build/` ignored; Godot's export
   templates 4.8 .NET installed once, from its Export dialog).
 - The presenter's looks (decision 504; #296): reading and preloading them (`ILooks`, `MessyLooks`) is the Manual's
   `looks.md`, what Write looks writes and the inspector `editor-tools.md`; the designers': `Docs/DesignerGuide.md`,
-  section 4. Their files, `Messy/Presenter/Looks/` (a `.tres` per entry, the classes and the service in `Generated/`),
-  are written by Write looks (headless, `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  section 4. Their files, `MessyArmy/Looks/` (a `.tres` per entry, the classes and the service in `Generated/`),
+  are written by Write looks (headless, `./godot --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn
   -- looks`; by hand, `dotnet run --project Messy/Cli -- looks Messy/Data` from the repo root): commit them with the
   data, a test failing when they aren't what the data writes; never edited by hand, but for the artist's asset slots,
   set in Godot's inspector. The inspector checked in the real editor, headless, local only:
-  `./godot --headless -e --path . -- --inspect-looks` (exits 0, or 1 saying which slot isn't shown as it should be).
+  `./godot --headless -e --path MessyArmy -- --inspect-looks` (exits 0, or 1 saying which slot isn't shown as it should be).
 - The in-game console (#224; its core, #225): `Loum/Presentation/Console/`, engine-agnostic (`CommandConsole`); a
   `[ConsoleCommand]` method's class written by Loum.Presentation.Generators (`Loum/Tools/Loum.Presentation.Generators`,
   its snapshot tests beside the other generators', errors LOUM1501 to 1515), the sim's commands' catalogue,
@@ -114,9 +114,9 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   smoke run opens it, runs `pause`, `step`, a `set_terrain` and a `can_place`, and checks two rejections said by their
   reasons.
 - The presenter's docs (decision 514; #337): a site under `Docs/Presenter/`, built by DocFX (a pinned local tool,
-  `dotnet-tools.json`), its Scripting API read from the Debug assemblies of `.godot/mono/temp/bin/Debug/` (the Godot
+  `dotnet-tools.json`), its Scripting API read from the Debug assemblies of `MessyArmy/.godot/mono/temp/bin/Debug/` (the Godot
   assembly's editor tools are compiled in Debug only, `TOOLS`), never from the projects. Read it: `dotnet build
-  Messy.csproj`, then, from the repo root, `dotnet docfx Docs/Presenter/docfx.json --serve` (http://localhost:8080;
+  MessyArmy/MessyArmy.csproj`, then, from the repo root, `dotnet docfx Docs/Presenter/docfx.json --serve` (http://localhost:8080;
   the site in `artifacts/docs/`, the metadata in `artifacts/docs-api/`, which a renamed or removed type leaves a stale
   page in until it's deleted). From the repo root because DocFX resolves an `<example>`'s `<code source>` against the
   working folder (`codeSourceBasePath`), not `docfx.json`'s; a missing region shows empty, with no warning
@@ -124,7 +124,7 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   master push of `Docs/Presenter/**` or the code it reads, or by hand, never on a PR; the site kept as the artifact
   `presenter-docs` and served at https://messy-docs.nchomelab.ovh/, master's docs, by git-pages on the homelab). What
   the reference shows is `Docs/Presenter/filterConfig.yml`'s allow list, the presenter's surface beside
-  `BannedSymbols.Presenter.txt`. The
+  `BannedSymbols.Godot.txt`. The
   Manual (#340) is `Docs/Presenter/manual/`, its sidebar `manual/toc.yml`, a page per task, each with its Mermaid
   diagrams and a "Design notes" at its end, the only place for decision and issue numbers; check a diagram on Forgejo
   too (`tea api --login forgejo -X POST /markdown`, the block back as `language-mermaid`). Each type's API page links
@@ -135,11 +135,11 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   region="StartAndStep"/>`, the path from the repo's root) or a Manual page. `Snippets.csproj` (in `Messy.slnx`, under
   the presenter profile's bans) builds those on `Loum.Presentation`, Messy.Game and Messy.Content; those needing Godot,
   the kit or the presenter's services (an `[Inject]` node, `ISoundPlayer`, `MessyScenes`) are in `Kit/`, compiled in
-  `Messy.csproj` but for Godot's export builds. A Manual page pulls one with
+  `MessyArmy/MessyArmy.csproj` but for Godot's export builds. A Manual page pulls one with
   `[!code-csharp[](../Snippets/Session.cs#StartAndStep)]`, the path from the page. `DocExamplesTests` fails when an `<example>` or a Manual page names a file or region that
   isn't there (DocFX renders a missing region empty, silently), or a link back names no Manual page.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
-  text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
+  text, copied from its own files. Every Release build of `MessyArmy/MessyArmy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its
   version fails the build (LOUM1301 to LOUM1305); add or update its entry from the dependency's own licence file.
 - Performance (decision 49 in `Docs/Architecture.md`): per-tick work gets a case in
@@ -175,11 +175,11 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `csvexport` instead, waits for the Profile run, records it to that file and writes its zones' statistics to
   `run.csv` beside it (the `.tracy` file opens in the viewer); `-- --capture run.tracy --port 8197` with the run given
   `TRACY_PORT=8197` records that run alone, where another Profile process (tests, CI's runner) holds 8086.
-  The Godot game (#416): Godot's editor binary loads `.godot/mono/temp/bin/Debug/` only, so `dotnet run --file
+  The Godot game (#416): Godot's editor binary loads `MessyArmy/.godot/mono/temp/bin/Debug/` only, so `dotnet run --file
   Messy/Tools/ProfileGame/ProfileGame.cs -- [--capture f.tracy] [--port 8197] [--data <folder> | --no-build] --
-  <Godot's arguments>` builds `Messy.csproj -c Profile`, puts it in Debug's place for one `./godot` run with
+  <Godot's arguments>` builds `MessyArmy/MessyArmy.csproj -c Profile`, puts it in Debug's place for one `./godot` run with
   `TRACY_PORT` set, and puts Debug back (on Ctrl+C, SIGTERM and SIGHUP too; after a hard kill, its next run or the next
-  `dotnet build Messy.csproj` does); it refuses to start while a Godot editor has the project open. Each frame is the
+  `dotnet build MessyArmy/MessyArmy.csproj` does); it refuses to start while a Godot editor has the project open. Each frame is the
   host's zone, `MessySimHost._Process`, and a zone per view, `UnitsView._Process`, written `using var zone =
   FrameProfile.Zone(this);` (`Loum.Presentation`); headless, `--max-fps 60 --quit-after 3600` paces and ends the run.
   The Manual's `getting-started.md` says how. CI builds the tool, never runs it.
@@ -372,8 +372,8 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ template in `Loum/Tools/Editors/rider`) and the team demo: `Loum/Tools/Editors/`.
-- The Godot presenter (#104, #116; Godot 4.8 .NET, pinned in `Godot.props`, `project.godot` and `Messy.csproj`,
-  which `GodotPinTests` keeps in step): setup installs it into `.godot-bin/` (#426,
+- MessyArmy's Godot project (#104, #116, decision 519; Godot 4.8 .NET, pinned in `Godot.props`,
+  `MessyArmy/project.godot` and `MessyArmy/MessyArmy.csproj`, which `GodotPinTests` keeps in step): setup installs it into `.godot-bin/` (#426,
   `Messy/Tools/InstallGodot/InstallGodot.cs`: the archive checked against its pinned SHA-512, downloaded again only
   when the pin changes, never from another source; skipped on CI, whose runners never start Godot, `fast` building the
   tool so it can't rot). The editor by a double-click on
@@ -386,50 +386,51 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   the `.cmd`'s console when something is missing. Where setup installed `.dotnet/`, it also sets Rider's .NET CLI for
   the clone to it (#442, `Messy/Tools/RiderToolset/RiderToolset.cs`, into the ignored `Messy.sln.DotSettings.user`),
   from which Rider gives the Godot it starts its `DOTNET_ROOT`, not its `PATH`. By hand:
-  `dotnet build Messy.csproj` once, then `./godot -e --path .` and F5 (without `-e`, Godot runs the game), or straight
-  into the game, `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts
+  `dotnet build MessyArmy/MessyArmy.csproj` once, then `./godot -e --path MessyArmy` and F5 (without `-e`, Godot runs the game), or straight
+  into the game, `./godot --path MessyArmy res://Scenes/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts
   `$GODOT`, else `.godot-bin/`'s Godot (on Windows its GUI executable for the editor, its console one for every other
   run), else `godot-mono`, on the repo's .NET, `.dotnet/`, or, where setup installed none there, the system's if it has the pinned
   major version's runtime (#272; `LOUM_DOTNET_DIR` above both), through `DOTNET_ROOT`: Godot finds .NET that way or by the `dotnet` on
   `PATH`, never by `global.json`, and with a system .NET 10 alone it can't load the game (`Could not load ...
-  System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project's root is
-  the repo's, so the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
-  `.gdignore` hides `artifacts/`, `Loum/Native/extern/` and the snapshots of the
-  generators and of `Loum/Tests`. Godot rewrites `project.godot`'s header on every save: keep its own. How the game
+  System.Runtime, Version=11.0.0.0`). Every Godot command below goes through it. The Godot project is
+  `MessyArmy/` (decision 519; "Repo layout" in `Docs/Architecture.md`), the game's Godot side alone: `Scenes/`,
+  `Scripts/` (a folder per feature, every script in the one namespace `MessyArmy`), `Art/`, `Audio/` (the banks, the
+  sounds' keys), `Looks/` and `addons/`; the data stays in `Messy/Data/`, which the editor tools reach as
+  `res://../Messy/Data`, and Godot finds the repo's `Messy.slnx` by `dotnet/project/solution_directory`. Godot rewrites `MessyArmy/project.godot`'s header on every save: keep its own. How the game
   shows the sim is the Manual's: the session, the snapshot and a frame, `session-and-snapshot.md`; the map, the 2:1
   isometric projection (`Loum.Presentation.Isometric`, the one conversion, every view going through it), the tiles,
   the map objects' scenes, the units, the camera and the dev builds' debug views (F1 routes, F2 costs, F3 the Mosaic's
   structure), `map-and-isometric-view.md`; a map object's footprint and the editor tools, `editor-tools.md`. The tile
-  size is set in `Messy/Presenter/Art/Tiles/Terrain.tres` and nowhere else; `TerrainTiles` in `MapView.cs` and
+  size is set in `MessyArmy/Art/Tiles/Terrain.tres` and nowhere else; `TerrainTiles` in `MapView.cs` and
   `ObjectScenes.cs` are the one tables from a terrain's and a map object's key to its art. Footprints:
   `Messy/Data/Generated/footprints.yaml` is never a hand-written data file, written by Write footprints (#143, decision
-  437, `addons/loum_godot/Editor/`, enabled in `project.godot`, which names Messy's side, `MessyEditorGame.cs`, under
+  437, `MessyArmy/addons/loum_godot/Editor/`, enabled in `MessyArmy/project.godot`, which names Messy's side, `MessyEditorGame.cs`, under
   `loum/editor/game`) and by saving a map object's scene whose root's **Footprint From Colliders** is ticked
   (`Unknown.tscn`'s isn't), through `Messy/Cli footprints <data folder> -` (Loum's `FootprintCommand`, published
   self-contained in `artifacts/server/<platform>/` by any build of the Godot project, the platform named in
   `artifacts/server/platform.txt`); never on Play; after a change of `sub_tiles`, run it again. The bake waits for the
   editor's lock on `artifacts/data-writes.lock`, at most 5 s (decision 448, the CLI's `wait-for-writes`). Headless,
-  scriptable: `./godot --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints` (exit 0 when
+  scriptable: `./godot --headless --path MessyArmy res://addons/loum_godot/Editor/EditorTools.tscn -- footprints` (exit 0 when
   done). The smoke run fails naming the object when a ticked scene's shapes and its committed shapes differ, and checks
   the save on a copy of the data (moved: written; unticked: kept; no collider: warned and removed; two saves in turn,
   the last one's kept). `-- --seed 7` after Godot's
   own arguments picks the seed, in a dev build `-- --map <file>` a map file in place of the seed's (decisions 487 to
   490, as `run --map`), and in a dev build `-- --search jpsw` the search (decision 433):
   the Mosaic unless said, JPSW showing F3 the tile grid alone, and refusing Messy's units, which have bodies, unless
-  the game is baked from `points`' copy (`dotnet build Messy.csproj -p:LoumBakeData=artifacts/data-points`, then a
+  the game is baked from `points`' copy (`dotnet build MessyArmy/MessyArmy.csproj -p:LoumBakeData=artifacts/data-points`, then a
   plain build to bake Messy/Data back, as the JPSW smoke run does). The kit's nodes are in
-  `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
+  `MessyArmy/addons/loum_godot/`, Messy's in `MessyArmy/`; both use only `Loum.Presentation`,
   `Messy.Content` and `Messy.Game`'s commands, their refusals and the values they carry (the presenter profile's
-  `BannedSymbols.Presenter.txt`). The presenter is a client of the sim (decisions 506 and 517): it writes by command,
+  `BannedSymbols.Godot.txt`). The presenter is a client of the sim (decisions 506 and 517): it writes by command,
   draws from the snapshot (its change moments among it) and asks by query (`session.TilesOf()`, the Manual's
   `asking-the-sim.md`), the map's fixed facts read once (`session.Map`, #383), never the sim's objects, read-only or
   not (the Manual's `getting-started.md` and `session-and-snapshot.md`). The ban list refuses
   `MessyMap`, `MessyObjects`, `MessyTerrains`, `MessySystems` and `MessyGame.Map` in the presenter, but in the smoke
   runs' files, which `.editorconfig` names apart (`Smoke.cs`, `SmokeBodies.cs`, `MessySimHost.Smoke.cs`); the map's
   data rules an editor tool needs are `Messy.Game.MapRules`'. The headless smoke run, local only (Godot isn't on the CI
-  runners; in a fresh clone, `./godot --headless --path . --import` once first): `./godot --headless --path .
-  res://Messy/Presenter/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision
-  480; the smoke run picks its own seed, `Smoke.Seed` in `Messy/Presenter/Smoke.cs`, 11, unless `--seed N` is given:
+  runners; in a fresh clone, `./godot --headless --path MessyArmy --import` once first): `./godot --headless --path MessyArmy
+  res://Scenes/Main.tscn -- --smoke` (the game's scene: the project's main scene is the `Bootstrap`, decision
+  480; the smoke run picks its own seed, `Smoke.Seed` in `MessyArmy/Scripts/Smoke/Smoke.cs`, 11, unless `--seed N` is given:
   one whose map has a tile two trunks cut with room for a body to thread between them, re-picked when a system's
   rename reseeds the maps, #396), and again under JPSW with `dotnet run --file Messy/Tools/SmokeJpsw/SmokeJpsw.cs`
   (the same seed), which bakes the game from
@@ -449,12 +450,12 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   gap, the unit sent through it, the gap walled as it walks: the map view and the map's queries must show the
   edits, the unit stop before the wall, an order across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). The scenes' smoke run (#246), local too:
-  `./godot --headless --path . res://Messy/Presenter/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
+  `./godot --headless --path MessyArmy res://Scenes/ScenesSmoke.tscn` starts the real Bootstrap, checks the loading
   screen, the console and the menu loaded and the screen hidden, a second `Load` refused, a scene that can't load
   changing nothing (its own errors in the output), a switch naming a scene twice thrown, then types the console's
   `play` (the menu's, gone with it): the screen shown, a second `play` refused, the game in place of the menu, the
   screen hidden; exits 0, or 1 saying what failed. After new art,
-  `./godot --headless --path . --import` imports it; commit its `.import` file.
+  `./godot --headless --path MessyArmy --import` imports it; commit its `.import` file.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it
   fetches the pinned toolchain CLion uses, and makes `Loum/Native/.tools/bin/clang-format.exe`

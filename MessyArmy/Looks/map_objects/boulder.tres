@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="MapObjectLook" format=3]
 
-[ext_resource type="Script" path="res://Messy/Presenter/Looks/Generated/MapObjectLook.cs" id="1_script"]
+[ext_resource type="Script" path="res://Looks/Generated/MapObjectLook.cs" id="1_script"]
 
 [resource]
 script = ExtResource("1_script")

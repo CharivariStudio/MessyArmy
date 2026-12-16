@@ -272,10 +272,10 @@ jobs:
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 40,0,1,44 rock --at 20 --place warehouse 45,41 --at 255 --build 45,41 2,3,4 --at 265 --threads 1 --checksums artifacts/checksums/linux-release-1.txt
       - name: Checksums, Release, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 40,0,1,44 rock --at 20 --place warehouse 45,41 --at 255 --build 45,41 2,3,4 --at 265 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/linux-release-4.txt
-      # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
-      # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
+      # The game, MessyArmy/MessyArmy.csproj, which no test project references, so the Release tests don't build it
+      # (#161): its Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
       - name: Build the game, Release
-        run: dotnet build Messy.csproj -c Release
+        run: dotnet build MessyArmy/MessyArmy.csproj -c Release
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
@@ -455,7 +455,7 @@ jobs:
       - name: Checksums, Release, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 40,0,1,44 rock --at 20 --place warehouse 45,41 --at 255 --build 45,41 2,3,4 --at 265 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/windows-release-4.txt
       - name: Build the game, Release
-        run: dotnet build Messy.csproj -c Release
+        run: dotnet build MessyArmy/MessyArmy.csproj -c Release
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread

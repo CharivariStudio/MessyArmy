@@ -6,7 +6,7 @@ using Loum.Presentation;
 using Messy.Game;
 #endif
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The Mosaic's debug view (decision 434), dev builds only: F3 shows over the map the structure a walker's routes are

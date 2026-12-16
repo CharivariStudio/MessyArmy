@@ -67,9 +67,9 @@ The same by hand:
 
 ```sh
 ./setup.sh                              # Linux, macOS; Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
-./godot --headless --path . --import    # after new art; twice after a fresh clone, FMOD's importer loading late
-./godot -e --path .                     # the editor; F5 plays from the Bootstrap
-./godot --path .                        # the game alone, without the editor
+./godot --headless --path MessyArmy --import    # after new art; twice after a fresh clone, FMOD's importer loading late
+./godot -e --path MessyArmy                     # the editor; F5 plays from the Bootstrap
+./godot --path MessyArmy                        # the game alone, without the editor
 ```
 
 `setup` fetches the submodules, installs the pinned .NET SDK into `.dotnet/` (every `dotnet` in the repo finds it) and
@@ -83,7 +83,7 @@ paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/I
 
 | What | Command |
 |---|---|
-| Build | `dotnet build Messy.slnx` (the game's Godot project: `dotnet build Messy.csproj`) |
+| Build | `dotnet build Messy.slnx` (the game's Godot project: `dotnet build MessyArmy/MessyArmy.csproj`) |
 | Test | `dotnet test Messy.slnx` |
 | Check the game data | `dotnet run --project Messy/Cli -- check Messy/Data` |
 | Run the sim without Godot | `dotnet run --project Messy/Cli -- run Messy/Data` |
@@ -95,15 +95,15 @@ paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/I
 | Folder | What |
 |---|---|
 | `Loum/` | the engine: the sim's core, the data loader, the Flecs binding, the native library, the presenter's C# |
-| `Messy/` | the game: its data (`Messy/Data`), its rules (`Messy/Game`), its Godot presenter (`Messy/Presenter`) |
-| `addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
+| `Messy/` | the game: its data (`Messy/Data`), its rules (`Messy/Game`), its Godot presenter (`MessyArmy`) |
+| `MessyArmy/addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
 | `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the presenter's docs |
 
 ## Documentation
 
 - **The presenter's docs**, a Manual and an API reference: master's at `https://messy-docs.nchomelab.ovh/` (with
   the VPN on), published by CI whenever master changes them, each run also keeping the site as its `presenter-docs`
-  artifact. To read your own branch's: build the game once (`dotnet build Messy.csproj`), then `dotnet docfx
+  artifact. To read your own branch's: build the game once (`dotnet build MessyArmy/MessyArmy.csproj`), then `dotnet docfx
   Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`.
 - **`Docs/Architecture.md`:** how the sim and the engine fit together, and every design decision, numbered.
 - **`Docs/CSharpRules.md`** and **`Loum/Native/CppRules.md`:** the coding rules, most of them enforced by the build.

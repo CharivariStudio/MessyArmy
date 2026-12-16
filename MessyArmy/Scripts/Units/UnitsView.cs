@@ -4,7 +4,7 @@ using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's units (#104, #116): each a <see cref="UnitMarker"/> of its faction's look colour, at its position

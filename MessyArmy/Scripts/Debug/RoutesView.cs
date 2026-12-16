@@ -5,7 +5,7 @@ using Loum.GodotKit;
 using Loum.Presentation;
 #endif
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The routes' debug view (#111), dev builds only: the selected unit's route, a line from where it stands through

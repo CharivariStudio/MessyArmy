@@ -2,12 +2,12 @@
 // Project > Tools > Loum > Write looks writes it again, or `looks <data folder>` of the game's program.
 #nullable enable
 
-namespace Messy.Presenter.Looks;
+namespace MessyArmy;
 
 /// <summary>
 /// What an entry of <c>traits:</c> in the game's data shows on screen: a property per slot of the section's
 /// <c>look_schema</c>. Read an entry's look by its handle from the kit's <see cref="global::Loum.GodotKit.ILooks"/>, <c>looks.Of(Traits.Berserk)</c>.
-/// Each entry's look is the resource <c>res://Messy/Presenter/Looks/traits/&lt;key&gt;.tres</c>:
+/// Each entry's look is the resource <c>res://Looks/traits/&lt;key&gt;.tres</c>:
 /// a value the data writes shows read-only in Godot's inspector, and an asset slot the data leaves out is the
 /// artist's, set there.
 /// </summary>

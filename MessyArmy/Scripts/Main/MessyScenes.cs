@@ -1,6 +1,6 @@
 using Loum.Presentation.Scenes;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's scenes the scene service loads, by their path: a uid (<c>uid://…</c>, the FileSystem dock's Copy UID)
@@ -12,11 +12,11 @@ internal static class MessyScenes
     /// The loading screen, the transition (Loading.tscn): an overlay over everything, loaded once by the Bootstrap and
     /// kept for the whole game, its <see cref="LoadingScreen"/> opened for a wait and closed after.
     /// </summary>
-    public static readonly SceneKey Loading = new("res://Messy/Presenter/Loading.tscn");
+    public static readonly SceneKey Loading = new("res://Scenes/Loading.tscn");
 
     /// <summary>The main menu: Play, Quit (MainMenu.tscn), an overlay until Play.</summary>
-    public static readonly SceneKey MainMenu = new("res://Messy/Presenter/MainMenu.tscn");
+    public static readonly SceneKey MainMenu = new("res://Scenes/MainMenu.tscn");
 
     /// <summary>The game: the map, its units, its overlays (Main.tscn), loaded into the world by Play.</summary>
-    public static readonly SceneKey Game = new("res://Messy/Presenter/Main.tscn");
+    public static readonly SceneKey Game = new("res://Scenes/Main.tscn");
 }

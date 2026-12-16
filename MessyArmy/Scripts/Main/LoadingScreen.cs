@@ -1,6 +1,6 @@
 using Godot;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The loading screen (Loading.tscn), the game's transition: a bar over everything, the console included. Loaded once

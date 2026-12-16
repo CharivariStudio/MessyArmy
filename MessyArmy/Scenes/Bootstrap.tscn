@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cfbhjjqswnngx"]
 
-[ext_resource type="Script" uid="uid://dwhmtfqyavtt7" path="res://Messy/Presenter/Bootstrap.cs" id="1_boot"]
+[ext_resource type="Script" uid="uid://dwhmtfqyavtt7" path="res://Scripts/Main/Bootstrap.cs" id="1_boot"]
 
 [node name="Bootstrap" type="Node" unique_id=561115291]
 script = ExtResource("1_boot")

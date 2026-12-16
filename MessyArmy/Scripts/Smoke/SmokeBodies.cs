@@ -3,7 +3,7 @@ using Loum.Values;
 using Messy.Content;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>The smoke run's check of units with a body (decision 474): see <see cref="Bodied"/>.</summary>
 public sealed partial class Smoke

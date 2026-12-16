@@ -70,12 +70,12 @@ The [Isometric](xref:Loum.Presentation.Isometric) projection turns the sim's til
 
 ## 3. Run it
 
-Put the host in a scene, the view under it, and build the Godot project once: `dotnet build Messy.csproj`. Then
-`./godot --path .` opens the editor (F5 plays), and `./godot --path . res://Messy/Presenter/Main.tscn` goes straight
+Put the host in a scene, the view under it, and build the Godot project once: `dotnet build MessyArmy/MessyArmy.csproj`. Then
+`./godot --path MessyArmy` opens the editor (F5 plays), and `./godot --path MessyArmy res://Scenes/Main.tscn` goes straight
 into Messy's game scene. After Godot's own arguments, `-- --seed 7` picks the seed, and `-- --worker` runs the sim on
 a thread of its own.
 
-Messy's own host is `MessySimHost`, in `Messy/Presenter/MessySimHost.cs`, its game scene `Main.tscn`. The game itself
+Messy's own host is `MessySimHost`, in `MessyArmy/Scripts/Main/MessySimHost.cs`, its game scene `Main.tscn`. The game itself
 starts at `Bootstrap.tscn`, which shows the main menu; its Play switches to the game scene
 ([Scenes and the loading screen](scenes-and-loading-screen.md)).
 
@@ -87,7 +87,7 @@ tool puts the profiling build in its place for one run, then puts the Debug buil
 
 ```sh
 dotnet run --file Loum/Tools/Tracy/Tracy.cs        # Tracy's viewer, waiting for the game
-dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs -- -- --path . res://Messy/Presenter/Main.tscn
+dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs -- -- --path MessyArmy res://Scenes/Main.tscn
 ```
 
 The arguments after the second `--` are Godot's, as `./godot` takes them, the game's own after a third:
@@ -97,7 +97,7 @@ viewer, the run is recorded headless, each zone's count, mean, least and most in
 
 ```sh
 dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs -- --capture artifacts/tracy/game.tracy -- \
-    --headless --path . res://Messy/Presenter/Main.tscn --max-fps 60 --quit-after 3600 -- --worker
+    --headless --path MessyArmy res://Scenes/Main.tscn --max-fps 60 --quit-after 3600 -- --worker
 ```
 
 Each frame shows as the host's zone, `MessySimHost._Process`, then a zone per view, named by its type and its method,
@@ -136,7 +136,7 @@ frame with a [TickClock](xref:Loum.Presentation.TickClock), and reads its snapsh
 
 - The presenter as a client of the sim, its state reaching it as data: decision 506,
   [#302](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/302).
-- The presenter's bans, `Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt`: "Presenters" and "Presenter layers"
+- The presenter's bans, `Loum/Tools/Loum.Analyzers/BannedSymbols.Godot.txt`: "Presenters" and "Presenter layers"
   in [Docs/Architecture.md](https://forgejo.nchomelab.ovh/ncadmin/Messy/src/branch/master/Docs/Architecture.md).
 - The kit's first node, `SimHost`: [#104](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/104).
 - The profiling build, `-c Profile`, and Tracy: decisions 369 to 373, the headless capture decision 493. The game's

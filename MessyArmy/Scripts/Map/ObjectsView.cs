@@ -3,7 +3,7 @@ using Loum;
 using Loum.GodotKit;
 using Loum.Presentation;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The objects standing on the map (#131, decisions 437 and 444), trunks, boulders and buildings: each its scene, from

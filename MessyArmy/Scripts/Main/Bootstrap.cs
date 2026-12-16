@@ -2,9 +2,8 @@ using Godot;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Loum.Presentation.Scenes;
-using Messy.Presenter.Audio;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The game's start, the project's main scene: shows the loading screen, the transition, then behind it prepares the

@@ -1,6 +1,6 @@
 using Loum.Presentation;
 using Messy.Game;
-using Messy.Presenter;
+using MessyArmy;
 
 namespace Messy.Tests.Presenter;
 

@@ -12,7 +12,7 @@ namespace Messy.Tests.Data;
 /// </summary>
 public sealed class LookWriteTests : IDisposable
 {
-    private static readonly string Committed = Path.Combine(GameDataFileTests.Root, LooksTarget.Messy.Folder);
+    private static readonly string Committed = Path.Combine(GameDataFileTests.Root, "MessyArmy", LooksTarget.Messy.Folder);
 
     private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("messy-looks-");
 
@@ -62,7 +62,7 @@ public sealed class LookWriteTests : IDisposable
             GameDataFileTests.Folder,
             LoumGame.Definition,
             Path.Combine(GameDataFileTests.Root, "Messy", "Art"),
-            LooksTarget.ToDo("Messy/Art", GameDataFileTests.Root)
+            LooksTarget.ToDo("Messy/Art", Path.Combine(GameDataFileTests.Root, "MessyArmy"))
         );
         var (_, without) = DataKit.Check(
             GameDataFileTests.Folder,
@@ -124,7 +124,7 @@ public sealed class LookWriteTests : IDisposable
         {
             var file = File.ReadAllText(Path.Combine(Committed, "buildings", $"{data.Key(building)}.tres"));
             Assert.Contains("Prefab = ExtResource(\"", file);
-            Assert.Contains("[ext_resource type=\"PackedScene\" path=\"res://Messy/Presenter/Art/Buildings/", file);
+            Assert.Contains("[ext_resource type=\"PackedScene\" path=\"res://Art/Buildings/", file);
             Assert.DoesNotContain("\"Prefab\":", file); // the artist's, never the data's
         }
     }

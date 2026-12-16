@@ -213,7 +213,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   *(review)*
 
 - **X8.** On the presenter's surface, a doc comment is written for the developer who integrates the sim (decision
-  514). The surface is what `BannedSymbols.Presenter.txt` leaves open to a presenter (`Loum.Presentation` and its
+  514). The surface is what `BannedSymbols.Godot.txt` leaves open to a presenter (`Loum.Presentation` and its
   namespaces, `Loum.Values`' types a presenter carries, the kit, `Messy.Content`'s handles, `Messy.Game`'s commands,
   their refusals and the values they carry); DocFX's filter, `Docs/Presenter/filterConfig.yml` (#337), lists it
   (Messy's presenter services, internal, are the Manual's alone). There:
@@ -233,7 +233,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
     crowding the page;
   - an `<example>`, a compiled snippet, wherever the use isn't plain from the signature.
 
-  Elsewhere, comments stay as X3 has them. *(compiler: CS1591 on the kit, `addons/loum_godot/`, as on Loum; review
+  Elsewhere, comments stay as X3 has them. *(compiler: CS1591 on the kit, `MessyArmy/addons/loum_godot/`, as on Loum; review
   for the rest)*
 
 ## T: tests

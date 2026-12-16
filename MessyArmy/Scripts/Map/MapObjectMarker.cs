@@ -3,7 +3,7 @@ using Loum.GodotKit;
 using Loum.Presentation;
 using Loum.Values;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// One map object on the map (#131, decisions 437 and 444), the root of its scene (<c>Art/Objects/</c>): placed by

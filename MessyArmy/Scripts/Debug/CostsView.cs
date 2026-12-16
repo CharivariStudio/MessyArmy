@@ -7,7 +7,7 @@ using Loum.Presentation;
 using Loum.Values;
 #endif
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// The terrain costs' debug overlay (#111), dev builds only: F2 shows over the map what crossing each tile costs the

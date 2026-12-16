@@ -15,6 +15,9 @@
     <LoumBakeCli>$(MSBuildThisFileDirectory)../Cli/Messy.Cli.csproj</LoumBakeCli>
     <!-- The assets root Messy.Cli reads (Messy/Cli/Program.cs): the two name the same folder. -->
     <LoumBakeAssets>Messy/Art</LoumBakeAssets>
+    <!-- The lock Godot's editor holds while it writes into the data (decision 448): the kit's, res://artifacts/, in
+         Godot's project (decision 519). -->
+    <LoumBakeLock>MessyArmy/artifacts/data-writes.lock</LoumBakeLock>
     <LoumBakeNamespace>Messy.Content</LoumBakeNamespace>
   </PropertyGroup>
 

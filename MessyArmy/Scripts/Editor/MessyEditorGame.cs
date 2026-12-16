@@ -5,9 +5,8 @@ using Loum.Presentation;
 using Loum.Presentation.Audio;
 using Messy.Content;
 using Messy.Game;
-using Messy.Presenter.Audio;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// What Loum's editor tools need of Messy (#143), named in <c>project.godot</c> under <c>loum/editor/game</c>: the
@@ -19,27 +18,31 @@ namespace Messy.Presenter;
 public sealed partial class MessyEditorGame : EditorGame
 {
     // The FMOD strings bank: every path of the FMOD project, its events' among them.
-    private const string StringsBank = "res://banks/Desktop/Master.strings.bank";
+    private const string StringsBank = "res://Audio/Banks/Desktop/Master.strings.bank";
 
     // The map's TileSet, the one place the tile size is set (MapView).
-    private const string Tiles = "res://Messy/Presenter/Art/Tiles/Terrain.tres";
+    private const string Tiles = "res://Art/Tiles/Terrain.tres";
 
-    /// <inheritdoc/>
-    public override string DataFolder => "res://Messy/Data";
+    /// <summary>
+    /// Messy's data, outside Godot's project (decision 519): <c>Messy/Data</c> beside <c>MessyArmy/</c>, reached from
+    /// <c>res://</c>.
+    /// </summary>
+    public override string DataFolder => "res://../Messy/Data";
 
     /// <summary>Messy's looks (decision 504), where its program writes them: the folder Messy.Cli.LooksTarget names.</summary>
-    public override string LooksFolder => "res://Messy/Presenter/Looks";
+    public override string LooksFolder => "res://Looks";
 
     /// <summary>
     /// Messy's program as every build of it publishes it, self-contained, for the language server too (decision 232):
     /// a Godot build of the project builds it first, its content's bake running it. Its folder is the platform the build
-    /// published for, which the build writes in <c>artifacts/server/platform.txt</c>; empty when it never ran.
+    /// published for, which the build writes in the repo's <c>artifacts/server/platform.txt</c>, beside Godot's project; empty when it
+    /// never ran.
     /// </summary>
     public override string Program
     {
         get
         {
-            var server = ProjectSettings.GlobalizePath("res://artifacts/server/");
+            var server = ProjectSettings.GlobalizePath("res://../artifacts/server/");
             var named = Path.Combine(server, "platform.txt");
             if (!File.Exists(named))
                 return "";
@@ -66,16 +69,16 @@ public sealed partial class MessyEditorGame : EditorGame
     public override bool Placed(string element) => MapRules.Placed(element);
 
     /// <summary>
-    /// Messy's sounds: every event of its FMOD strings bank (<c>banks/Desktop/Master.strings.bank</c>), a key each in
-    /// <c>Messy/Presenter/Audio/Generated/Sounds.g.cs</c>, its channel from its first folder: <c>music</c> Music,
+    /// Messy's sounds: every event of its FMOD strings bank (<c>Audio/Banks/Desktop/Master.strings.bank</c>), a key each in
+    /// <c>Audio/Generated/Sounds.g.cs</c>, its channel from its first folder: <c>music</c> Music,
     /// <c>ui</c> Ui, the rest Sfx.
     /// </summary>
     public override SoundsSource Sounds =>
         new(
-            "res://Messy/Presenter/Audio/Generated/Sounds.g.cs",
+            "res://Audio/Generated/Sounds.g.cs",
             new SoundKeysWriter.Target(
-                "Messy.Presenter.Audio",
-                "global::Messy.Presenter.Audio.MessyAudioChannel",
+                "MessyArmy",
+                "global::MessyArmy.MessyAudioChannel",
                 folder =>
                     folder switch
                     {

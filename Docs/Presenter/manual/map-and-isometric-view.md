@@ -90,7 +90,7 @@ flowchart TD
 ## Messy's map in Godot
 
 - **The tiles.** The map is a `TileMapLayer`, cell `(x, y)` the sim's tile `(x, y)`, drawn from
-  `Messy/Presenter/Art/Tiles/Terrain.tres`: isometric, Diamond Down, 256 × 128 tiles. The tile size is set there and
+  `MessyArmy/Art/Tiles/Terrain.tres`: isometric, Diamond Down, 256 × 128 tiles. The tile size is set there and
   nowhere else, and the map's projection takes it. `TerrainTiles`, in `MapView.cs`, is the one table from a terrain's
   key to its tile: grass and dirt the first tile of their sheets, water and rock flat diamonds until their art comes.
   A terrain's look belongs to the tile set, never to the game's data.

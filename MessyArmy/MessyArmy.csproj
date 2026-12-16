@@ -1,33 +1,30 @@
 <Project Sdk="Godot.NET.Sdk/4.8.0">
 
-  <!-- Godot's C# project: compiles the kit (addons/loum_godot) and the presenter
-       (Messy/Presenter) into the game assembly, where Godot attaches node scripts. Everything
-       else is its own project, referenced below, or a file-based tool (Messy/Tools); DefaultItemExcludes keeps their sources out, and any
-       local draft's or experiment's under Docs/ or Experiments/. -->
+  <!-- MessyArmy's Godot project (decision 519): compiles the kit (addons/loum_godot) and the game's scripts (Scripts/,
+       the looks' and the sounds' generated code) into the game assembly, where Godot attaches node scripts. The sim and
+       the tools are projects of their own, outside this folder, referenced below. -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
-    <!-- Empty: the project sits at the repo root (Godot's), so a file's folder is its whole namespace
-         (Messy/Presenter/ is Messy.Presenter), as Rider computes it. -->
-    <RootNamespace></RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Messy/Tools/**;Docs/**;Experiments/**;artifacts/**</DefaultItemExcludes>
+    <!-- Every script is in one namespace, MessyArmy, whatever its folder under Scripts/ (decision 519). -->
+    <RootNamespace>MessyArmy</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="Messy/Game/Messy.Game.csproj" />
-    <ProjectReference Include="Messy/Content/Messy.Content.csproj" />
+    <ProjectReference Include="../Messy/Game/Messy.Game.csproj" />
+    <ProjectReference Include="../Messy/Content/Messy.Content.csproj" />
   </ItemGroup>
 
-  <!-- The presenter's DI (decision 477): Pure.DI writes the composition, Loum.Godot.Generators each injected node's
+  <!-- The game's DI (decision 477): Pure.DI writes the composition, Loum.Godot.Generators each injected node's
      constructor. Both are compiler plugins: nothing of theirs is copied to the output. -->
   <ItemGroup>
     <PackageReference Include="Pure.DI" PrivateAssets="all" />
-    <ProjectReference Include="Loum/Tools/Loum.Godot.Generators/Loum.Godot.Generators.csproj"
+    <ProjectReference Include="../Loum/Tools/Loum.Godot.Generators/Loum.Godot.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- The console commands of the kit's and the presenter's classes, [ConsoleCommand] (#225, #227), and a method on
+    <!-- The console commands of the kit's and the game's classes, [ConsoleCommand] (#225, #227), and a method on
          the session for each of the game's queries, session.At(x, y) (#382). -->
-    <ProjectReference Include="Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
+    <ProjectReference Include="../Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
@@ -37,20 +34,20 @@
   <!-- Doc comments required on the kit's public members alone (decision 514): CS1591 off here, on again for
        addons/loum_godot in .editorconfig. -->
   <ItemGroup>
-    <GlobalAnalyzerConfigFiles Include="Messy.globalconfig" />
+    <GlobalAnalyzerConfigFiles Include="MessyArmy.globalconfig" />
   </ItemGroup>
 
-  <!-- The presenter docs' examples that need Godot, the kit or the presenter's services (decision 514, #339): compiled
+  <!-- The Godot docs' examples that need Godot, the kit or the game's services (decision 514, #339): compiled
        here, where an [Inject] node has its composition and those services are visible. Internal, and no Godot script
        (no file is named after its class): the game never uses them, though the composition can build them up. The
        others, and why their comments are as they are, are Docs/Presenter/Snippets/Snippets.csproj's. Left out of
        Godot's export builds (ExportDebug, ExportRelease), so the game shipped holds none of them; Debug and Release
        still compile them, which CI, the docs and DocExamplesTests read. -->
   <ItemGroup Condition="'$(Configuration)' != 'ExportDebug' and '$(Configuration)' != 'ExportRelease'">
-    <Compile Include="Docs/Presenter/Snippets/Kit/**/*.cs" />
+    <Compile Include="../Docs/Presenter/Snippets/Kit/**/*.cs" Link="Snippets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- A Release or export build fails when something it ships has no entry in THIRD_PARTY_NOTICES.md (#57). -->
-  <Import Project="Loum/Tools/Notices/Notices.targets" />
+  <Import Project="../Loum/Tools/Notices/Notices.targets" />
 
 </Project>

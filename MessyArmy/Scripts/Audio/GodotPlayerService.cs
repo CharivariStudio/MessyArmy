@@ -1,11 +1,11 @@
 using Godot;
 using Loum.Presentation.Audio;
 
-namespace Messy.Presenter.Audio;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's sounds on Godot's own audio, the keys FMOD's: a key is the file
-/// <c>res://Messy/Presenter/Art/Audio/{name}</c> (<c>.ogg</c>, <c>.wav</c> or <c>.mp3</c>), a
+/// <c>res://Art/Audio/{name}</c> (<c>.ogg</c>, <c>.wav</c> or <c>.mp3</c>), a
 /// channel a bus of Godot's (<c>Music</c>, <c>SFX</c>, <c>UI</c>), added at run time when the project's bus layout has
 /// none. The players live under a node of the service's own, added to the tree's root on Godot's next frame (a sound
 /// asked for before that starts then), which always processes: pausing the game doesn't pause the audio, a channel's
@@ -16,7 +16,7 @@ namespace Messy.Presenter.Audio;
 /// </summary>
 internal sealed class GodotPlayerService : ISoundPlayer, IDisposable
 {
-    private const string Root = "res://Messy/Presenter/Art/Audio";
+    private const string Root = "res://Art/Audio";
     private static readonly string[] Extensions = [".ogg", ".wav", ".mp3"];
 
     // Always processing: Godot's pause would otherwise pause every player, and rewrite their StreamPaused.

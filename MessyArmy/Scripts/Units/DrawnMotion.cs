@@ -1,7 +1,7 @@
 using Loum.Presentation;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// How a unit is drawn between the sim's ticks (#171), its heading and how far along its track it is drawn: Godot's

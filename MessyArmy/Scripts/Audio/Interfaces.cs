@@ -1,6 +1,6 @@
 using Loum.Presentation.Audio;
 
-namespace Messy.Presenter.Audio;
+namespace MessyArmy;
 
 /// <summary>Messy's music player: what a node injects, no channel type to write.</summary>
 internal interface IMusicPlayer : IMusicPlayer<MessyAudioChannel>;

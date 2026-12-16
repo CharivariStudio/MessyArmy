@@ -4,7 +4,7 @@ using FmodGodot;
 using Godot;
 using Loum.Presentation.Audio;
 
-namespace Messy.Presenter.Audio;
+namespace MessyArmy;
 
 /// <summary>
 /// Messy's sounds on FMOD: a key is the event <c>event:/{name}</c>, its name a path, a channel a VCA for its volume
@@ -46,7 +46,7 @@ internal sealed class FmodPlayerService : ISoundPlayer
     // Godot finds it: the remap's path, or its variant for a feature this platform has. The source when there's none.
     private static string BankFile(string bank)
     {
-        var source = $"res://banks/Desktop/{bank}.bank";
+        var source = $"res://Audio/Banks/Desktop/{bank}.bank";
         if (Godot.FileAccess.FileExists(source)) // false in an export: FileExists doesn't follow the remap
             return source;
         using var import = new ConfigFile();
@@ -198,7 +198,7 @@ internal sealed class FmodPlayerService : ISoundPlayer
             when (exception is TypeInitializationException or DllNotFoundException or EntryPointNotFoundException)
         {
             GD.PrintErr(
-                "[Audio] FMOD isn't loaded: open the project in Godot's editor once (or ./godot --headless --path . "
+                "[Audio] FMOD isn't loaded: open the project in Godot's editor once (or ./godot --headless --path MessyArmy "
                     + "--import), so Godot registers its GDExtension. Until then, every sound is silent. "
                     + exception.GetBaseException().Message
             );

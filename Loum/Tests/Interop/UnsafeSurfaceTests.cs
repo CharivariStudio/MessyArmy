@@ -32,7 +32,7 @@ public class UnsafeSurfaceTests
         Path.Combine("Loum", "Tests"),
         Path.Combine("Loum", "Native"),
         Path.Combine("Messy", "Tests"),
-        Path.Combine("addons", "FmodGodot"),
+        Path.Combine("MessyArmy", "addons", "FmodGodot"),
     ];
 
     private static readonly string[] AllowedCalls = ["Unsafe.SizeOf", "MemoryMarshal.AsBytes"];

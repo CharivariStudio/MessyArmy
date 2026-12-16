@@ -3,7 +3,7 @@ using Loum.Presentation;
 using Loum.Presentation.Console;
 using Messy.Game;
 
-namespace Messy.Presenter;
+namespace MessyArmy;
 
 /// <summary>
 /// A <see cref="Position"/> typed in the console (#227): <c>x,y</c> in tiles, a point for decimals whatever the culture

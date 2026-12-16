@@ -37,9 +37,9 @@ flowchart LR
     scene -->|"[InjectFromScene]"| node
 ```
 
-The game's services are bound in its composition, `Messy/Presenter/Composition.cs`, a Pure.DI setup:
+The game's services are bound in its composition, `MessyArmy/Scripts/Main/Composition.cs`, a Pure.DI setup:
 `.Bind<ISoundPlayer>().As(Lifetime.Singleton).To<FmodPlayerService>()`, and so on, one for the process. The kit adds
-the rest, the scenes and the console, in its global setup, `addons/loum_godot/Injection.cs`, with the injection
+the rest, the scenes and the console, in its global setup, `MessyArmy/addons/loum_godot/Injection.cs`, with the injection
 itself. A new service comes with the code that needs it: its binding beside the others.
 
 ## A scene's services

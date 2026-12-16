@@ -11,7 +11,7 @@ namespace Loum.Tests.Analyzers;
 
 /// <summary>
 /// The presenter profile (#104, "Presenters" in Docs/Architecture.md): BannedApiAnalyzers, run on the profile's own
-/// list (<c>Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt</c>, which <c>Directory.Build.props</c> gives the
+/// list (<c>Loum/Tools/Loum.Analyzers/BannedSymbols.Godot.txt</c>, which <c>Directory.Build.props</c> gives the
 /// kit and the presenter), refuses any use of <c>Loum.Core</c>, <c>Loum.Authoring</c> and <c>Loum.Ecs</c>, and lets
 /// <c>Loum.Presentation</c> through, and a value of a banned type passed on untouched.
 /// </summary>

@@ -1245,7 +1245,8 @@ units:
 - An entry's own `look_schema` can add fields to a section's block: `look_schema: { badge: { motto: text } }` gives that
   entry `icon`, `label` and `motto` in its `badge`. It still never changes one: `badge: texture`, or `badge: { icon:
   sound }`, is an error naming both places.
-- The artist's to-do names a block's slot by its path: `units.goblin: badge.icon`.
+- The artist's to-do names a block's slot by its path: `units.goblin: badge.icon`. So a field's name never holds a
+  `.`: `tint.x: color` is an error, write the block, `tint: { x: color }`.
 - In Godot, a block is a resource of its own inside the look (`Badge`, a `BadgeLook`): the inspector shows it folded
   under its slot. Unfold it to see its slots, the data's read-only with their source, the empty ones the artist's to
   set, as for the look's own.

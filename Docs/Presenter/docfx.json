@@ -19,7 +19,7 @@
   "build": {
     "content": [
       {
-        "files": ["index.md", "toc.yml", "manual/**.md", "manual/**/toc.yml"]
+        "files": ["index.md", "toc.yml", "manual/**.md", "manual/**/toc.yml", "proposals/**.md", "proposals/**/toc.yml"]
       },
       {
         "src": "../../artifacts/docs-api",

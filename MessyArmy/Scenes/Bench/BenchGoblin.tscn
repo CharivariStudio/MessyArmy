@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Bench/BenchGoblin.cs" id="1_goblin"]
+[ext_resource type="Script" path="res://Scripts/Bench/BenchPet.cs" id="2_pet"]
+
+[node name="BenchGoblin" type="Node2D"]
+script = ExtResource("1_goblin")
+FollowsSim = false
+PlacedId = 7
+Speed = 5
+Shout = "grr"
+
+[node name="Pet" type="Node2D" parent="."]
+script = ExtResource("2_pet")

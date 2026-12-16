@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Bench/BoundNode.cs" id="1_bound"]
+
+[node name="Bound" type="Node2D"]
+
+[node name="Placed" type="Node2D" parent="."]
+script = ExtResource("1_bound")
+
+[node name="Art" type="Node2D" parent="Placed"]
+
+[node name="After" type="Node2D" parent="."]

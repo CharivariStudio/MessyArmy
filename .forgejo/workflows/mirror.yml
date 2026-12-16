@@ -30,10 +30,10 @@ jobs:
         env:
           # A token for CharivariStudio/MessyArmy with write access to its contents, set in the repository's Actions
           # secrets.
-          TOKEN: ${{ secrets.GITHUB_MIRROR_TOKEN }}
+          TOKEN: ${{ secrets.MIRROR_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$TOKEN" || { echo "The repository secret GITHUB_MIRROR_TOKEN isn't set." >&2; exit 1; }
+          test -n "$TOKEN" || { echo "The repository secret MIRROR_TOKEN isn't set." >&2; exit 1; }
           # GitHub takes a token as the password of any user name. Sent as a header, so it's in no URL and no log.
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           git config "http.https://github.com/.extraheader" "AUTHORIZATION: basic $auth"

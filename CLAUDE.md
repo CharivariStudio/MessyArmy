@@ -52,7 +52,7 @@ A decision written there gets its anchor, where the presenter's reference links 
 Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `-- --check`).
 
 GitHub's `CharivariStudio/MessyArmy` is a read-only mirror of master alone, force-pushed with its LFS files by
-`.forgejo/workflows/mirror.yml` on every master push (its token the repository secret `GITHUB_MIRROR_TOKEN`): every
+`.forgejo/workflows/mirror.yml` on every master push (its token the repository secret `MIRROR_TOKEN`): every
 change, issue and PR stays on Forgejo, and what's pushed to GitHub directly is overwritten.
 
 ## Build and run

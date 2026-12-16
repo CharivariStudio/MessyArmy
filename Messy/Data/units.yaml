@@ -134,6 +134,7 @@ units:
     name: text
     description: text
     icon: texture
+    prefab: prefab                # the scene placed in the world (decisions 504 and 518): the artist's, set in Godot
 
   traits:                         # every unit's (decision 285); what a unit writes itself wins, field by field (decision 292)
     placed: {}                                  # it stands on the map, a position its own (decision 508)

@@ -6,6 +6,6 @@
 script = ExtResource("1_script")
 Name = "Skeleton"
 metadata/_loum_data = {
-"Description": "units.yaml:148",
-"Name": "units.yaml:147"
+"Description": "units.yaml:149",
+"Name": "units.yaml:148"
 }

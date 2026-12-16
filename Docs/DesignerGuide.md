@@ -1170,6 +1170,7 @@ units:
     name: text
     description: text
     icon: texture
+    prefab: prefab             # the scene placed in the world: the artist's, set in Godot
 
   types:
     goblin:
@@ -1267,7 +1268,10 @@ has already (`free`, `script`) is refused, saying which.
 in Godot's FileSystem dock: the inspector shows every slot. Set the empty ones there (drag a scene onto **Prefab**, a
 texture onto **Icon**) and save. Write looks keeps them every time it runs; the artist's to-do shrinks. Our buildings
 start with a placeholder prefab each (`MessyArmy/Art/Buildings/Placeholder.tscn`), set so in their looks, for the
-artist to replace.
+artist to replace. Our units have a `prefab` too (decision 518), the scene the game places for each unit of that type:
+no type has one yet, so each is in the artist's to-do (`units.goblin: icon, prefab`) until the artist sets it. A field
+named `prefab` of type `prefab` is the one the game places: a scene field of another name (`scaffold: prefab`) is
+another scene, which the code reads by its own name.
 
 **The data's values are read-only in Godot.** A slot the data writes shows greyed in the inspector, with where it's
 set under it, "set in buildings.yaml:24", and an **Edit in YAML** button: it opens that line in the external editor

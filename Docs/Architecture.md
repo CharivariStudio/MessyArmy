@@ -8409,6 +8409,12 @@ back into C# everywhere.
     4.7.2 (`Resource` and its bases, read from both assemblies). Godot 4.8 still gives a plugin no way to open a text
     file at a line (its `ScriptEditor` adds no method, its `EditorInterface` none for it), so Edit in YAML is
     unchanged; `--inspect-looks` passes on 4.8.
+  - Built in #453 (decision 518): a class declaring a slot `prefab` of the kind `prefab`, a section's or an entry's,
+    implements the kit's `IPrefabLook` (`MessyArmy/addons/loum_godot/IPrefabLook.cs`, `PackedScene? Prefab { get; }`);
+    a scene slot of another name, a `prefab` of another kind, or a block's class, whose `prefab` is a look visual
+    (#437), doesn't. No shared base: each look class stays a `Resource` declaring its own slots, so no `.tres` changed.
+    `units:`' `look_schema` gains `prefab: prefab`, written unset in the four units' looks, each in the artist's to-do
+    until it's set.
 - <a id="decision-505"></a>**`check` says the artist's to-do from what the game's program gives it** (decided 2026-12-08, decision 505; #299,
   found building #296). Decision 504 had the artist's to-do said by the tool and by `check`; `check` is
   Loum.Authoring's, which may not call Loum.Presentation, where Godot's `.tres` reader is (CSharpRules A1), and
@@ -9985,6 +9991,9 @@ back into C# everywhere.
   `MessyArmy.csproj` references it and its assembly ships with the game, with no notice: the notices' check reads
   packages, native submodules and the runtime, never a project's assembly. `PropAllocationTests` (Messy.Tests): a write
   that changes a `Prop<int>` or a `Prop<bool>` allocates nothing with 0, 1 or 2 named handlers on `Changed`.
+
+  **Built in #453 (step 14, `IPrefabLook`).** `IPrefabLook` in the kit, on each look class declaring the look's own
+  `prefab`, never a block's, and units' `prefab` slot, as decision 504's note for #453 says; no shared look base.
 - <a id="decision-519"></a>**MessyArmy: the Godot project in a folder of its own, named after the game** (decided
   2026-12-16, decision 519; #446, found in a teammate's feedback; replaces "Repo layout"'s repo root as the Godot
   project, of 2026-10-27). With the repo's root as `res://`, a Godot developer's FileSystem dock showed the engine, the

@@ -99,6 +99,9 @@ internal static class GodotLookFiles
     /// <summary>A section's or an entry's class name's end: <c>BuildingLook</c>.</summary>
     private const string Suffix = "Look";
 
+    // The kit's look with a prefab, which a class declaring the look's own prefab slot implements (decision 518).
+    private const string PrefabLook = "global::Loum.GodotKit.IPrefabLook";
+
     // Every member a slot's property would hide in a class deriving Godot's Resource (CS0108, and a script Godot then
     // reads wrongly): Resource's own and its bases' in GodotSharp 4.8, read from its assembly, what Godot's generators
     // add to every script class, `Script`, which stands for the object's script in GDScript, and object's own.
@@ -605,6 +608,10 @@ internal static class GodotLookFiles
         }
     }
 
+    // Whether `field` is the look's own prefab, which the kit's spawner instances: a slot named `prefab` of that kind on
+    // a section's or an entry's class. A block's is a look visual (decision 518), so a block's class never implements it.
+    private static bool IsPrefab(LookField field) => field is { Name: "prefab", Type: LookType.Prefab };
+
     /// <summary>
     /// Why <paramref name="section"/>'s looks can't have their folder: one named as the classes' folder, in any letter case,
     /// as a file system ignoring case would mix the two; null when they can.
@@ -625,7 +632,8 @@ internal static class GodotLookFiles
 
     /// <summary>
     /// A class's text: a <c>[GlobalClass]</c> resource, a property a slot, each with what it is; <paramref name="entry"/>
-    /// null for <paramref name="section"/>'s own class, else the key of the entry adding slots whose class it is.
+    /// null for <paramref name="section"/>'s own class, else the key of the entry adding slots whose class it is. A
+    /// class declaring the look's own <c>prefab</c> implements the kit's <c>IPrefabLook</c> (decision 518).
     /// </summary>
     public static string ClassText(GodotClass type, LookSection section, string? entry, LookTarget target)
     {
@@ -685,7 +693,8 @@ internal static class GodotLookFiles
             entry is not null,
             "decisions 97 and 504",
             "An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref=\"global::Loum.GodotKit.ILooks\"/> rather than making one.",
-            target
+            target,
+            type.Slots.AsValueEnumerable().Any(static s => IsPrefab(s.Field)) ? PrefabLook : null
         );
         return text.ToString();
     }
@@ -753,14 +762,16 @@ internal static class GodotLookFiles
         "An empty block, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read it from its look rather than making one.";
 
     // A class's remarks, its declaration and its members, after its summary: its constructor, written out as C# would
-    // write it to carry its summary (X8), the reference listing it all the same; then a property a slot.
+    // write it to carry its summary (X8), the reference listing it all the same; then a property a slot. `implements`,
+    // the kit's interface it implements beside its base, or null.
     private static void Body(
         StringBuilder text,
         GodotClass type,
         bool isSealed,
         string decisions,
         string constructor,
-        LookTarget target
+        LookTarget target,
+        string? implements = null
     )
     {
         text.Append(
@@ -770,7 +781,7 @@ internal static class GodotLookFiles
         text.Append("[global::Godot.GlobalClass]\n");
         text.Append(
             CultureInfo.InvariantCulture,
-            $"public {(isSealed ? "sealed " : "")}partial class {type.Name} : {type.Base ?? "global::Godot.Resource"}\n{{\n"
+            $"public {(isSealed ? "sealed " : "")}partial class {type.Name} : {type.Base ?? "global::Godot.Resource"}{(implements is null ? "" : $", {implements}")}\n{{\n"
         );
         Summary(text, constructor);
         text.Append(CultureInfo.InvariantCulture, $"    public {type.Name}() {{ }}\n");

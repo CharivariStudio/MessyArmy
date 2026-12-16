@@ -22,6 +22,19 @@ internal sealed partial class WarehouseView : Node2D
 }
 #endregion
 
+#region Prefab
+/// <summary>An entity's node made from its look, a unit's or a building's alike.</summary>
+internal static class Prefabs
+{
+    // UnitLook and BuildingLook are both IPrefabLook: one method makes either's node, null until its scene is set.
+    public static Node? Instantiate(IPrefabLook look) => look.Prefab?.Instantiate();
+
+    public static Node? Goblin(ILooks looks) => Instantiate(looks.Of(Units.Goblin));
+
+    public static Node? Warehouse(ILooks looks) => Instantiate(looks.Of(Buildings.Warehouse));
+}
+#endregion
+
 #region Preload
 /// <summary>A loading screen's wait for the looks the next scene shows.</summary>
 internal static class BuildingLooks

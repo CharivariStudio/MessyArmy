@@ -131,6 +131,72 @@ public sealed class LookCommandTests : IDisposable
         return Verify(Read("Looks/Generated/CritterLook.cs"), extension: "cs");
     }
 
+    // Decision 518: the kit's spawner reads a look's scene through IPrefabLook, so each class declaring the look's own
+    // `prefab` implements it, an entry's adding it too; a scene slot of another name, a `prefab` of another kind, or a
+    // block's `prefab`, a look visual, is no look's own prefab.
+    [Fact]
+    public void A_class_declaring_the_looks_own_prefab_is_a_prefab_look_and_no_other()
+    {
+        var (exit, output) = RunWith(
+            """
+            sim: { ticks_per_second: 20 }
+            critters:
+              look_schema: { name: text, prefab: prefab, badge: { prefab: prefab }, frame: { edge: texture } }
+              types:
+                rat:
+                  look_schema: { frame: { prefab: prefab } }
+                  look: { name: Rat }
+            templates:
+              look_schema: { name: text, scaffold: prefab }
+              types:
+                plain: { look: { name: Plain } }
+                tent:
+                  look_schema: { prefab: prefab }
+                  look: { name: Tent }
+            probes:
+              look_schema: { prefab: texture }
+              types:
+                lens: {}
+            """
+        );
+
+        Assert.True(exit == 0, output);
+        Assert.Contains(
+            "public partial class CritterLook : global::Godot.Resource, global::Loum.GodotKit.IPrefabLook\n",
+            Read("Looks/Generated/CritterLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "public sealed partial class TentLook : TemplateLook, global::Loum.GodotKit.IPrefabLook\n",
+            Read("Looks/Generated/TentLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "public global::Godot.PackedScene? Prefab { get; set; }",
+            Read("Looks/Generated/TentLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("IPrefabLook", Read("Looks/Generated/TemplateLook.cs"), StringComparison.Ordinal);
+        Assert.Contains(
+            "public global::Godot.Texture2D? Prefab { get; set; }",
+            Read("Looks/Generated/ProbeLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("IPrefabLook", Read("Looks/Generated/ProbeLook.cs"), StringComparison.Ordinal);
+        Assert.Contains(
+            "public global::Godot.PackedScene? Prefab { get; set; }",
+            Read("Looks/Generated/BadgeLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("IPrefabLook", Read("Looks/Generated/BadgeLook.cs"), StringComparison.Ordinal);
+        Assert.Contains(
+            "public global::Godot.PackedScene? Prefab { get; set; }",
+            Read("Looks/Generated/RatFrameLook.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("IPrefabLook", Read("Looks/Generated/RatFrameLook.cs"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public Task An_entry_adding_slots_gets_a_class_deriving_its_sections()
     {

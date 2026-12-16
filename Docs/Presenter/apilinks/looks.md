@@ -17,6 +17,14 @@ seealso:
 ---
 
 ---
+uid: Loum.GodotKit.IPrefabLook
+seealso:
+- linkType: HRef
+  linkId: ../manual/looks.html
+  altText: "The Manual: Looks"
+---
+
+---
 uid: MessyArmy.BuildingLook
 seealso:
 - linkType: HRef

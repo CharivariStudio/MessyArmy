@@ -51,9 +51,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 A decision written there gets its anchor, where the presenter's reference links it, from `dotnet run --file
 Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `-- --check`).
 
-GitHub's `CharivariStudio/MessyArmy` is a read-only mirror of master alone, force-pushed with its LFS files by
-`.forgejo/workflows/mirror.yml` on every master push (its token the repository secret `MIRROR_TOKEN`): every
-change, issue and PR stays on Forgejo, and what's pushed to GitHub directly is overwritten.
+GitHub's `CharivariStudio/MessyArmy` is a read-only mirror of master alone, kept by Forgejo's push mirror (the
+repository's Settings, Mirror settings, its branch filter `master`): every change, issue and PR stays on Forgejo. The
+GitHub repository names its objects by SHA-1, as ours does: one made SHA-256 refuses our pushes ("the receiving end
+does not support this repository's hash algorithm").
 
 ## Build and run
 

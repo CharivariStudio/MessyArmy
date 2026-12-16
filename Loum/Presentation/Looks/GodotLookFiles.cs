@@ -52,10 +52,21 @@ internal sealed class GodotLookPlan
     public List<(GodotClass Type, List<string> Places)> Blocks { get; } = [];
 
     /// <summary>
-    /// Each entry's class adding slots to a block, by its section's key, its own, and the block's path in the look
-    /// (<c>badge</c>, <c>badge.frame</c>).
+    /// Each entry's class adding slots to a block, in the order planned, with its section's key, its own, and the
+    /// block's path in the look (<c>badge</c>, <c>badge.frame</c>).
     /// </summary>
-    public Dictionary<(string Section, string Key, string Path), GodotClass> EntryBlocks { get; } = [];
+    public List<(string Section, string Key, string Path, GodotClass Type)> EntryBlocks { get; } = [];
+
+    /// <summary>The class of the entry's block at <paramref name="path"/> adding slots to it; null when it adds none.</summary>
+    public GodotClass? EntryBlock(string section, string key, string path)
+    {
+        foreach (var block in EntryBlocks)
+        {
+            if (block.Section == section && block.Key == key && block.Path == path)
+                return block.Type;
+        }
+        return null;
+    }
 }
 
 /// <summary>A resource of an entry's look: the look's own, or a block's, a sub-resource of the look's <c>.tres</c>.</summary>
@@ -389,7 +400,7 @@ internal static class GodotLookFiles
                 && Slots($"{section}.{key}.look_schema.{path}.", section, name, own, above.Slots) is { } slots
             )
             {
-                Plan.EntryBlocks.Add((section, key, path), new GodotClass(name, above.Name, slots));
+                Plan.EntryBlocks.Add((section, key, path, new GodotClass(name, above.Name, slots)));
             }
             foreach (var (inner, slot) in blocks)
                 EntryBlock(section, key, $"{path}.{inner.Name}", inner, slot.Block!); // !: Split's blocks have one
@@ -432,7 +443,7 @@ internal static class GodotLookFiles
                 {
                     if (_shapes[candidate] == shape)
                     {
-                        same.Places.Add(place);
+                        Shared(place, same.Type);
                         return same.Type;
                     }
                     continue;
@@ -454,19 +465,27 @@ internal static class GodotLookFiles
             return null;
         }
 
+        // A block declared at `place` sharing `type`: that place added to its class's, and each block's in it to theirs.
+        private void Shared(string place, GodotClass type)
+        {
+            Plan.Blocks.AsValueEnumerable().First(b => b.Type == type).Places.Add(place);
+            foreach (var slot in type.Slots)
+            {
+                if (slot.Block is { } inner)
+                    Shared($"{place}.{slot.Field.Name}", inner);
+            }
+        }
+
         // A block's slots, each by its name and type, a block's by its own: blocks of the same key and shape share a class.
         private static string Shape(IReadOnlyList<LookField> fields) =>
-            string.Join(
-                ',',
-                fields
-                    .AsValueEnumerable()
-                    .Select(static f =>
-                        f.Type == LookType.Block
-                            ? $"{f.Name}{{{Shape(f.Fields)}}}"
-                            : $"{f.Name}:{Authoring.Looks.Name(f.Type)}"
-                    )
-                    .ToArray()
-            );
+            fields
+                .AsValueEnumerable()
+                .Select(static f =>
+                    f.Type == LookType.Block
+                        ? $"{f.Name}{{{Shape(f.Fields)}}}"
+                        : $"{f.Name}:{Authoring.Looks.Name(f.Type)}"
+                )
+                .JoinToString(',');
 
         /// <summary>
         /// A class's own slots, each named, a block's with its class; null, said, when one can't be: not snake_case, a
@@ -561,7 +580,7 @@ internal static class GodotLookFiles
                 if (slot.Block is not { } block)
                     continue;
                 var at = path + slot.Field.Name;
-                var mine = plan.EntryBlocks.GetValueOrDefault((section.Key, entry.Key, at));
+                var mine = plan.EntryBlock(section.Key, entry.Key, at);
                 var resource = Resource(
                     mine ?? block,
                     mine is null ? block.Slots : [.. mine.Slots, .. block.Slots],
@@ -684,7 +703,7 @@ internal static class GodotLookFiles
         var declared =
             places.Count == 1
                 ? $"<c>{SecurityElement.Escape(places[0])}</c>"
-                : $"{string.Join(", ", places.AsValueEnumerable().Take(places.Count - 1).Select(static p => $"<c>{SecurityElement.Escape(p)}</c>").ToArray())} and <c>{SecurityElement.Escape(places[^1])}</c>";
+                : $"{places.AsValueEnumerable().Take(places.Count - 1).Select(static p => $"<c>{SecurityElement.Escape(p)}</c>").JoinToString(", ")} and <c>{SecurityElement.Escape(places[^1])}</c>";
         text.Append("/// <summary>\n");
         text.Append(
             "/// A block of slots in the game's looks: each entry's look holds its own, a sub-resource of the entry's <c>.tres</c>,\n"
@@ -707,7 +726,7 @@ internal static class GodotLookFiles
     /// </summary>
     public static string EntryBlockText(GodotClass type, string section, string entry, string path, LookTarget target)
     {
-        var property = string.Join('.', path.Split('.').AsValueEnumerable().Select(DataKeys.Pascal).ToArray());
+        var property = path.Split('.').AsValueEnumerable().Select(DataKeys.Pascal).JoinToString('.');
         var text = new StringBuilder();
         Header(text);
         text.Append(CultureInfo.InvariantCulture, $"namespace {target.Namespace};\n\n");
@@ -983,7 +1002,7 @@ internal static class GodotLookFiles
                 if (
                     slot.Field.Type is not (LookType.Text or LookType.Color or LookType.Number)
                     && !values.AsValueEnumerable().Any(v => v.Field == path)
-                    && Artists(slot, had, wasData) is null
+                    && Artists(slot, had, wasData, existing) is null
                 )
                 {
                     unset.Add(path);
@@ -991,6 +1010,11 @@ internal static class GodotLookFiles
             }
         }
     }
+
+    // Whether `value` names a block's sub-resource Write looks wrote: one holding the data's sources, even none.
+    private static bool IsBlock(GodotResourceText? existing, string? value) =>
+        existing?.SubResource(value) is { } sub
+        && GodotResourceText.Find(sub.Properties, $"metadata/{LookSources.Metadata}") is not null;
 
     // The sub-resource of a block the file had: the one its property names, `SubResource("rat_badge")`; null for none.
     private static GodotSubResource? BlockHad(
@@ -1005,16 +1029,21 @@ internal static class GodotLookFiles
             ? GodotResourceText.Sources(meta) ?? []
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
-    // An asset slot the data doesn't write, as the artist set it in the resource; null when unset there, or when the data
-    // set it there before, which goes with the data's line. A text, color or number slot is the data's always (decision
-    // 101): one it doesn't write is its check's error, never the artist's.
+    // An asset slot the data doesn't write, as the artist set it in the resource; null when unset there, when the data
+    // set it there before, which goes with the data's line, or when it held a block, the slot one before (decision 518).
+    // A text, color or number slot is the data's always (decision 101): one it doesn't write is its check's error, never
+    // the artist's.
     private static string? Artists(
         GodotSlot slot,
         IReadOnlyList<(string Name, string Value)>? had,
-        Dictionary<string, string> wasData
+        Dictionary<string, string> wasData,
+        GodotResourceText? existing
     ) =>
         slot.Field.Type is LookType.Text or LookType.Color or LookType.Number ? null
-        : had is not null && GodotResourceText.Find(had, slot.Stored) is { } artist && !wasData.ContainsKey(slot.Stored)
+        : had is not null
+        && GodotResourceText.Find(had, slot.Stored) is { } artist
+        && !wasData.ContainsKey(slot.Stored)
+        && !IsBlock(existing, artist)
             ? artist
         : null;
 
@@ -1098,15 +1127,14 @@ internal static class GodotLookFiles
             Number(_externals, _new);
             _externals.Sort((a, b) => Natural(a.Id, b.Id));
 
+            // Each of ours, its values made now that every id is known: looked up only.
             var resources = new Dictionary<string, List<(string Name, string Value)>>(StringComparer.Ordinal);
-            foreach (var (id, properties) in _written)
-                resources.Add(id, [.. properties.AsValueEnumerable().Select(static p => (p.Name, p.Value()))]);
 
             // The sub-resources as Godot orders them: each after what it names, walking each resource's properties in
             // the order of their names.
             var order = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only
-            Walk(resources[""]);
+            Walk(Ours("")!); // !: the look's own is written
 
             var text = new StringBuilder();
             text.Append(
@@ -1118,7 +1146,7 @@ internal static class GodotLookFiles
             text.Append('\n');
             foreach (var id in order)
             {
-                if (resources.TryGetValue(id, out var ours))
+                if (Ours(id) is { } ours)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"[sub_resource type=\"Resource\" id=\"{id}\"]\n");
                     Properties(text, ours);
@@ -1132,7 +1160,7 @@ internal static class GodotLookFiles
                 text.Append('\n');
             }
             text.Append("[resource]\n");
-            Properties(text, resources[""]);
+            Properties(text, Ours("")!); // !: the look's own is written
             return text.ToString();
 
             void Walk(IReadOnlyList<(string Name, string Value)> properties)
@@ -1145,10 +1173,22 @@ internal static class GodotLookFiles
                     {
                         if (!seen.Add(id))
                             continue;
-                        Walk(resources.TryGetValue(id, out var ours) ? ours : subs[id].Properties);
+                        Walk(Ours(id) ?? subs[id].Properties);
                         order.Add(id);
                     }
                 }
+            }
+
+            // One of our resources' properties, its values made once; null for a sub-resource kept from the file.
+            List<(string Name, string Value)>? Ours(string id)
+            {
+                if (resources.TryGetValue(id, out var made))
+                    return made;
+                if (!_written.TryGetValue(id, out var properties))
+                    return null;
+                made = [.. properties.AsValueEnumerable().Select(static p => (p.Name, p.Value()))];
+                resources.Add(id, made);
+                return made;
             }
         }
 
@@ -1186,10 +1226,14 @@ internal static class GodotLookFiles
                         properties.Add((slot.Stored, text));
                     continue;
                 }
-                if (Artists(slot, had, wasData) is { } artist)
+                if (Artists(slot, had, wasData, existing) is { } artist)
                 {
                     properties.Add((slot.Stored, () => artist));
                     _kept.Add(artist);
+                }
+                else if (had is not null && IsBlock(existing, GodotResourceText.Find(had, slot.Stored)))
+                {
+                    notes.Add($"`{where}{slot.Stored}` was a block: dropped, the slot unset");
                 }
             }
 

@@ -314,18 +314,30 @@ public sealed class LooksTests : IDisposable
 
         Assert.Empty(load.Diagnostics);
         Assert.Equal([("name", "G"), ("badge.label", "Chief"), ("badge.frame.tint", "#A05A3C")], Values(load, "grunt"));
-        var badge = Assert.Single(load.Data!.Looks.Schema("units")!, f => f.Name == "badge"); // !: no diagnostics
+    }
+
+    [Fact]
+    public void A_block_is_a_field_of_the_schema_holding_its_own_fields_in_the_order_written()
+    {
+        var load = Load(Blocks);
+
+        var badge = Assert.Single(load.Data!.Looks.Schema("units")!, f => f.Name == "badge"); // !: valid data, written
         Assert.Equal(LookType.Block, badge.Type);
         Assert.Equal(
             [("icon", LookType.Texture), ("label", LookType.Text), ("frame", LookType.Block)],
             badge.Fields.AsValueEnumerable().Select(f => (f.Name, f.Type)).ToArray()
         );
+    }
+
+    [Fact]
+    public void A_block_is_named_block_and_is_no_type_a_field_is_written_with()
+    {
         Assert.Equal("block", Looks.Name(LookType.Block));
         Assert.DoesNotContain("block", Looks.Types);
     }
 
     [Fact]
-    public void A_text_value_in_a_block_is_required_by_its_path_the_block_written_or_not()
+    public void A_text_value_in_a_block_left_out_is_required_by_its_path()
     {
         var errors = Errors(Load(Blocks + "    grunt: { look: { name: G }, is: orc, traits: {} }\n"));
 
@@ -336,6 +348,30 @@ public sealed class LooksTests : IDisposable
             ],
             errors.AsValueEnumerable().Select(static e => e.Message).ToArray()
         );
+    }
+
+    [Fact]
+    public void A_text_value_left_out_of_a_written_block_is_required_by_its_path()
+    {
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Blocks
+                        + "    grunt: { look: { name: G, badge: { frame: { tint: \"#000000\" } } }, is: orc, traits: {} }\n"
+                )
+            )
+        );
+
+        Assert.Equal("`units.grunt` needs `badge.label` in its `look`.", error.Message);
+    }
+
+    [Fact]
+    public void A_look_fields_name_has_no_dot_which_a_blocks_path_takes()
+    {
+        var error = Assert.Single(Errors(Load("units:\n  look_schema: { name: text, tint.x: color }\n")));
+
+        Assert.StartsWith("`tint.x`: a look field's name has no `.`", error.Message, StringComparison.Ordinal);
+        Assert.Equal(2, error.Range.Line);
     }
 
     [Fact]

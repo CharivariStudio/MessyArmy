@@ -146,7 +146,7 @@ public static class LookCommand
             }
             foreach (var (type, places) in plan.Blocks)
                 files.Add(Class(looks, target, type, GodotLookFiles.BlockText(type, places, target)));
-            foreach (var ((section, entry, at), type) in plan.EntryBlocks)
+            foreach (var (section, entry, at, type) in plan.EntryBlocks)
             {
                 files.Add(Class(looks, target, type, GodotLookFiles.EntryBlockText(type, section, entry, at, target)));
             }

@@ -228,6 +228,48 @@ public sealed class LookBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_block_become_an_asset_slot_is_dropped_said_the_slot_left_to_the_artist()
+    {
+        Assert.Equal(0, Run().Exit);
+
+        // Both sections' `badge` become a texture; the shaman's additions go with its block.
+        var (exit, output) = RunWith(
+            Data.Replace(
+                    "badge: { icon: texture, label: text, frame: { edge: texture } }",
+                    "badge: texture",
+                    StringComparison.Ordinal
+                )
+                .Replace(", badge: { label: Chief, icon: critters/rat.png }", "", StringComparison.Ordinal)
+                .Replace(
+                    "look_schema: { badge: { motto: text } }",
+                    "look_schema: { motto: text }",
+                    StringComparison.Ordinal
+                )
+                .Replace(", badge: { label: Elder, motto: Swamp }", ", motto: Swamp", StringComparison.Ordinal)
+                .Replace(", badge: { label: P }", "", StringComparison.Ordinal)
+        );
+
+        Assert.Equal(0, exit);
+        Assert.Contains("warning: Looks/critters/rat.tres: `Badge` was a block: dropped, the slot unset\n", output);
+        var rat = Read("Looks/critters/rat.tres");
+        Assert.DoesNotContain("Badge", rat, StringComparison.Ordinal);
+        Assert.DoesNotContain("sub_resource", rat, StringComparison.Ordinal);
+        Assert.DoesNotContain("BadgeLook.cs", rat, StringComparison.Ordinal);
+        Assert.Contains("  critters.rat: badge\n", output);
+    }
+
+    [Fact]
+    public void A_shared_blocks_class_and_the_classes_of_the_blocks_in_it_name_every_place_they_serve()
+    {
+        Assert.Equal(0, Run().Exit);
+
+        Assert.Contains(
+            "/// <c>critters.look_schema.badge.frame</c> and <c>templates.look_schema.badge.frame</c>.\n",
+            Read("Looks/Generated/FrameLook.cs")
+        );
+    }
+
+    [Fact]
     public void Nothing_is_written_again_when_nothing_changed()
     {
         Assert.Equal(0, Run().Exit);

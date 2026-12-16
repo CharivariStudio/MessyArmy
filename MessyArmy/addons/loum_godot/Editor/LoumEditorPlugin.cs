@@ -412,11 +412,19 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
             GetTree().Quit(_held ? 0 : 1);
             return;
         }
-        _checked = next;
-        EditorInterface.Singleton.InspectObject(next);
-        _ = GetTree()
-            .CreateTimer(1)
-            .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+        try
+        {
+            _checked = next;
+            EditorInterface.Singleton.InspectObject(next);
+            _ = GetTree()
+                .CreateTimer(1)
+                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+        }
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
+        {
+            GD.PrintErr($"inspect-looks: {error.Message}");
+            GetTree().Quit(1);
+        }
     }
 
     // The inspector check's last step for a look or a block: what the inspector shows of it, said; its blocks inspected
@@ -425,9 +433,7 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
     {
         try
         {
-            bool held;
-            List<string> lines;
-            (held, lines) = _checked is null
+            var (held, lines) = _checked is null
                 ? (false, ["no look inspected"])
                 : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
             foreach (var line in lines)

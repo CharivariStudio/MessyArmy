@@ -206,7 +206,7 @@ internal sealed partial class Looks
                 {
                     _diagnostics.Error(
                         value.Range,
-                        $"`{path}{field.Name}` is a block, a map of its fields: `{field.Name}: {{ {string.Join(", ", field.Fields.AsValueEnumerable().Select(static f => $"{f.Name}: ...").ToArray())} }}`."
+                        $"`{path}{field.Name}` is a block, a map of its fields: `{field.Name}: {{ {field.Fields.AsValueEnumerable().Select(static f => $"{f.Name}: ...").JoinToString(", ")} }}`."
                     );
                 }
                 continue;
@@ -252,6 +252,15 @@ internal sealed partial class Looks
         }
         foreach (var (name, type) in map.Pairs)
         {
+            // A value's field is its path, a block's names before it (decision 518): a `.` in a name would read as one.
+            if (name.Text.Contains('.', StringComparison.Ordinal))
+            {
+                _diagnostics.Error(
+                    name.Range,
+                    $"`{path}{name.Text}`: a look field's name has no `.`, which goes between a block's name and its fields: write the block, `{name.Text[..name.Text.IndexOf('.', StringComparison.Ordinal)]}: {{ ... }}`, or name it otherwise."
+                );
+                continue;
+            }
             var existing = section.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text);
             if (type is DataMap block)
             {

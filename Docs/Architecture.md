@@ -9976,7 +9976,8 @@ back into C# everywhere.
   `UNITY_5_3_OR_NEWER` undefined: no analyzers, no code style, warnings left warnings, no doc file, its nullable
   annotations read but not checked, and none of `Directory.Build.props`' ZLinq and banned symbols; a build without the
   submodule checked out fails saying so, rather than build an empty assembly. `Loum.csproj` excludes `extern/`;
-  CSharpier, the coverage floor, the C# rules, the `csharp-reviewer` and the unsafe-surface test leave it out.
+  CSharpier, the coverage floor, the C# rules, the `csharp-reviewer`, the unsafe-surface test, the docs' examples test
+  and the language server's source stamp leave it out.
   `MessyArmy.csproj` references it and its assembly ships with the game, with no notice: the notices' check reads
   packages, native submodules and the runtime, never a project's assembly. `PropAllocationTests` (Messy.Tests): a write
   that changes a `Prop<int>` or a `Prop<bool>` allocates nothing with 0, 1 or 2 named handlers on `Changed`.

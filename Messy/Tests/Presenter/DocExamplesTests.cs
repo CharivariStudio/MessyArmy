@@ -16,6 +16,10 @@ public sealed partial class DocExamplesTests
     // Where the presenter's surface is documented: Loum's, the kit's, Messy's presenter's and its commands'.
     private static readonly string[] Folders = ["Loum", "MessyArmy", "Messy"];
 
+    // SoftwareBrewer (Loum/extern, decision 518): the team's library, a submodule outside our rules and our docs.
+    private static readonly string Extern =
+        Path.Combine(GameDataFileTests.Root, "Loum", "extern") + Path.DirectorySeparatorChar;
+
     // A <code ...> element, its attributes in any order, over several /// lines if it's wrapped.
     [GeneratedRegex(@"<code\b[^>]*>")]
     private static partial Regex CodeElement();
@@ -37,6 +41,8 @@ public sealed partial class DocExamplesTests
                 )
             )
             {
+                if (file.StartsWith(Extern, StringComparison.Ordinal))
+                    continue;
                 foreach (Match code in CodeElement().Matches(File.ReadAllText(file)))
                 {
                     var (source, region) = ((string?)null, (string?)null);

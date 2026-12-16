@@ -40,7 +40,7 @@ public sealed class PropAllocationTests
     {
         var underConstruction = new Prop<bool>(false);
         var listeners = Listen(underConstruction, handlers);
-        underConstruction.Value = true; // warmed
+        underConstruction.Value = !underConstruction.Value; // warmed: the getter, the setter and the handlers
 
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var write = 0; write < Writes; write++)

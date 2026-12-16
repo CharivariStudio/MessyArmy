@@ -41,10 +41,10 @@
        own, with a RuntimeIdentifier, which publishes nothing again. -->
   <PropertyGroup>
     <LoumRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../'))</LoumRepoRoot>
-    <!-- The server's sources: an engine folder less what isn't in the program (its tests, tools and
-         native code, but the generators, the benchmark's map drawing mosaic-maps compiles and the headers its
-         constants come from), the game's, and the build's own files. -->
-    <LoumServerSources>Loum;!Loum/Tests;!Loum/Tools;!Loum/Native;Loum/Tools/Loum.Generators;Loum/Tools/Loum.Benchmarks/RouteDraws.cs;Loum/Native/include;Messy/Game;Messy/Cli;Directory.Build.props;Directory.Packages.props;global.json</LoumServerSources>
+    <!-- The server's sources: an engine folder less what isn't in the program (its tests, tools, native code and
+         SoftwareBrewer in extern/, but the generators, the benchmark's map drawing mosaic-maps compiles and the
+         headers its constants come from), the game's, and the build's own files. -->
+    <LoumServerSources>Loum;!Loum/Tests;!Loum/Tools;!Loum/Native;!Loum/extern;Loum/Tools/Loum.Generators;Loum/Tools/Loum.Benchmarks/RouteDraws.cs;Loum/Native/include;Messy/Game;Messy/Cli;Directory.Build.props;Directory.Packages.props;global.json</LoumServerSources>
     <LoumServerPlatform>$(NETCoreSdkPortableRuntimeIdentifier)</LoumServerPlatform>
     <LoumServerDirectory>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform)/</LoumServerDirectory>
     <LoumServerHash>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform).sources</LoumServerHash>

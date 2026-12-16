@@ -68,15 +68,15 @@ The same by hand:
 ```sh
 ./setup.sh                              # Linux, macOS; Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
 ./godot --headless --path MessyArmy --import    # after new art; twice after a fresh clone, FMOD's importer loading late
-./godot -e --path MessyArmy                     # the editor; F5 plays from the Bootstrap
-./godot --path MessyArmy                        # the game alone, without the editor
+./godot -e --path MessyArmy             # the editor; F5 plays from the Bootstrap
+./godot --path MessyArmy                # the game alone, without the editor
 ```
 
 `setup` fetches the submodules, installs the pinned .NET SDK into `.dotnet/` (every `dotnet` in the repo finds it) and
 the pinned Godot into `.godot-bin/` (`Godot.props`), checks the system libraries on Linux, and runs the first build,
 which also fetches the pinned C++ toolchain. Running it again is cheap. `./godot` (`godot.ps1` on Windows) starts that
 Godot on the repo's .NET; `GODOT`, when set, names another. To build the sound banks from the editor, set your FMOD
-paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/Import/fmod_studio_path` and
+paths in an `override.cfg` in `MessyArmy/`, which isn't committed: `[Fmod]` `Banks/Import/fmod_studio_path` and
 `fmod_project_path`.
 
 ## Everyday commands
@@ -95,7 +95,8 @@ paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/I
 | Folder | What |
 |---|---|
 | `Loum/` | the engine: the sim's core, the data loader, the Flecs binding, the native library, the presenter's C# |
-| `Messy/` | the game: its data (`Messy/Data`), its rules (`Messy/Game`), its Godot presenter (`MessyArmy`) |
+| `Messy/` | the game's sim: its data (`Messy/Data`), its rules (`Messy/Game`), its CLI, tests and tools |
+| `MessyArmy/` | the game's Godot project (`res://`): `Scenes/`, `Scripts/`, `Art/`, `Audio/`, `Looks/` and `addons/` |
 | `MessyArmy/addons/loum_godot/` | Loum's Godot kit: the sim's host node, scenes, looks, the console, the editor tools |
 | `Docs/` | the architecture and its decisions, the coding rules, the designers' guide, the presenter's docs |
 
@@ -103,8 +104,8 @@ paths in an `override.cfg` at the root, which isn't committed: `[Fmod]` `Banks/I
 
 - **The presenter's docs**, a Manual and an API reference: master's at `https://messy-docs.nchomelab.ovh/` (with
   the VPN on), published by CI whenever master changes them, each run also keeping the site as its `presenter-docs`
-  artifact. To read your own branch's: build the game once (`dotnet build MessyArmy/MessyArmy.csproj`), then `dotnet docfx
-  Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`.
+  artifact. To read your own branch's: build the game once (`dotnet build MessyArmy/MessyArmy.csproj`), then
+  `dotnet docfx Docs/Presenter/docfx.json --serve` from the repo root, and open `http://localhost:8080`.
 - **`Docs/Architecture.md`:** how the sim and the engine fit together, and every design decision, numbered.
 - **`Docs/CSharpRules.md`** and **`Loum/Native/CppRules.md`:** the coding rules, most of them enforced by the build.
 - **`Docs/DesignerGuide.md`:** writing the game's data.

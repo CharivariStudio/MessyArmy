@@ -2227,7 +2227,7 @@ public sealed partial class Smoke : Node
         try
         {
             var committed = ProjectSettings.GlobalizePath(game.LooksFolder);
-            var wrote = Path.Combine(project, "Messy", "Presenter", "Looks");
+            var wrote = Path.Combine(project, "Looks");
             Copy(committed, wrote);
             // The data's asset paths are files under its assets root (decision 102), from the program's folder.
             var art = ProjectSettings.GlobalizePath("res://Messy/Art");

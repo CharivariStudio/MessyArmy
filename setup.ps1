@@ -82,8 +82,9 @@ function Install-SystemSdk {
     }
 
     try {
-        $answer = Read-Host ('Install the .NET SDK 11 for all programs? Godot''s Build button needs it when Rider ' +
-            'starts the editor. Windows will ask for administrator rights. [Y/n]')
+        $answer = Read-Host ('Install the .NET SDK 11 for all programs? Recommended if you use Rider: the Godots it ' +
+            'starts need it, for the Build button and to open without a .NET error. Windows will ask for ' +
+            'administrator rights. [Y/n]')
     } catch {
         $answer = 'n'   # a host that can't prompt (-NonInteractive)
     }

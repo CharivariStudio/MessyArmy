@@ -78,8 +78,11 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
 
     private LooksInspector? _inspector;
 
-    // The look the inspector check inspects, between its two steps.
+    // The look or block the inspector check inspects, between its two steps; those it inspects next, a look's blocks
+    // after it (decision 518); and whether all it checked held so far.
     private Resource? _checked;
+    private readonly Queue<Resource> _toCheck = new();
+    private bool _held;
 
     // The progress window, while it shows.
     private Window? _progress;
@@ -387,11 +390,10 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
                 GetTree().Quit(1);
                 return;
             }
-            _checked = look;
-            EditorInterface.Singleton.InspectObject(look);
-            _ = GetTree()
-                .CreateTimer(1)
-                .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+            _toCheck.Clear();
+            _toCheck.Enqueue(look);
+            _held = true;
+            InspectNext();
         }
         catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
         {
@@ -400,26 +402,50 @@ public sealed partial class LoumEditorPlugin : EditorPlugin
         }
     }
 
-    // The inspector check's last step: what the inspector shows of the look, said, and the editor quit with it.
+    // The inspector check's next look or block inspected, its check a moment later; once none is left, the editor quit
+    // with what held.
+    private void InspectNext()
+    {
+        if (!_toCheck.TryDequeue(out var next))
+        {
+            GD.Print($"inspect-looks: {(_held ? "ok" : "FAILED")}");
+            GetTree().Quit(_held ? 0 : 1);
+            return;
+        }
+        _checked = next;
+        EditorInterface.Singleton.InspectObject(next);
+        _ = GetTree()
+            .CreateTimer(1)
+            .Connect(SceneTreeTimer.SignalName.Timeout, new Callable(this, MethodName.CheckLook));
+    }
+
+    // The inspector check's last step for a look or a block: what the inspector shows of it, said; its blocks inspected
+    // next (decision 518).
     private void CheckLook()
     {
-        var held = false;
         try
         {
+            bool held;
             List<string> lines;
             (held, lines) = _checked is null
                 ? (false, ["no look inspected"])
                 : InspectorCheck.Check(EditorInterface.Singleton.GetInspector(), _checked);
             foreach (var line in lines)
                 GD.Print($"inspect-looks: {_checked?.ResourcePath}: {line}");
+            _held &= held;
+            if (_checked is not null)
+            {
+                foreach (var block in InspectorCheck.Blocks(_checked))
+                    _toCheck.Enqueue(block);
+            }
         }
         catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs checks nothing
         {
             GD.PrintErr($"inspect-looks: {error.Message}");
-            held = false;
+            _held = false;
+            _toCheck.Clear();
         }
-        GD.Print($"inspect-looks: {(held ? "ok" : "FAILED")}");
-        GetTree().Quit(held ? 0 : 1);
+        InspectNext();
     }
 
     // Decision 443: the scene is saved already; what it gives is read now, on the editor's thread, and written in the

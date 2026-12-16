@@ -4,13 +4,15 @@ using Godot;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// Editor only: what Godot's inspector shows of a look the editor's Write looks wrote: each slot the game's data sets
-/// is shown read-only, with where it's set under it ("set in buildings.yaml:24") and an Edit in YAML button that opens
-/// that line; each slot the data leaves out keeps Godot's own editor, for the artist to set. The kit's editor plugin
-/// (<see cref="LoumEditorPlugin"/>) adds it: a game never makes one.
+/// Editor only: what Godot's inspector shows of a look the editor's Write looks wrote, and of each block in it, unfolded
+/// under its slot: each slot the game's data sets is shown read-only, with where it's set under it ("set in
+/// buildings.yaml:24") and an Edit in YAML button that opens that line; each slot the data leaves out keeps Godot's own
+/// editor, for the artist to set. The kit's editor plugin (<see cref="LoumEditorPlugin"/>) adds it: a game never makes
+/// one.
 /// </summary>
 /// <remarks>
-/// Decision 504; the data owns the slots it sets, decision 100. Read through the kit's <c>LookInspection</c>. Its
+/// Decision 504; the data owns the slots it sets, decision 100; a block, decision 518, holds its own sources, so it's
+/// shown as a look is. Read through the kit's <c>LookInspection</c>. Its
 /// buttons call its method by name through a group, as the Loum dock's do, never a closure: an assembly reload keeps
 /// only a Godot object and a callable naming a method on one.
 /// </remarks>
@@ -34,7 +36,7 @@ public sealed partial class LooksInspector : EditorInspectorPlugin
     /// </summary>
     public LooksInspector() { }
 
-    /// <summary>True for a look Write looks wrote, whose slots it then shows; false for anything else.</summary>
+    /// <summary>True for a look Write looks wrote or a block of one, whose slots it then shows; false for anything else.</summary>
     /// <param name="object">What the inspector is about to show.</param>
     public override bool _CanHandle(GodotObject @object) => @object is not null && LookInspection.IsLook(@object);
 

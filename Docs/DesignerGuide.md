@@ -1221,6 +1221,35 @@ entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing o
 It can only **add** fields, never change one: `icon: sound` when the section says
 `icon: texture` is an error naming both places.
 
+**Blocks: fields grouped under one key** (decision 518). In a `look_schema`, a field written as a map of fields instead
+of a type is a **block**. Its fields take any type, a block among them, and every rule above holds inside it. In `look`
+you write its values as a map under the same key:
+
+```yaml
+units:
+  look_schema:
+    name: text
+    badge: { icon: texture, label: text }    # a block: two fields under `badge`
+
+  types:
+    goblin:
+      look:
+        name: Goblin
+        badge: { label: Chief }              # icon left to the artist
+```
+
+- A `text`, `color` or `number` field in a block is required as anywhere: forget `label` and `check` says
+  "`units.goblin` needs `badge.label` in its `look`".
+- A key the block doesn't have is new with a "did you mean", at its line (`units.goblin.look.badge.lable`). A value
+  where the block wants a map (`badge: Chief`), or a map where a field wants a value, is an error at its line.
+- An entry's own `look_schema` can add fields to a section's block: `look_schema: { badge: { motto: text } }` gives that
+  entry `icon`, `label` and `motto` in its `badge`. It still never changes one: `badge: texture`, or `badge: { icon:
+  sound }`, is an error naming both places.
+- The artist's to-do names a block's slot by its path: `units.goblin: badge.icon`.
+- In Godot, a block is a resource of its own inside the look (`Badge`, a `BadgeLook`): the inspector shows it folded
+  under its slot. Unfold it to see its slots, the data's read-only with their source, the empty ones the artist's to
+  set, as for the look's own.
+
 **In Godot: a look resource per entry** (decision 504). **Project > Tools > Loum > Write looks** (or its button in the
 Loum dock) writes what each entry shows into the Godot project, `MessyArmy/Looks/<section>/<key>.tres`, one file
 per entry (`buildings/farm.tres`), and the code the presenter reads them with. The editor runs it again by itself after

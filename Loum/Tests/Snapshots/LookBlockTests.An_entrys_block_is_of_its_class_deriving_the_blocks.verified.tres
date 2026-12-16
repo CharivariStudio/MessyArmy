@@ -1,0 +1,27 @@
+﻿[gd_resource type="Resource" script_class="CritterLook" format=3]
+
+[ext_resource type="Script" path="res://Looks/Generated/FrameLook.cs" id="1_script"]
+[ext_resource type="Script" path="res://Looks/Generated/GoblinShamanBadgeLook.cs" id="2_script"]
+[ext_resource type="Script" path="res://Looks/Generated/CritterLook.cs" id="3_script"]
+
+[sub_resource type="Resource" id="goblin_shaman_badge_frame"]
+script = ExtResource("1_script")
+metadata/_loum_data = {}
+
+[sub_resource type="Resource" id="goblin_shaman_badge"]
+script = ExtResource("2_script")
+Motto = "Swamp"
+Label = "Elder"
+Frame = SubResource("goblin_shaman_badge_frame")
+metadata/_loum_data = {
+"Label": "data.yaml:11",
+"Motto": "data.yaml:11"
+}
+
+[resource]
+script = ExtResource("3_script")
+Name = "Shaman"
+Badge = SubResource("goblin_shaman_badge")
+metadata/_loum_data = {
+"Name": "data.yaml:11"
+}

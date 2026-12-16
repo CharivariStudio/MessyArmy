@@ -15,18 +15,31 @@ internal enum LookType
 
     /// <summary>A <c>.tscn</c> instanced in the world (decision 504): never one of the game's scenes, nor a template's prefab.</summary>
     Prefab,
+
+    /// <summary>
+    /// A block of fields, a map in a <c>look_schema</c> (decision 518): its fields any look type, a block among them,
+    /// each written in the entry's <c>look</c> under the block's key. Never a value's type.
+    /// </summary>
+    Block,
 }
 
-/// <summary>One field of a look schema, and where it's declared.</summary>
-internal sealed record LookField(string Name, LookType Type, SourceRange At);
+/// <summary>One field of a look schema, and where it's declared: a slot, or a block holding fields of its own.</summary>
+/// <param name="Fields">A block's fields, in the order written; empty for any other type.</param>
+internal sealed record LookField(string Name, LookType Type, SourceRange At, IReadOnlyList<LookField> Fields)
+{
+    /// <summary>A field of any type but a block.</summary>
+    public LookField(string name, LookType type, SourceRange at)
+        : this(name, type, at, []) { }
+}
 
 /// <summary>A value an entry's <c>look</c> writes (decision 100): text, a color, a number, or an asset's path.</summary>
+/// <param name="Field">The field's path, a block's names before it: <c>name</c>, <c>badge.label</c> (decision 518).</param>
 internal sealed record LookValue(string Field, LookType Type, string Value, SourceRange At);
 
 /// <summary>
-/// The looks (decisions 97, 100 to 102): each section's <c>look_schema</c>, each entry's own
-/// additions, and its <c>look</c> values checked against them, kept out of the world for presenters
-/// (decision 72). Loum knows the types only; what an asset is, is each engine kit's.
+/// The looks (decisions 97, 100 to 102): each section's <c>look_schema</c>, each entry's own additions, and its
+/// <c>look</c> values checked against them, a block's fields under its key at any depth (decision 518), kept out of the
+/// world for presenters (decision 72). Loum knows the types only; what an asset is, is each engine kit's.
 /// </summary>
 internal sealed partial class Looks
 {
@@ -55,8 +68,8 @@ internal sealed partial class Looks
     /// <summary>Looks given whole by the bake (decision 114): values only, checked when they were baked.</summary>
     public static Looks Baked() => new(new Diagnostics(), "");
 
-    /// <summary>A look type's name in the data (<c>texture</c>).</summary>
-    public static string Name(LookType type) => TypeNames[(int)type];
+    /// <summary>A look type's name in the data (<c>texture</c>); a block's, which the data writes as a map, <c>block</c>.</summary>
+    public static string Name(LookType type) => type == LookType.Block ? "block" : TypeNames[(int)type];
 
     /// <summary>The look type a name in the data stands for.</summary>
     /// <exception cref="ArgumentException">No look type has that name.</exception>
@@ -81,23 +94,53 @@ internal sealed partial class Looks
 
     /// <summary>
     /// The fields an entry's own <c>look_schema</c> adds to its section's, in the order written; none when it adds
-    /// none. Read from the YAML only, as <see cref="Schema"/>.
+    /// none. A block of the section's it adds fields to is there with those fields only (decision 518). Read from the
+    /// YAML only, as <see cref="Schema"/>.
     /// </summary>
     public IReadOnlyList<LookField> Added(string section, int index) =>
         _added.TryGetValue((section, index), out var fields) ? fields : [];
 
+    /// <summary>
+    /// <paramref name="schema"/>'s fields with <paramref name="added"/>, an entry's additions: a block both write holding
+    /// the section's fields then the entry's, merged so at every depth, as decision 292 merges a trait's fields.
+    /// </summary>
+    public static IReadOnlyList<LookField> Merged(IReadOnlyList<LookField> schema, IReadOnlyList<LookField> added)
+    {
+        if (added.Count == 0)
+            return schema;
+        var fields = new List<LookField>(schema.Count + added.Count);
+        foreach (var field in schema)
+        {
+            fields.Add(
+                field.Type == LookType.Block
+                && added.AsValueEnumerable().FirstOrDefault(a => a.Name == field.Name) is { Type: LookType.Block } more
+                    ? field with
+                    {
+                        Fields = Merged(field.Fields, more.Fields),
+                    }
+                    : field
+            );
+        }
+        foreach (var field in added)
+        {
+            if (!schema.AsValueEnumerable().Any(f => f.Name == field.Name))
+                fields.Add(field);
+        }
+        return fields;
+    }
+
     /// <summary>Reads a section's <c>look_schema</c>.</summary>
-    public void ReadSchema(string section, DataNode schema) => _schemas[section] = Fields(schema, []);
+    public void ReadSchema(string section, DataNode schema) => _schemas[section] = Fields(schema, [], "");
 
     /// <summary>Reads an entry's <c>look_schema</c> additions and its <c>look</c> values.</summary>
     /// <param name="shown">Where the entry is written, as messages name it (<c>units.grunt</c>).</param>
     public void ReadEntry(string section, int index, string shown, DataValue id, DataMap entry)
     {
         var sectionFields = _schemas.TryGetValue(section, out var declared) ? declared : [];
-        List<LookField> fields = [.. sectionFields];
-        if (entry.Get(DataReader.LookSchema) is { } schema && Fields(schema, sectionFields) is { Count: > 0 } added)
+        var fields = sectionFields;
+        if (entry.Get(DataReader.LookSchema) is { } schema && Fields(schema, sectionFields, "") is { Count: > 0 } added)
         {
-            fields.AddRange(added);
+            fields = Merged(sectionFields, added);
             _added[(section, index)] = added;
         }
         var look = entry.Get(DataReader.Look);
@@ -124,32 +167,77 @@ internal sealed partial class Looks
             );
             return;
         }
-        foreach (var (name, value) in map.Pairs)
-        {
-            if (fields.Find(field => field.Name == name.Text) is not { } field)
-            {
-                _diagnostics.NotImplemented(
-                    name.Range,
-                    $"{section}.look.{name.Text}",
-                    name.Text,
-                    fields.AsValueEnumerable().Select(f => f.Name).ToArray(),
-                    $"{shown}.look.{name.Text}"
-                );
-                continue;
-            }
-            if (Value(field, value) is { } text)
-                values.Add(new LookValue(field.Name, field.Type, text, value.Range));
-        }
-        foreach (var field in fields)
-        {
-            if (field.Type is LookType.Text or LookType.Color or LookType.Number && map.Get(field.Name) is null)
-                _diagnostics.Error(id.Range, $"`{shown}` needs `{field.Name}` in its `look`."); // decision 101
-        }
-
+        Values(section, shown, id, map, fields, "", values);
         _values[(section, index)] = values;
     }
 
-    private List<LookField> Fields(DataNode schema, IReadOnlyList<LookField> section)
+    // The values `map` writes for `fields`, those of a block under `path` (`badge.`), each checked; then each text, color
+    // and number field it leaves out, which the data must write (decision 101), inside a block it leaves out too.
+    private void Values(
+        string section,
+        string shown,
+        DataValue id,
+        DataMap map,
+        IReadOnlyList<LookField> fields,
+        string path,
+        List<LookValue> values
+    )
+    {
+        foreach (var (name, value) in map.Pairs)
+        {
+            if (fields.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text) is not { } field)
+            {
+                _diagnostics.NotImplemented(
+                    name.Range,
+                    $"{section}.look.{path}{name.Text}",
+                    name.Text,
+                    fields.AsValueEnumerable().Select(f => f.Name).ToArray(),
+                    $"{shown}.look.{path}{name.Text}"
+                );
+                continue;
+            }
+            if (field.Type == LookType.Block)
+            {
+                if (Block(value) is { } block)
+                {
+                    Values(section, shown, id, block, field.Fields, $"{path}{field.Name}.", values);
+                }
+                else
+                {
+                    _diagnostics.Error(
+                        value.Range,
+                        $"`{path}{field.Name}` is a block, a map of its fields: `{field.Name}: {{ {string.Join(", ", field.Fields.AsValueEnumerable().Select(static f => $"{f.Name}: ...").ToArray())} }}`."
+                    );
+                }
+                continue;
+            }
+            if (Value(field, value, path) is { } text)
+                values.Add(new LookValue(path + field.Name, field.Type, text, value.Range));
+        }
+        foreach (var field in fields)
+        {
+            if (map.Get(field.Name) is not null)
+                continue;
+            if (field.Type is LookType.Text or LookType.Color or LookType.Number)
+                _diagnostics.Error(id.Range, $"`{shown}` needs `{path}{field.Name}` in its `look`."); // decision 101
+            else if (field.Type == LookType.Block)
+                Values(section, shown, id, new DataMap(id.Range, []), field.Fields, $"{path}{field.Name}.", values);
+        }
+    }
+
+    // A block's map as the entry's `look` writes it, nothing being an empty one; null when it's no map.
+    private static DataMap? Block(DataNode value) =>
+        value switch
+        {
+            DataMap map => map,
+            DataValue { IsNull: true } => new DataMap(value.Range, []),
+            _ => null,
+        };
+
+    // The fields of a `look_schema`, or of a block in one under `path` (`badge.`); `section`, the section's fields at
+    // that place when it's an entry's, which it adds to and never changes. A block the section has too is the entry's
+    // additions to it, left out when it adds none.
+    private List<LookField> Fields(DataNode schema, IReadOnlyList<LookField> section, string path)
     {
         var fields = new List<LookField>();
         if (schema is DataValue { IsNull: true })
@@ -164,9 +252,32 @@ internal sealed partial class Looks
         }
         foreach (var (name, type) in map.Pairs)
         {
+            var existing = section.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text);
+            if (type is DataMap block)
+            {
+                if (existing is { Type: LookType.Block })
+                {
+                    if (Fields(block, existing.Fields, $"{path}{name.Text}.") is { Count: > 0 } more)
+                        fields.Add(new LookField(name.Text, LookType.Block, name.Range, more));
+                }
+                else if (existing is not null)
+                {
+                    Changed(name, path, existing);
+                }
+                else
+                {
+                    fields.Add(
+                        new LookField(name.Text, LookType.Block, name.Range, Fields(block, [], $"{path}{name.Text}."))
+                    );
+                }
+                continue;
+            }
             if (type is not DataValue { IsNull: false, Quoted: false } typeName)
             {
-                _diagnostics.Error(type.Range, $"`{name.Text}`'s type is one word: {string.Join(", ", TypeNames)}.");
+                _diagnostics.Error(
+                    type.Range,
+                    $"`{path}{name.Text}`'s type is one word, {string.Join(", ", TypeNames)}, or a map of its fields, a block: `badge: {{ icon: texture }}`."
+                );
                 continue;
             }
             var at = Array.IndexOf(TypeNames, typeName.Text);
@@ -180,12 +291,9 @@ internal sealed partial class Looks
                 _diagnostics.NotImplemented(typeName.Range, $"look type {typeName.Text}", message);
                 continue;
             }
-            if (section.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text) is { } existing)
+            if (existing is not null)
             {
-                _diagnostics.Error(
-                    name.Range,
-                    $"`{name.Text}` is already in the section's `look_schema` at {existing.At.Place}: an entry adds look fields, never changes one."
-                );
+                Changed(name, path, existing);
                 continue;
             }
             fields.Add(new LookField(name.Text, (LookType)at, name.Range));
@@ -193,11 +301,19 @@ internal sealed partial class Looks
         return fields;
     }
 
-    private string? Value(LookField field, DataNode node)
+    // An entry's `look_schema` writing a field its section's has: never changed, a block for a slot nor a slot for one.
+    private void Changed(DataValue name, string path, LookField existing) =>
+        _diagnostics.Error(
+            name.Range,
+            $"`{path}{name.Text}` is already in the section's `look_schema` at {existing.At.Place}: an entry adds look fields, never changes one."
+        );
+
+    // A value of `field`, in a block under `path` (`badge.`): its text, or null when it's refused, said.
+    private string? Value(LookField field, DataNode node, string path)
     {
         if (node is not DataValue { IsNull: false } value)
         {
-            _diagnostics.Error(node.Range, $"`{field.Name}` is {Describe(field.Type)}.");
+            _diagnostics.Error(node.Range, $"`{path}{field.Name}` is {Describe(field.Type)}.");
             return null;
         }
         switch (field.Type)
@@ -216,16 +332,16 @@ internal sealed partial class Looks
                     ):
                 return value.Text;
             case LookType.Color or LookType.Number:
-                _diagnostics.Error(value.Range, $"`{field.Name}` is {value.Text}: write {Describe(field.Type)}.");
+                _diagnostics.Error(value.Range, $"`{path}{field.Name}` is {value.Text}: write {Describe(field.Type)}.");
                 return null;
             default:
-                return Asset(field, value);
+                return Asset(field, value, path);
         }
     }
 
     // Decision 102: relative to our assets root; `messy:` and the like name another content's root,
-    // which comes with mods.
-    private string? Asset(LookField field, DataValue value)
+    // which comes with mods. `at`: the block's path before the field (`badge.`), as messages name it.
+    private string? Asset(LookField field, DataValue value, string at)
     {
         var path = value.Text;
         // A drive (`C:`) is an absolute path on every OS, refused below; any longer prefix names another content.
@@ -249,7 +365,7 @@ internal sealed partial class Looks
         {
             _diagnostics.Error(
                 value.Range,
-                $"`{field.Name}` is `{path}`: write a path under the assets root, with `/` between names, no `.` or `..`."
+                $"`{at}{field.Name}` is `{path}`: write a path under the assets root, with `/` between names, no `.` or `..`."
             );
             return null;
         }

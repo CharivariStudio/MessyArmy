@@ -49,9 +49,35 @@ internal sealed class GodotResourceText
     }
 
     /// <summary>A property's value text; null when the main resource doesn't set it.</summary>
-    public string? Property(string name)
+    public string? Property(string name) => Find(Properties, name);
+
+    /// <summary>The sub-resource <paramref name="value"/>, a property's value, is: <c>SubResource("id")</c> alone; null when it's another value, or names one the file hasn't.</summary>
+    public GodotSubResource? SubResource(string? value)
     {
-        foreach (var (key, value) in Properties)
+        const string Call = "SubResource(\"";
+        if (
+            value is null
+            || !value.StartsWith(Call, StringComparison.Ordinal)
+            || !value.EndsWith("\")", StringComparison.Ordinal)
+            || value.Length < Call.Length + 2
+        )
+        {
+            return null;
+        }
+        var id = value[Call.Length..^2];
+        foreach (var sub in SubResources)
+        {
+            if (sub.Id == id)
+                return sub;
+        }
+        return null;
+    }
+
+    /// <summary>A property's value text in <paramref name="properties"/>; null when they don't set it.</summary>
+    public static string? Find(IReadOnlyList<(string Name, string Value)> properties, string name)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+        foreach (var (key, value) in properties)
         {
             if (key == name)
                 return value;
@@ -76,6 +102,7 @@ internal sealed class GodotResourceText
         StringBuilder? sub = null;
         string? subId = null;
         string? subHeader = null;
+        List<(string, string)>? subProperties = null;
         var line = 0;
         while (line < lines.Length)
         {
@@ -105,6 +132,7 @@ internal sealed class GodotResourceText
                         subId = Value(attributes, "id", at);
                         subHeader = current;
                         sub = new StringBuilder();
+                        subProperties = [];
                         section = Section.Sub;
                         break;
                     case "resource" when section is Section.Header or Section.External or Section.Sub:
@@ -126,9 +154,14 @@ internal sealed class GodotResourceText
             var name = current[..equals];
             var (value, next) = ValueText(lines, line, equals + 3);
             if (sub is not null)
+            {
                 sub.Append(name).Append(" = ").Append(value).Append('\n');
+                subProperties!.Add((name, value)); // !: set with it
+            }
             else
+            {
                 properties.Add((name, value));
+            }
             line = next;
         }
         Close();
@@ -143,8 +176,9 @@ internal sealed class GodotResourceText
         {
             if (sub is null)
                 return;
-            subs.Add(new GodotSubResource(subId!, subHeader!, sub.ToString().TrimEnd('\n'))); // !: set with it
+            subs.Add(new GodotSubResource(subId!, subHeader!, sub.ToString().TrimEnd('\n'), subProperties!)); // !: set with it
             sub = null;
+            subProperties = null;
         }
     }
 
@@ -418,4 +452,10 @@ internal sealed record GodotExternal(string Type, string? Uid, string Path, stri
 }
 
 /// <summary>A <c>[sub_resource ...]</c> section kept whole: its id, its line, and its properties' lines.</summary>
-internal sealed record GodotSubResource(string Id, string HeaderLine, string Body);
+/// <param name="Properties">Its properties, in order, each value's text as written, read from <paramref name="Body"/>.</param>
+internal sealed record GodotSubResource(
+    string Id,
+    string HeaderLine,
+    string Body,
+    IReadOnlyList<(string Name, string Value)> Properties
+);

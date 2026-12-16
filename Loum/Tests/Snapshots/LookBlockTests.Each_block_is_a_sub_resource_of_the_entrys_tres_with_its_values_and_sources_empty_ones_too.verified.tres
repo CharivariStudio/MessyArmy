@@ -1,0 +1,28 @@
+﻿[gd_resource type="Resource" script_class="CritterLook" format=3]
+
+[ext_resource type="Texture2D" path="res://art/critters/rat.png" id="1_icon"]
+[ext_resource type="Script" path="res://Looks/Generated/FrameLook.cs" id="2_script"]
+[ext_resource type="Script" path="res://Looks/Generated/BadgeLook.cs" id="3_script"]
+[ext_resource type="Script" path="res://Looks/Generated/CritterLook.cs" id="4_script"]
+
+[sub_resource type="Resource" id="rat_badge_frame"]
+script = ExtResource("2_script")
+metadata/_loum_data = {}
+
+[sub_resource type="Resource" id="rat_badge"]
+script = ExtResource("3_script")
+Icon = ExtResource("1_icon")
+Label = "Chief"
+Frame = SubResource("rat_badge_frame")
+metadata/_loum_data = {
+"Icon": "data.yaml:8",
+"Label": "data.yaml:8"
+}
+
+[resource]
+script = ExtResource("4_script")
+Name = "Rat"
+Badge = SubResource("rat_badge")
+metadata/_loum_data = {
+"Name": "data.yaml:8"
+}

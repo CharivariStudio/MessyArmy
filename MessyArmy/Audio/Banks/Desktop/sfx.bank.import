@@ -1,0 +1,14 @@
+[remap]
+
+importer="godot.fmod.bank"
+type="FmodBank"
+uid="uid://cqt86b4n6ryap"
+path="res://.godot/imported/sfx.bank-a4401f3f9eb0bf2dc3cec7736fd0cde0.bank"
+
+[deps]
+
+source_file="res://Audio/Banks/Desktop/sfx.bank"
+dest_files=["res://.godot/imported/sfx.bank-a4401f3f9eb0bf2dc3cec7736fd0cde0.bank"]
+
+[params]
+

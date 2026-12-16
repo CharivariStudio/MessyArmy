@@ -8,9 +8,9 @@ namespace Loum.Presentation.Looks;
 /// <remarks>Decision 504.</remarks>
 /// <param name="Folder">
 /// The looks' folder: a <c>.tres</c> per entry in a folder per section (<c>buildings/warehouse.tres</c>), the classes
-/// and the service in <c>Generated/</c> (<c>Messy/Presenter/Looks</c>).
+/// and the service in <c>Generated/</c> (<c>Looks</c>, MessyArmy's <c>res://Looks</c>).
 /// </param>
-/// <param name="Namespace">The generated classes' namespace (<c>Messy.Presenter.Looks</c>).</param>
+/// <param name="Namespace">The generated classes' namespace (<c>MessyArmy</c>).</param>
 /// <param name="Service">
 /// The generated service's class (<c>MessyLooks</c>): what the game's composition binds as the kit's <c>ILooks</c>.
 /// </param>
@@ -24,10 +24,10 @@ public sealed record LookTarget(string Folder, string Namespace, string Service,
 /// <remarks>Decision 479.</remarks>
 /// <param name="KeyType">
 /// The key's type, fully qualified
-/// (<c>global::Loum.Presentation.Audio.SoundKey&lt;global::Messy.Presenter.Audio.MessyAudioChannel&gt;</c>).
+/// (<c>global::Loum.Presentation.Audio.SoundKey&lt;global::MessyArmy.MessyAudioChannel&gt;</c>).
 /// </param>
 /// <param name="Keys">
-/// Every key, an array of them (<c>global::Messy.Presenter.Audio.Sounds.All</c>): a slot's key is found there by its
+/// Every key, an array of them (<c>global::MessyArmy.Sounds.All</c>): a slot's key is found there by its
 /// name.
 /// </param>
 public sealed record LookSounds(string KeyType, string Keys);

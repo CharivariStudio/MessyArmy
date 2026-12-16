@@ -4,7 +4,7 @@
     <BuildType Name="Release" />
     <BuildType Name="Profile" />
   </Configurations>
-  <Project Path="Messy.csproj" />
+  <Project Path="MessyArmy/MessyArmy.csproj" />
   <Folder Name="/Docs/">
     <Project Path="Docs/Presenter/Snippets/Snippets.csproj" />
   </Folder>

@@ -6,7 +6,7 @@ the version shipped (each entry names that file). This is an engineering invento
 advice. If there's ever a doubt about a licence, it goes to someone qualified.
 
 **How it's kept.** Each entry of a package, a native submodule or the .NET runtime has a line
-`Checked: <kind> <name> <version>`. Every Release build of the game (`Messy.csproj`, its export
+`Checked: <kind> <name> <version>`. Every Release build of the game (`MessyArmy/MessyArmy.csproj`, its export
 included) and of the designers' tool (`Messy/Cli`) compares what it really ships with those lines
 (`Loum/Tools/Notices`): the packages whose files it copies to its output, the submodules under
 `Loum/Native/extern` the release preset compiles into `loum_native` (at the commit checked out) and
@@ -630,4 +630,4 @@ For the record, with why, so a later reader needn't check again:
   and benchmark projects reference them.
 - **.NET tools** (`dotnet-tools.json`): CSharpier, ReportGenerator.
 - **The Godot editor**, and every tool run by hand (Tracy's viewer, heaptrack, perf).
-- **The art under `Messy/Presenter/Art`**: the team's own, not third-party.
+- **The art under `MessyArmy/Art`**: the team's own, not third-party.

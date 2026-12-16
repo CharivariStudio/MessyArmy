@@ -34,8 +34,7 @@ artifacts/
 
 # Godot writes a .uid next to every .cs it sees. Only scripts that scenes attach need one in git.
 *.cs.uid
-!addons/**/*.cs.uid
-!Messy/Presenter/**/*.cs.uid
+!MessyArmy/**/*.cs.uid
 
 # Verify: a snapshot test's output that differs from its .verified file, for review
 *.received.*
@@ -47,9 +46,9 @@ artifacts/
 override.cfg
 
 # The FmodGodot addon's native libraries ship with the game (decision 479): not a build output, unlike every other bin/.
-!addons/FmodGodot/bin/
+!MessyArmy/addons/FmodGodot/bin/
 # Windows' leftovers of a replaced library (a file in use, renamed with ~).
-addons/FmodGodot/bin/**/~*
+MessyArmy/addons/FmodGodot/bin/**/~*
 
-# Godot exports (export_presets.cfg writes Build/Messy.x86_64)
-/Build/
+# Godot exports (MessyArmy/export_presets.cfg writes MessyArmy/Build/MessyArmy.x86_64)
+/MessyArmy/Build/

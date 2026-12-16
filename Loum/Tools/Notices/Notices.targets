@@ -1,7 +1,7 @@
 <Project>
 
   <!-- The third-party notices' check (#57), on every Release build of a project that ships (the
-       game, Messy.csproj, and the designers' tool, Messy/Cli): what the build copies from packages,
+       game, MessyArmy.csproj, and the designers' tool, Messy/Cli): what the build copies from packages,
        the native submodules the release preset compiles into loum_native and the .NET runtime a
        self-contained publish bundles, each against its entry in THIRD_PARTY_NOTICES.md, by name
        and version. A dependency with no entry, or an entry at another version, fails the build at

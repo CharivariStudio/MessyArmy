@@ -1,0 +1,14 @@
+[remap]
+
+importer="godot.fmod.bank"
+type="FmodBank"
+uid="uid://bvtix2goto1ja"
+path="res://.godot/imported/ui.bank-412ee23a670a27d018225b83b4cbc1ae.bank"
+
+[deps]
+
+source_file="res://Audio/Banks/Desktop/ui.bank"
+dest_files=["res://.godot/imported/ui.bank-412ee23a670a27d018225b83b4cbc1ae.bank"]
+
+[params]
+

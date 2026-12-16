@@ -17,7 +17,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.BuildingLook
+uid: MessyArmy.BuildingLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -25,7 +25,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.FactionLook
+uid: MessyArmy.FactionLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -33,7 +33,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.FamilyLook
+uid: MessyArmy.FamilyLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -41,7 +41,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.JobLook
+uid: MessyArmy.JobLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -49,7 +49,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.MapObjectLook
+uid: MessyArmy.MapObjectLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -57,7 +57,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.TerrainLook
+uid: MessyArmy.TerrainLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -65,7 +65,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.TraitLook
+uid: MessyArmy.TraitLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html
@@ -73,7 +73,7 @@ seealso:
 ---
 
 ---
-uid: Messy.Presenter.Looks.UnitLook
+uid: MessyArmy.UnitLook
 seealso:
 - linkType: HRef
   linkId: ../manual/looks.html

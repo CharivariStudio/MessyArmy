@@ -1,7 +1,0 @@
-# Godot's project (Messy.csproj) only, which includes this file: no doc comment required on what it compiles (the
-# presenter, its generated code, the vendored addons), but on the kit's files, where .editorconfig's section for
-# addons/loum_godot makes CS1591 an error (decision 514; Docs/CSharpRules.md X8). A file's .editorconfig section wins
-# over a global config, which /nowarn wouldn't let it do: Directory.Build.props leaves this project out of its NoWarn.
-is_global = true
-
-dotnet_diagnostic.CS1591.severity = none

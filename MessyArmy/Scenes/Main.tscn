@@ -1,0 +1,48 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Main/MessySimHost.cs" id="1_host"]
+[ext_resource type="Script" path="res://Scripts/Map/CameraRig.cs" id="2_camera"]
+[ext_resource type="Script" path="res://Scripts/Smoke/Smoke.cs" id="3_smoke"]
+[ext_resource type="Script" path="res://Scripts/Map/MapView.cs" id="4_map"]
+[ext_resource type="Script" path="res://Scripts/Units/UnitsView.cs" id="5_units"]
+[ext_resource type="Script" path="res://Scripts/Debug/CostsView.cs" id="6_costs"]
+[ext_resource type="Script" path="res://Scripts/Debug/RoutesView.cs" id="7_routes"]
+[ext_resource type="Script" path="res://Scripts/Debug/MosaicView.cs" id="9_mosaic"]
+[ext_resource type="Script" path="res://Scripts/Map/ObjectsView.cs" id="10_objects"]
+[ext_resource type="Script" path="res://Scripts/Units/MoveFlags.cs" id="11_flags"]
+[ext_resource type="TileSet" path="res://Art/Tiles/Terrain.tres" id="8_tiles"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Sim" type="Node" parent="."]
+script = ExtResource("1_host")
+
+[node name="Map" type="TileMapLayer" parent="."]
+tile_set = ExtResource("8_tiles")
+script = ExtResource("4_map")
+
+[node name="Costs" type="Node2D" parent="."]
+script = ExtResource("6_costs")
+
+[node name="Mosaic" type="Node2D" parent="."]
+script = ExtResource("9_mosaic")
+
+[node name="Units" type="Node2D" parent="."]
+y_sort_enabled = true
+script = ExtResource("5_units")
+
+[node name="Objects" type="Node2D" parent="Units"]
+y_sort_enabled = true
+script = ExtResource("10_objects")
+
+[node name="Flags" type="Node2D" parent="."]
+script = ExtResource("11_flags")
+
+[node name="Routes" type="Node2D" parent="."]
+script = ExtResource("7_routes")
+
+[node name="Camera" type="Camera2D" parent="."]
+script = ExtResource("2_camera")
+
+[node name="Smoke" type="Node" parent="."]
+script = ExtResource("3_smoke")

@@ -4,22 +4,23 @@
 //   dotnet run --file Messy/Tools/ProfileGame/ProfileGame.cs [-- [--capture <file.tracy>] [--port <port>]
 //       [--data <folder> | --no-build] [-- <Godot's arguments>]]
 //
-// Godot's editor binary loads the game's assemblies from .godot/mono/temp/bin/Debug/ and nowhere else, whatever the
-// build, so this builds `Messy.csproj -c Profile` (into .godot/mono/temp/bin/Profile/), moves the Debug folder aside,
-// puts a copy of the Profile build in its place, and runs `./godot` with Godot's arguments (`--path .
-// res://Messy/Presenter/Main.tscn` unless given) and TRACY_PORT set (Tracy's 8086 unless `--port`). With
-// `--capture`, Tracy's headless capture (Loum/Tools/Tracy/Tracy.cs, decision 493) records the run to that file, its
-// zones' statistics in the .csv beside it; without, open Tracy's viewer first. `--data` bakes the Profile build from
-// another data folder, relative to the repo's root, as SmokeJpsw does; the Debug build keeps its own content, and
-// Messy.Game's committed trait components, which that build wrote from the folder, are written from Messy/Data again.
-// `--no-build` runs the Profile build as it is, so that runs measured one after the other don't each build first.
+// Godot's editor binary loads the game's assemblies from MessyArmy/.godot/mono/temp/bin/Debug/ and nowhere else,
+// whatever the build, so this builds `MessyArmy/MessyArmy.csproj -c Profile` (into its .godot/mono/temp/bin/Profile/),
+// moves the Debug folder aside, puts a copy of the Profile build in its place, and runs `./godot` with Godot's
+// arguments (`--path MessyArmy res://Scenes/Main.tscn` unless given) and TRACY_PORT set (Tracy's 8086 unless
+// `--port`). With `--capture`, Tracy's headless capture (Loum/Tools/Tracy/Tracy.cs, decision 493) records the run to
+// that file, its zones' statistics in the .csv beside it; without, open Tracy's viewer first. `--data` bakes the
+// Profile build from another data folder, relative to the repo's root, as SmokeJpsw does; the Debug build keeps its
+// own content, and Messy.Game's committed trait components, which that build wrote from the folder, are written from
+// Messy/Data again. `--no-build` runs the Profile build as it is, so that runs measured one after the other don't each
+// build first.
 //
 // The Debug folder is put back once the run ends, failing or not. Ctrl+C stops the run, and on Linux and macOS SIGTERM
 // and SIGHUP do too; none stops the putting back, which only moves folders. A hard kill (SIGKILL, a crash, Windows
 // closing the console) leaves the Profile build in Debug's place: this tool's next run puts Debug back first, and so
-// does the next `dotnet build Messy.csproj`, its files all differing. It refuses to start while a Godot editor has the
-// project open (Linux, by the editor's command line), as that editor would load the Profile build. Its exit code is
-// Godot's, or the first failing step's. CI builds it (`fast`), never runs it: Godot isn't on the runners.
+// does the next `dotnet build MessyArmy/MessyArmy.csproj`, its files all differing. It refuses to start while a Godot
+// editor has the project open (Linux, by the editor's command line), as that editor would load the Profile build. Its
+// exit code is Godot's, or the first failing step's. CI builds it (`fast`), never runs it: Godot isn't on the runners.
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -27,7 +28,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 
 var root = FindRoot();
-var bin = Path.Combine(root, ".godot", "mono", "temp", "bin");
+var game = Path.Combine(root, "MessyArmy"); // Godot's project (decision 519)
+var bin = Path.Combine(game, ".godot", "mono", "temp", "bin");
 var debug = Path.Combine(bin, "Debug");
 var profile = Path.Combine(bin, "Profile");
 var kept = Path.Combine(bin, "Debug.kept-by-profile-game"); // the Debug build, aside while the Profile one runs
@@ -50,7 +52,7 @@ const string Usage =
 // The tool's own arguments, then Godot's after a `--`.
 var split = Array.IndexOf(args, "--");
 var own = split >= 0 ? args[..split] : args;
-string[] godotArgs = split >= 0 ? args[(split + 1)..] : ["--path", ".", "res://Messy/Presenter/Main.tscn"];
+string[] godotArgs = split >= 0 ? args[(split + 1)..] : ["--path", "MessyArmy", "res://Scenes/Main.tscn"];
 string? capture = null;
 string? data = null;
 var build = true;
@@ -90,9 +92,9 @@ if (EditorOpen() is { } editor)
 }
 if (!PutBack(leftOver: true))
     return 1;
-if (!File.Exists(Path.Combine(debug, "Messy.dll")))
+if (!File.Exists(Path.Combine(debug, "MessyArmy.dll")))
 {
-    Console.Error.WriteLine("No Debug build to set aside: run `dotnet build Messy.csproj` first.");
+    Console.Error.WriteLine("No Debug build to set aside: run `dotnet build MessyArmy/MessyArmy.csproj` first.");
     return 1;
 }
 
@@ -113,7 +115,7 @@ using var hangUp = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.
 
 if (build)
 {
-    List<string> building = ["build", "Messy.csproj", "-c", "Profile"];
+    List<string> building = ["build", "MessyArmy/MessyArmy.csproj", "-c", "Profile"];
     if (data is not null)
         building.Add($"-p:LoumBakeData={data}");
     var built = Wait(Start("dotnet", [.. building]));
@@ -125,7 +127,7 @@ else if (data is not null)
     Console.Error.WriteLine("--data bakes the Profile build: it goes without --no-build.");
     return 1;
 }
-if (!File.Exists(Path.Combine(profile, "Messy.dll")))
+if (!File.Exists(Path.Combine(profile, "MessyArmy.dll")))
 {
     Console.Error.WriteLine("No Profile build to run: leave out --no-build.");
     return 1;
@@ -258,7 +260,7 @@ bool PutBack(bool leftOver)
     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine(
-            $"Couldn't put the Debug build back ({error.Message}): run `dotnet build Messy.csproj` before the editor."
+            $"Couldn't put the Debug build back ({error.Message}): run `dotnet build MessyArmy/MessyArmy.csproj` before the editor."
         );
         return false;
     }
@@ -365,7 +367,8 @@ static void Kill(Process process)
 }
 
 // A Godot editor with this project open, by its process id; Linux only, by the editor's command line (`-e` or
-// `--editor`, and `--path` naming the root, or the root its folder): null when none or when it can't be told.
+// `--editor`) and its working directory, Godot's project, into which Godot moves from `--path`'s folder: null when none
+// or when it can't be told.
 string? EditorOpen()
 {
     if (!OperatingSystem.IsLinux())
@@ -392,9 +395,7 @@ string? EditorOpen()
         }
         if (!line.AsSpan().Contains("-e") && !line.AsSpan().Contains("--editor"))
             continue;
-        var path = Array.IndexOf(line, "--path");
-        var project = path >= 0 && path + 1 < line.Length ? Path.GetFullPath(line[path + 1], folder) : folder;
-        if (string.Equals(Path.TrimEndingDirectorySeparator(project), root, StringComparison.Ordinal))
+        if (string.Equals(Path.TrimEndingDirectorySeparator(folder), game, StringComparison.Ordinal))
             return id;
     }
     return null;

@@ -4,11 +4,11 @@
        install this machine's archive into .godot-bin/ (Messy/Tools/InstallGodot/InstallGodot.cs: downloaded, checked
        against its SHA-512, extracted, never committed), where ./godot and godot.ps1 find it. The hashes are copied
        once from the release's SHA512-SUMS.txt, never fetched at install time. Bumping Godot changes this file,
-       Messy.csproj's Godot.NET.Sdk version and project.godot's config/features together (GodotPinTests checks the
-       three agree); the next setup, or the next double-click on a launcher, installs it. Each *Editor and *Console is
-       a path inside the archive: the GUI executable, and the one whose output shows in a terminal (the same file on
-       Linux). Nothing imports this file: the scripts and the test read it, ./godot and the launchers line by line, so
-       each element stays on a line of its own. -->
+       MessyArmy.csproj's Godot.NET.Sdk version and MessyArmy/project.godot's config/features together (GodotPinTests
+       checks the three agree); the next setup, or the next double-click on a launcher, installs it. Each *Editor and
+       *Console is a path inside the archive: the GUI executable, and the one whose output shows in a terminal (the
+       same file on Linux). Nothing imports this file: the scripts and the test read it, ./godot and the launchers line
+       by line, so each element stays on a line of its own. -->
 
   <PropertyGroup>
     <GodotVersion>4.8</GodotVersion>

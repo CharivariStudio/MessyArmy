@@ -40,7 +40,7 @@
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>PresenterBans</_Parameter1>
-      <_Parameter2>$(MSBuildThisFileDirectory)../Tools/Loum.Analyzers/BannedSymbols.Presenter.txt</_Parameter2>
+      <_Parameter2>$(MSBuildThisFileDirectory)../Tools/Loum.Analyzers/BannedSymbols.Godot.txt</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 

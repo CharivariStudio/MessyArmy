@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FactionLook" format=3]
+
+[ext_resource type="Script" path="res://Looks/Generated/FactionLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Name = "Skeleton"
+Color = Color(0.78431374, 0.78431374, 0.7058824, 1)
+metadata/_loum_data = {
+"Color": "units.yaml:67",
+"Description": "units.yaml:66",
+"Name": "units.yaml:65"
+}

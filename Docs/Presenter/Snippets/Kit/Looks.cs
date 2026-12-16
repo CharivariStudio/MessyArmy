@@ -2,7 +2,7 @@ using Godot;
 using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Content;
-using Messy.Presenter.Looks;
+using MessyArmy;
 
 namespace Messy.Snippets;
 

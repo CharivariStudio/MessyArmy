@@ -4,8 +4,8 @@
     {
       "src": [
         {
-          "src": "../../.godot/mono/temp/bin/Debug",
-          "files": ["Loum.dll", "Messy.Content.dll", "Messy.Game.dll", "Messy.dll"]
+          "src": "../../MessyArmy/.godot/mono/temp/bin/Debug",
+          "files": ["Loum.dll", "Messy.Content.dll", "Messy.Game.dll", "MessyArmy.dll"]
         }
       ],
       "dest": "../../artifacts/docs-api",

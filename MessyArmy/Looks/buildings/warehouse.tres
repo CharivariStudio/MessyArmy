@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BuildingLook" format=3]
+
+[ext_resource type="PackedScene" path="res://Art/Buildings/Placeholder.tscn" id="1_o87jl"]
+[ext_resource type="Script" path="res://Looks/Generated/BuildingLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+Name = "Wharehouse"
+Prefab = ExtResource("1_o87jl")
+metadata/_loum_data = {
+"Description": "buildings.yaml:35",
+"Name": "buildings.yaml:34"
+}

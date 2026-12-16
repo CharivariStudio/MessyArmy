@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="MapObjectLook" format=3]
+
+[ext_resource type="Script" path="res://Looks/Generated/MapObjectLook.cs" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+metadata/_loum_data = {
+"Description": "map.yaml:61",
+"Name": "map.yaml:61"
+}

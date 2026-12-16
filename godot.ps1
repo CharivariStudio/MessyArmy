@@ -4,9 +4,9 @@
 # installs it; else, as .\setup.ps1 installs nothing when the system's dotnet already has the pinned
 # SDK (#272), the system's, resolved to its real folder, if it has the pinned major version's
 # runtime. Arguments go to Godot as they are:
-#   .\godot.ps1 -e --path .     the editor
-#   .\godot.ps1 --path .        the game
-#   .\godot.ps1 --headless --path . res://Messy/Presenter/Main.tscn -- --smoke
+#   .\godot.ps1 -e --path MessyArmy     the editor
+#   .\godot.ps1 --path MessyArmy        the game
+#   .\godot.ps1 --headless --path MessyArmy res://Scenes/Main.tscn -- --smoke
 # Which Godot (#426): $env:GODOT when set; else the one .\setup.ps1 installs into .godot-bin\, Godot.props' pin; else
 # godot-mono. Of the pinned Godot, the editor (-e or --editor, not --headless) runs its GUI executable, which returns at
 # once and leaves no console behind (Godot Editor.cmd's double-click); every other run its console one, which this

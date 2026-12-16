@@ -33,7 +33,7 @@ changes nothing; a key that names no scene, or a switch naming a scene twice, th
 A key, a [SceneKey](xref:Loum.Presentation.Scenes.SceneKey), names a scene by its path: `res://`, or `uid://`, which
 survives the scene's moving (the FileSystem dock's Copy UID). The kit's own is
 [KitScenes.Console](xref:Loum.GodotKit.KitScenes.Console), the console's view. Messy's are in `MessyScenes`
-(`Messy/Presenter/MessyScenes.cs`), internal to the game's assembly:
+(`MessyArmy/Scripts/Main/MessyScenes.cs`), internal to the game's assembly:
 
 | Key | The scene | Where it goes |
 |---|---|---|
@@ -133,7 +133,7 @@ done: a screen bound to it ignores one once it's gone, and empties its bar when 
 
 ## Messy's loading screen
 
-`LoadingScreen` (`Messy/Presenter/LoadingScreen.cs`, the root of `Loading.tscn`) is a `CanvasLayer` over everything,
+`LoadingScreen` (`MessyArmy/Scripts/Main/LoadingScreen.cs`, the root of `Loading.tscn`) is a `CanvasLayer` over everything,
 the console included, and an `IProgress<float>`: it is the progress it shows. `Open()` shows it, its bar empty;
 `Close()` hides it until the next wait; `Report(value)` fills the bar. Whoever waits on a load opens it, passes it as
 that load's or switch's progress, then closes it. To fill one bar from several loads,

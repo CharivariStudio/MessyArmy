@@ -1,7 +1,7 @@
 using System.Globalization;
 using Loum.Presentation.Console;
 using Messy.Game;
-using Messy.Presenter;
+using MessyArmy;
 
 namespace Messy.Tests.Presenter;
 

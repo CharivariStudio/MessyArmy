@@ -237,5 +237,5 @@ else
     echo "Build with \`dotnet build Messy.slnx\`, test with \`dotnet test Messy.slnx\`."
 fi
 if [[ "$(uname -s)" == "Linux" ]]; then
-    echo "Open Godot's editor with a double-click on \`Godot Editor.desktop\`, or \`./godot -e --path .\`."
+    echo "Open Godot's editor with a double-click on \`Godot Editor.desktop\`, or \`./godot -e --path MessyArmy\`."
 fi

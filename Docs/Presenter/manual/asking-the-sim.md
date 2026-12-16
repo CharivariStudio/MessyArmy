@@ -68,12 +68,12 @@ session.DelayAnswers = true; // every view's "not yet" runs
 
 ### Test a view's "not yet"
 
-- **In the game:** start it with `-- --delay-answers` after Godot's own arguments, `./godot --path . --
+- **In the game:** start it with `-- --delay-answers` after Godot's own arguments, `./godot --path MessyArmy --
   --delay-answers`, and the kit's `SimHost` turns the delay on as the game starts. Each view that asks must keep what
   it shows for a frame, then draw the answer.
 - **With the sim on a worker:** `-- --worker`, every answer comes late as it does there, the path a release build
   takes too.
-- **In the smoke run:** `./godot --headless --path . res://Messy/Presenter/Main.tscn -- --smoke --delay-answers` runs
+- **In the smoke run:** `./godot --headless --path MessyArmy res://Scenes/Main.tscn -- --smoke --delay-answers` runs
   every check with the answers late, on the smoke run's own seed as the plain run, and must pass as the plain run
   does; `-- --smoke --worker` runs them all with the sim on a worker. A view that asks is checked by every run.
 - **In a test:** set `DelayAnswers` on the test's session, and step once between the ask and the answer.

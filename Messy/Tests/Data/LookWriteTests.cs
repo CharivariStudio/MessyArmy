@@ -12,7 +12,11 @@ namespace Messy.Tests.Data;
 /// </summary>
 public sealed class LookWriteTests : IDisposable
 {
-    private static readonly string Committed = Path.Combine(GameDataFileTests.Root, LooksTarget.Messy.Folder);
+    private static readonly string Committed = Path.Combine(
+        GameDataFileTests.Root,
+        "MessyArmy",
+        LooksTarget.Messy.Folder
+    );
 
     private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("messy-looks-");
 
@@ -39,7 +43,10 @@ public sealed class LookWriteTests : IDisposable
         }
         var art = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
         if (Directory.Exists(art)) // the data's asset paths are files under it (decision 102)
+        {
+            _ = Directory.CreateDirectory(Path.Combine(_project.FullName, "Messy"));
             _ = Directory.CreateSymbolicLink(Path.Combine(_project.FullName, "Messy", "Art"), art);
+        }
 
         var (code, output) = LookKit.Write(
             GameDataFileTests.Folder,
@@ -55,6 +62,17 @@ public sealed class LookWriteTests : IDisposable
         Assert.Equal(Files(Committed), Files(copy));
     }
 
+    // Decision 519: Write looks runs the program from res://, a developer from the repo's root; both write into MessyArmy/.
+    [Fact]
+    public void The_looks_go_into_Godots_project_from_the_repo_root_as_from_the_project()
+    {
+        var game = Path.Combine(GameDataFileTests.Root, "MessyArmy");
+
+        Assert.Equal(game, LooksTarget.Project(GameDataFileTests.Root));
+        Assert.Equal(game, LooksTarget.Project(game));
+        Assert.Equal(_project.FullName, LooksTarget.Project(_project.FullName));
+    }
+
     [Fact]
     public void Check_lists_the_artists_to_do_of_the_committed_looks_and_still_passes()
     {
@@ -62,7 +80,7 @@ public sealed class LookWriteTests : IDisposable
             GameDataFileTests.Folder,
             LoumGame.Definition,
             Path.Combine(GameDataFileTests.Root, "Messy", "Art"),
-            LooksTarget.ToDo("Messy/Art", GameDataFileTests.Root)
+            LooksTarget.ToDo("Messy/Art", Path.Combine(GameDataFileTests.Root, "MessyArmy"))
         );
         var (_, without) = DataKit.Check(
             GameDataFileTests.Folder,
@@ -124,7 +142,7 @@ public sealed class LookWriteTests : IDisposable
         {
             var file = File.ReadAllText(Path.Combine(Committed, "buildings", $"{data.Key(building)}.tres"));
             Assert.Contains("Prefab = ExtResource(\"", file);
-            Assert.Contains("[ext_resource type=\"PackedScene\" path=\"res://Messy/Presenter/Art/Buildings/", file);
+            Assert.Contains("[ext_resource type=\"PackedScene\" path=\"res://Art/Buildings/", file);
             Assert.DoesNotContain("\"Prefab\":", file); // the artist's, never the data's
         }
     }

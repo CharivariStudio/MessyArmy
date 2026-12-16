@@ -1,7 +1,7 @@
 using Godot;
 using Loum.Presentation;
 using Loum.Presentation.Scenes;
-using Messy.Presenter;
+using MessyArmy;
 
 namespace Messy.Snippets;
 
@@ -38,7 +38,7 @@ internal sealed partial class PlayMenu : Control
 internal sealed partial class PauseCommands : Node
 {
     // A key of the game's own, beside its others (Messy's are in MessyScenes): the scene's res:// path, or its uid://.
-    private static readonly SceneKey PauseMenu = new("res://Messy/Presenter/PauseMenu.tscn");
+    private static readonly SceneKey PauseMenu = new("res://Scenes/PauseMenu.tscn");
 
     [Inject]
     internal ISceneService Scenes { get; set; } = null!; // !: filled by the composition, in the constructor

@@ -10,16 +10,16 @@ namespace Messy.Tests.Presenter;
 /// What a presenter has, tracked (decision 514): the presenter's public API as a snapshot, its types and members those
 /// DocFX's filter (<c>Docs/Presenter/filterConfig.yml</c>) gives the API reference, so a change to the surface shows
 /// as a <c>.received</c> diff in its PR, approved as the generators' snapshots are (read it, then rename it to
-/// <c>.verified</c>); and the filter checked against the presenter profile's ban, <c>BannedSymbols.Presenter.txt</c>.
+/// <c>.verified</c>); and the filter checked against the godot profile's ban, <c>BannedSymbols.Godot.txt</c>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The assemblies are the Debug build's, as the reference's (decision 514's amendment): Loum's and Messy.Game's this
-/// project references, and the Godot project's own, <c>Messy.dll</c> (the kit, <c>Loum.GodotKit</c>, and Messy's
-/// looks), read from <c>.godot/mono/temp/bin/Debug/</c>, where <c>dotnet build Messy.csproj</c> (or the solution's)
-/// writes it: this project doesn't reference the Godot project, which Cecil reads without loading Godot. In another
-/// configuration the snapshot test is skipped, its surface not being the reference's (no <c>LOUM_NAMES</c> members,
-/// no editor tools).
+/// project references, and the Godot project's own, <c>MessyArmy.dll</c> (the kit, <c>Loum.GodotKit</c>, and Messy's
+/// looks), read from <c>MessyArmy/.godot/mono/temp/bin/Debug/</c>, where <c>dotnet build MessyArmy/MessyArmy.csproj</c>
+/// (or the solution's) writes it: this project doesn't reference the Godot project, which Cecil reads without loading
+/// Godot. In another configuration the snapshot test is skipped, its surface not being the reference's (no
+/// <c>LOUM_NAMES</c> members, no editor tools).
 /// </para>
 /// <para>
 /// <c>Messy.Content</c> is in the filter and in the ban's check but not in the snapshot: its types are the bake's
@@ -44,6 +44,7 @@ public sealed class PresenterApiTests
 
     private static readonly string Godot = Path.Combine(
         GameDataFileTests.Root,
+        "MessyArmy",
         ".godot",
         "mono",
         "temp",
@@ -103,7 +104,7 @@ public sealed class PresenterApiTests
 
         Assert.True(
             banned.Length == 0,
-            "filterConfig.yml lets through what BannedSymbols.Presenter.txt bans:\n" + string.Join('\n', banned)
+            "filterConfig.yml lets through what BannedSymbols.Godot.txt bans:\n" + string.Join('\n', banned)
         );
     }
 
@@ -199,13 +200,7 @@ public sealed class PresenterApiTests
     private static HashSet<string> Bans() =>
         [
             .. File.ReadAllLines(
-                    Path.Combine(
-                        GameDataFileTests.Root,
-                        "Loum",
-                        "Tools",
-                        "Loum.Analyzers",
-                        "BannedSymbols.Presenter.txt"
-                    )
+                    Path.Combine(GameDataFileTests.Root, "Loum", "Tools", "Loum.Analyzers", "BannedSymbols.Godot.txt")
                 )
                 .AsValueEnumerable()
                 .Where(static line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
@@ -221,8 +216,8 @@ public sealed class PresenterApiTests
     /// </summary>
     private static string GameAssembly()
     {
-        var path = Path.Combine(Godot, "Messy.dll");
-        const string Build = "build the Godot project in Debug first (dotnet build Messy.csproj)";
+        var path = Path.Combine(Godot, "MessyArmy.dll");
+        const string Build = "build the Godot project in Debug first (dotnet build MessyArmy/MessyArmy.csproj)";
         if (!File.Exists(path))
         {
             throw new InvalidOperationException($"{path} isn't there: {Build}.");

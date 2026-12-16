@@ -1,5 +1,5 @@
 # The presenter's surface (decision 514): what the API reference shows, an allow list beside the deny list of
-# Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt. DocFX's filter format: the rules are tried in order, the first
+# Loum/Tools/Loum.Analyzers/BannedSymbols.Godot.txt. DocFX's filter format: the rules are tried in order, the first
 # that matches a symbol decides, and a namespace left out hides everything in it. A namespace's or a type's uid is its
 # full name (a generic type's with its arity, `Channel`1`); a rule's `type` is Namespace or Type. Only public and
 # protected members ever show (DocFX's default), so nothing internal or private is listed whatever this file says.
@@ -11,10 +11,10 @@ apiRules:
       hasAttribute:
         uid: System.Runtime.CompilerServices.CompilerGeneratedAttribute
 
-  # --- A member BannedSymbols.Presenter.txt bans on a type the surface has: the sim's map (decision 506).
+  # --- A member BannedSymbols.Godot.txt bans on a type the surface has: the sim's map (decision 506).
   - exclude: { uidRegex: ^Messy\.Game\.MessyGame\.Map$, type: Property }
 
-  # --- The namespaces the surface spans. Their parents (Loum, Messy, Messy.Game, Messy.Presenter) are let through
+  # --- The namespaces the surface spans. Their parents (Loum, Messy, Messy.Game, MessyArmy) are let through
   # so that DocFX reaches their children, the parents' own types being left out by the type rules below.
   - include: { uidRegex: ^Loum$, type: Namespace }
   - include: { uidRegex: ^Loum\.Presentation$, type: Namespace }
@@ -30,13 +30,12 @@ apiRules:
   - include: { uidRegex: ^Messy\.Content$, type: Namespace }
   - include: { uidRegex: ^Messy\.Game$, type: Namespace }
   - include: { uidRegex: ^Messy\.Game\.Commands$, type: Namespace }
-  - include: { uidRegex: ^Messy\.Presenter$, type: Namespace }
-  - include: { uidRegex: ^Messy\.Presenter\.Looks$, type: Namespace }
+  - include: { uidRegex: ^MessyArmy$, type: Namespace }
   - exclude: { uidRegex: .*, type: Namespace }
 
   # --- Godot's generators nest MethodName, PropertyName and SignalName in every script class, and since 4.8
   # GodotInternal, its trampolines (#441), for the engine's bindings: a node's own members are on its page.
-  - exclude: { uidRegex: ^(Loum\.GodotKit|Messy\.Presenter)\..+\.(MethodName|PropertyName|SignalName|GodotInternal)$, type: Type }
+  - exclude: { uidRegex: ^(Loum\.GodotKit|MessyArmy)\..+\.(MethodName|PropertyName|SignalName|GodotInternal)$, type: Type }
 
   # --- Whole namespaces: every public type in them, and the types nested in those.
   - include: { uidRegex: ^Loum\.Presentation\., type: Type }
@@ -88,12 +87,13 @@ apiRules:
   - include: { uidRegex: ^Messy\.Game\.Mobile$, type: Type }
   - include: { uidRegex: ^Messy\.Game\.Construction$, type: Type }
 
-  # --- Messy's presenter services: the look of each section of the data, a resource class per section that Write
-  # looks writes into this namespace (decision 504). The services behind the kit's interfaces (MessyLooks,
-  # ISoundPlayer, IMusicPlayer, MessyScenes) are internal to the game's assembly, so they have no page.
-  - include: { uidRegex: ^Messy\.Presenter\.Looks\., type: Type }
+  # --- MessyArmy's services: the look of each section of the data, a resource class per section that Write looks
+  # writes, named after it (BuildingLook), into the game's one namespace (decisions 504 and 519). The services behind
+  # the kit's interfaces (MessyLooks, ISoundPlayer, IMusicPlayer, MessyScenes) are internal to the game's assembly,
+  # so they have no page.
+  - include: { uidRegex: ^MessyArmy\.\w+Look$, type: Type }
 
-  # --- Everything else in the namespaces above (Loum's, Messy.Game's and Messy.Presenter's other types) is not the
+  # --- Everything else in the namespaces above (Loum's, Messy.Game's and MessyArmy's other types) is not the
   # presenter's surface.
   - exclude: { uidRegex: .*, type: Type }
 

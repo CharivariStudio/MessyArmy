@@ -36,11 +36,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
-  <!-- How the Godot presenter draws a unit between ticks (#171), compiled here without Godot. -->
+  <!-- How the game in Godot draws a unit between ticks (#171), compiled here without Godot. -->
   <ItemGroup>
-    <Compile Include="../Presenter/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
+    <Compile Include="../../MessyArmy/Scripts/Units/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
     <!-- A Position typed in the console (#227). -->
-    <Compile Include="../Presenter/PositionParser.cs" Link="Presenter/PositionParser.cs" />
+    <Compile Include="../../MessyArmy/Scripts/Console/PositionParser.cs" Link="Presenter/PositionParser.cs" />
     <!-- How setup writes Rider's .NET CLI into its settings for this clone (#442). -->
     <Compile Include="../Tools/RiderToolset/RiderSettings.cs" Link="Tools/RiderSettings.cs" />
   </ItemGroup>
@@ -58,7 +58,7 @@
     <!-- Loum.Generators: the tests' own queries, to look into a sim as a system does. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- Loum.Presentation.Generators: the console commands of the presenter's classes linked above (#280's can_place),
+    <!-- Loum.Presentation.Generators: the console commands of the game's classes linked above (#280's can_place),
          and a method on the session for each game query (#382). -->
     <ProjectReference Include="../../Loum/Tools/Loum.Presentation.Generators/Loum.Presentation.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

@@ -5,9 +5,9 @@ using Loum.TestSupport;
 using Messy.Content;
 using Messy.Game;
 using Messy.Game.Commands;
-using Messy.Presenter;
 using Messy.Tests.Data;
 using Messy.Tests.Game;
+using MessyArmy;
 using GameCommands = Messy.Game.LoumCommands; // the game's catalogue, not this assembly's own
 
 namespace Messy.Tests.Presenter;

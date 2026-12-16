@@ -14,7 +14,7 @@ namespace Messy.Tests.Presenter;
 public sealed partial class DocExamplesTests
 {
     // Where the presenter's surface is documented: Loum's, the kit's, Messy's presenter's and its commands'.
-    private static readonly string[] Folders = ["Loum", "addons", "Messy"];
+    private static readonly string[] Folders = ["Loum", "MessyArmy", "Messy"];
 
     // A <code ...> element, its attributes in any order, over several /// lines if it's wrapped.
     [GeneratedRegex(@"<code\b[^>]*>")]

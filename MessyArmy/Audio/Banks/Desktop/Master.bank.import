@@ -1,0 +1,14 @@
+[remap]
+
+importer="godot.fmod.bank"
+type="FmodBank"
+uid="uid://ca4m6wb8obqac"
+path="res://.godot/imported/Master.bank-396bb1736e4340ca53c46e3af03b22ab.bank"
+
+[deps]
+
+source_file="res://Audio/Banks/Desktop/Master.bank"
+dest_files=["res://.godot/imported/Master.bank-396bb1736e4340ca53c46e3af03b22ab.bank"]
+
+[params]
+

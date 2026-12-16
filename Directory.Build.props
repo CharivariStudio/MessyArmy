@@ -15,16 +15,16 @@
        .editorconfig's style rules on every build, as errors. Doc comments are read everywhere (the
        unused-using rule needs them) and required on the public API of Loum, Messy.Game and the kit
        only; a parameter left undocumented beside documented ones (CS1573) is fine: a name that says
-       enough needs no line. The kit (addons/loum_godot) is compiled by Godot's project, Messy.csproj,
-       with Messy's presenter: a NoWarn would win over any file's severity, so that project takes
-       CS1591 off in Messy.globalconfig instead, and .editorconfig turns it back on for the kit's
+       enough needs no line. The kit (MessyArmy/addons/loum_godot) is compiled by Godot's project,
+       MessyArmy/MessyArmy.csproj, with the game's scripts: a NoWarn would win over any file's severity, so that
+       project takes CS1591 off in MessyArmy.globalconfig instead, and .editorconfig turns it back on for the kit's
        files (decision 514). -->
   <PropertyGroup>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1573</NoWarn>
-    <NoWarn Condition="'$(MSBuildProjectName)' != 'Loum' and '$(MSBuildProjectName)' != 'Messy.Game' and '$(MSBuildProjectName)' != 'Messy'">$(NoWarn);CS1591</NoWarn>
+    <NoWarn Condition="'$(MSBuildProjectName)' != 'Loum' and '$(MSBuildProjectName)' != 'Messy.Game' and '$(MSBuildProjectName)' != 'MessyArmy'">$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <!-- ZLinq instead of LINQ, written out, System.Linq.Enumerable banned (decisions 137 and 138).
@@ -52,29 +52,29 @@
     <DefineConstants>$(DefineConstants);LOUM_PROFILE</DefineConstants>
   </PropertyGroup>
 
-  <!-- Every build output goes to artifacts/ (hidden from Godot by its .gdignore). Godot's own
+  <!-- Every build output goes to artifacts/, outside Godot's project (decision 519). Godot's own
        project keeps its default output, where the editor looks for the game assembly. -->
-  <PropertyGroup Condition="'$(MSBuildProjectFullPath)' != '$(MSBuildThisFileDirectory)Messy.csproj'">
+  <PropertyGroup Condition="'$(MSBuildProjectFullPath)' != '$(MSBuildThisFileDirectory)MessyArmy/MessyArmy.csproj'">
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
   </PropertyGroup>
 
   <!-- The analyzer profile, picked by path (see "Enforcing the rules" in Docs/Architecture.md):
-       sim for the engine and the game rules, presenter for the kit, the presenter and the presenter
-       docs' snippets (#339), none for the tools and the tests. -->
+       sim for the engine and the game rules, godot for Godot's project (the kit and the game's scripts) and
+       the Godot docs' snippets (#339), none for the tools and the tests. -->
   <PropertyGroup>
     <_LoumPath>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))/</_LoumPath>
     <LoumProfile>none</LoumProfile>
     <LoumProfile Condition="'$(_LoumPath)' == 'Loum/' or $(_LoumPath.StartsWith('Messy/Game/'))">sim</LoumProfile>
-    <LoumProfile Condition="'$(_LoumPath)' == '/' or '$(_LoumPath)' == './' or '$(_LoumPath)' == 'Docs/Presenter/Snippets/'">presenter</LoumProfile>
+    <LoumProfile Condition="'$(_LoumPath)' == 'MessyArmy/' or '$(_LoumPath)' == 'Docs/Presenter/Snippets/'">godot</LoumProfile>
   </PropertyGroup>
 
-  <!-- The presenter profile's bans (#104, "Presenters" in Docs/Architecture.md): the kit and the
-       presenter read the sim through Loum.Presentation only, never Loum.Core, Loum.Authoring or
+  <!-- The godot profile's bans (#104, "Presenters" in Docs/Architecture.md): the kit and the
+       game's scripts read the sim through Loum.Presentation only, never Loum.Core, Loum.Authoring or
        Loum.Ecs. A value of their types may pass through untouched (a GameData handed to a
        session); any use of one of their members is refused. -->
-  <ItemGroup Condition="'$(LoumProfile)' == 'presenter'">
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt" />
+  <ItemGroup Condition="'$(LoumProfile)' == 'godot'">
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/BannedSymbols.Godot.txt" />
   </ItemGroup>
 
 </Project>

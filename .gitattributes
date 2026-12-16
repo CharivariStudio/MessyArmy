@@ -8,5 +8,5 @@
 
 # FMOD's native libraries and the banks (decision 479): binaries, in Git LFS (`git lfs install` once). CI never needs
 # them: the build compiles the addon's C#, and no runner starts Godot.
-addons/FmodGodot/bin/** filter=lfs diff=lfs merge=lfs -text
-banks/**/*.bank filter=lfs diff=lfs merge=lfs -text
+MessyArmy/addons/FmodGodot/bin/** filter=lfs diff=lfs merge=lfs -text
+MessyArmy/Audio/Banks/**/*.bank filter=lfs diff=lfs merge=lfs -text

@@ -297,6 +297,202 @@ public sealed class LooksTests : IDisposable
         Assert.Contains("write a path under the assets root", error.Message);
     }
 
+    // Decision 518: a block of fields, `badge`, with a block of its own, `frame`.
+    private const string Blocks =
+        "units:\n  look_schema:\n    name: text\n    badge: { icon: texture, label: text, frame: { edge: texture, tint: color } }\n  types:\n";
+
+    private static (string, string)[] Values(DataLoad load, string unit) =>
+        Look(load, unit).AsValueEnumerable().Select(v => (v.Field, v.Value)).ToArray();
+
+    [Fact]
+    public void A_blocks_fields_are_written_under_its_key_each_value_by_its_path()
+    {
+        var load = Load(
+            Blocks
+                + "    grunt:\n      look:\n        name: G\n        badge:\n          label: Chief\n          frame: { tint: \"#A05A3C\" }\n      is: orc\n      traits: {}\n"
+        );
+
+        Assert.Empty(load.Diagnostics);
+        Assert.Equal([("name", "G"), ("badge.label", "Chief"), ("badge.frame.tint", "#A05A3C")], Values(load, "grunt"));
+    }
+
+    [Fact]
+    public void A_block_is_a_field_of_the_schema_holding_its_own_fields_in_the_order_written()
+    {
+        var load = Load(Blocks);
+
+        var badge = Assert.Single(load.Data!.Looks.Schema("units")!, f => f.Name == "badge"); // !: valid data, written
+        Assert.Equal(LookType.Block, badge.Type);
+        Assert.Equal(
+            [("icon", LookType.Texture), ("label", LookType.Text), ("frame", LookType.Block)],
+            badge.Fields.AsValueEnumerable().Select(f => (f.Name, f.Type)).ToArray()
+        );
+    }
+
+    [Fact]
+    public void A_block_is_named_block_and_is_no_type_a_field_is_written_with()
+    {
+        Assert.Equal("block", Looks.Name(LookType.Block));
+        Assert.DoesNotContain("block", Looks.Types);
+    }
+
+    [Fact]
+    public void A_text_value_in_a_block_left_out_is_required_by_its_path()
+    {
+        var errors = Errors(Load(Blocks + "    grunt: { look: { name: G }, is: orc, traits: {} }\n"));
+
+        Assert.Equal(
+            [
+                "`units.grunt` needs `badge.label` in its `look`.",
+                "`units.grunt` needs `badge.frame.tint` in its `look`.",
+            ],
+            errors.AsValueEnumerable().Select(static e => e.Message).ToArray()
+        );
+    }
+
+    [Fact]
+    public void A_text_value_left_out_of_a_written_block_is_required_by_its_path()
+    {
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Blocks
+                        + "    grunt: { look: { name: G, badge: { frame: { tint: \"#000000\" } } }, is: orc, traits: {} }\n"
+                )
+            )
+        );
+
+        Assert.Equal("`units.grunt` needs `badge.label` in its `look`.", error.Message);
+    }
+
+    [Fact]
+    public void A_look_fields_name_has_no_dot_which_a_blocks_path_takes()
+    {
+        var error = Assert.Single(Errors(Load("units:\n  look_schema: { name: text, tint.x: color }\n")));
+
+        Assert.StartsWith("`tint.x`: a look field's name has no `.`", error.Message, StringComparison.Ordinal);
+        Assert.Equal(2, error.Range.Line);
+    }
+
+    [Fact]
+    public void A_key_no_block_has_is_new_at_its_line_with_a_hint()
+    {
+        var load = Load(
+            Blocks
+                + "    grunt:\n      look:\n        name: G\n        badge: { lable: x, label: y, frame: { tint: \"#000000\" } }\n      is: orc\n      traits: {}\n"
+        );
+
+        var item = Assert.Single(load.Diagnostics);
+        Assert.Equal(Severity.New, item.Severity);
+        Assert.Equal("`units.grunt.look.badge.lable` isn't implemented yet: did you mean `label`?", item.Message);
+        Assert.Equal(9, item.Range.Line); // f0.yaml's, as written
+        Assert.Equal("units.look.badge.lable", item.Subject);
+    }
+
+    [Fact]
+    public void A_value_given_to_a_block_is_an_error_at_its_line()
+    {
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Blocks
+                        + "    grunt:\n      look:\n        name: G\n        badge: Chief\n      is: orc\n      traits: {}\n"
+                )
+            )
+        );
+
+        Assert.Equal(
+            "`badge` is a block, a map of its fields: `badge: { icon: ..., label: ..., frame: ... }`.",
+            error.Message
+        );
+        Assert.Equal(9, error.Range.Line);
+    }
+
+    [Fact]
+    public void A_block_given_to_a_value_is_an_error_at_its_line()
+    {
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Blocks
+                        + "    grunt:\n      look:\n        name: G\n        badge: { label: { x: 1 }, frame: { tint: \"#000000\" } }\n      is: orc\n      traits: {}\n"
+                )
+            )
+        );
+
+        Assert.Equal("`badge.label` is text.", error.Message);
+        Assert.Equal(9, error.Range.Line);
+    }
+
+    [Fact]
+    public void An_entry_adds_fields_to_its_sections_block_merged_with_them()
+    {
+        var load = Load(
+            Blocks
+                + "    grunt:\n      look_schema: { badge: { motto: text, frame: { glow: texture } } }\n      look: { name: G, badge: { label: L, motto: M, frame: { tint: \"#000000\" } } }\n      is: orc\n      traits: {}\n"
+        );
+
+        Assert.Empty(load.Diagnostics);
+        Assert.Contains(("badge.motto", "M"), Values(load, "grunt"));
+        var added = Assert.Single(load.Data!.Looks.Added("units", load.Data.Find<UnitEntry>("grunt").Index)); // !: no diagnostics
+        Assert.Equal(("badge", LookType.Block), (added.Name, added.Type));
+        Assert.Equal(["motto", "frame"], added.Fields.AsValueEnumerable().Select(static f => f.Name).ToArray());
+        Assert.Equal(["glow"], added.Fields[1].Fields.AsValueEnumerable().Select(static f => f.Name).ToArray());
+        var merged = Looks.Merged(load.Data.Looks.Schema("units")!, [added]); // !: written
+        var badge = Assert.Single(merged, f => f.Name == "badge");
+        Assert.Equal(
+            ["icon", "label", "frame", "motto"],
+            badge.Fields.AsValueEnumerable().Select(static f => f.Name).ToArray()
+        );
+        Assert.Equal(
+            ["edge", "tint", "glow"],
+            badge.Fields[2].Fields.AsValueEnumerable().Select(static f => f.Name).ToArray()
+        );
+    }
+
+    [Theory]
+    [InlineData("{ badge: texture }", "`badge` is already")]
+    [InlineData("{ badge: { icon: sound } }", "`badge.icon` is already")]
+    [InlineData("{ name: { x: text } }", "`name` is already")]
+    public void An_entry_never_changes_a_block_nor_a_field_in_one(string schema, string said)
+    {
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Blocks
+                        + $"    grunt:\n      look_schema: {schema}\n      look: {{ name: G, badge: {{ label: L, frame: {{ tint: \"#000000\" }} }} }}\n      is: orc\n      traits: {{}}\n"
+                )
+            )
+        );
+
+        Assert.StartsWith(said, error.Message, StringComparison.Ordinal);
+        Assert.EndsWith("an entry adds look fields, never changes one.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_look_type_renamed_is_said_inside_a_block_too()
+    {
+        var item = Assert.Single(Load("units:\n  look_schema: { badge: { body: scene } }\n").Diagnostics);
+
+        Assert.Equal(
+            "`scene` isn't implemented yet as a look type: did you mean `prefab`, its new name (decision 504)?",
+            item.Message
+        );
+    }
+
+    [Fact]
+    public void A_fields_type_is_one_word_or_a_block()
+    {
+        var error = Assert.Single(Errors(Load("units:\n  look_schema: { badge: { icon: \"texture\" } }\n")));
+
+        Assert.StartsWith("`badge.icon`'s type is one word, text, color,", error.Message, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "or a map of its fields, a block: `badge: { icon: texture }`.",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public void Another_contents_assets_are_new_until_mods_come()
     {

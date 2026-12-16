@@ -600,6 +600,16 @@ public sealed class LanguageServerTests : IDisposable
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
     [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
     [InlineData("units:\n  look_schema: { name: text }\n  types:\n    grunt:\n      look:\n        |\n", "name")]
+    // Inside a block (decision 518): its fields' types; an entry's block, its fields, a block's in it too.
+    [InlineData("units:\n  look_schema:\n    badge:\n      icon: t|\n", "text,texture")]
+    [InlineData(
+        "units:\n  look_schema: { name: text, badge: { icon: texture, frame: { edge: texture } } }\n  types:\n    grunt:\n      look:\n        badge:\n          |\n",
+        "icon,frame"
+    )]
+    [InlineData(
+        "units:\n  look_schema: { badge: { frame: { edge: texture } } }\n  types:\n    grunt:\n      look: { badge: { frame: { | } } }\n",
+        "edge"
+    )]
     // A section's keys (decisions 285 and 327): its entries, its look schema, its own block of
     // traits, the block its types share.
     [InlineData("units:\n  |\n", "types,look_schema,traits,shared")]
@@ -756,6 +766,19 @@ public sealed class LanguageServerTests : IDisposable
         2,
         17,
         "**by**: one of `templates` or `units` (optional)"
+    )]
+    // A look's block and a field in it (decision 518).
+    [InlineData(
+        "units:\n  look_schema: { badge: { icon: texture } }\n  types:\n    a:\n      look:\n        badge:\n          icon: x\n",
+        5,
+        9,
+        "**badge**: a block of the section's `look_schema`, a map of its fields"
+    )]
+    [InlineData(
+        "units:\n  look_schema: { badge: { icon: texture } }\n  types:\n    a:\n      look:\n        badge:\n          icon: x\n",
+        6,
+        11,
+        "**icon**: a field of the section's `look_schema`"
     )]
     public void Hover_shows_a_traits_or_a_fields_kind(string text, int line, int character, string expected)
     {

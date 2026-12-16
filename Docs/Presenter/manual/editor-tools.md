@@ -77,12 +77,14 @@ What it writes, never edited by hand but for the artist's slots:
 
 - in `Generated/`, a `[GlobalClass]` class per section and per entry adding slots, each in a file named as its class
   (`BuildingLook.cs`, never a `.g.cs`: Godot finds a script's class by its file's name), and the service,
-  `MessyLooks.g.cs`;
+  `MessyLooks.g.cs`; a class per [block](looks.md#a-block-of-slots), named after its key (`BadgeLook`), and one per
+  entry adding slots to a block (`GoblinShamanBadgeLook`);
 - a `.tres` per entry, `<section>/<key>.tres`, in Godot's own text, so an artist's save and a rewrite give the same
   bytes: each value the data writes, with its source; each asset slot the data leaves out as the artist set it. A slot
-  the data takes over is the data's; one it stops writing is the artist's again. An entry gone has its `.tres`
-  removed, a class gone its file, and it says so. Only what it wrote is removed: an artist's own resource saved beside
-  the looks is never touched.
+  the data takes over is the data's; one it stops writing is the artist's again. Each block is a sub-resource of it,
+  its id `<key>_<block>` in every rewrite (`goblin_badge`), with its own values and sources, the artist's slots in it
+  kept the same way. An entry gone has its `.tres` removed, a class gone its file, and it says so. Only what it wrote
+  is removed: an artist's own resource saved beside the looks is never touched.
 
 It lists the artist's to-do, each asset slot set neither in the data nor in Godot. It's all or nothing: data with an
 error, a slot C# or Godot would refuse (one named as a member every resource has, `free`, `script`), a `.tres` it
@@ -94,6 +96,7 @@ editor (Editor Settings > Text Editor > External). Without one, the file is sele
 line said in the Output panel: Godot opens a text file in its own editor from there, but gives a plugin no way to open
 one at a line. A data folder outside the project, as MessyArmy's `res://../Messy/Data`, has no place in the dock: the
 Output panel says the file's full path and line instead. A slot the data leaves out keeps Godot's editor: the artist's.
+A block shows folded under its slot, editable; unfolded, its own slots show the same way.
 
 Inside it, for whoever changes it:
 
@@ -190,11 +193,13 @@ For a tool that follows the art by itself, as a footprint's save does:
   (`Loum/Tests/Presentation/FootprintCommandTests.cs`); the writer, the shapes' rings and the conversion
   (`ShapeOutlinesTests.cs`). The smoke run checks the shapes the tool would write against those committed, and saves a
   scene through the save hook's code on a copy of the data.
-- **Looks**: the command on a small data folder (`LookCommandTests.cs`, its generated files as snapshots), Godot's text
+- **Looks**: the command on a small data folder (`LookCommandTests.cs`, and with blocks `LookBlockTests.cs`, their
+  generated files as snapshots), Godot's text
   format (`GodotLookFilesTests.cs`), the service's logic (`LookStoreTests.cs`); Messy's committed looks are what its
   data writes (`Messy/Tests/Data/LookWriteTests.cs`). The smoke run loads every building's look and instantiates its
   prefab, checks the inspector's sources and the external editor's arguments, and runs the program as the tool does on
-  a copy of the looks, which must write nothing; the editor's `-- --inspect-looks` checks the inspector itself.
+  a copy of the looks, which must write nothing; the editor's `-- --inspect-looks` checks the inspector itself, on the
+  first look holding a block when one does, then each of its blocks in turn.
 
 ## Design notes
 
@@ -205,5 +210,6 @@ For a tool that follows the art by itself, as a footprint's save does:
   [#149](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/149); the writes one at a time and the bake's lock,
   decision 448.
 - Write looks: decision 504, [#296](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/296); the inspector's
-  read-only slots, decision 100; the program's stamp, decision 233.
+  read-only slots, decision 100; the program's stamp, decision 233; blocks, sub-resources of their own class, decision
+  518, [#436](https://forgejo.nchomelab.ovh/Charivari/Messy/issues/436).
 - Write sounds: decision 479.

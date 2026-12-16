@@ -32,6 +32,7 @@ internal sealed record CompletionItem(string Label, CompletionKind Kind, string 
 internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComments docs)
 {
     private const string LookField = "a field of the section's `look_schema`";
+    private const string LookBlock = "a block of the section's `look_schema`, a map of its fields (decision 518)";
 
     // The reader's grammar beyond the declarations (DataReader): a block's keys, a `while`, a
     // grant, a condition, and a scope's own words (decision 205). A modifier is a trait's line (decision 318).
@@ -135,7 +136,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         }
         if (rest[0] == DataIndex.LookSchema)
         {
-            if (rest.Length == 1 && valueOf is not null)
+            if (valueOf is not null) // a block's fields too (decision 518): `look_schema: { badge: { icon: | } }`
                 items.AddRange(Looks.Types.AsValueEnumerable().Select(t => Name(t, "a look field's type")).ToArray());
             return;
         }
@@ -168,10 +169,21 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             items.Add(Keyword(DataReader.Look, "what the entry shows, by its section's `look_schema` (decision 97)"));
         if (rest.Length > 0 && rest[0] == DataReader.Look)
         {
-            if (rest.Length == 1 && valueOf is null)
+            // In a block too, its fields (decision 518): `look: { badge: { | } }`.
+            if (valueOf is null)
             {
-                foreach (var field in index.LookFields(shape.Key))
-                    items.Add(new CompletionItem(field, CompletionKind.Field, LookField, ""));
+                var block = rest[1..];
+                foreach (var field in index.LookFields(shape.Key, block))
+                {
+                    items.Add(
+                        new CompletionItem(
+                            field,
+                            CompletionKind.Field,
+                            index.IsLookBlock(shape.Key, [.. block, field]) ? LookBlock : LookField,
+                            ""
+                        )
+                    );
+                }
             }
             return;
         }

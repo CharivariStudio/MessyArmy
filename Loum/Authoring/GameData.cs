@@ -1468,7 +1468,7 @@ public sealed partial class GameData
                 foreach (var look in looks)
                 {
                     dump.Line(
-                        $"{path}.look.{DataDump.Key(look.Field)}",
+                        $"{path}.look.{look.Field.Split('.').AsValueEnumerable().Select(DataDump.Key).JoinToString('.')}", // a block's path (decision 518)
                         $"{Looks.Name(look.Type)} {ContentCode.Text(look.Value)}"
                     );
                 }

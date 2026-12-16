@@ -51,10 +51,31 @@ Each section's look is a class, a property a slot, typed by the slot's kind in t
 | `animation` | `SpriteFrames` |
 | `prefab` | `PackedScene`, a scene instanced in the world |
 | `sound` | the game's `SoundKey`, from the key's name the artist sets |
+| a map of fields, a block | the block's own class, named after its key: `badge` a `BadgeLook`, never null |
 
 An entry adding slots of its own has a class deriving its section's (`GoblinShamanLook : UnitLook`), and `Of` gives
 it typed as the section's. A slot renamed in the data stops the code that reads it from compiling. An asset slot the
 artist hasn't set yet is null.
+
+## A block of slots
+
+A slot of the data's `look_schema` written as a map of fields is a **block**: its slots grouped under its key, a block
+holding a block if need be. Say the units' schema has `badge: { icon: texture, label: text }`: `UnitLook.Badge` is a
+`BadgeLook`, with an `Icon` and a `Label` of its own, and a node reads `look.Badge.Icon`.
+
+```mermaid
+flowchart LR
+    tres["units/goblin.tres<br/>a UnitLook: Name, Badge"]
+    sub["its sub-resource goblin_badge<br/>a BadgeLook: Icon, Label"]
+    tres -->|"Badge"| sub
+```
+
+Each entry's `.tres` holds its block as a sub-resource, `<key>_<block>`, written even when none of its slots is set, so
+`Badge` is never null. The inspector shows it folded under its slot: unfolded, its slots show as a look's do, the
+data's read-only, the artist's to set. Blocks of the same key and slots in two sections share one class; two of the
+same key with other slots are told apart by their section's name, the later one `BuildingBadgeLook`, which Write
+looks says. An entry adding slots to a block has a class deriving the block's (`GoblinShamanBadgeLook : BadgeLook`),
+read by a cast as for a look's.
 
 A look is loaded the first time it's asked for, and kept. A look missing, or of another class, is said once in
 Godot's output and given empty: the game never stops on a look.
@@ -89,6 +110,8 @@ colors read with [TryColor](xref:Loum.Presentation.ContentLooks.TryColor*); a jo
   [#295](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/295), built in
   [#296](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/296); a look's slots in the data, decision 97.
 - The data's values read-only in the inspector: decision 100.
+- A block of slots, a sub-resource of its own class: decision 518, built in
+  [#436](https://forgejo.nchomelab.ovh/Charivari/Messy/issues/436).
 - The artist's to-do, each asset slot set neither in the data nor in Godot, listed by `check`: decision 505,
   [#299](https://forgejo.nchomelab.ovh/ncadmin/Messy/issues/299).
 - The engine-agnostic logic, tested with a fake loader: Loum's `LookStore`. A mod's or a test's looks: decision 107.

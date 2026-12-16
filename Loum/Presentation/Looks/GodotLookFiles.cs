@@ -24,13 +24,64 @@ internal sealed record LookEntry(string Key, IReadOnlyList<LookField> Added, IRe
 /// <param name="Field">The schema's field.</param>
 /// <param name="Name">The C# property presenters read (<c>Prefab</c>).</param>
 /// <param name="Stored">The property Godot stores and the inspector shows: <see cref="Name"/>, or a sound's key's name (<c>FootstepKey</c>).</param>
-internal sealed record GodotSlot(LookField Field, string Name, string Stored);
+/// <param name="Block">A block's class, the property's type (decision 518); null for any other slot.</param>
+internal sealed record GodotSlot(LookField Field, string Name, string Stored, GodotClass? Block = null);
 
-/// <summary>A look class: a section's, or an entry's that adds fields of its own, deriving the section's.</summary>
+/// <summary>
+/// A look class: a section's; an entry's that adds fields of its own, deriving the section's; a block's (decision 518);
+/// or an entry's that adds fields to a block, deriving the block's.
+/// </summary>
 /// <param name="Name">Its name, its file's too (<c>BuildingLook</c>).</param>
-/// <param name="Base">The section's class it derives, for an entry's; null for a section's.</param>
+/// <param name="Base">The class it derives, for an entry's; null for a section's or a block's.</param>
 /// <param name="Slots">Its own slots, in the order written.</param>
 internal sealed record GodotClass(string Name, string? Base, IReadOnlyList<GodotSlot> Slots);
+
+/// <summary>Every look class of the data, named and checked by <see cref="GodotLookFiles.Plan"/>.</summary>
+internal sealed class GodotLookPlan
+{
+    /// <summary>Each section's class, by the section's key.</summary>
+    public Dictionary<string, GodotClass> Sections { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Each entry's class adding slots of its own, by its section's key and its own.</summary>
+    public Dictionary<(string Section, string Key), GodotClass> Entries { get; } = [];
+
+    /// <summary>
+    /// Each block's class (decision 518), in the order found, with where each block it's the class of is declared
+    /// (<c>critters.look_schema.badge</c>): blocks of the same key and slots share one.
+    /// </summary>
+    public List<(GodotClass Type, List<string> Places)> Blocks { get; } = [];
+
+    /// <summary>
+    /// Each entry's class adding slots to a block, in the order planned, with its section's key, its own, and the
+    /// block's path in the look (<c>badge</c>, <c>badge.frame</c>).
+    /// </summary>
+    public List<(string Section, string Key, string Path, GodotClass Type)> EntryBlocks { get; } = [];
+
+    /// <summary>The class of the entry's block at <paramref name="path"/> adding slots to it; null when it adds none.</summary>
+    public GodotClass? EntryBlock(string section, string key, string path)
+    {
+        foreach (var block in EntryBlocks)
+        {
+            if (block.Section == section && block.Key == key && block.Path == path)
+                return block.Type;
+        }
+        return null;
+    }
+}
+
+/// <summary>A resource of an entry's look: the look's own, or a block's, a sub-resource of the look's <c>.tres</c>.</summary>
+/// <param name="Type">Its class: the entry's, or for a block the entry's deriving it, or else the block's.</param>
+/// <param name="Slots">Every slot of it, its own class's first, then its base's, as Godot orders their properties.</param>
+/// <param name="Path">The look's path to it, which its slots' values' fields start with: none, or <c>badge.</c>.</param>
+/// <param name="Id">Its sub-resource's id in the file, <c>rat_badge</c>; none for the look's own.</param>
+/// <param name="Blocks">Each of its blocks' resource, by the block slot's stored name.</param>
+internal sealed record GodotResource(
+    GodotClass Type,
+    IReadOnlyList<GodotSlot> Slots,
+    string Path,
+    string Id,
+    IReadOnlyDictionary<string, GodotResource> Blocks
+);
 
 /// <summary>
 /// The Godot side of the looks (decisions 97, 100 and 504), as text: a <c>[GlobalClass]</c> <c>Resource</c> per section
@@ -206,24 +257,29 @@ internal static class GodotLookFiles
     };
 
     /// <summary>
-    /// The classes for <paramref name="sections"/>, each section's then each entry's adding fields, named and checked: a
-    /// section's <c>BuildingLook</c>, an entry's <c>GoblinShamanLook</c>, or with its section's name when another class
-    /// has that already (<c>GoblinUnitLook</c>), said in <paramref name="notes"/>. What C# or Godot would refuse (a slot
-    /// named as a member every resource has, as its class, or as a sound's key; a sound without the game's keys) is said
-    /// in <paramref name="refused"/>, and leaves its class out.
+    /// The classes for <paramref name="sections"/>, named and checked: a section's <c>BuildingLook</c>; an entry's adding
+    /// fields, <c>GoblinShamanLook</c>, or with its section's name when another class has that already
+    /// (<c>GoblinShamanUnitLook</c>); a block's, after its key, <c>BadgeLook</c>, or with its section's name when another
+    /// class with other slots has that already (<c>UnitBadgeLook</c>), blocks of the same key and slots sharing one; an
+    /// entry's adding fields to a block, <c>GoblinShamanBadgeLook</c> (decision 518). A name taken so is said in
+    /// <paramref name="notes"/>. What C# or Godot would refuse (a slot named as a member every resource has, as its class,
+    /// or as a sound's key; a sound without the game's keys) is said in <paramref name="refused"/>, and leaves its class
+    /// out.
     /// </summary>
-    public static (
-        Dictionary<string, GodotClass> Sections,
-        Dictionary<(string Section, string Key), GodotClass> Entries
-    ) Plan(IReadOnlyList<LookSection> sections, LookTarget target, List<string> notes, List<string> refused)
+    public static GodotLookPlan Plan(
+        IReadOnlyList<LookSection> sections,
+        LookTarget target,
+        List<string> notes,
+        List<string> refused
+    )
     {
-        var taken = new HashSet<string>(StringComparer.Ordinal) { target.Service, Extensions(target) }; // looked up only
-        var classes = new Dictionary<string, GodotClass>(StringComparer.Ordinal);
-        var entries = new Dictionary<(string, string), GodotClass>();
+        var planner = new Planner(target, notes, refused);
+        var plan = planner.Plan;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal); // each section's class name: looked up only
         foreach (var section in sections)
         {
             var name = DataKeys.Pascal(DataKeys.Singular(section.Key)) + Suffix;
-            if (!taken.Add(name))
+            if (!planner.Taken.Add(name))
             {
                 refused.Add($"`{section.Key}`'s looks would be `{name}`, which another class is: rename the section.");
                 continue;
@@ -238,96 +294,315 @@ internal static class GodotLookFiles
                 );
                 continue;
             }
-            if (Slots(section.Key, name, section.Fields, [], target, refused) is { } slots)
-                classes.Add(section.Key, new GodotClass(name, null, slots));
+            names.Add(section.Key, name);
         }
         foreach (var section in sections)
         {
-            if (!classes.TryGetValue(section.Key, out var sectionClass))
+            if (
+                names.TryGetValue(section.Key, out var name)
+                && planner.Slots($"{section.Key}.look_schema.", section.Key, name, section.Fields, []) is { } slots
+            )
+            {
+                plan.Sections.Add(section.Key, new GodotClass(name, null, slots));
+            }
+        }
+        foreach (var section in sections)
+        {
+            if (!plan.Sections.TryGetValue(section.Key, out var sectionClass))
                 continue;
             foreach (var entry in section.Entries)
             {
-                if (entry.Added.Count == 0)
-                    continue;
-                var name = DataKeys.Pascal(entry.Key) + Suffix;
-                if (!taken.Add(name))
-                {
-                    var qualified =
-                        DataKeys.Pascal(entry.Key) + DataKeys.Pascal(DataKeys.Singular(section.Key)) + Suffix;
-                    if (!taken.Add(qualified))
-                    {
-                        refused.Add(
-                            $"`{section.Key}.{entry.Key}`'s looks would be `{name}` or `{qualified}`, which other classes are: rename the entry."
-                        );
-                        continue;
-                    }
-                    notes.Add($"{section.Key}.{entry.Key}: `{name}` was taken, its class named `{qualified}`");
-                    name = qualified;
-                }
-                if (
-                    Slots($"{section.Key}.{entry.Key}", name, entry.Added, sectionClass.Slots, target, refused) is
-                    { } slots
-                )
-                {
-                    entries.Add((section.Key, entry.Key), new GodotClass(name, sectionClass.Name, slots));
-                }
+                var (own, blocks) = Split(entry.Added, sectionClass.Slots);
+                if (own.Count > 0)
+                    planner.Entry(section.Key, entry.Key, own, sectionClass);
+                foreach (var (added, slot) in blocks)
+                    planner.EntryBlock(section.Key, entry.Key, added.Name, added, slot.Block!); // !: Split's blocks have one
             }
         }
-        return (classes, entries);
+        return plan;
     }
 
-    // A class's own slots, each named; null, said, when one can't be: not snake_case, a member every resource has, its own
-    // class, a sound's key's name another slot has (above it too: `above`), or a sound without the game's keys.
-    private static List<GodotSlot>? Slots(
-        string where,
-        string type,
-        IReadOnlyList<LookField> fields,
-        IReadOnlyList<GodotSlot> above,
-        LookTarget target,
-        List<string> refused
+    // An entry's additions at a place of its look: the fields new there, and those adding fields to a block its section
+    // has there, each with that block's slot.
+    private static (List<LookField> Own, List<(LookField Added, GodotSlot Slot)> Blocks) Split(
+        IReadOnlyList<LookField> added,
+        IReadOnlyList<GodotSlot> slots
     )
     {
-        var slots = new List<GodotSlot>(fields.Count);
-        var names = new HashSet<string>(StringComparer.Ordinal); // looked up only
-        foreach (var slot in above)
+        var own = new List<LookField>();
+        var blocks = new List<(LookField, GodotSlot)>();
+        foreach (var field in added)
         {
-            _ = names.Add(slot.Name);
-            _ = names.Add(slot.Stored);
+            if (
+                field.Type == LookType.Block
+                && slots.AsValueEnumerable().FirstOrDefault(s => s.Field.Name == field.Name) is { Block: not null } slot
+            )
+            {
+                blocks.Add((field, slot));
+            }
+            else
+            {
+                own.Add(field);
+            }
         }
+        return (own, blocks);
+    }
+
+    // The planning of the classes: the names taken, and each block class's slots, as Shape writes them.
+    private sealed class Planner
+    {
+        private readonly LookTarget _target;
+        private readonly List<string> _notes;
+        private readonly List<string> _refused;
+
+        // Each block class's slots, by its name: a block of the same key and slots takes it. Looked up only.
+        private readonly Dictionary<string, string> _shapes = new(StringComparer.Ordinal);
+
+        public Planner(LookTarget target, List<string> notes, List<string> refused)
+        {
+            _target = target;
+            _notes = notes;
+            _refused = refused;
+            Taken = new HashSet<string>(StringComparer.Ordinal) { target.Service, Extensions(target) };
+        }
+
+        public GodotLookPlan Plan { get; } = new();
+
+        /// <summary>Every class's name planned, and the service's and its extensions': looked up only.</summary>
+        public HashSet<string> Taken { get; }
+
+        /// <summary>An entry's class, adding <paramref name="fields"/> to its section's class <paramref name="above"/>.</summary>
+        public void Entry(string section, string key, IReadOnlyList<LookField> fields, GodotClass above)
+        {
+            if (Name(DataKeys.Pascal(key), section, "", $"{section}.{key}", "the entry") is not { } name)
+                return;
+            if (Slots($"{section}.{key}.look_schema.", section, name, fields, above.Slots) is { } slots)
+                Plan.Entries.Add((section, key), new GodotClass(name, above.Name, slots));
+        }
+
+        /// <summary>
+        /// An entry's class for the block at <paramref name="path"/> it adds fields to, deriving the block's class
+        /// <paramref name="above"/>, when it adds some there; then the same for each block in it it adds fields to.
+        /// </summary>
+        public void EntryBlock(string section, string key, string path, LookField added, GodotClass above)
+        {
+            var (own, blocks) = Split(added.Fields, above.Slots);
+            if (
+                own.Count > 0
+                && Name(
+                    DataKeys.Pascal(key),
+                    section,
+                    DataKeys.Pascal(added.Name),
+                    $"{section}.{key}.look_schema.{path}",
+                    "the block"
+                )
+                    is { } name
+                && Slots($"{section}.{key}.look_schema.{path}.", section, name, own, above.Slots) is { } slots
+            )
+            {
+                Plan.EntryBlocks.Add((section, key, path, new GodotClass(name, above.Name, slots)));
+            }
+            foreach (var (inner, slot) in blocks)
+                EntryBlock(section, key, $"{path}.{inner.Name}", inner, slot.Block!); // !: Split's blocks have one
+        }
+
+        // A new class's name, `<first><then>Look`, or with its section's name between them when another class has that,
+        // said; null, said, when both are taken.
+        private string? Name(string first, string section, string then, string place, string what)
+        {
+            var name = first + then + Suffix;
+            if (Taken.Add(name))
+                return name;
+            var qualified = first + DataKeys.Pascal(DataKeys.Singular(section)) + then + Suffix;
+            if (!Taken.Add(qualified))
+            {
+                _refused.Add(
+                    $"`{place}`'s looks would be `{name}` or `{qualified}`, which other classes are: rename {what}."
+                );
+                return null;
+            }
+            _notes.Add($"{place}: `{name}` was taken, its class named `{qualified}`");
+            return qualified;
+        }
+
+        // The class of the block `field` declared at `where`: the class of a block of the same key and slots when one is
+        // planned already; else a new one after its key, `BadgeLook`, or with its section's name before when another
+        // class has that (`UnitBadgeLook`), said; null, said, when it can't be.
+        private GodotClass? Block(string where, string section, LookField field)
+        {
+            var place = where + field.Name;
+            var shape = Shape(field.Fields);
+            var name = DataKeys.Pascal(field.Name) + Suffix;
+            var qualified = DataKeys.Pascal(DataKeys.Singular(section)) + name;
+            foreach (var candidate in new[] { name, qualified })
+            {
+                if (
+                    Plan.Blocks.AsValueEnumerable().FirstOrDefault(b => b.Type.Name == candidate) is
+                    { Type: not null } same
+                )
+                {
+                    if (_shapes[candidate] == shape)
+                    {
+                        Shared(place, same.Type);
+                        return same.Type;
+                    }
+                    continue;
+                }
+                if (!Taken.Add(candidate))
+                    continue;
+                if (candidate == qualified)
+                    _notes.Add($"{place}: `{name}` was taken, its class named `{qualified}`");
+                _shapes.Add(candidate, shape);
+                if (Slots($"{place}.", section, candidate, field.Fields, []) is not { } slots)
+                    return null;
+                var type = new GodotClass(candidate, null, slots);
+                Plan.Blocks.Add((type, [place]));
+                return type;
+            }
+            _refused.Add(
+                $"`{place}` (at {field.At.Place}) would be the class `{name}` or `{qualified}`, which other classes are: rename the block."
+            );
+            return null;
+        }
+
+        // A block declared at `place` sharing `type`: that place added to its class's, and each block's in it to theirs.
+        private void Shared(string place, GodotClass type)
+        {
+            Plan.Blocks.AsValueEnumerable().First(b => b.Type == type).Places.Add(place);
+            foreach (var slot in type.Slots)
+            {
+                if (slot.Block is { } inner)
+                    Shared($"{place}.{slot.Field.Name}", inner);
+            }
+        }
+
+        // A block's slots, each by its name and type, a block's by its own: blocks of the same key and shape share a class.
+        private static string Shape(IReadOnlyList<LookField> fields) =>
+            fields
+                .AsValueEnumerable()
+                .Select(static f =>
+                    f.Type == LookType.Block
+                        ? $"{f.Name}{{{Shape(f.Fields)}}}"
+                        : $"{f.Name}:{Authoring.Looks.Name(f.Type)}"
+                )
+                .JoinToString(',');
+
+        /// <summary>
+        /// A class's own slots, each named, a block's with its class; null, said, when one can't be: not snake_case, a
+        /// member every resource has, its own class, a sound's key's name another slot has (above it too:
+        /// <paramref name="above"/>), a sound without the game's keys, or a block whose class can't be.
+        /// </summary>
+        /// <param name="where">Where the fields are declared, as said: <c>critters.look_schema.</c>.</param>
+        public List<GodotSlot>? Slots(
+            string where,
+            string section,
+            string type,
+            IReadOnlyList<LookField> fields,
+            IReadOnlyList<GodotSlot> above
+        )
+        {
+            var slots = new List<GodotSlot>(fields.Count);
+            var names = new HashSet<string>(StringComparer.Ordinal); // looked up only
+            foreach (var slot in above)
+            {
+                _ = names.Add(slot.Name);
+                _ = names.Add(slot.Stored);
+            }
+            var fine = true;
+            foreach (var field in fields)
+            {
+                // A property is named after its slot as a handle after its key (decision 131): one way, snake_case.
+                if (!DataKeys.IsSnakeCase(field.Name))
+                {
+                    _refused.Add(
+                        $"`{where}{field.Name}` (at {field.At.Place}) can't name a property: {DataKeys.Refusal(field.Name)}"
+                    );
+                    fine = false;
+                    continue;
+                }
+                var name = DataKeys.Pascal(field.Name);
+                var stored = field.Type == LookType.Sound ? name + "Key" : name;
+                var why =
+                    field.Type == LookType.Sound && _target.Sounds is null
+                        ? "a sound, and the game names no sound keys for its looks"
+                    : Reserved.Contains(name) || Reserved.Contains(stored)
+                        ? $"`{(Reserved.Contains(name) ? name : stored)}`, which every Godot resource has"
+                    : name == type || stored == type ? $"`{type}`, its own class's name"
+                    : !names.Add(name) || (stored != name && !names.Add(stored))
+                        ? $"`{name}`{(stored == name ? "" : $" and `{stored}`")}, which another slot is"
+                    : null;
+                if (why is not null)
+                {
+                    _refused.Add($"`{where}{field.Name}` (at {field.At.Place}) would be {why}: rename the slot.");
+                    fine = false;
+                    continue;
+                }
+                if (field.Type != LookType.Block)
+                {
+                    slots.Add(new GodotSlot(field, name, stored));
+                }
+                else if (Block(where, section, field) is { } block)
+                {
+                    slots.Add(new GodotSlot(field, name, stored, block));
+                }
+                else
+                {
+                    fine = false;
+                }
+            }
+            return fine ? slots : null;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/>'s look as its <c>.tres</c> holds it: its class and every slot, and each block's resource
+    /// below, its id <c>&lt;key&gt;_&lt;block&gt;</c> (<c>rat_badge</c>, <c>rat_badge_frame</c>), the same in every
+    /// rewrite; null, said in <paramref name="refused"/>, when two blocks would have one id.
+    /// </summary>
+    public static GodotResource? Look(GodotLookPlan plan, LookSection section, LookEntry entry, List<string> refused)
+    {
+        var sectionClass = plan.Sections[section.Key];
+        var own = plan.Entries.GetValueOrDefault((section.Key, entry.Key));
+        var ids = new HashSet<string>(StringComparer.Ordinal); // looked up only
         var fine = true;
-        foreach (var field in fields)
+        var look = Resource(
+            own ?? sectionClass,
+            own is null ? sectionClass.Slots : [.. own.Slots, .. sectionClass.Slots],
+            ""
+        );
+        return fine ? look : null;
+
+        GodotResource Resource(GodotClass type, IReadOnlyList<GodotSlot> slots, string path)
         {
-            // A property is named after its slot as a handle after its key (decision 131): one way, snake_case.
-            if (!DataKeys.IsSnakeCase(field.Name))
+            var blocks = new Dictionary<string, GodotResource>(StringComparer.Ordinal);
+            foreach (var slot in slots)
             {
-                refused.Add(
-                    $"`{where}.look_schema.{field.Name}` (at {field.At.Place}) can't name a property: {DataKeys.Refusal(field.Name)}"
+                if (slot.Block is not { } block)
+                    continue;
+                var at = path + slot.Field.Name;
+                var mine = plan.EntryBlock(section.Key, entry.Key, at);
+                var resource = Resource(
+                    mine ?? block,
+                    mine is null ? block.Slots : [.. mine.Slots, .. block.Slots],
+                    at + "."
                 );
-                fine = false;
-                continue;
+                if (!ids.Add(resource.Id))
+                {
+                    refused.Add(
+                        $"`{section.Key}.{entry.Key}`'s blocks would have two sub-resources `{resource.Id}`, `{at}` one of them: rename a block."
+                    );
+                    fine = false;
+                }
+                blocks.Add(slot.Stored, resource);
             }
-            var name = DataKeys.Pascal(field.Name);
-            var stored = field.Type == LookType.Sound ? name + "Key" : name;
-            var why =
-                field.Type == LookType.Sound && target.Sounds is null
-                    ? "a sound, and the game names no sound keys for its looks"
-                : Reserved.Contains(name) || Reserved.Contains(stored)
-                    ? $"`{(Reserved.Contains(name) ? name : stored)}`, which every Godot resource has"
-                : name == type || stored == type ? $"`{type}`, its own class's name"
-                : !names.Add(name) || (stored != name && !names.Add(stored))
-                    ? $"`{name}`{(stored == name ? "" : $" and `{stored}`")}, which another slot is"
-                : null;
-            if (why is not null)
-            {
-                refused.Add(
-                    $"`{where}.look_schema.{field.Name}` (at {field.At.Place}) would be {why}: rename the slot."
-                );
-                fine = false;
-                continue;
-            }
-            slots.Add(new GodotSlot(field, name, stored));
+            return new GodotResource(
+                type,
+                slots,
+                path,
+                path.Length == 0 ? "" : $"{entry.Key}_{path.TrimEnd('.').Replace('.', '_')}",
+                blocks
+            );
         }
-        return fine ? slots : null;
     }
 
     /// <summary>
@@ -404,19 +679,100 @@ internal static class GodotLookFiles
             text.Append("/// artist's, set there.\n");
         }
         text.Append("/// </summary>\n");
+        Body(
+            text,
+            type,
+            entry is not null,
+            "decisions 97 and 504",
+            "An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref=\"global::Loum.GodotKit.ILooks\"/> rather than making one.",
+            target
+        );
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// A block's class's text (decision 518): a <c>[GlobalClass]</c> resource, a property a slot of the block, each with
+    /// what it is; <paramref name="places"/>, where each block it's the class of is declared
+    /// (<c>critters.look_schema.badge</c>).
+    /// </summary>
+    public static string BlockText(GodotClass type, IReadOnlyList<string> places, LookTarget target)
+    {
+        var text = new StringBuilder();
+        Header(text);
+        text.Append(CultureInfo.InvariantCulture, $"namespace {target.Namespace};\n\n");
+        var declared =
+            places.Count == 1
+                ? $"<c>{SecurityElement.Escape(places[0])}</c>"
+                : $"{places.AsValueEnumerable().Take(places.Count - 1).Select(static p => $"<c>{SecurityElement.Escape(p)}</c>").JoinToString(", ")} and <c>{SecurityElement.Escape(places[^1])}</c>";
+        text.Append("/// <summary>\n");
         text.Append(
-            "/// <remarks>Written by Write looks from the data's look schemas (decisions 97 and 504): never edit it.</remarks>\n"
+            "/// A block of slots in the game's looks: each entry's look holds its own, a sub-resource of the entry's <c>.tres</c>,\n"
+        );
+        text.Append(
+            "/// which the look's property of the block's name gives, never null. A value the data writes shows read-only in\n"
+        );
+        text.Append(
+            "/// Godot's inspector, and an asset slot the data leaves out is the artist's, set there. Declared at\n"
+        );
+        text.Append(CultureInfo.InvariantCulture, $"/// {declared}.\n");
+        text.Append("/// </summary>\n");
+        Body(text, type, isSealed: false, "decisions 504 and 518", EmptyBlock, target);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The text of the class of <paramref name="entry"/>'s block at <paramref name="path"/> (<c>badge</c>,
+    /// <c>badge.frame</c>), adding slots to the block's class (decision 518).
+    /// </summary>
+    public static string EntryBlockText(GodotClass type, string section, string entry, string path, LookTarget target)
+    {
+        var property = path.Split('.').AsValueEnumerable().Select(DataKeys.Pascal).JoinToString('.');
+        var text = new StringBuilder();
+        Header(text);
+        text.Append(CultureInfo.InvariantCulture, $"namespace {target.Namespace};\n\n");
+        text.Append("/// <summary>\n");
+        text.Append(
+            CultureInfo.InvariantCulture,
+            $"/// What <c>{section}.{entry}</c> shows in its block <c>{path}</c> beyond every entry of <c>{section}:</c>: the slots its\n"
+        );
+        text.Append(
+            CultureInfo.InvariantCulture,
+            $"/// own <c>look_schema</c> adds there. Its look's <c>{property}</c> gives it as the block's <see cref=\"{type.Base}\"/>: cast\n"
+        );
+        text.Append(
+            "/// it to this class to read them. A value the data writes shows read-only in Godot's inspector, and an asset slot\n"
+        );
+        text.Append("/// the data leaves out is the artist's, set there.\n");
+        text.Append("/// </summary>\n");
+        Body(text, type, isSealed: true, "decisions 504 and 518", EmptyBlock, target);
+        return text.ToString();
+    }
+
+    // A block's constructor's summary.
+    private const string EmptyBlock =
+        "An empty block, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read it from its look rather than making one.";
+
+    // A class's remarks, its declaration and its members, after its summary: its constructor, written out as C# would
+    // write it to carry its summary (X8), the reference listing it all the same; then a property a slot.
+    private static void Body(
+        StringBuilder text,
+        GodotClass type,
+        bool isSealed,
+        string decisions,
+        string constructor,
+        LookTarget target
+    )
+    {
+        text.Append(
+            CultureInfo.InvariantCulture,
+            $"/// <remarks>Written by Write looks from the data's look schemas ({decisions}): never edit it.</remarks>\n"
         );
         text.Append("[global::Godot.GlobalClass]\n");
         text.Append(
             CultureInfo.InvariantCulture,
-            $"public {(entry is null ? "" : "sealed ")}partial class {type.Name} : {type.Base ?? "global::Godot.Resource"}\n{{\n"
+            $"public {(isSealed ? "sealed " : "")}partial class {type.Name} : {type.Base ?? "global::Godot.Resource"}\n{{\n"
         );
-        // Written out, as C# would write it, to carry its summary (X8): the reference lists it all the same.
-        Summary(
-            text,
-            "An empty look, every slot unset: what Godot makes when it loads an entry's <c>.tres</c>, before setting the slots the file holds. Read a look through the kit's <see cref=\"global::Loum.GodotKit.ILooks\"/> rather than making one."
-        );
+        Summary(text, constructor);
         text.Append(CultureInfo.InvariantCulture, $"    public {type.Name}() {{ }}\n");
         foreach (var slot in type.Slots)
         {
@@ -424,7 +780,6 @@ internal static class GodotLookFiles
             Property(text, slot, target);
         }
         text.Append("}\n");
-        return text.ToString();
     }
 
     // A slot's property: exported, so Godot stores it and the inspector shows it; a sound's an exported key's name and
@@ -472,6 +827,17 @@ internal static class GodotLookFiles
                 text.Append(
                     CultureInfo.InvariantCulture,
                     $"    [global::Godot.Export]\n    public string {slot.Stored} {{ get; set; }} = \"\";\n"
+                );
+                break;
+            case LookType.Block:
+                var block = slot.Block!; // !: a block's slot has its class (Plan)
+                Summary(
+                    text,
+                    $"<c>{field}</c>: a block of slots, its own resource, a sub-resource of each entry's <c>.tres</c>; never null. For an entry adding slots to it, a class deriving <see cref=\"{block.Name}\"/>: cast it to read them."
+                );
+                text.Append(
+                    CultureInfo.InvariantCulture,
+                    $"    [global::Godot.Export]\n    public {block.Name} {slot.Name} {{ get; set; }} = new();\n"
                 );
                 break;
             default:
@@ -611,250 +977,353 @@ internal static class GodotLookFiles
     }
 
     /// <summary>
-    /// The artist's to-do of an entry (decisions 101 and 505): each asset slot of <paramref name="slots"/>, by its field's
-    /// name in their order, that <paramref name="values"/>, what the entry's <c>look</c> writes, leaves out and
-    /// <paramref name="existing"/>, its <c>.tres</c> (null for none), doesn't hold as the artist's: what
-    /// <see cref="ResourceText"/> leaves unset.
+    /// The artist's to-do of an entry (decisions 101 and 505): each asset slot of <paramref name="look"/>, by its field's
+    /// path in their order (<c>icon</c>, a block's <c>badge.icon</c>), that <paramref name="values"/>, what the entry's
+    /// <c>look</c> writes, leaves out and <paramref name="existing"/>, its <c>.tres</c> (null for none), doesn't hold as
+    /// the artist's: what <see cref="ResourceText"/> leaves unset.
     /// </summary>
-    public static List<string> Unset(
-        IReadOnlyList<GodotSlot> slots,
-        IReadOnlyList<LookValue> values,
-        GodotResourceText? existing
-    )
+    public static List<string> Unset(GodotResource look, IReadOnlyList<LookValue> values, GodotResourceText? existing)
     {
-        var wasData = WasData(existing);
         var unset = new List<string>();
-        foreach (var slot in slots)
+        Add(look, existing?.Properties);
+        return unset;
+
+        void Add(GodotResource resource, IReadOnlyList<(string Name, string Value)>? had)
         {
-            if (
-                slot.Field.Type is not (LookType.Text or LookType.Color or LookType.Number)
-                && !values.AsValueEnumerable().Any(v => v.Field == slot.Field.Name)
-                && Artists(slot, existing, wasData) is null
-            )
+            var wasData = WasData(had);
+            foreach (var slot in resource.Slots)
             {
-                unset.Add(slot.Field.Name);
+                if (slot.Block is not null)
+                {
+                    Add(resource.Blocks[slot.Stored], BlockHad(existing, had, slot)?.Properties);
+                    continue;
+                }
+                var path = resource.Path + slot.Field.Name;
+                if (
+                    slot.Field.Type is not (LookType.Text or LookType.Color or LookType.Number)
+                    && !values.AsValueEnumerable().Any(v => v.Field == path)
+                    && Artists(slot, had, wasData, existing) is null
+                )
+                {
+                    unset.Add(path);
+                }
             }
         }
-        return unset;
     }
 
-    // The slots the file's data set before, from its sources (decision 100): none for no file.
-    private static Dictionary<string, string> WasData(GodotResourceText? existing) =>
-        existing?.Property($"metadata/{LookSources.Metadata}") is { } meta
+    // Whether `value` names a block's sub-resource Write looks wrote: one holding the data's sources, even none.
+    private static bool IsBlock(GodotResourceText? existing, string? value) =>
+        existing?.SubResource(value) is { } sub
+        && GodotResourceText.Find(sub.Properties, $"metadata/{LookSources.Metadata}") is not null;
+
+    // The sub-resource of a block the file had: the one its property names, `SubResource("rat_badge")`; null for none.
+    private static GodotSubResource? BlockHad(
+        GodotResourceText? existing,
+        IReadOnlyList<(string Name, string Value)>? had,
+        GodotSlot slot
+    ) => had is null ? null : existing?.SubResource(GodotResourceText.Find(had, slot.Stored));
+
+    // The slots a resource's data set before, from its sources (decision 100): none for no resource.
+    private static Dictionary<string, string> WasData(IReadOnlyList<(string Name, string Value)>? had) =>
+        had is not null && GodotResourceText.Find(had, $"metadata/{LookSources.Metadata}") is { } meta
             ? GodotResourceText.Sources(meta) ?? []
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
-    // An asset slot the data doesn't write, as the artist set it in the file; null when unset there, or when the data set
-    // it there before, which goes with the data's line. A text, color or number slot is the data's always (decision 101):
-    // one it doesn't write is its check's error, never the artist's.
-    private static string? Artists(GodotSlot slot, GodotResourceText? existing, Dictionary<string, string> wasData) =>
+    // An asset slot the data doesn't write, as the artist set it in the resource; null when unset there, when the data
+    // set it there before, which goes with the data's line, or when it held a block, the slot one before (decision 518).
+    // A text, color or number slot is the data's always (decision 101): one it doesn't write is its check's error, never
+    // the artist's.
+    private static string? Artists(
+        GodotSlot slot,
+        IReadOnlyList<(string Name, string Value)>? had,
+        Dictionary<string, string> wasData,
+        GodotResourceText? existing
+    ) =>
         slot.Field.Type is LookType.Text or LookType.Color or LookType.Number ? null
-        : existing?.Property(slot.Stored) is { } artist && !wasData.ContainsKey(slot.Stored) ? artist
+        : had is not null
+        && GodotResourceText.Find(had, slot.Stored) is { } artist
+        && !wasData.ContainsKey(slot.Stored)
+        && !IsBlock(existing, artist)
+            ? artist
         : null;
 
     /// <summary>
     /// An entry's <c>.tres</c>, as Godot 4.8 writes it: its class's script, each value the data writes set and listed
     /// as the data's with its source (<see cref="LookSources"/>), and from <paramref name="existing"/>, the file there
     /// (null for none), each asset slot the data leaves out as the artist set it, with what it names, and the
-    /// resource's own properties and other metadata, as they were; the ids and uids it had kept. A slot left unset in
-    /// both is left out, the artist's to-do (<see cref="Unset"/>); what it drops of the file is in <paramref name="notes"/>.
+    /// resource's own properties and other metadata, as they were; the ids and uids it had kept. Each block is a
+    /// sub-resource of its class, with its id, its values and its sources, the artist's slots in it kept so too (decision
+    /// 518), written even when nothing in it is set. A slot left unset in both is left out, the artist's to-do
+    /// (<see cref="Unset"/>); what it drops of the file is in <paramref name="notes"/>.
     /// </summary>
-    /// <param name="type">The entry's class.</param>
-    /// <param name="slots">Every slot of it, its own first, then its base's, as Godot orders their properties.</param>
+    /// <param name="look">The entry's look: its class and slots, each block's below.</param>
     /// <param name="values">What the entry's <c>look</c> writes.</param>
-    /// <param name="script">The class's file, a <c>res://</c> path.</param>
+    /// <param name="script">A class's file, a <c>res://</c> path.</param>
     /// <param name="assets">The data's assets root, a <c>res://</c> path ending in <c>/</c> (decision 102).</param>
     /// <exception cref="FormatException"><paramref name="existing"/> names a resource it doesn't hold.</exception>
     public static string ResourceText(
-        GodotClass type,
-        IReadOnlyList<GodotSlot> slots,
+        GodotResource look,
         IReadOnlyList<LookValue> values,
-        string script,
+        Func<GodotClass, string> script,
+        string assets,
+        GodotResourceText? existing,
+        List<string> notes
+    ) => new TresText(values, script, assets, existing, notes).Write(look);
+
+    // An entry's `.tres` being written: its resources, the look's and its blocks', what they keep of the file, and the
+    // external resources they name.
+    private sealed class TresText(
+        IReadOnlyList<LookValue> values,
+        Func<GodotClass, string> script,
         string assets,
         GodotResourceText? existing,
         List<string> notes
     )
     {
-        var wasData = WasData(existing);
-        var externals = new List<GodotExternal>();
-        var newExternals = new List<(string Type, string Path, string Name)>(); // their ids given once all are known
-        var sources = new SortedDictionary<string, string>(StringComparer.Ordinal); // Godot sorts a dictionary's keys
-        var properties = new List<(string Name, Func<List<GodotExternal>, string> Value)>(); // asset ids known at the end
-        var kept = new List<string>(); // the values kept as they were: what they name is kept too
+        private readonly List<GodotExternal> _externals = [];
 
-        foreach (var slot in slots)
-        {
-            var value = values.AsValueEnumerable().FirstOrDefault(v => v.Field == slot.Field.Name);
-            if (value is not null)
-            {
-                sources[slot.Stored] = LookSources.Of(value.At.File, value.At.Line);
-                if (Written(slot, value, assets, existing, externals, newExternals) is { } written)
-                    properties.Add((slot.Stored, written));
-                continue;
-            }
-            if (Artists(slot, existing, wasData) is { } artist)
-            {
-                properties.Add((slot.Stored, _ => artist));
-                kept.Add(artist);
-            }
-        }
+        // The new external resources, their ids given once all are known.
+        private readonly List<(string Type, string Path, string Name)> _new = [];
 
-        // The resource's own properties and other metadata, kept; a property no slot has any more, dropped, said.
-        var before = new List<(string Name, string Value)>(); // Resource's own, before the script, as Godot writes them
-        var metadata = new List<(string Name, string Value)>();
-        var sourcesLine = $"metadata/{LookSources.Metadata}";
-        var sourcesAt = -1;
-        foreach (var (name, value) in existing?.Properties ?? [])
-        {
-            if (name == "script" || slots.AsValueEnumerable().Any(s => s.Stored == name))
-                continue;
-            if (name == sourcesLine)
-            {
-                sourcesAt = metadata.Count;
-                continue;
-            }
-            if (name.StartsWith("resource_", StringComparison.Ordinal))
-            {
-                before.Add((name, value));
-            }
-            else if (name.StartsWith("metadata/", StringComparison.Ordinal))
-            {
-                metadata.Add((name, value));
-            }
-            else
-            {
-                notes.Add($"`{name}` dropped: no slot is named so any more");
-                continue;
-            }
-            kept.Add(value);
-        }
-        metadata.Insert(sourcesAt < 0 ? metadata.Count : sourcesAt, (sourcesLine, Dictionary(sources)));
-
-        // What the kept values name, and what that names in turn, kept with its id: ext_resources and sub_resources.
-        var subs = new List<GodotSubResource>();
-        var pending = new Queue<string>(kept);
-        while (pending.TryDequeue(out var value))
-        {
-            var (externalIds, subIds) = GodotResourceText.References(value);
-            foreach (var id in externalIds)
-            {
-                if (externals.AsValueEnumerable().Any(e => e.Id == id))
-                    continue;
-                externals.Add(
-                    existing!.Externals.AsValueEnumerable().FirstOrDefault(e => e.Id == id) // !: kept values are its
-                        ?? throw new FormatException($"it names `ExtResource(\"{id}\")`, which it doesn't have")
-                );
-            }
-            foreach (var id in subIds)
-            {
-                if (subs.AsValueEnumerable().Any(s => s.Id == id))
-                    continue;
-                var sub =
-                    existing!.SubResources.AsValueEnumerable().FirstOrDefault(s => s.Id == id) // !: kept values are its
-                    ?? throw new FormatException($"it names `SubResource(\"{id}\")`, which it doesn't have");
-                subs.Add(sub);
-                pending.Enqueue(sub.Body);
-            }
-        }
-        // In the file's order: a sub-resource comes before what names it.
-        subs.Sort((a, b) => IndexOf(existing!, a).CompareTo(IndexOf(existing!, b))); // !: only kept ones are listed
-
-        // The script last among the new ones, as Godot finds it after the slots.
-        var scriptId = External("Script", script, "script", existing, externals, newExternals);
-        Number(externals, newExternals);
-        externals.Sort((a, b) => Natural(a.Id, b.Id));
-
-        var text = new StringBuilder();
-        text.Append(
-            CultureInfo.InvariantCulture,
-            $"[gd_resource type=\"Resource\" script_class=\"{type.Name}\" format=3{(existing?.Attribute("uid") is { } uid ? $" uid={GodotResourceText.Quote(uid)}" : "")}]\n\n"
+        // Each resource written, by its id (the look's none), its properties' values made once every id is known.
+        private readonly Dictionary<string, List<(string Name, Func<string> Value)>> _written = new(
+            StringComparer.Ordinal
         );
-        foreach (var external in externals)
-            text.Append(external.Line).Append('\n');
-        text.Append('\n');
-        foreach (var sub in subs)
-        {
-            text.Append(sub.HeaderLine).Append('\n');
-            if (sub.Body.Length > 0)
-                text.Append(sub.Body).Append('\n');
-            text.Append('\n');
-        }
-        text.Append("[resource]\n");
-        foreach (var (name, value) in before)
-            text.Append(name).Append(" = ").Append(value).Append('\n');
-        text.Append(CultureInfo.InvariantCulture, $"script = ExtResource(\"{scriptId()}\")\n");
-        foreach (var (name, value) in properties)
-            text.Append(name).Append(" = ").Append(value(externals)).Append('\n');
-        foreach (var (name, value) in metadata)
-            text.Append(name).Append(" = ").Append(value).Append('\n');
-        return text.ToString();
-    }
 
-    // A value the data writes as Godot writes it, its external resource added; null for the class's default, which
-    // Godot leaves out (`""` text, `0` a number). An asset's id isn't known until every new one is numbered: its text is
-    // made then.
-    private static Func<List<GodotExternal>, string>? Written(
-        GodotSlot slot,
-        LookValue value,
-        string assets,
-        GodotResourceText? existing,
-        List<GodotExternal> externals,
-        List<(string Type, string Path, string Name)> newExternals
-    )
-    {
-        switch (slot.Field.Type)
+        // The values kept as they were: what they name is kept too.
+        private readonly List<string> _kept = [];
+
+        public string Write(GodotResource look)
         {
-            case LookType.Text:
-                return value.Value.Length == 0 ? null : _ => GodotResourceText.Quote(value.Value);
-            case LookType.Color:
-                var color = LookColor.Parse(value.Value);
-                return _ => $"Color({Channel(color.Red)}, {Channel(color.Green)}, {Channel(color.Blue)}, 1)";
-            case LookType.Number:
-                var number = (float)
-                    decimal.Parse(
-                        value.Value,
-                        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                        CultureInfo.InvariantCulture
+            Resource(look, existing?.Properties, "");
+
+            // What the kept values name, and what that names in turn, kept with its id: ext_resources and sub_resources.
+            var subs = new Dictionary<string, GodotSubResource>(StringComparer.Ordinal); // looked up only
+            var pending = new Queue<string>(_kept);
+            while (pending.TryDequeue(out var value))
+            {
+                var (externalIds, subIds) = GodotResourceText.References(value);
+                foreach (var id in externalIds)
+                {
+                    if (_externals.AsValueEnumerable().Any(e => e.Id == id))
+                        continue;
+                    _externals.Add(
+                        existing!.Externals.AsValueEnumerable().FirstOrDefault(e => e.Id == id) // !: kept values are its
+                            ?? throw new FormatException($"it names `ExtResource(\"{id}\")`, which it doesn't have")
                     );
-                return number == 0f ? null : _ => GodotResourceText.Float(number, whole: true);
-            default:
-                var id = External(
-                    Assets[slot.Field.Type].Godot,
-                    assets + value.Value,
-                    slot.Field.Name,
-                    existing,
-                    externals,
-                    newExternals
-                );
-                return _ => $"ExtResource(\"{id()}\")";
+                }
+                foreach (var id in subIds)
+                {
+                    if (_written.ContainsKey(id) || subs.ContainsKey(id))
+                        continue;
+                    var sub =
+                        existing!.SubResources.AsValueEnumerable().FirstOrDefault(s => s.Id == id) // !: kept values are its
+                        ?? throw new FormatException($"it names `SubResource(\"{id}\")`, which it doesn't have");
+                    subs.Add(id, sub);
+                    foreach (var (_, inner) in sub.Properties)
+                        pending.Enqueue(inner);
+                }
+            }
+            Number(_externals, _new);
+            _externals.Sort((a, b) => Natural(a.Id, b.Id));
+
+            // Each of ours, its values made now that every id is known: looked up only.
+            var resources = new Dictionary<string, List<(string Name, string Value)>>(StringComparer.Ordinal);
+
+            // The sub-resources as Godot orders them: each after what it names, walking each resource's properties in
+            // the order of their names.
+            var order = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only
+            Walk(Ours("")!); // !: the look's own is written
+
+            var text = new StringBuilder();
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"[gd_resource type=\"Resource\" script_class=\"{look.Type.Name}\" format=3{(existing?.Attribute("uid") is { } uid ? $" uid={GodotResourceText.Quote(uid)}" : "")}]\n\n"
+            );
+            foreach (var external in _externals)
+                text.Append(external.Line).Append('\n');
+            text.Append('\n');
+            foreach (var id in order)
+            {
+                if (Ours(id) is { } ours)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $"[sub_resource type=\"Resource\" id=\"{id}\"]\n");
+                    Properties(text, ours);
+                }
+                else
+                {
+                    text.Append(subs[id].HeaderLine).Append('\n');
+                    if (subs[id].Body.Length > 0)
+                        text.Append(subs[id].Body).Append('\n');
+                }
+                text.Append('\n');
+            }
+            text.Append("[resource]\n");
+            Properties(text, Ours("")!); // !: the look's own is written
+            return text.ToString();
+
+            void Walk(IReadOnlyList<(string Name, string Value)> properties)
+            {
+                foreach (
+                    var (_, value) in properties.AsValueEnumerable().OrderBy(static p => p.Name, StringComparer.Ordinal)
+                )
+                {
+                    foreach (var id in GodotResourceText.References(value).Sub)
+                    {
+                        if (!seen.Add(id))
+                            continue;
+                        Walk(Ours(id) ?? subs[id].Properties);
+                        order.Add(id);
+                    }
+                }
+            }
+
+            // One of our resources' properties, its values made once; null for a sub-resource kept from the file.
+            List<(string Name, string Value)>? Ours(string id)
+            {
+                if (resources.TryGetValue(id, out var made))
+                    return made;
+                if (!_written.TryGetValue(id, out var properties))
+                    return null;
+                made = [.. properties.AsValueEnumerable().Select(static p => (p.Name, p.Value()))];
+                resources.Add(id, made);
+                return made;
+            }
+        }
+
+        private static void Properties(StringBuilder text, List<(string Name, string Value)> properties)
+        {
+            foreach (var (name, value) in properties)
+                text.Append(name).Append(" = ").Append(value).Append('\n');
+        }
+
+        // A resource of the look, the look's own or a block's, `had` what the file held for it (null for nothing):
+        // written as the look is, each block's below it. `where` names its properties in notes: none, or `Badge.`.
+        private void Resource(GodotResource resource, IReadOnlyList<(string Name, string Value)>? had, string where)
+        {
+            var wasData = WasData(had);
+            var sources = new SortedDictionary<string, string>(StringComparer.Ordinal); // Godot sorts a dictionary's keys
+            var properties = new List<(string Name, Func<string> Value)>();
+            foreach (var slot in resource.Slots)
+            {
+                if (slot.Block is not null)
+                {
+                    var block = resource.Blocks[slot.Stored];
+                    var value = had is null ? null : GodotResourceText.Find(had, slot.Stored);
+                    var sub = BlockHad(existing, had, slot);
+                    if (value is not null && sub is null)
+                        notes.Add($"`{where}{slot.Stored}` named no sub-resource of the file: written anew");
+                    Resource(block, sub?.Properties, $"{where}{slot.Stored}.");
+                    properties.Add((slot.Stored, () => $"SubResource(\"{block.Id}\")"));
+                    continue;
+                }
+                var path = resource.Path + slot.Field.Name;
+                if (values.AsValueEnumerable().FirstOrDefault(v => v.Field == path) is { } written)
+                {
+                    sources[slot.Stored] = LookSources.Of(written.At.File, written.At.Line);
+                    if (Written(slot, written) is { } text)
+                        properties.Add((slot.Stored, text));
+                    continue;
+                }
+                if (Artists(slot, had, wasData, existing) is { } artist)
+                {
+                    properties.Add((slot.Stored, () => artist));
+                    _kept.Add(artist);
+                }
+                else if (had is not null && IsBlock(existing, GodotResourceText.Find(had, slot.Stored)))
+                {
+                    notes.Add($"`{where}{slot.Stored}` was a block: dropped, the slot unset");
+                }
+            }
+
+            // The resource's own properties and other metadata, kept; a property no slot has any more, dropped, said.
+            var before = new List<(string Name, Func<string> Value)>(); // Resource's own, before the script, as Godot writes them
+            var metadata = new List<(string Name, Func<string> Value)>();
+            var sourcesLine = $"metadata/{LookSources.Metadata}";
+            var sourcesAt = -1;
+            foreach (var (name, value) in had ?? [])
+            {
+                if (name == "script" || resource.Slots.AsValueEnumerable().Any(s => s.Stored == name))
+                    continue;
+                if (name == sourcesLine)
+                {
+                    sourcesAt = metadata.Count;
+                    continue;
+                }
+                if (name.StartsWith("resource_", StringComparison.Ordinal))
+                {
+                    before.Add((name, () => value));
+                }
+                else if (name.StartsWith("metadata/", StringComparison.Ordinal))
+                {
+                    metadata.Add((name, () => value));
+                }
+                else
+                {
+                    notes.Add($"`{where}{name}` dropped: no slot is named so any more");
+                    continue;
+                }
+                _kept.Add(value);
+            }
+            var data = Dictionary(sources);
+            metadata.Insert(sourcesAt < 0 ? metadata.Count : sourcesAt, (sourcesLine, () => data));
+
+            // The script last among the new ones, as Godot finds it after the slots.
+            var scriptId = External("Script", script(resource.Type), "script");
+            _written.Add(
+                resource.Id,
+                [.. before, ("script", () => $"ExtResource(\"{scriptId()}\")"), .. properties, .. metadata]
+            );
+        }
+
+        // A value the data writes as Godot writes it, its external resource added; null for the class's default, which
+        // Godot leaves out (`""` text, `0` a number). An asset's id isn't known until every new one is numbered: its text
+        // is made then.
+        private Func<string>? Written(GodotSlot slot, LookValue value)
+        {
+            switch (slot.Field.Type)
+            {
+                case LookType.Text:
+                    return value.Value.Length == 0 ? null : () => GodotResourceText.Quote(value.Value);
+                case LookType.Color:
+                    var color = LookColor.Parse(value.Value);
+                    return () => $"Color({Channel(color.Red)}, {Channel(color.Green)}, {Channel(color.Blue)}, 1)";
+                case LookType.Number:
+                    var number = (float)
+                        decimal.Parse(
+                            value.Value,
+                            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                            CultureInfo.InvariantCulture
+                        );
+                    return number == 0f ? null : () => GodotResourceText.Float(number, whole: true);
+                default:
+                    var id = External(Assets[slot.Field.Type].Godot, assets + value.Value, slot.Field.Name);
+                    return () => $"ExtResource(\"{id()}\")";
+            }
+        }
+
+        // The external resource of `path`: the file's own when it has one (its id and uid kept), else a new one, numbered
+        // later; its id, once known.
+        private Func<string> External(string type, string path, string name)
+        {
+            if (_externals.AsValueEnumerable().FirstOrDefault(e => e.Path == path && e.Type == type) is { } known)
+                return () => known.Id;
+            if (
+                existing?.Externals.AsValueEnumerable().FirstOrDefault(e => e.Path == path && e.Type == type) is { } had
+            )
+            {
+                _externals.Add(had);
+                return () => had.Id;
+            }
+            // One external resource a file, as Godot has it, however many slots name it.
+            if (!_new.AsValueEnumerable().Any(e => e.Type == type && e.Path == path))
+                _new.Add((type, path, name));
+            return () => _externals.AsValueEnumerable().First(e => e.Path == path && e.Type == type).Id;
         }
     }
 
     private static string Channel(byte channel) => GodotResourceText.Float(channel / 255f, whole: false);
-
-    // The external resource of `path`: the file's own when it has one (its id and uid kept), else a new one, numbered
-    // later; its id, once known.
-    private static Func<string> External(
-        string type,
-        string path,
-        string name,
-        GodotResourceText? existing,
-        List<GodotExternal> externals,
-        List<(string Type, string Path, string Name)> newExternals
-    )
-    {
-        if (externals.AsValueEnumerable().FirstOrDefault(e => e.Path == path && e.Type == type) is { } known)
-            return () => known.Id;
-        if (existing?.Externals.AsValueEnumerable().FirstOrDefault(e => e.Path == path && e.Type == type) is { } had)
-        {
-            externals.Add(had);
-            return () => had.Id;
-        }
-        // One external resource a file, as Godot has it, however many slots name it.
-        if (!newExternals.AsValueEnumerable().Any(e => e.Type == type && e.Path == path))
-            newExternals.Add((type, path, name));
-        return () => externals.AsValueEnumerable().First(e => e.Path == path && e.Type == type).Id;
-    }
 
     // The new external resources numbered after those kept, in the order found, as Godot numbers them: `3_icon`.
     private static void Number(
@@ -886,16 +1355,6 @@ internal static class GodotLookFiles
                 id = string.Create(CultureInfo.InvariantCulture, $"{next++}_{name}");
             externals.Add(new GodotExternal(type, null, path, id));
         }
-    }
-
-    private static int IndexOf(GodotResourceText file, GodotSubResource sub)
-    {
-        for (var i = 0; i < file.SubResources.Count; i++)
-        {
-            if (file.SubResources[i].Id == sub.Id)
-                return i;
-        }
-        return -1;
     }
 
     // The sources as Godot writes a dictionary: `{}` when empty, else a pair a line, its keys sorted.

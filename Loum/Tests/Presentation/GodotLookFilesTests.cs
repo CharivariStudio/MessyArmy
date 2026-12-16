@@ -63,6 +63,20 @@ public sealed class GodotLookFilesTests
     }
 
     [Fact]
+    public void A_sub_resources_properties_are_read_and_a_property_naming_it_finds_it()
+    {
+        var file = GodotResourceText.Parse(Saved);
+
+        var sub = Assert.Single(file.SubResources);
+        Assert.Equal([("animations", "[{\n\"frames\": [],\n\"name\": &\"default\"\n}]")], sub.Properties);
+        Assert.Same(sub, file.SubResource(file.Property("Aura")));
+        Assert.Null(file.SubResource(file.Property("Icon")));
+        Assert.Null(file.SubResource("SubResource(\"none\")"));
+        Assert.Null(file.SubResource("[SubResource(\"SpriteFrames_4kdvm\")]"));
+        Assert.Null(file.SubResource(null));
+    }
+
+    [Fact]
     public void A_value_names_resources_outside_its_strings_only()
     {
         var file = GodotResourceText.Parse(Saved);

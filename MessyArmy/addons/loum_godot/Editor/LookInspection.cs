@@ -35,7 +35,10 @@ internal static class LookInspection
         return (file, line);
     }
 
-    /// <summary>Whether <paramref name="look"/> is a look Write looks wrote: it holds the data's sources, even none.</summary>
+    /// <summary>
+    /// Whether <paramref name="look"/> is a look Write looks wrote, or a block of one, a sub-resource of its <c>.tres</c>
+    /// (decision 518): it holds the data's sources, even none.
+    /// </summary>
     public static bool IsLook(GodotObject look) => look is Resource && look.HasMeta(LookSources.Metadata);
 
     /// <summary>The line under a slot the data owns: <c>set in buildings.yaml:24</c>.</summary>

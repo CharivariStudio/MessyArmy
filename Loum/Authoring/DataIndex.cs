@@ -13,7 +13,10 @@ internal sealed class DataIndex
 
     private readonly SortedDictionary<string, SortedSet<string>> _entries = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, SortedSet<string>> _traitKeys = new(StringComparer.Ordinal);
+
+    // By section, then a block's path after it: `units`, `units.badge` (decision 518).
     private readonly SortedDictionary<string, SortedSet<string>> _lookFields = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _lookBlocks = new(StringComparer.Ordinal); // looked up only
     private readonly SortedSet<string> _zones = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _stats = new(StringComparer.Ordinal);
 
@@ -42,9 +45,19 @@ internal sealed class DataIndex
     public IReadOnlyCollection<string> TraitKeys(string trait) =>
         _traitKeys.TryGetValue(trait, out var keys) ? keys : [];
 
-    /// <summary>The fields of <paramref name="section"/>'s <c>look_schema</c>, in ordinal order.</summary>
-    public IReadOnlyCollection<string> LookFields(string section) =>
-        _lookFields.TryGetValue(section, out var keys) ? keys : [];
+    /// <summary>
+    /// The fields of <paramref name="section"/>'s <c>look_schema</c>, or of the block <paramref name="block"/> names in it
+    /// (<c>[badge]</c>, decision 518), in ordinal order; none for a block it hasn't.
+    /// </summary>
+    public IReadOnlyCollection<string> LookFields(string section, IReadOnlyList<string> block) =>
+        _lookFields.TryGetValue(LookPath(section, block), out var keys) ? keys : [];
+
+    /// <summary>Whether <paramref name="field"/>, a field's path in <paramref name="section"/>'s <c>look_schema</c>, is a block.</summary>
+    public bool IsLookBlock(string section, IReadOnlyList<string> field) =>
+        _lookBlocks.Contains(LookPath(section, field));
+
+    private static string LookPath(string section, IReadOnlyList<string> path) =>
+        path.Count == 0 ? section : $"{section}.{string.Join('.', path)}";
 
     /// <summary>Every named trait's stats' zones, each a trait (decision 180), in ordinal order.</summary>
     public IReadOnlyCollection<string> Zones => _zones;
@@ -77,10 +90,7 @@ internal sealed class DataIndex
         foreach (var (key, value) in map.Pairs)
         {
             if (key.Text == LookSchema && value is DataMap schema)
-            {
-                foreach (var (field, _) in schema.Pairs)
-                    Set(_lookFields, section).Add(field.Text);
-            }
+                AddLookFields(section, schema, 0);
             if (key.Text == DataSet.Types && value is DataMap entries)
             {
                 foreach (var (id, fields) in entries.Pairs)
@@ -89,6 +99,20 @@ internal sealed class DataIndex
                     if (section == TraitEntry.Section.Key && fields is DataMap trait)
                         AddTrait(id.Text, trait);
                 }
+            }
+        }
+    }
+
+    // A look schema's fields at `at` (`units`, `units.badge`), each block's under its own path (decision 518).
+    private void AddLookFields(string at, DataMap schema, int depth)
+    {
+        foreach (var (field, type) in schema.Pairs)
+        {
+            Set(_lookFields, at).Add(field.Text);
+            if (type is DataMap block && depth < DataParser.MaxDepth)
+            {
+                _lookBlocks.Add($"{at}.{field.Text}");
+                AddLookFields($"{at}.{field.Text}", block, depth + 1);
             }
         }
     }

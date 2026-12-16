@@ -361,6 +361,35 @@ public sealed class BakeTests
     }
 
     [Fact]
+    public void A_blocks_values_are_baked_by_their_paths()
+    {
+        // Decision 518: a block of the look, holding a block.
+        var withLooks = TestSims.Load(
+            SimDataTests
+                .Units.Replace(
+                    "units:\n",
+                    "units:\n  look_schema: { name: text, badge: { label: text, frame: { tint: color } } }\n",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "  grunt:\n",
+                    "  grunt:\n      look: { name: Grunt, badge: { label: Chief, frame: { tint: \"#A05A3C\" } } }\n",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "  shaman: { is: orc,",
+                    "  shaman: { look: { name: Shaman, badge: { label: Elder, frame: { tint: \"#000000\" } } }, is: orc,",
+                    StringComparison.Ordinal
+                )
+        );
+
+        var baked = Baked(withLooks);
+
+        Assert.Contains("units.grunt.look.badge.frame.tint: color \"#A05A3C\"\n", baked.Dump());
+        Assert.Equal(withLooks.Dump(), baked.Dump());
+    }
+
+    [Fact]
     public void A_sim_made_from_baked_content_holds_what_one_made_from_the_YAML_holds()
     {
         var loaded = TestSims.Load(SimDataTests.Units);

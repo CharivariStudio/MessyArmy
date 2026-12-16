@@ -49,7 +49,9 @@ needs the forge's HTTPS as well.
 
 Then open the game's Godot editor with a double-click, at the clone's root:
 
-- **Windows:** `Godot Editor.cmd`.
+- **Windows:** `Godot Editor.cmd` the first time, then **Godot (Messy)** from the Start menu, named by the clone's
+  folder, which setup adds for this clone, with Godot's icon: it opens the editor with no console, and opens the
+  launcher's console instead when something is missing, after a pull that changes the pinned Godot for instance.
 - **Linux:** `Godot Editor.desktop`. KDE, XFCE and Cinnamon ask once whether to trust it. GNOME Files runs no
   `.desktop` file outside the desktop folder: run `./Godot Editor.sh` from a terminal the first time, then open
   **Messy: Godot editor** from the app menu, which setup adds for this clone.
@@ -57,7 +59,9 @@ Then open the game's Godot editor with a double-click, at the clone's root:
 The first double-click sets up what's missing, in a console that shows its progress, for a few minutes: the
 submodules, the .NET SDK and Godot (into `.dotnet/` and `.godot-bin/`), the first build and Godot's first import. Then
 it opens the editor; later double-clicks only open it. F5 plays from the Bootstrap. A launcher never pulls nor switches
-branches: it opens what's checked out. If a step fails, its console stays open on the error.
+branches: it opens what's checked out. If a step fails, its console stays open on the error. On Windows, setup first
+asks whether to install the .NET SDK 11 for all programs, which Godot's Build button needs when Rider starts the editor
+(see "IDEs" below).
 
 The same by hand:
 
@@ -120,15 +124,21 @@ On Forgejo, in `Charivari/Messy`:
 
 ## IDEs
 
-- **Rider** for the C#, opened on `Messy.slnx`. Its inspections follow `.editorconfig`. Rider doesn't follow
-  `global.json` to the repo's `.dotnet`: on Windows, install the .NET SDK 11 system-wide (`winget install
-  Microsoft.DotNet.SDK.11`), or point Settings → Build, Execution, Deployment → Toolset and Build at
-  `<repo>\.dotnet\dotnet.exe`.
+- **Rider** for the C#, opened on `Messy.slnx`. Its inspections follow `.editorconfig`. Nothing to set by hand for
+  .NET: where setup installed the repo's `.dotnet`, it sets Rider's .NET CLI for this clone to it (Settings → Build,
+  Execution, Deployment → Toolset and Build, kept in `Messy.sln.DotSettings.user`, which isn't committed). Close Rider
+  before setup, or reopen the solution after it, if Toolset and Build doesn't show it.
 - **Rider's Godot support:** point it at the Godot setup installed, in `.godot-bin/`:
   `Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe` on Windows,
-  `Godot_v4.8-stable_mono_linux_x86_64/Godot_v4.8-stable_mono_linux.x86_64` on Linux. A Godot that Rider starts
-  finds .NET as Godot always does, by `DOTNET_ROOT` or the `dotnet` on `PATH`, never by `global.json`: with only the
-  repo's `.dotnet`, open the editor with the launcher, which starts it on the repo's .NET.
+  `Godot_v4.8-stable_mono_linux_x86_64/Godot_v4.8-stable_mono_linux.x86_64` on Linux. Rider's own "Player" and
+  "Editor" run configurations then start Godot on the repo's .NET, as Rider gives a program it runs the `DOTNET_ROOT`
+  of its .NET CLI: running and debugging the game from Rider needs no system .NET 11. What they don't give Godot is a
+  `dotnet` on `PATH`, which the Build button inside Godot's editor runs (F5 too, which builds first): to build there,
+  open the editor with the launcher or the Start menu entry, which start it with the repo's .NET on `PATH`, or have a
+  .NET SDK 11 installed for all programs. On Windows, setup offers to install it with winget when no `dotnet` on
+  `PATH` has one (Enter says yes, then Windows asks for administrator rights; `setup.ps1 -NoSystemDotnet` doesn't
+  ask). It goes in Program Files, whose `dotnet` sees every SDK installed, so projects pinning another .NET keep
+  theirs, and setup then uses it instead of installing `.dotnet`.
 - **CLion** for the native C++, opened on `Loum/Native`. Its settings are shared in the repo; `CLAUDE.md` lists the two
   you set once yourself.
 - **The game data's language server,** for VS Code or Rider: `Loum/Tools/Editors/`.

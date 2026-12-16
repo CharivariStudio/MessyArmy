@@ -41,6 +41,8 @@
     <Compile Include="../Presenter/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
     <!-- A Position typed in the console (#227). -->
     <Compile Include="../Presenter/PositionParser.cs" Link="Presenter/PositionParser.cs" />
+    <!-- How setup writes Rider's .NET CLI into its settings for this clone (#442). -->
+    <Compile Include="../Tools/RiderToolset/RiderSettings.cs" Link="Tools/RiderSettings.cs" />
   </ItemGroup>
 
   <ItemGroup>

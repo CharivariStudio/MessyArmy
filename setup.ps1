@@ -2,11 +2,19 @@
 #
 #  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, the Mosaic library, and Tracy for the Profile
 #     build);
-#  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
-#     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet\);
-#  3. installs the Godot that Godot.props pins into .godot-bin\ (#426, not on CI), where godot.ps1 finds it;
-#  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
-#  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#  2. offers to install the .NET SDK 11 for all programs, with winget (#442): Godot's editor builds with the `dotnet`
+#     on PATH, so a Godot editor that Rider starts can't build without it. It asks first, Enter meaning yes, and Windows
+#     asks for administrator rights. It asks nothing on CI, with -NoSystemDotnet (`setup.ps1 -NoSystemDotnet`), when
+#     its input is redirected, or when a system `dotnet` already lists an SDK 11; a refusal or a failure only warns;
+#  3. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
+#     is already found, the system's above among them (global.json's sdk.paths makes any `dotnet` from .NET 10 on use
+#     .dotnet\);
+#  4. installs the Godot that Godot.props pins into .godot-bin\ (#426), where godot.ps1 finds it, and a Start menu entry
+#     for this clone, "Godot (<its folder>)", which opens Godot's editor with no console (#442; neither on CI);
+#  5. where it installed .dotnet\, sets Rider's .NET CLI for this clone to it, in Messy.sln.DotSettings.user (#442,
+#     Messy/Tools/RiderToolset/RiderToolset.cs; not on CI);
+#  6. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  7. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # With the default execution policy, run it as `powershell -ExecutionPolicy Bypass -File setup.ps1`; a double-click
 # on `Godot Editor.cmd` runs it so when anything is missing.
@@ -17,17 +25,93 @@
 # matching one, and builds with it: CI builds with the SDK global.json pins, never a runner's own (#292).
 #
 # Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
-# Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
+# Nothing is written outside this repo, except the toolchain cache of Toolchain.props and the Start menu entry. Run it
 # again at any time: each step skips what is already done. Linux, macOS: setup.sh.
+param([switch] $NoSystemDotnet)
+
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
 function Step([string] $name) { Write-Host "`n== $name" -ForegroundColor White }
 function Fail([string] $message) { Write-Host "`nsetup: $message" -ForegroundColor Red; exit 1 }
+function Warn([string] $message) { Write-Host $message -ForegroundColor Yellow }
 
 # True when `& $dotnet --version` finds an SDK that global.json accepts.
 function Test-Sdk([string] $dotnet) {
     try { & $dotnet --version *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+
+# True when a `dotnet` on PATH other than the repo's lists an SDK 11 of its own: run from the temporary folder, so that
+# global.json's sdk.paths doesn't show it .dotnet\'s.
+function Test-SystemSdk {
+    $own = @((Join-Path $PSScriptRoot '.dotnet') + '\')
+    if ($env:LOUM_DOTNET_DIR) { $own += $env:LOUM_DOTNET_DIR.TrimEnd('\') + '\' }
+    Push-Location -LiteralPath ([IO.Path]::GetTempPath())
+    try {
+        foreach ($command in @(Get-Command dotnet -CommandType Application -All -ErrorAction SilentlyContinue)) {
+            $path = $command.Source
+            if (@($own | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+                continue
+            }
+            try { $sdks = @(& $path --list-sdks 2> $null) } catch { $sdks = @() }
+            if (@($sdks | Where-Object { "$_" -match '^11\.' }).Count -gt 0) { return $true }
+        }
+        return $false
+    } finally {
+        Pop-Location
+    }
+}
+
+# The .NET SDK 11 for all programs (#442), offered before .dotnet\ is installed. Godot's editor finds the `dotnet` its
+# Build button runs (F5 too, which builds first) on PATH alone, so a Godot editor that Rider starts, without the
+# launchers' PATH, can't build without a system one. Not .dotnet\ on the user's PATH: that `dotnet` sees SDK 11 alone,
+# and would break other projects that pin SDK 8 or 9; the one in Program Files sees every SDK installed. winget's
+# Microsoft.DotNet.SDK.11 is the newest SDK 11 (11.0.101 when this was written), which global.json (11.0.100,
+# rollForward latestFeature) accepts: the next step then finds it and installs no .dotnet\. Never fails setup.
+function Install-SystemSdk {
+    $arguments = @('install', '--id', 'Microsoft.DotNet.SDK.11', '--exact', '--source', 'winget',
+        '--accept-package-agreements', '--accept-source-agreements')
+    $byHand = "winget $($arguments -join ' ')"
+    if ($env:CI) { Write-Host 'On CI: skipped.'; return }
+    if ($NoSystemDotnet) { Write-Host "Skipped (-NoSystemDotnet). To install it later: $byHand"; return }
+    if (Test-SystemSdk) { Write-Host 'Already installed.'; return }
+    # Nobody to answer when the input is redirected; [Console]::IsInputRedirected is in .NET Framework 4.5 and on.
+    if ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive) {
+        Write-Host "No one to ask, so skipped. To install it: $byHand"
+        return
+    }
+
+    try {
+        $answer = Read-Host ('Install the .NET SDK 11 for all programs? Godot''s Build button needs it when Rider ' +
+            'starts the editor. Windows will ask for administrator rights. [Y/n]')
+    } catch {
+        $answer = 'n'   # a host that can't prompt (-NonInteractive)
+    }
+    $answer = "$answer".Trim()
+    if ($answer -and $answer -notmatch '^[yo]') {   # Enter is yes; "o", for oui, too
+        Warn "Not installed. Godot's Build button won't work in an editor Rider starts; to install it later: $byHand"
+        return
+    }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Warn ("winget isn't on this machine (App Installer, from the Microsoft Store): install the .NET SDK 11 from " +
+            "https://dotnet.microsoft.com/download/dotnet/11.0, or later with: $byHand")
+        return
+    }
+    try {
+        & winget @arguments
+        $installed = $LASTEXITCODE -eq 0
+    } catch {
+        $installed = $false
+    }
+    if (-not $installed) {
+        Warn "Installing the .NET SDK 11 failed (see above). Setup goes on; to try again: $byHand"
+        return
+    }
+    # This session's PATH is from before the install: the machine's and the user's, read again, go first, so that the
+    # next step finds the new `dotnet`.
+    $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $env:PATH = "$machine;$user;$env:PATH"
 }
 
 # #418 removed Legacy\, Samples\ and the SoftwareBrewer submodule, but a pull leaves a clone's copies: git deletes
@@ -109,6 +193,9 @@ if ($LASTEXITCODE -eq 0) {
     Fail 'not a git checkout, and Flecs (Loum/Native/extern/flecs) is missing: clone the repo with git.'
 }
 
+Step '.NET SDK 11 for all programs (Godot''s Build button)'
+Install-SystemSdk
+
 Step '.NET SDK'
 $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
 if (-not $version) { Fail 'no sdk version in global.json.' }
@@ -167,6 +254,18 @@ if ($env:CI) {
 } else {
     & $dotnet run --file Messy/Tools/InstallGodot/InstallGodot.cs
     if ($LASTEXITCODE -ne 0) { Fail 'installing Godot failed (see above).' }
+    # The Start menu's entry for this clone (#442), which opens the editor with no console.
+    & (Join-Path $PSScriptRoot 'Messy/Tools/GodotEditor/StartMenuEntry.ps1')
+}
+
+Step 'Rider (its .NET CLI for this clone)'
+# Where setup installed .dotnet\ (#442): Rider's .NET CLI set to it, so that Rider runs Godot on the repo's .NET. Not
+# on CI. A failure only warns: Rider then keeps its own setting.
+if ($env:CI) {
+    Write-Host 'On CI: skipped.'
+} else {
+    & $dotnet run --file Messy/Tools/RiderToolset/RiderToolset.cs
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Setting Rider''s .NET CLI failed (see above).' -ForegroundColor Yellow }
 }
 
 Step 'The pinned .NET tools (dotnet-tools.json)'
@@ -186,4 +285,5 @@ if ($installAlways) {
 } else {
     Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
 }
-Write-Host 'Open Godot''s editor with a double-click on `Godot Editor.cmd`, or `.\godot.ps1 -e --path .`.'
+Write-Host ('Open Godot''s editor from the Start menu entry above, with a double-click on `Godot Editor.cmd`, ' +
+    'or with `.\godot.ps1 -e --path .`.')

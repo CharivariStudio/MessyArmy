@@ -54,9 +54,10 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
 ## Build and run
 
 - From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the
-  submodules, installs the pinned .NET
-  SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`) and the pinned Godot into
-  `.godot-bin/` (`Godot.props`), checks the Linux system libraries and runs the first build. Rerunning it is cheap.
+  submodules, on Windows offers to install the .NET SDK 11 for all programs with winget (#442, for Godot's Build
+  button in an editor Rider starts; asked, never on CI or with `-NoSystemDotnet`), installs the pinned .NET
+  SDK into `.dotnet/` unless a `dotnet` finds one (found by any `dotnet` through `global.json`'s `sdk.paths`) and the
+  pinned Godot into `.godot-bin/` (`Godot.props`), checks the Linux system libraries and runs the first build. Rerunning it is cheap.
 - C#: follow `Docs/CSharpRules.md`. The build enforces its
   style through `.editorconfig` and .NET's recommended analyzers, as errors (decisions 121, 133
   and 134); a rule turned off says why beside it. LINQ is ZLinq written out,
@@ -378,7 +379,13 @@ Loum/Tools/DecisionAnchors/DecisionAnchors.cs` (CI's `fast` job runs it with `--
   tool so it can't rot). The editor by a double-click on
   the root's launchers, `Godot Editor.cmd` on Windows, `Godot Editor.desktop` on Linux (`Godot Editor.sh` from a
   terminal, and setup.sh's app menu entry "Messy: Godot editor"): the first click runs setup, the Godot project's
-  build and Godot's import where missing, then opens the editor; never a pull nor a branch switch. By hand:
+  build and Godot's import where missing, then opens the editor; never a pull nor a branch switch. On Windows the
+  work is `Messy/Tools/GodotEditor/GodotEditor.ps1`'s, the `.cmd` running it in its console, and the Start menu's
+  "Godot (<clone folder>)" (#442, a shortcut `StartMenuEntry.ps1` beside it writes, run by setup.ps1 and by every run
+  of the `.cmd`) with `-Shortcut`, its console hidden (conhost's, so Windows Terminal doesn't take it over), opening
+  the `.cmd`'s console when something is missing. Where setup installed `.dotnet/`, it also sets Rider's .NET CLI for
+  the clone to it (#442, `Messy/Tools/RiderToolset/RiderToolset.cs`, into the ignored `Messy.sln.DotSettings.user`),
+  from which Rider gives the Godot it starts its `DOTNET_ROOT`, not its `PATH`. By hand:
   `dotnet build Messy.csproj` once, then `./godot -e --path .` and F5 (without `-e`, Godot runs the game), or straight
   into the game, `./godot --path . res://Messy/Presenter/Main.tscn`. `./godot` (`godot.ps1` on Windows) starts
   `$GODOT`, else `.godot-bin/`'s Godot (on Windows its GUI executable for the editor, its console one for every other

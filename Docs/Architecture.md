@@ -9912,6 +9912,20 @@ back into C# everywhere.
     `Stepped`, `OrderRefused`, `SelectionChanged`, `MapChanged` among them). All of it comes from the snapshot after the
     step, in both run modes. Input is the scripts': a unit's own `_UnhandledInput`, or a `Commander` node ordering a
     selection, a game picking one.
+  - **Generated, a method per command and per query** (the user, 2026-12-16, for #433): the build writes, from the
+    sims' catalogues the console reads (Loum's and the game's), a method on `ISim` for each command and each query,
+    named after its type and taking its fields in their order, as its console entry does (`MoveUnit`, `move_unit`,
+    `Sim.MoveUnit(unit, to)`). A command's returns its `SimOrder`; a query's, its pending answer, there at once in
+    mode A and after the next step in mode B, of the query's own type. A command or query added to the sim is on
+    `Sim` at the next build, as it is in the console, so an integrator never builds a command. Written by hand beside
+    them, only what converts Godot's values (a click's `Vector2` into tiles, a `Rect2I` into an area), as overloads
+    of the same name; the snapshot's reads (`PositionOf`, `IsMoving`, the change lists, the selection), no queries,
+    stay hand-written; `Send<T>` stays under them. Messy's hand-written `MoveTo`, `Place`, `Build` and `CanPlace`
+    become the generated `MoveUnit`, `PlaceBuilding`, `AssignBuilder` and `CanPlace`, with their `Vector2`
+    overloads. Set aside: a second name for a method (`[SimMethod("MoveTo")]`), two names for one command.
+  - **Amended by decision 520** (2026-12-16): orders come from a node left running while the tree is paused, the
+    `Commander`, since a paused unit gets no input; and the tree's pause freezes the sim instead of stopping its
+    clock.
   - **Handlers are named methods, never lambdas** (the user): a freed node's handler is then dropped, by the kit, a dev
     build warning of a handler whose target isn't a Godot object. **Changed after #429** (the user, 2026-12-16): Godot
     4.8 keeps a C# `+=` handler on a `[Signal]` when its node is freed, and `HasConnections` answers true for every C#
@@ -10041,6 +10055,53 @@ back into C# everywhere.
   folders, the repo's for `check`, the bake and `run`, and `MessyArmy/Messy/Art` for `looks` and the artist's to-do,
   which were one while `res://` was the root; harmless while no data names an asset, a question for a decision
   before one does.
+- <a id="decision-520"></a>**The active pause: the world frozen, the player still acting on it** (decided 2026-12-16,
+  decision 520; #463, the user: a pause that freezes the world but not the UI, so a player inspects everything and
+  plans, placing several buildings and giving orders, the world frozen until unpaused; amends decision 518). Before
+  it, a pause stopped the host's clock, no tick running, so an order given while paused waited for the unpause: a
+  second building's `CanPlace` didn't see the first, and a refusal came only on unpause.
+  - **Frozen ticks:** frozen, the sim keeps ticking at its rate, but a frozen tick runs only what applies orders and
+    skips every pass that advances time. A building placed is a site at once, the next placement's `CanPlace` seeing
+    it; a refusal comes at once; a unit gets its order and its route, and doesn't move.
+  - **Frozen unless marked** (the user): every pass of a game's systems is frozen by default, and what runs frozen is
+    marked: command handlers (always), `SpawnSystem`'s slots, `Assigning`, the map's edits and route searches (so a
+    unit shows its route). A time-advancing pass added later can't be forgotten.
+  - **Freezing is sim state,** set by Loum's commands `Freeze` and `Unfreeze`: logged, saved and replayed, and run on
+    the same tick for every player, as any command is in lockstep (decision 517).
+  - **The sim's time parts from its tick count:** a frozen tick advances the tick, not the time. A duration of game
+    time counted in ticks (a need's or a `Rate`'s steps, an average's window, a timer, construction) counts time; the
+    pipeline's delays (a route's 2 ticks, the input delay) stay in ticks, so a route asked while frozen arrives while
+    frozen. The step sorts each one. The save format and the checksum gain the frozen flag and the sim's time.
+  - **Two pauses** (the user): the game's pause is the active pause, the tree paused and the sim frozen with it, the
+    tree's pause now freezing the sim rather than stopping its clock (#430's link); `Sim.Paused` stays the developer's
+    clock stop (the console's `pause` and `step`, the smoke runs), which runs no tick at all.
+  - **Godot's side:** the scene splits by `Process Mode`. The world, `Pausable` (units, buildings, their Spine,
+    `AnimationPlayer`s, particles and tweens, `MoveSystem`, `SiteSystem`), stops with the tree, its animations held;
+    the controls, `Always` (the HUD, the selection panel, the camera, the console, the `Commander` and its placement
+    ghost, the kit's order markers), run on, the UI's own animations, a panel shown or hidden, playing (the user). A
+    UI tween is made from its `Always` node (`CreateTween()`, bound to it) or set to `TweenPauseMode.Process`. A
+    paused node gets no input, so orders come from an `Always` node: the `Commander` orders the selection, not a
+    unit's own `_UnhandledInput`.
+  - **Set aside:** a pause stopping the ticks (today's: orders waiting, planning half-working, or a copy of the sim's
+    placement rule in Godot to check pending footprints); marking what freezes rather than what runs (a pass forgotten
+    advances time while paused); one pause, `Sim.Paused` frozen ticks (no way left to stop the ticks for `step`);
+    `Engine.TimeScale = 0` (the UI's animations and timers stopped too, the sim's clock with no way to apply orders);
+    orders run between two ticks (a command at no tick of its own, which the log, replays and lockstep can't express).
+- <a id="decision-521"></a>**A dev-only command placing a map object: `PlaceMapObject`** (decided 2026-12-16, decision
+  521; #371, found as #354's rename of the systems reseeded every map and seed 1 lost the two trunks the Mosaic smoke
+  run threads a unit between; #369 moved the smoke runs to `--seed 11`). Nothing put a tree or a boulder on a running
+  sim: `MessyMap.Add` is internal, `--map <file>` is read-only (decision 490) while the smoke run edits its map, and
+  `PlaceBuilding` closes whole tiles where the step needs a tile two trunks' shapes cut in part.
+  - **`PlaceMapObject`, dev builds only,** a map object by its key placed on a tile, handled by `MapSystem` as
+    `ConstructionSystem` places a building: `Map.Add` and `Edited`, the routes rebuilt on the tick it runs, each walker
+    rerouted and each unit moved off as for an edit. Saved as any placed object (decision 449); the checksums change
+    only in runs that use it. Refused by reason: `OffMap`, `NoSuchObject`, `Blocked`, `ReadOnlyMap`. A command like
+    every change (decision 506), so the console has it, `place_map_object`, and the cheat buttons (#355) can send it.
+  - **The smoke runs place their own trunks** and go back to the default seed: `Smoke.Seed`, `--seed 11` and
+    `CLAUDE.md`'s note of it go.
+  - **Set aside:** a dev start option on `MessyGame.New` (at the start only, nothing for the console); editable map
+    files in a dev build (a change to decision 490); `InternalsVisibleTo("Messy")` so the smoke files call
+    `MessyMap.Add` (against decision 506); a fixed seed re-picked whenever the map's generator changes (today's).
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

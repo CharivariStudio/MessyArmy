@@ -7,7 +7,8 @@ Each unit type has a look, generated from the data: `MessyArmy/Looks/units/gobli
 dock and fill its slots in the inspector: **Prefab** `res://Scenes/Units/Unit.tscn`, the same for every unit type, and
 in its **Spine** group, **Skeleton** the goblin's `SpineSkeletonDataResource` (the `.tres` Spine's importer makes from
 its `.skel` or `.json` and its atlas), **Idle** and **Walk** its animation names. (The slots come from `units.yaml`'s
-`look_schema`: `prefab: prefab, spine: { skeleton: spine, idle: text, walk: text }`, then Write looks.) Every
+`look_schema`: `prefab: prefab, spine: { skeleton: spine, idle: animation_of skeleton, walk: animation_of skeleton }`,
+then Write looks; a misspelt animation name is caught by the looks check.) Every
 building's look has the same Prefab too, `res://Scenes/Buildings/Building.tscn`, and a **Scaffold** scene.
 
 A slot left empty shows in the artist's to-do until it's set. In the game, a look with no Prefab shows the kit's

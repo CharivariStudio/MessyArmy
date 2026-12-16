@@ -9897,12 +9897,41 @@ back into C# everywhere.
     `Stepped`, `OrderRefused`, `SelectionChanged`, `MapChanged` among them). All of it comes from the snapshot after the
     step, in both run modes. Input is the scripts': a unit's own `_UnhandledInput`, or a `Commander` node ordering a
     selection, a game picking one.
-  - **Handlers are named methods, never lambdas** (the user): a freed node's handler is then dropped, by Godot for a
-    signal, by the kit for an order's events, a dev build warning of a handler whose target isn't a Godot object.
+  - **Handlers are named methods, never lambdas** (the user): a freed node's handler is then dropped, by the kit, a dev
+    build warning of a handler whose target isn't a Godot object. **Changed after #429** (the user, 2026-12-16): Godot
+    4.8 keeps a C# `+=` handler on a `[Signal]` when its node is freed, and `HasConnections` answers true for every C#
+    signal, so `ISim`'s moments and `SimOrder`'s events are the kit's own C# events: `+=` as before, the kit skipping
+    and dropping a handler whose target is a freed Godot object, its handler count skipping an emit nobody hears. A
+    node's own signals (`MovingChanged`) stay Godot's `[Signal]`s, their emitter freed with their handler.
   - **Spine, as the team animates:** a unit's look has a `spine` block (`skeleton: spine`, `idle` and `walk` typed
     `animation_of skeleton`, checked by the looks inspector check), `spine` an asset look type the game registers, so
     Loum names no vendor. The runtime is spine-godot's GDExtension with Messy's small typed `SpineSprite` wrapper under
-    spine-godot's C# names, so CI keeps compiling with the stock GodotSharp packages.
+    spine-godot's C# names, so CI keeps compiling with the stock GodotSharp packages. **The runtime's source** (the
+    user, 2026-12-16, after #429): Esoteric ships no build for Godot 4.8 and rebuilds its files in place at one URL, so
+    its official 4.7.2 GDExtension, which #429 found loading and playing on our 4.8, is kept in Git LFS as FMOD's native
+    libraries are, its source URL and SHA-256 beside it, until Esoteric ships one for our Godot; the wrapper disposes
+    what spine-godot gives on Godot's main thread (left to .NET's finalizer, 2 runs in 4 corrupted the heap).
+  - **Settled with the steps' refresh** (the user, 2026-12-16): the shared look base is `SimLook`, every look having
+    `Name`, `Description` and `Icon`, empty where its data has none; a look visual left empty is an empty node and an
+    error naming the look, as an empty `Prefab` is; only the spawner makes a `SimNode2D`, one placed by hand refused
+    with an error naming it; the kit's `Selector` node selects by a left click on what's under it, replaceable as
+    `MoveSystem` is; selection is the kit's own state, `SelectionChanged` raised as it changes, the selection cleared
+    before a node that goes is freed; a node made this frame is in every change list once, so a system sets its first
+    values with no path of its own; refusal texts in `MessyArmy/Localization/`; buildings keep a placeholder drawing
+    until they have art; SoftwareBrewer at `Loum/extern/SoftwareBrewer`, pinned at a commit, the team's own code with
+    no third-party notice; the Guide's code pulled by region from the game's own files.
+  - **Measured** (#429, 2026-12-16; Ryzen 9 7950X, Godot 4.8, Release, headless unless said): no managed byte
+    allocated per frame following the sim or drawing a crowd. `MoveSystem`'s loop against a `_Process` per node: a
+    tenth of 100k units walking 0.39 against 12.3 ms, all of 10k walking 24 against 67 ns a node, all of 100k walking
+    14.2 against 14.9 ms (Godot's `Position` setter, 90 to 140 ns a node, then the cost; a `MultiMesh` filled in one
+    call draws 100k in 0.26 ms, should a crowd need it). A generated emit with numbers or enums allocates nothing, 70
+    to 100 ns; a `string` or `StringName` argument 112 bytes. `MovingChanged` raised on the changed nodes only: 0.04
+    ms where a signal on `ISim` heard by 10k nodes for 300 orders takes 13.5 ms. An order as a struct: 7.5 to 16 ns;
+    as a `RefCounted` with signals, 41 to 77 µs and 2.8 to 10 KB. A click to 10k nodes' `_UnhandledInput`: 0.79 ms.
+    Windowed, the per-node costs are 3 to 4 times these. The construction checks hold: the root constructed first,
+    seeing the spawner's scope; exports set before `_EnterTree`; `Goblin : Unit : SimNode2D<TLook> : SimNode2D` with
+    `[Inject]` at every level; a child added in `_EnterTree`. The bench stays, local and out of the exports:
+    `MessyArmy/Scenes/Bench/GodotCosts.tscn`.
   - **Loum gains, engine-free:** nested look blocks (a `look_schema` field that's a mapping, merged field by field as
     decision 501's blocks are, written as a `[GlobalClass]` sub-resource: `UnitLook.Spine`, a `SpineLook`); asset look
     types a game registers beside its own; `IPrefabLook` on a look with a `prefab` slot; `CommandRefusal.Key`. The rest

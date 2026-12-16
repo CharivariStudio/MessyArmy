@@ -1,7 +1,7 @@
 # The site's top bar. "Manual" opens the Manual's pages (manual/toc.yml, its sidebar), from its first; "Scripting
 # API" opens the reference generated from the assemblies (docfx.json's metadata), whose own sidebar is the namespaces
-# it lists; "Editor tools" opens the kit's editor namespace in it; "Proposals" opens what's planned but not built
-# (proposals/toc.yml, its sidebar), shown as it would be used, for feedback on #449.
+# it lists; "Editor tools" opens the kit's editor namespace in it; "Proposals" leads to the team's Outline, where
+# what's planned but not built is shown as it would be used, for the team's comments (#449).
 - name: Manual
   href: manual/
   homepage: manual/getting-started.md
@@ -10,5 +10,4 @@
 - name: Editor tools
   topicUid: Loum.GodotKit.Editor
 - name: Proposals
-  href: proposals/
-  homepage: proposals/index.md
+  href: https://outline.nchomelab.ovh/doc/about-proposals-gykYuHacbB

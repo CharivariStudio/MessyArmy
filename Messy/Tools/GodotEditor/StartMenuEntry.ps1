@@ -9,10 +9,11 @@
 #    PowerShell hides it as it starts, so all that shows is its taskbar button, for that moment. Neither VBScript, which
 #    Windows is removing, nor a launcher .exe of ours, which antivirus and SmartScreen would flag.
 #  - Godot's icon, from the pinned executable in .godot-bin\, so it follows the pin.
-#  - Written on every run, so it follows the pin and the launcher. One per clone, found by its working folder: the
-#    first one named "Messy - Godot editor" (a file name can't hold the ':' of Linux's "Messy: Godot editor"), another
-#    clone's by its folder's name, and by a hash of its path too when two clones' folders share a name. Its description
-#    names the clone's path. A clone moved elsewhere gets a new one; the old one stays until it's deleted by hand.
+#  - Written on every run, so it follows the pin and the launcher. One per clone, found by its working folder, named by
+#    the clone's folder, "Godot (Messy)" (the Start menu shows a shortcut by its file's name, which can't hold the ':' of
+#    Linux's "Messy: Godot editor"), with a short hash of its path too when another clone's folder has the same name.
+#    Its description names the clone's path. A clone moved elsewhere gets a new one; the old one stays until it's
+#    deleted by hand.
 #
 # Never on CI, which has no Start menu. A failure only warns: `Godot Editor.cmd` still opens the editor.
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ try {
 
     $name = $null
     $taken = @{}
-    foreach ($file in @(Get-ChildItem -LiteralPath $programs -Filter 'Messy - Godot editor*.lnk' -File)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $programs -Filter 'Godot (*).lnk' -File)) {
         if ($shell.CreateShortcut($file.FullName).WorkingDirectory -eq $root) {
             $name = $file.BaseName
             break
@@ -39,12 +40,13 @@ try {
         $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))
         $sha.Dispose()
         $hash = -join ($bytes[0..3] | ForEach-Object { $_.ToString('x2') })
-        foreach ($candidate in 'Messy - Godot editor', "Messy - Godot editor ($leaf)", "Messy - Godot editor ($leaf $hash)") {
+        foreach ($candidate in "Godot ($leaf)", "Godot ($leaf $hash)") {
             if (-not $taken.ContainsKey($candidate)) {
                 $name = $candidate
                 break
             }
         }
+        if (-not $name) { throw "both `"Godot ($leaf)`" and `"Godot ($leaf $hash)`" are other shortcuts" }
     }
 
     $pin = ([xml] (Get-Content -Raw -LiteralPath (Join-Path $root 'Godot.props'))).Project.PropertyGroup

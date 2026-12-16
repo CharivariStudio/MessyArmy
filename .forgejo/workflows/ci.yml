@@ -127,6 +127,9 @@ jobs:
       # Godot's installer (#426), the same way: setup runs it everywhere but on CI, where no runner starts Godot.
       - name: The Godot installer builds
         run: dotnet build Messy/Tools/InstallGodot/InstallGodot.cs
+      # Rider's .NET CLI setter (#442), the same way: setup runs it everywhere but on CI; Messy.Tests tests its merge.
+      - name: The Rider setting's tool builds
+        run: dotnet build Messy/Tools/RiderToolset/RiderToolset.cs
 
       - name: Test, Debug
         run: dotnet test Messy.slnx

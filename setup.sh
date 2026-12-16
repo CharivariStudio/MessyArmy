@@ -6,7 +6,9 @@
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet/);
 #  3. installs the Godot that Godot.props pins into .godot-bin/ (#426), where ./godot finds it, and, on Linux, an app
-#     menu entry for this clone, "Messy: Godot editor", which runs `Godot Editor.sh` (neither on CI);
+#     menu entry for this clone, "Messy: Godot editor", which runs `Godot Editor.sh` (neither on CI); and, where it
+#     installed .dotnet/, sets Rider's .NET CLI for this clone to it, in Messy.sln.DotSettings.user (#442,
+#     Messy/Tools/RiderToolset/RiderToolset.cs; not on CI);
 #  4. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
 #     and, as a warning only, what Tracy's viewer needs (its GUI development libraries);
 #  5. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
@@ -174,6 +176,16 @@ Terminal=true
 Categories=Development;
 EOF
     echo "The app menu has \"Messy: Godot editor\" for this clone ($entry)."
+fi
+
+step "Rider (its .NET CLI for this clone)"
+# Where setup installed .dotnet/ (#442): Rider's .NET CLI set to it, so that Rider runs Godot on the repo's .NET. Not
+# on CI. A failure only warns: Rider then keeps its own setting.
+if [[ -n "${CI:-}" ]]; then
+    echo "On CI: skipped."
+else
+    "$dotnet" run --file Messy/Tools/RiderToolset/RiderToolset.cs ||
+        printf '\033[33mSetting Rider'"'"'s .NET CLI failed (see above).\033[0m\n'
 fi
 
 if [[ "$(uname -s)" == "Linux" ]]; then

@@ -5,9 +5,11 @@
 #  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any `dotnet` from .NET 10 on use .dotnet\);
 #  3. installs the Godot that Godot.props pins into .godot-bin\ (#426), where godot.ps1 finds it, and a Start menu entry
-#     for this clone, "Messy - Godot editor", which opens Godot's editor with no console (#442; neither on CI);
-#  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
-#  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#     for this clone, "Godot (<its folder>)", which opens Godot's editor with no console (#442; neither on CI);
+#  4. where it installed .dotnet\, sets Rider's .NET CLI for this clone to it, in Messy.sln.DotSettings.user (#442,
+#     Messy/Tools/RiderToolset/RiderToolset.cs; not on CI);
+#  5. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  6. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # With the default execution policy, run it as `powershell -ExecutionPolicy Bypass -File setup.ps1`; a double-click
 # on `Godot Editor.cmd` runs it so when anything is missing.
@@ -172,6 +174,16 @@ if ($env:CI) {
     & (Join-Path $PSScriptRoot 'Messy/Tools/GodotEditor/StartMenuEntry.ps1')
 }
 
+Step 'Rider (its .NET CLI for this clone)'
+# Where setup installed .dotnet\ (#442): Rider's .NET CLI set to it, so that Rider runs Godot on the repo's .NET. Not
+# on CI. A failure only warns: Rider then keeps its own setting.
+if ($env:CI) {
+    Write-Host 'On CI: skipped.'
+} else {
+    & $dotnet run --file Messy/Tools/RiderToolset/RiderToolset.cs
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Setting Rider''s .NET CLI failed (see above).' -ForegroundColor Yellow }
+}
+
 Step 'The pinned .NET tools (dotnet-tools.json)'
 & $dotnet tool restore
 if ($LASTEXITCODE -ne 0) { Fail 'restoring the .NET tools failed (see above).' }
@@ -189,4 +201,4 @@ if ($installAlways) {
 } else {
     Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
 }
-Write-Host 'Open Godot''s editor from the Start menu''s "Messy - Godot editor", with a double-click on `Godot Editor.cmd`, or with `.\godot.ps1 -e --path .`.'
+Write-Host 'Open Godot''s editor from the Start menu entry above, with a double-click on `Godot Editor.cmd`, or with `.\godot.ps1 -e --path .`.'

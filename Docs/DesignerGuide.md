@@ -1241,8 +1241,9 @@ artist to replace.
 
 **The data's values are read-only in Godot.** A slot the data writes shows greyed in the inspector, with where it's
 set under it, "set in buildings.yaml:24", and an **Edit in YAML** button: it opens that line in the external editor
-Godot is set to use for text (Editor Settings > Text Editor > External). Without one, it selects the file in the
-FileSystem dock and says the line in the Output panel. Change the value in the YAML: Write looks then sets it in Godot.
+Godot is set to use for text (Editor Settings > Text Editor > External). Without one, it says the file's full path
+and the line in the Output panel: the data is outside Godot's project, so the FileSystem dock doesn't show it.
+Change the value in the YAML: Write looks then sets it in Godot.
 Never edit a look's `.tres` by hand: only its empty asset slots are yours, through the inspector.
 
 **What the game in Godot shows today** (#104): a unit is drawn as a disc in its faction's

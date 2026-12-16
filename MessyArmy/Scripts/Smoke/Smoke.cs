@@ -2232,7 +2232,10 @@ public sealed partial class Smoke : Node
             // The data's asset paths are files under its assets root (decision 102), from the program's folder.
             var art = ProjectSettings.GlobalizePath("res://Messy/Art");
             if (Directory.Exists(art))
+            {
+                _ = Directory.CreateDirectory(Path.Combine(project, "Messy"));
                 _ = Directory.CreateSymbolicLink(Path.Combine(project, "Messy", "Art"), art);
+            }
             var (exit, lines) = ToolProgram.Run(run with { Folder = project });
             // It wrote nothing: what it writes is what's committed.
             var unchanged = lines

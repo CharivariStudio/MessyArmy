@@ -367,7 +367,8 @@ static void Kill(Process process)
 }
 
 // A Godot editor with this project open, by its process id; Linux only, by the editor's command line (`-e` or
-// `--editor`, and `--path` naming Godot's project, or that project its folder): null when none or when it can't be told.
+// `--editor`) and its working directory, Godot's project, into which Godot moves from `--path`'s folder: null when none
+// or when it can't be told.
 string? EditorOpen()
 {
     if (!OperatingSystem.IsLinux())
@@ -394,9 +395,7 @@ string? EditorOpen()
         }
         if (!line.AsSpan().Contains("-e") && !line.AsSpan().Contains("--editor"))
             continue;
-        var path = Array.IndexOf(line, "--path");
-        var project = path >= 0 && path + 1 < line.Length ? Path.GetFullPath(line[path + 1], folder) : folder;
-        if (string.Equals(Path.TrimEndingDirectorySeparator(project), game, StringComparison.Ordinal))
+        if (string.Equals(Path.TrimEndingDirectorySeparator(folder), game, StringComparison.Ordinal))
             return id;
     }
     return null;

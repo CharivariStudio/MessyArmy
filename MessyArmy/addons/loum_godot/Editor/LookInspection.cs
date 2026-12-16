@@ -10,7 +10,7 @@ namespace Loum.GodotKit.Editor;
 /// (<see cref="LookSources"/>), and how Edit in YAML opens that file at that line. Godot's external editor when it's set
 /// (Editor Settings &gt; Text Editor &gt; External), its arguments made as Godot makes them for a script; else the file
 /// selected in the FileSystem dock and its line said in the Output panel: Godot 4.8 opens a text file in its own editor
-/// from there, but gives a plugin no way to open one at a line. Kept apart from <see cref="LooksInspector"/>'s controls,
+/// from there, but gives a plugin no way to open one at a line; a data folder outside the project, its full path. Kept apart from <see cref="LooksInspector"/>'s controls,
 /// so the smoke run checks it.
 /// </summary>
 internal static class LookInspection
@@ -116,6 +116,12 @@ internal static class LookInspection
             return OS.CreateProcess(editor, [.. arguments]) >= 0
                 ? $"{LookSources.Of(file, line)} opened in {editor}"
                 : $"{editor} couldn't be started, set in Editor Settings > Text Editor > External: open {LookSources.Of(file, line)} by hand";
+        }
+        // A data folder outside the project (res://../Messy/Data) has no place in the FileSystem dock.
+        var full = Path.GetFullPath(path);
+        if (!full.StartsWith(Path.GetFullPath(ProjectSettings.GlobalizePath("res://")), StringComparison.Ordinal))
+        {
+            return $"{LookSources.Of(file, line)}: {full} is outside Godot's project, so only an external editor opens it (Editor Settings > Text Editor > External): open it there, or by hand, at line {line}";
         }
         EditorInterface.Singleton.SelectFile(res);
         return $"{LookSources.Of(file, line)}: double-click it in the FileSystem dock to open it in Godot's editor, and go to line {line} (Godot opens a file at a line only in an external editor: Editor Settings > Text Editor > External)";

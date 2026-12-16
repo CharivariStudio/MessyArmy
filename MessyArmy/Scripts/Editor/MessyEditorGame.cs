@@ -35,8 +35,8 @@ public sealed partial class MessyEditorGame : EditorGame
     /// <summary>
     /// Messy's program as every build of it publishes it, self-contained, for the language server too (decision 232):
     /// a Godot build of the project builds it first, its content's bake running it. Its folder is the platform the build
-    /// published for, which the build writes in the repo's <c>artifacts/server/platform.txt</c>, beside Godot's project; empty when it
-    /// never ran.
+    /// published for, which the build writes in the repo's <c>artifacts/server/platform.txt</c>, beside Godot's project;
+    /// empty when it never ran.
     /// </summary>
     public override string Program
     {
@@ -69,9 +69,9 @@ public sealed partial class MessyEditorGame : EditorGame
     public override bool Placed(string element) => MapRules.Placed(element);
 
     /// <summary>
-    /// Messy's sounds: every event of its FMOD strings bank (<c>Audio/Banks/Desktop/Master.strings.bank</c>), a key each in
-    /// <c>Audio/Generated/Sounds.g.cs</c>, its channel from its first folder: <c>music</c> Music,
-    /// <c>ui</c> Ui, the rest Sfx.
+    /// Messy's sounds: every event of its FMOD strings bank (<c>Audio/Banks/Desktop/Master.strings.bank</c>), a key
+    /// each in <c>Audio/Generated/Sounds.g.cs</c>, its channel from its first folder: <c>music</c> Music, <c>ui</c> Ui,
+    /// the rest Sfx.
     /// </summary>
     public override SoundsSource Sounds =>
         new(

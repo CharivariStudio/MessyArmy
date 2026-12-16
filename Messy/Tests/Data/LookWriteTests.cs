@@ -43,7 +43,10 @@ public sealed class LookWriteTests : IDisposable
         }
         var art = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
         if (Directory.Exists(art)) // the data's asset paths are files under it (decision 102)
+        {
+            _ = Directory.CreateDirectory(Path.Combine(_project.FullName, "Messy"));
             _ = Directory.CreateSymbolicLink(Path.Combine(_project.FullName, "Messy", "Art"), art);
+        }
 
         var (code, output) = LookKit.Write(
             GameDataFileTests.Folder,
@@ -57,6 +60,17 @@ public sealed class LookWriteTests : IDisposable
         Assert.DoesNotContain(": written", output, StringComparison.Ordinal);
         Assert.DoesNotContain(": removed", output, StringComparison.Ordinal);
         Assert.Equal(Files(Committed), Files(copy));
+    }
+
+    // Decision 519: Write looks runs the program from res://, a developer from the repo's root; both write into MessyArmy/.
+    [Fact]
+    public void The_looks_go_into_Godots_project_from_the_repo_root_as_from_the_project()
+    {
+        var game = Path.Combine(GameDataFileTests.Root, "MessyArmy");
+
+        Assert.Equal(game, LooksTarget.Project(GameDataFileTests.Root));
+        Assert.Equal(game, LooksTarget.Project(game));
+        Assert.Equal(_project.FullName, LooksTarget.Project(_project.FullName));
     }
 
     [Fact]

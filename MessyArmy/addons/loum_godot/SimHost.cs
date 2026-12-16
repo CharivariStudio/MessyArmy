@@ -52,8 +52,8 @@ public abstract partial class SimHost : Node
 
     /// <summary>
     /// The seed the game starts from: the same seed gives the same game, so a demo is repeatable. Set it in the
-    /// inspector; a seed on the command line after Godot's own arguments, <c>godot-mono --path MessyArmy -- --seed 7</c>, wins
-    /// over it. From <see cref="_Ready"/> on, it holds the seed the game started from.
+    /// inspector; a seed on the command line after Godot's own arguments, <c>godot-mono --path MessyArmy -- --seed 7</c>,
+    /// wins over it. From <see cref="_Ready"/> on, it holds the seed the game started from.
     /// </summary>
     [Export]
     public ulong Seed { get; set; } = 1;

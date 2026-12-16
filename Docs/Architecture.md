@@ -9969,11 +9969,15 @@ back into C# everywhere.
   `res://../Messy/Data` (`EditorGame.DataFolder` may lead out of `res://`) and Messy's program in the repo's
   `artifacts/server/`; Messy's program writes the looks from Godot's project, the working directory when Write looks
   runs it, its `MessyArmy/` when run by hand from the repo's root (`LooksTarget.Project`), so both commands still
-  work. The editor's write lock is the kit's `res://artifacts/data-writes.lock`, which Messy's bake now waits on in
-  `MessyArmy/artifacts/` (`LoumBakeLock`). The presenter profile is the godot profile, its list
+  work. The editor's write lock is the kit's `res://artifacts/data-writes.lock`, which Messy's bake and its trait
+  components now wait on in `MessyArmy/artifacts/` (`LoumBakeLock`, `Messy/Bake.props`). The presenter profile is the godot profile, its list
   `BannedSymbols.Godot.txt`; the `.gdignore` files outside Loum's native sources and the build's `artifacts/.gdignore`
   are gone. The tools, launchers, CI, DocFX (`MessyArmy/.godot/mono/temp/bin/Debug/`, `MessyArmy.dll`) and the tests
-  follow. The data's assets root stays `Messy/Art` from the program's folder, as before: no data names an asset yet.
+  follow. A look's Edit in YAML, without an external editor, says the data file's full path and line, the dock having
+  no place for it. Left open: the data's assets root, `Messy/Art` from the program's working directory, now names two
+  folders, the repo's for `check`, the bake and `run`, and `MessyArmy/Messy/Art` for `looks` and the artist's to-do,
+  which were one while `res://` was the root; harmless while no data names an asset, a question for a decision
+  before one does.
 - <a id="decision-501"></a>**Blocks nested in a trait's data, merged field by field: `[BlockData]`** (decided 2026-12-07, decision 501; #284,
   found starting #278). The data generator took no struct of the game's own as a field (LOUM1206), so
   `constructible: { requires: { families, resources } }` couldn't be declared, nor `producer`'s `output` or `aura`.

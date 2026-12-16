@@ -13,7 +13,7 @@ if (args is ["looks", .. var data])
 {
     // From Godot's project, which the looks' paths are from: the working directory when Write looks runs it, MessyArmy/
     // when run by hand from the repo's root (decision 519).
-    var looksData = Array.ConvertAll(data, Path.GetFullPath);
+    var looksData = data is [{ Length: > 0 }] ? [Path.GetFullPath(data[0])] : data; // else the command says its usage
     Directory.SetCurrentDirectory(Messy.Cli.LooksTarget.Project(Directory.GetCurrentDirectory()));
     return Loum.Presentation.Looks.LookCommand.Run(
         looksData,

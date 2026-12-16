@@ -92,7 +92,8 @@ can't read, an asset of another kind than its slot, or a sound written in the da
 "set in buildings.yaml:24", and an **Edit in YAML** button that opens that file at that line in Godot's external
 editor (Editor Settings > Text Editor > External). Without one, the file is selected in the FileSystem dock and its
 line said in the Output panel: Godot opens a text file in its own editor from there, but gives a plugin no way to open
-one at a line. A slot the data leaves out keeps Godot's editor: the artist's.
+one at a line. A data folder outside the project, as MessyArmy's `res://../Messy/Data`, has no place in the dock: the
+Output panel says the file's full path and line instead. A slot the data leaves out keeps Godot's editor: the artist's.
 
 Inside it, for whoever changes it:
 
